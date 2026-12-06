@@ -51,6 +51,7 @@ export default function App() {
             <div className="pad-util">
               <span className="pad-btn" data-k="use">Use</span>
               <span className="pad-btn" data-k="bag">Bag</span>
+              <span className="pad-btn pad-sm pad-recall" id="pad-recall-btn" data-k="recall" hidden>⌂ Hub</span>
               <span className="pad-btn pad-sm pad-soul" id="pad-soul-btn" data-k="spectral" hidden>Soul</span>
             </div>
           </div>

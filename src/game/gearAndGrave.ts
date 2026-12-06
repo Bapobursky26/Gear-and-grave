@@ -210,6 +210,18 @@ import {
   type PadPromptPref
 } from './gamepadProfiles';
 import {
+  APP_VERSION,
+  SAVE_SCHEMA_VERSION,
+  COOP_PROTOCOL_VERSION,
+  RELEASE_NOTES
+} from './version';
+import {
+  buildExportedSaveEnvelope,
+  detectSaveVersion,
+  migrateSavePayload,
+  stampSaveMetadata
+} from './saveMigration';
+import {
   MOVE_TELEGRAPH_LABELS,
   getBossBlueprint,
   getBossPhaseSpec,
@@ -1246,6 +1258,9 @@ export function mountGearAndGrave(elements: {
   });
 
   let liveSave: any = {
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    appVersion: APP_VERSION,
+    savedAt: Date.now(),
     chars: [],
     stash: [],
     runes: {},
@@ -1259,26 +1274,53 @@ export function mountGearAndGrave(elements: {
     awningTier: 1,
     storyAct: 1
   };
-  let sandboxSave: any = makeDefaultSandboxSave();
+  let sandboxSave: any = stampSaveMetadata(makeDefaultSandboxSave());
   let sandboxActive = false;
   let canSave = true;
+  let saveMigrationBanner = '';
   try {
     const raw = localStorage.getItem(KEY),
       old = raw && JSON.parse(raw);
-    if (old && old.chars && old.stash) liveSave = old;
-    else {
+    let loadedRaw: any = null;
+    let loadedSource = KEY;
+    if (old && old.chars && old.stash) {
+      loadedRaw = old;
+    } else {
       for (let pk = 0; pk < PREV_KEYS.length; pk++) {
         const pv = localStorage.getItem(PREV_KEYS[pk]),
           pp = pv && JSON.parse(pv);
         if (pp && pp.chars) {
-          liveSave = pp;
+          loadedRaw = pp;
+          loadedSource = PREV_KEYS[pk];
           break;
         }
       }
     }
+    if (loadedRaw) {
+      const mig = migrateSavePayload(loadedRaw);
+      if (mig.ok && mig.data) {
+        if (mig.upgraded) {
+          try {
+            localStorage.setItem(`gearAndGrave.backup.${mig.fromVersion}`, JSON.stringify(loadedRaw));
+          } catch {
+            /* ignore backup quota error */
+          }
+          saveMigrationBanner = `Save upgraded ${mig.fromVersion} → ${mig.toVersion}${loadedSource !== KEY ? ` (from ${loadedSource})` : ''}. Backup stored locally.`;
+        } else if (mig.warning) {
+          saveMigrationBanner = mig.warning;
+        }
+        liveSave = mig.data;
+      } else if (mig.error) {
+        saveMigrationBanner = mig.error;
+      }
+    }
     const sbRaw = localStorage.getItem(SANDBOX_KEY),
       sbOld = sbRaw && JSON.parse(sbRaw);
-    if (sbOld && sbOld.chars && sbOld.stash) sandboxSave = sbOld;
+    if (sbOld && sbOld.chars && sbOld.stash) {
+      const sbMig = migrateSavePayload(sbOld);
+      if (sbMig.ok && sbMig.data) sandboxSave = sbMig.data;
+      else sandboxSave = sbOld;
+    }
   } catch {
     canSave = false;
   }
@@ -1301,12 +1343,22 @@ export function mountGearAndGrave(elements: {
       if (!Array.isArray(it.mods)) it.mods = [];
       if (!Array.isArray(it.runes)) it.runes = [];
     });
+    if (!sv.schemaVersion) sv.schemaVersion = SAVE_SCHEMA_VERSION;
+    if (!sv.appVersion) sv.appVersion = APP_VERSION;
   };
   normalizeSave(liveSave);
   normalizeSave(sandboxSave);
   sandboxSave.flags = { ...defaultSandboxFlags(), ...(sandboxSave.flags || {}) };
 
   let save: any = liveSave;
+  // Persist immediately if an automatic schema migration occurred on load
+  if (saveMigrationBanner && canSave) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(stampSaveMetadata(liveSave)));
+    } catch {
+      /* ignore */
+    }
+  }
   function sbFlags() {
     if (!sandboxActive) return defaultSandboxFlags();
     sandboxSave.flags = sandboxSave.flags || defaultSandboxFlags();
@@ -1315,11 +1367,52 @@ export function mountGearAndGrave(elements: {
 
   function persist() {
     if (!sandboxActive && S.mode === 'run') return;
+    stampSaveMetadata(save);
     try {
       localStorage.setItem(sandboxActive ? SANDBOX_KEY : KEY, JSON.stringify(save));
     } catch {
       canSave = false;
     }
+  }
+
+  function importAndUpgradeSaveJson(rawText: string): { ok: boolean; message: string } {
+    let parsed: any;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { ok: false, message: 'Invalid JSON file. Select a valid Gear & Grave save file.' };
+    }
+    const res = migrateSavePayload(parsed);
+    if (!res.ok || !res.data) {
+      return { ok: false, message: res.error || 'Could not migrate save file.' };
+    }
+    try {
+      const curKey = sandboxActive ? SANDBOX_KEY : KEY;
+      const prev = localStorage.getItem(curKey);
+      if (prev) localStorage.setItem(`${curKey}.pre_import_backup`, prev);
+    } catch {
+      /* ignore */
+    }
+    normalizeSave(res.data);
+    if (sandboxActive) {
+      res.data.flags = { ...defaultSandboxFlags(), ...(res.data.flags || {}) };
+      sandboxSave = res.data;
+      save = sandboxSave;
+    } else {
+      liveSave = res.data;
+      save = liveSave;
+    }
+    stampSaveMetadata(save);
+    try {
+      localStorage.setItem(sandboxActive ? SANDBOX_KEY : KEY, JSON.stringify(save));
+    } catch {
+      /* ignore */
+    }
+    const detail = res.upgraded
+      ? `Imported & upgraded save from v${res.fromVersion} → v${res.toVersion} (${res.stepsRun.length} migration step${res.stepsRun.length === 1 ? '' : 's'}).`
+      : res.warning || `Imported save (schema v${res.toVersion}, ${save.chars.length} character${save.chars.length === 1 ? '' : 's'}).`;
+    saveMigrationBanner = detail;
+    return { ok: true, message: detail };
   }
 
   /* ---------- items, tiers & rarity rules ---------- */
@@ -2478,6 +2571,14 @@ export function mountGearAndGrave(elements: {
   let lockedFoe: any = null;
   let lockLostLosT = 0;
 
+  // Hub Recall channel state (3.0s cast, blocked in all boss rooms, cancelled on damage)
+  const RECALL_DURATION = 3.0;
+  let recallActive = false;
+  let recallChannelT = 0;
+  let recallStartX = 0;
+  let recallStartY = 0;
+  let recallFxTick = 0;
+
   function currentZoneId(): string {
     if (!S || S.mode !== 'run') return 'hub';
     return `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
@@ -2667,6 +2768,56 @@ export function mountGearAndGrave(elements: {
     } else {
       say(P.x, P.y - 30, 'No Clear Target', '#98a1bd');
     }
+  }
+
+  function isInBossRoom(): boolean {
+    if (!S || S.mode !== 'run') return false;
+    if (S.boss || S.trial || S.secretBoss || S.pinnacleBoss) return true;
+    if (S.endlessFloor > 0 && endlessFloorScaling(S.endlessFloor).isBossFloor) return true;
+    return foes.some((f) => f && !f.dead && (f.boss || f.type === 'boss' || f.pinnacleBossId || f.secretBossId));
+  }
+
+  function cancelRecall(reason?: string, isDamageInterrupt = false): void {
+    if (!recallActive) return;
+    recallActive = false;
+    recallChannelT = 0;
+    recallFxTick = 0;
+    if (P) {
+      if (isDamageInterrupt) {
+        sfx('deny');
+        fx.push({ ring: [P.x, P.y - 10, 22], c: '#ff5d6c', t: 0.24, maxT: 0.24 });
+        burstParticles(P.x, P.y - 10, 10, '#ff5d6c', 45, 130, { grav: 120, altCol: '#ffe066', size: 2.2 });
+      }
+      if (reason) {
+        say(P.x, P.y - 36, reason, isDamageInterrupt ? '#ff5d6c' : '#f2c14e');
+      }
+    }
+  }
+
+  function startOrToggleRecall(): void {
+    if (!P || !hero || !S || !menu.hidden || S.trans || S.cinematic) return;
+    if (S.mode !== 'run') {
+      if (S.mode === 'hub') say(P.x, P.y - 30, 'Already in Dry Harbor', '#98a1bd');
+      return;
+    }
+    if (recallActive) {
+      cancelRecall('Recall cancelled');
+      return;
+    }
+    if (isInBossRoom()) {
+      sfx('deny');
+      say(P.x, P.y - 34, 'Cannot recall in a boss room!', '#ff5d6c');
+      return;
+    }
+    recallActive = true;
+    recallChannelT = 0;
+    recallStartX = P.x;
+    recallStartY = P.y;
+    recallFxTick = 0;
+    P.vx = 0;
+    sfx('magic');
+    fx.push({ ring: [P.x, P.y - 2, 24], c: '#7fe0ff', t: 0.35, maxT: 0.35 });
+    say(P.x, P.y - 36, 'Recalling to Dry Harbor (3.0s)...', '#7fe0ff');
   }
 
   function createSeededRng(seedStr: string): () => number {
@@ -4665,6 +4816,9 @@ export function mountGearAndGrave(elements: {
     lockOnActive = false;
     lockedFoe = null;
     lockLostLosT = 0;
+    recallActive = false;
+    recallChannelT = 0;
+    recallFxTick = 0;
   }
 
   // Deferred (Non-Interrupting) Draft Queue — never forces a mid-combat popup!
@@ -9289,6 +9443,11 @@ export function mountGearAndGrave(elements: {
     const col = ratio >= 0.4 && elem !== 'phys' ? ELEM_META[elem].color : '#ff5d6c';
     const tag = ratio >= 0.4 && elem !== 'phys' ? ` ${ELEM_META[elem].short}` : '';
 
+    // Taking any damage immediately interrupts an active Hub Recall channel
+    if (recallActive) {
+      cancelRecall('Recall interrupted by damage!', true);
+    }
+
     // Spectral Form: takes damage to Spectral HP; lethal hit snaps soul straight back to Mortal Body with Soul Fractured lockout!
     if (P.spectral) {
       P.soulHp = (P.soulHp || 0) - d;
@@ -9358,6 +9517,9 @@ export function mountGearAndGrave(elements: {
     if (bastRk > 0) blast(P.x, P.y - 9, 66, 0.9 * bastRk, '#7fa8ff');
   }
   function die() {
+    recallActive = false;
+    recallChannelT = 0;
+    recallFxTick = 0;
     const h = hero,
       d = S.depth || 1,
       ef = S.endlessFloor || 0;
@@ -9450,6 +9612,7 @@ export function mountGearAndGrave(elements: {
     r: 'spectral',
     p: 'draft',
     m: 'map',
+    b: 'recall',
     t: 'sandbox'
   };
 
@@ -9485,7 +9648,7 @@ export function mountGearAndGrave(elements: {
   let currentPadPrompts: PadPrompts = resolvePadPrompts('', settings.padPrompts);
 
   const HINTS: Record<string, string> = {
-    keys: 'Move A/D · Jump W/Space · Aim+Click/J · Dodge K/Shift · Skills Z/X/C · Flask Q/1-5 · Soul [R] · Draft [P] · Use E · Bag I · Map M',
+    keys: 'Move A/D · Jump W/Space · Aim+Click/J · Dodge K/Shift · Skills Z/X/C · Flask Q/1-5 · Soul [R] · Recall [B] · Draft [P] · Use E · Bag I · Map M',
     touch: 'Left Stick: Move & Drop · Right Stick: 360° Aim & Attack · Tap Canvas to Aim · Use at Exits/Chests',
     pad: formatPadHintBar(currentPadPrompts)
   };
@@ -9652,6 +9815,22 @@ export function mountGearAndGrave(elements: {
         const wantLock = isLocked ? '◎ LOCK' : '◎ Lock';
         if (lockBtn.textContent !== wantLock) lockBtn.textContent = wantLock;
       }
+      const recallBtn = document.getElementById('pad-recall-btn');
+      if (recallBtn) {
+        const inRun = S && S.mode === 'run';
+        recallBtn.hidden = !inRun;
+        if (inRun) {
+          const bossBlocked = isInBossRoom();
+          recallBtn.classList.toggle('channeling', recallActive);
+          recallBtn.classList.toggle('blocked', bossBlocked && !recallActive);
+          const wantRec = recallActive
+            ? `${Math.max(0.1, RECALL_DURATION - recallChannelT).toFixed(1)}s`
+            : bossBlocked
+              ? '✕ Boss'
+              : '⌂ Hub';
+          if (recallBtn.textContent !== wantRec) recallBtn.textContent = wantRec;
+        }
+      }
       const aimLbl = touchPad.querySelector('#joy-aim .joy-lbl');
       if (aimLbl) {
         const wantAim = P.spectral ? 'SOUL (NO ATK)' : lockOnActive && lockedFoe ? 'LOCK · ATK' : 'AIM · ATK';
@@ -9790,7 +9969,7 @@ export function mountGearAndGrave(elements: {
       if (on) x.classList.add('on');
       else x.classList.remove('on');
     });
-    ['left', 'right', 'down', 'jump', 'dodge', 'attack', 'use', 'flask', 's1', 's2', 's3', 'bag', 'spectral', 'lockon'].forEach((k) => {
+    ['left', 'right', 'down', 'jump', 'dodge', 'attack', 'use', 'flask', 's1', 's2', 's3', 'bag', 'spectral', 'lockon', 'recall'].forEach((k) => {
       const on = !!now[k];
       if (on !== !!held[k]) {
         keys[k] = on;
@@ -9959,6 +10138,7 @@ export function mountGearAndGrave(elements: {
       s1: b(5),
       s2: b(6),
       s3: b(7),
+      recall: b(8),
       bag: b(9)
     };
     const fresh: Record<string, boolean> = {};
@@ -9994,7 +10174,7 @@ export function mountGearAndGrave(elements: {
     // Menu navigation via compact Destiny 2-style analog cursor
     if (!menu.hidden) {
       // Ensure held gameplay keys owned by pad release cleanly when a menu is open
-      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'bag'].forEach((k) => {
+      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'bag'].forEach((k) => {
         if (padPrev[k]) keys[k] = false;
       });
       const res = padCursor.update(lastFrameDt, menu, {
@@ -10030,7 +10210,7 @@ export function mountGearAndGrave(elements: {
       P.aimActive = true;
     }
 
-    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'bag'].forEach((k) => {
+    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'bag'].forEach((k) => {
       if (now[k] !== !!padPrev[k]) {
         keys[k] = now[k];
         if (now[k]) pressed[k] = true;
@@ -10847,6 +11027,82 @@ export function mountGearAndGrave(elements: {
     if (pressed.f5) useFlask(4);
     if (pressed.s1) useSkill(0);
     if (pressed.lockon) toggleMobileLockOn();
+    if (pressed.recall) startOrToggleRecall();
+
+    // Tick 3.0s Hub Recall channel (blocked in boss rooms, cancels on movement/combat/damage)
+    if (recallActive) {
+      if (S.mode !== 'run' || isInBossRoom() || S.trans) {
+        cancelRecall('Cannot recall in a boss room!', true);
+      } else if (
+        keys.left ||
+        keys.right ||
+        pressed.jump ||
+        pressed.dodge ||
+        pressed.attack ||
+        mouse ||
+        pressed.s1 ||
+        pressed.s2 ||
+        pressed.s3 ||
+        Math.hypot(P.x - recallStartX, P.y - recallStartY) > 18
+      ) {
+        cancelRecall('Recall cancelled');
+      } else {
+        recallChannelT += dt;
+        recallFxTick += dt;
+        if (recallFxTick >= 0.16) {
+          recallFxTick = 0;
+          const ang = Math.random() * Math.PI * 2;
+          const r = 10 + Math.random() * 10;
+          fx.push({
+            p: [P.x + Math.cos(ang) * r, P.y - 2, -Math.cos(ang) * 14, -48 - Math.random() * 44],
+            c: Math.random() < 0.45 ? '#ffe066' : '#7fe0ff',
+            t: 0.45,
+            grav: -35
+          });
+          if (Math.random() < 0.45) {
+            fx.push({ ring: [P.x, P.y - 2, 16 + (recallChannelT / RECALL_DURATION) * 14], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+          }
+        }
+        if (recallChannelT >= RECALL_DURATION) {
+          recallActive = false;
+          recallChannelT = 0;
+          recallFxTick = 0;
+          sfx('seal_open');
+          leaveRun();
+          if (mpClient.inRoom && P && hero) {
+            mpClient.emitMovement(
+              {
+                x: P.x,
+                y: P.y,
+                vx: 0,
+                vy: 0,
+                face: P.face >= 0 ? 1 : -1,
+                aimAngle: P.aimAngle,
+                onGround: P.onGround,
+                roll: 0,
+                swing: 0,
+                hp: P.hp,
+                maxHp: ST ? ST.maxLife : P.hp,
+                es: P.es || 0,
+                maxEs: ST ? ST.maxES || 0 : 0,
+                spectral: !!P.spectral,
+                zoneId: 'hub',
+                lvl: hero.lvl || 1,
+                prestige: hero.prestige || 0,
+                rarityLuck: ST ? ST.rar || 0 : 0
+              },
+              true
+            );
+          }
+          if (P) {
+            fx.push({ ring: [P.x, P.y - 10, 34], c: '#ffe066', t: 0.42, maxT: 0.42 });
+            burstParticles(P.x, P.y - 12, 18, '#7fe0ff', 50, 160, { grav: -50, altCol: '#ffe066', size: 2.6 });
+            say(P.x, P.y - 38, 'Recalled to Dry Harbor!', '#ffe066');
+          }
+          return;
+        }
+      }
+    }
 
     // Maintain explicit enemy Lock-On (never stays locked through solid walls or out of range)
     if (lockOnActive) {
@@ -13959,7 +14215,50 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    if (recallActive && P && menu.hidden) {
+      const prog = clamp(recallChannelT / RECALL_DURATION, 0, 1);
+      const pulse = 0.6 + 0.4 * Math.sin(S.t * 12);
+      g.save();
+      // Rising arcane teleport pillar behind hero
+      const beamW = 14 + prog * 18;
+      const beamGrad = g.createLinearGradient(P.x, P.y, P.x, P.y - 78);
+      beamGrad.addColorStop(0, `rgba(127, 224, 255, ${(0.22 + prog * 0.35).toFixed(2)})`);
+      beamGrad.addColorStop(0.65, `rgba(255, 224, 102, ${(0.14 + prog * 0.24).toFixed(2)})`);
+      beamGrad.addColorStop(1, 'rgba(127, 224, 255, 0)');
+      g.fillStyle = beamGrad;
+      g.fillRect(P.x - beamW / 2, P.y - 78, beamW, 78);
+
+      // Rotating arcane ground sigil
+      g.strokeStyle = prog > 0.78 ? '#ffe066' : '#7fe0ff';
+      g.lineWidth = 1.5;
+      g.globalAlpha = 0.72 + 0.25 * pulse;
+      g.beginPath();
+      g.ellipse(P.x, P.y - 1, 16 + prog * 8, 5 + prog * 2, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([4, 4]);
+      g.lineDashOffset = -S.t * 36;
+      g.beginPath();
+      g.ellipse(P.x, P.y - 1, 10 + prog * 5, 3 + prog * 1.2, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+      g.restore();
+    }
+
     if (!(P.inv > 0 && Math.floor(S.t * 20) % 2)) drawHero();
+
+    if (recallActive && P && menu.hidden) {
+      const prog = clamp(recallChannelT / RECALL_DURATION, 0, 1);
+      const rem = Math.max(0, RECALL_DURATION - recallChannelT);
+      const bw = 56;
+      const bx = Math.round(P.x - bw / 2);
+      const by = Math.round(P.y - 36);
+      box(bx - 1, by - 1, bw + 2, 7, 'rgba(10,14,24,0.9)');
+      box(bx, by, Math.round(bw * prog), 5, prog > 0.8 ? '#ffe066' : '#7fe0ff');
+      g.strokeStyle = '#7fe0ff';
+      g.lineWidth = 1;
+      g.strokeRect(bx - 0.5, by - 0.5, bw + 1, 6);
+      text(`RECALL ${rem.toFixed(1)}s`, P.x, by - 4, '#ffe066', 'center');
+    }
 
     if (lockOnActive && lockedFoe && !lockedFoe.dead && menu.hidden) {
       const lx = lockedFoe.x;
@@ -14364,6 +14663,21 @@ export function mountGearAndGrave(elements: {
       g.lineWidth = 1;
       g.strokeRect(hudBtnX + 0.5, 20.5, 73, 12);
       text(`DRAFT [P] (${hero.pendingDrafts.length})`, hudBtnX + 37, 30, pulseCol, 'center');
+      hudBtnX += 77;
+    }
+    if (S.mode === 'run') {
+      const bossBlocked = isInBossRoom();
+      const rem = Math.max(0, RECALL_DURATION - recallChannelT);
+      const recBg = recallActive ? '#153b4d' : bossBlocked ? '#28161d' : '#122230';
+      const recBorder = recallActive ? '#ffe066' : bossBlocked ? '#8a3a46' : '#7fe0ff';
+      const recTxtCol = recallActive ? '#ffe066' : bossBlocked ? '#c97b87' : '#bcefff';
+      const recLabel = recallActive ? `HUB ${rem.toFixed(1)}s` : bossBlocked ? 'NO RECALL' : 'RECALL [B]';
+      box(hudBtnX, 20, 64, 13, recBg);
+      g.strokeStyle = recBorder;
+      g.lineWidth = 1;
+      g.strokeRect(hudBtnX + 0.5, 20.5, 63, 12);
+      text(recLabel, hudBtnX + 32, 30, recTxtCol, 'center');
+      hudBtnX += 67;
     }
 
     // Dry Harbor Quick-Travel Strip (top-right second row in Hub so it never overlaps CO-OP / Gold / Best Depth!)
@@ -16748,8 +17062,17 @@ export function mountGearAndGrave(elements: {
         (sandboxActive
           ? `<div class="sandbox-banner"><div><b style="color:#7fe0ff">SANDBOX SAVE ACTIVE</b> · <span class="dim">Your campaign save is untouched. Launch a pre-built tester or press <b>[T]</b> anytime for the Sandbox Console.</span></div></div>`
           : `<p>The sky is a built Cistern, and it is emptying. From beneath <b>Dry Harbor's</b> patchwork canvas awning, your <b>Gleaners</b> venture into the seven Residue lands. Each Gleaner holds <b>3 Lives</b>—when they fall, their Grave Value feeds <b class="spite-tag">Spite</b> while Dry Harbor's world state, Awning, and Vow endure across every slot.</p>`) +
-        `<p class="dim">Gleaners: <b>${save.chars.length}/${MAX_CHAR_SLOTS}</b> · <b class="spite-tag">Spite: ${save.spite || 0}</b> · Awning Tier <b>${save.awningTier || 1}/3</b> · ${save.overflowUnlocked ? `<b style="color:#9be0ff">The Overflow</b>${vowMeta ? ` · Vow: <b style="color:${vowMeta.color}">${vowMeta.shortName}</b>` : ''}` : `Act ${Math.min(7, save.storyAct || 1)}/7`} · Best depth: ${save.best} · Fallen: ${save.fallen || 0}${canSave ? '' : ' · Saving blocked'}</p>`
+        `<p class="dim">Gleaners: <b>${save.chars.length}/${MAX_CHAR_SLOTS}</b> · <b class="spite-tag">Spite: ${save.spite || 0}</b> · Awning Tier <b>${save.awningTier || 1}/3</b> · ${save.overflowUnlocked ? `<b style="color:#9be0ff">The Overflow</b>${vowMeta ? ` · Vow: <b style="color:${vowMeta.color}">${vowMeta.shortName}</b>` : ''}` : `Act ${Math.min(7, save.storyAct || 1)}/7`} · Best depth: ${save.best} · Fallen: ${save.fallen || 0}${canSave ? '' : ' · Saving blocked'}</p>` +
+        `<p class="dim" style="font-size:11px">Version <b>${APP_VERSION}</b> (SemVer 2.0.0) · Save Schema <b>${detectSaveVersion(save)}</b> · Co-op Protocol <b>${COOP_PROTOCOL_VERSION}</b></p>`
     );
+
+    if (saveMigrationBanner) {
+      const migNotice = el('div', 'notice-bar');
+      migNotice.style.color = '#7fe0ff';
+      migNotice.style.marginBottom = '8px';
+      migNotice.textContent = saveMigrationBanner;
+      menu.appendChild(migNotice);
+    }
 
     const topAct = el('div');
     const newBtn = btn(canCreate ? `+ New Character (${save.chars.length}/${MAX_CHAR_SLOTS})` : `Slots Full (${MAX_CHAR_SLOTS}/${MAX_CHAR_SLOTS})`, () => classMenu());
@@ -16757,6 +17080,7 @@ export function mountGearAndGrave(elements: {
     topAct.appendChild(newBtn);
     topAct.appendChild(btn(`Altar of Spite (${save.spite || 0} Spite)`, () => spiteMenu(title)));
     topAct.appendChild(btn('Settings', () => settingsMenu(() => title())));
+    topAct.appendChild(btn(`Release Notes (${APP_VERSION})`, () => openReleaseNotesModal(() => title())));
     if (!sandboxActive) {
       if (testerAuthorized) {
         topAct.appendChild(btn('Sandbox Lab (Testing)', () => enterSandbox()));
@@ -17550,7 +17874,179 @@ export function mountGearAndGrave(elements: {
 
     grid.appendChild(ctrlCard);
 
+    // Semantic Versioning 2.0.0, Save File Upgrade & Release Notes Card
+    const curSaveSchema = detectSaveVersion(save);
+    const migCount = Array.isArray(save.migrationHistory) ? save.migrationHistory.length : 0;
+    const verCard = el(
+      'div',
+      'item',
+      `<b>Version, Save Files &amp; SemVer 2.0.0</b>` +
+        `<small class="dim">Game <b>${APP_VERSION}</b> · Save Schema <b>${curSaveSchema}</b> (Engine ${SAVE_SCHEMA_VERSION}) · Co-op Protocol <b>${COOP_PROTOCOL_VERSION}</b>${migCount > 0 ? ` · ${migCount} upgrade${migCount === 1 ? '' : 's'} logged` : ''}</small>`
+    );
+    const verStatus = document.createElement('div');
+    verStatus.className = 'dim';
+    verStatus.style.fontSize = '11px';
+    verStatus.style.marginTop = '6px';
+    verStatus.textContent =
+      saveMigrationBanner ||
+      'Older save files are automatically backed up and migrated to the latest SemVer schema on load or import.';
+    verCard.appendChild(verStatus);
+
+    const saveActRow = el('div', 'cust-row');
+    saveActRow.style.marginTop = '8px';
+
+    saveActRow.appendChild(
+      btn('Export Save (.json)', () => {
+        try {
+          const payload = buildExportedSaveEnvelope(save, sandboxActive ? 'sandbox' : 'campaign');
+          const blob = new Blob([payload], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `gear-and-grave-${sandboxActive ? 'sandbox' : 'save'}-${APP_VERSION}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          verStatus.style.color = '#54d17a';
+          verStatus.textContent = `Exported ${sandboxActive ? 'sandbox' : 'campaign'} save (Schema ${SAVE_SCHEMA_VERSION}, App ${APP_VERSION}).`;
+        } catch {
+          verStatus.style.color = '#ff5d6c';
+          verStatus.textContent = 'Export failed on this browser.';
+        }
+      })
+    );
+
+    const fileIn = document.createElement('input');
+    fileIn.type = 'file';
+    fileIn.accept = '.json,application/json';
+    fileIn.style.display = 'none';
+    fileIn.onchange = () => {
+      const f = fileIn.files && fileIn.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = importAndUpgradeSaveJson(String(reader.result || ''));
+        verStatus.style.color = res.ok ? '#54d17a' : '#ff5d6c';
+        verStatus.textContent = res.message;
+        if (res.ok && S.mode === 'title') {
+          setTimeout(() => settingsMenu(onBack), 250);
+        }
+      };
+      reader.readAsText(f);
+      fileIn.value = '';
+    };
+    verCard.appendChild(fileIn);
+
+    saveActRow.appendChild(
+      btn('Import / Upgrade Save (.json)', () => {
+        fileIn.click();
+      })
+    );
+    saveActRow.appendChild(
+      btn(`Release Notes (${APP_VERSION})`, () => openReleaseNotesModal(() => settingsMenu(onBack)))
+    );
+    verCard.appendChild(saveActRow);
+
+    // Inline JSON paste importer (works seamlessly on mobile/controller too)
+    const pasteRow = el('div', 'cust-row');
+    pasteRow.style.marginTop = '6px';
+    const pasteInput = document.createElement('input');
+    pasteInput.type = 'text';
+    pasteInput.placeholder = 'Or paste older Save JSON here to migrate...';
+    pasteInput.style.flex = '1 1 200px';
+    pasteInput.style.fontSize = '11px';
+    pasteRow.appendChild(pasteInput);
+    pasteRow.appendChild(
+      btn('Migrate Pasted Save', () => {
+        const raw = pasteInput.value.trim();
+        if (!raw) {
+          verStatus.style.color = '#ff5d6c';
+          verStatus.textContent = 'Paste a save JSON string first.';
+          return;
+        }
+        const res = importAndUpgradeSaveJson(raw);
+        verStatus.style.color = res.ok ? '#54d17a' : '#ff5d6c';
+        verStatus.textContent = res.message;
+        if (res.ok) pasteInput.value = '';
+      })
+    );
+    verCard.appendChild(pasteRow);
+    grid.appendChild(verCard);
+
     menu.appendChild(grid);
+  }
+
+  function openReleaseNotesModal(onBack?: () => void) {
+    const inGame = !!hero && (S.mode === 'hub' || S.mode === 'run');
+    const backFn = onBack || (inGame ? closeMenu : () => title());
+    S.closable = inGame;
+    show(
+      `<h2>Gear &amp; Grave · Release Notes (SemVer 2.0.0)</h2>` +
+        `<p class="dim">Current App <b>${APP_VERSION}</b> · Save Schema <b>${SAVE_SCHEMA_VERSION}</b> · Co-op Protocol <b>${COOP_PROTOCOL_VERSION}</b>. Follows <b>MAJOR.MINOR.PATCH</b>: breaking API/schema changes bump MAJOR, backward-compatible features bump MINOR, bug fixes bump PATCH.</p>`,
+      [['Back', backFn]],
+      inGame ? 'settings' : undefined
+    );
+
+    RELEASE_NOTES.forEach((rel) => {
+      const card = el('div', 'item');
+      const head = document.createElement('div');
+      head.style.display = 'flex';
+      head.style.justifyContent = 'space-between';
+      head.style.alignItems = 'center';
+      head.style.marginBottom = '6px';
+      const titleEl = document.createElement('b');
+      titleEl.style.color = '#f2c14e';
+      titleEl.textContent = `${rel.version} — ${rel.title}`;
+      const metaEl = document.createElement('small');
+      metaEl.className = 'dim';
+      metaEl.textContent = `${rel.date} · Save ${rel.saveSchema} · Co-op ${rel.coopProtocol}`;
+      head.appendChild(titleEl);
+      head.appendChild(metaEl);
+      card.appendChild(head);
+
+      const renderGroup = (labelStr: string, col: string, items?: string[]) => {
+        if (!items || !items.length) return;
+        const gTitle = document.createElement('div');
+        gTitle.style.color = col;
+        gTitle.style.fontWeight = '700';
+        gTitle.style.fontSize = '11px';
+        gTitle.style.marginTop = '4px';
+        gTitle.textContent = labelStr;
+        card.appendChild(gTitle);
+        items.forEach((line) => {
+          const row = document.createElement('div');
+          row.className = 'dim';
+          row.style.fontSize = '11px';
+          row.style.paddingLeft = '10px';
+          row.textContent = `• ${line}`;
+          card.appendChild(row);
+        });
+      };
+      renderGroup('Added', '#54d17a', rel.changes.added);
+      renderGroup('Changed', '#7fe0ff', rel.changes.changed);
+      renderGroup('Fixed', '#ffe066', rel.changes.fixed);
+      menu.appendChild(card);
+    });
+
+    if (Array.isArray(save.migrationHistory) && save.migrationHistory.length > 0) {
+      const histCard = el('div', 'item');
+      const hTitle = document.createElement('b');
+      hTitle.textContent = 'Save Migration History';
+      histCard.appendChild(hTitle);
+      save.migrationHistory
+        .slice()
+        .reverse()
+        .forEach((rec: any) => {
+          const row = document.createElement('div');
+          row.className = 'dim';
+          row.style.fontSize = '11px';
+          row.style.marginTop = '4px';
+          row.textContent = `[${String(rec.at || '').slice(0, 19).replace('T', ' ')}] ${rec.from} → ${rec.to}: ${rec.notes || ''}`;
+          histCard.appendChild(row);
+        });
+      menu.appendChild(histCard);
+    }
   }
 
   const spiteView = { cx: 0, cy: 0, zoom: 0.62, selId: 'spite_core' as string | null, popOpen: false };
@@ -22858,11 +23354,19 @@ export function mountGearAndGrave(elements: {
 
     show(
       `<h1>Co-op Multiplayer · Dry Harbor Party Hall</h1>` +
-        `<p class="dim">Play live with friends! Enemies scale +1× HP per party member, party Item Rarity combines for every drop, high-level players sync damage down to match lower-level allies, and you can safely trade items &amp; gold.</p>`,
+        `<p class="dim">Play live with friends! Enemies scale +1× HP per party member, party Item Rarity combines for every drop, high-level players sync damage down to match lower-level allies, and you can safely trade items &amp; gold.</p>` +
+        `<p class="dim" style="font-size:11px">Client <b>${APP_VERSION}</b> · Co-op Protocol <b>${COOP_PROTOCOL_VERSION}</b>${mpClient.serverProtocolVersion ? ` · Server Protocol <b>${mpClient.serverProtocolVersion}</b>` : ''} (SemVer 2.0.0 compatible)</p>`,
       [['Resume', closeMenu]],
       'mp'
     );
     mpMenuOpen = true;
+
+    if (mpClient.protocolNotice) {
+      const pNotice = el('div', 'notice-bar');
+      pNotice.style.color = '#ffe066';
+      pNotice.textContent = mpClient.protocolNotice;
+      menu.appendChild(pNotice);
+    }
 
     if (mpClient.connecting) {
       const connBox = el('div', 'notice-bar');
@@ -23563,8 +24067,15 @@ export function mountGearAndGrave(elements: {
           }
           hx += 61;
         }
-        if (hero.pendingDrafts && hero.pendingDrafts.length > 0 && cx >= hx - 2 && cx <= hx + 76) {
-          claimNextPendingDraft();
+        if (hero.pendingDrafts && hero.pendingDrafts.length > 0) {
+          if (cx >= hx - 2 && cx <= hx + 76) {
+            claimNextPendingDraft();
+            return;
+          }
+          hx += 77;
+        }
+        if (S.mode === 'run' && cx >= hx - 2 && cx <= hx + 66) {
+          startOrToggleRecall();
           return;
         }
       }
@@ -23652,8 +24163,15 @@ export function mountGearAndGrave(elements: {
           }
           hx += 61;
         }
-        if (hero.pendingDrafts && hero.pendingDrafts.length > 0 && cx >= hx - 2 && cx <= hx + 76) {
-          claimNextPendingDraft();
+        if (hero.pendingDrafts && hero.pendingDrafts.length > 0) {
+          if (cx >= hx - 2 && cx <= hx + 76) {
+            claimNextPendingDraft();
+            return;
+          }
+          hx += 77;
+        }
+        if (S.mode === 'run' && cx >= hx - 2 && cx <= hx + 66) {
+          startOrToggleRecall();
           return;
         }
       }

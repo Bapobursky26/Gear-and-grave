@@ -5,6 +5,7 @@ import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AuthoritativePartyHub, type PeerSocketLike } from './src/game/multiplayer/roomServer';
 import type { ClientNetMessage } from './src/game/multiplayer/protocol';
+import { APP_VERSION, COOP_PROTOCOL_VERSION } from './src/game/version';
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -33,6 +34,8 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
+      appVersion: APP_VERSION,
+      protocolVersion: COOP_PROTOCOL_VERSION,
       rooms: hub.listPublicRooms().length,
       uptime: Math.round(process.uptime())
     });
@@ -89,7 +92,11 @@ async function startServer() {
 
   // Public multiplayer room directory endpoint
   app.get('/api/mp/rooms', (_req, res) => {
-    res.json({ rooms: hub.listPublicRooms() });
+    res.json({
+      appVersion: APP_VERSION,
+      protocolVersion: COOP_PROTOCOL_VERSION,
+      rooms: hub.listPublicRooms()
+    });
   });
 
   // WebSocket Multiplayer Party Server on /ws/party (noServer so other upgrade paths never collide)

@@ -170,7 +170,7 @@ export function resolvePadPrompts(gamepadId: string, pref: PadPromptPref = 'auto
 export function formatPadHintBar(p: PadPrompts): string {
   return (
     `${p.lstick}/D-pad · Jump ${p.confirm} · Attack ${p.attack} · Dodge ${p.cancel} · ` +
-    `Skills ${p.rb}/${p.lt}/${p.rt} · Flask ${p.lb} · Use ${p.use} · Bag ${p.start} · ` +
+    `Skills ${p.rb}/${p.lt}/${p.rt} · Flask ${p.lb} · Use ${p.use} · Recall ${p.select} · Bag ${p.start} · ` +
     `Menu: ${p.lstick} Cursor · ${p.confirm} Click/Drag · ${p.rstick} Scroll`
   );
 }

@@ -9,6 +9,7 @@ import type {
   TradeOfferPayload,
   TradeSessionState
 } from './protocol';
+import { APP_VERSION, COOP_PROTOCOL_VERSION, checkSemVerCompat } from '../version';
 
 export interface PeerSocketLike {
   id: string;
@@ -102,7 +103,8 @@ export class AuthoritativePartyHub {
         minPlayerLvl: meta.minPlayerLvl,
         combinedRarity: meta.combinedRarity,
         isPublic: r.isPublic,
-        createdAt: r.createdAt
+        createdAt: r.createdAt,
+        protocolVersion: COOP_PROTOCOL_VERSION
       });
     });
     return out.sort((a, b) => b.createdAt - a.createdAt).slice(0, 40);
@@ -112,11 +114,22 @@ export class AuthoritativePartyHub {
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
 
     if (msg.type === 'room:list') {
-      this.sendTo(peer, { type: 'room:list_res', rooms: this.listPublicRooms() });
+      this.sendTo(peer, {
+        type: 'room:list_res',
+        rooms: this.listPublicRooms(),
+        protocolVersion: COOP_PROTOCOL_VERSION,
+        appVersion: APP_VERSION
+      });
       return;
     }
 
     if (msg.type === 'room:create') {
+      const clientProto = typeof msg.protocolVersion === 'string' && msg.protocolVersion.trim() ? msg.protocolVersion.trim() : '0.9.0';
+      const compat = checkSemVerCompat(clientProto, COOP_PROTOCOL_VERSION, 'Co-op protocol');
+      if (!compat.compatible) {
+        this.sendTo(peer, { type: 'error', code: 'PROTOCOL_MISMATCH', message: compat.message });
+        return;
+      }
       if (peer.roomId) this.removePlayer(peer.roomId, peer.id);
       const code = this.generateRoomCode();
       const safeName = sanitizeText(msg.roomName, 36) || `${sanitizeText(msg.player?.name, 20) || 'Gleaner'}'s Party`;
@@ -146,6 +159,12 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'room:join') {
+      const clientProto = typeof msg.protocolVersion === 'string' && msg.protocolVersion.trim() ? msg.protocolVersion.trim() : '0.9.0';
+      const compat = checkSemVerCompat(clientProto, COOP_PROTOCOL_VERSION, 'Co-op protocol');
+      if (!compat.compatible) {
+        this.sendTo(peer, { type: 'error', code: 'PROTOCOL_MISMATCH', message: compat.message });
+        return;
+      }
       const code = sanitizeRoomCode(msg.roomId);
       if (!code || !this.rooms.has(code)) {
         this.sendTo(peer, { type: 'error', code: 'ROOM_NOT_FOUND', message: `No active game found for code "${code || '?'}".` });
@@ -620,7 +639,13 @@ export class AuthoritativePartyHub {
     }
     const meta = this.recomputeMeta(room);
 
-    this.sendTo(peer, { type: 'room:init', snapshot: room, localPlayerId: peer.id });
+    this.sendTo(peer, {
+      type: 'room:init',
+      snapshot: room,
+      localPlayerId: peer.id,
+      protocolVersion: COOP_PROTOCOL_VERSION,
+      appVersion: APP_VERSION
+    });
     this.broadcast(
       roomId,
       {

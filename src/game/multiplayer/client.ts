@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
+  APP_VERSION,
+  COOP_PROTOCOL_VERSION,
   MULTIPLAYER_ENABLED,
   type ClientNetMessage,
   type CombatActionPayload,
@@ -14,6 +16,7 @@ import {
   type TradeOfferPayload,
   type TradeSessionState
 } from './protocol';
+import { checkSemVerCompat } from '../version';
 
 interface MotionSample {
   at: number; // local performance.now() timestamp
@@ -100,6 +103,9 @@ export class MultiplayerClient {
   public minPlayerLvl = 1;
   public combinedRarity = 0;
   public lastError = '';
+  public serverProtocolVersion = '';
+  public serverAppVersion = '';
+  public protocolNotice = '';
 
   public onEvent?: (msg: ServerNetMessage) => void;
 
@@ -193,7 +199,15 @@ export class MultiplayerClient {
     );
   }
 
-  public async pingServer(): Promise<{ ok: boolean; latencyMs?: number; rooms?: number; error?: string }> {
+  public async pingServer(): Promise<{
+    ok: boolean;
+    latencyMs?: number;
+    rooms?: number;
+    appVersion?: string;
+    protocolVersion?: string;
+    compatible?: boolean;
+    error?: string;
+  }> {
     const httpBase = this.getResolvedHttpBase();
     if (!httpBase) {
       return { ok: false, error: 'No server URL configured (offline file mode).' };
@@ -209,7 +223,35 @@ export class MultiplayerClient {
       }
       const data = await r.json();
       if (data && data.ok) {
-        return { ok: true, latencyMs: Math.round(performance.now() - started), rooms: Number(data.rooms) || 0 };
+        const srvProto = typeof data.protocolVersion === 'string' ? data.protocolVersion : '';
+        const srvApp = typeof data.appVersion === 'string' ? data.appVersion : '';
+        this.serverProtocolVersion = srvProto;
+        this.serverAppVersion = srvApp;
+        let compatible = true;
+        if (srvProto) {
+          const compat = checkSemVerCompat(COOP_PROTOCOL_VERSION, srvProto, 'Co-op protocol');
+          compatible = compat.compatible;
+          this.protocolNotice = compat.status === 'exact' ? '' : compat.message;
+          if (!compat.compatible) {
+            return {
+              ok: false,
+              latencyMs: Math.round(performance.now() - started),
+              rooms: Number(data.rooms) || 0,
+              appVersion: srvApp,
+              protocolVersion: srvProto,
+              compatible: false,
+              error: compat.message
+            };
+          }
+        }
+        return {
+          ok: true,
+          latencyMs: Math.round(performance.now() - started),
+          rooms: Number(data.rooms) || 0,
+          appVersion: srvApp,
+          protocolVersion: srvProto,
+          compatible
+        };
       }
       return { ok: false, error: 'Unexpected response from server (not a Gear & Grave Node server).' };
     } catch {
@@ -333,6 +375,8 @@ export class MultiplayerClient {
         isPublic,
         zoneId,
         areaLvl,
+        protocolVersion: COOP_PROTOCOL_VERSION,
+        appVersion: APP_VERSION,
         player: localPlayer
       });
     });
@@ -348,6 +392,8 @@ export class MultiplayerClient {
         type: 'room:join',
         eventId: `jn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         roomId: clean,
+        protocolVersion: COOP_PROTOCOL_VERSION,
+        appVersion: APP_VERSION,
         player: localPlayer
       });
     });
@@ -759,6 +805,12 @@ export class MultiplayerClient {
     } else if (msg.type === 'room:init') {
       this.connecting = false;
       this.lastError = '';
+      if (msg.protocolVersion) {
+        this.serverProtocolVersion = msg.protocolVersion;
+        const compat = checkSemVerCompat(COOP_PROTOCOL_VERSION, msg.protocolVersion, 'Co-op protocol');
+        this.protocolNotice = compat.status === 'exact' ? '' : compat.message;
+      }
+      if (msg.appVersion) this.serverAppVersion = msg.appVersion;
       this.snapshot = msg.snapshot;
       this.inRoom = true;
       this.roomId = msg.snapshot.roomId;

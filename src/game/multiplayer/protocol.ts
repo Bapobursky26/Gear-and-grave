@@ -10,6 +10,9 @@
  * - Ground Item Drop sharing & Server-Validated Player-to-Player Trading
  */
 
+import { APP_VERSION, COOP_PROTOCOL_VERSION } from '../version';
+
+export { APP_VERSION, COOP_PROTOCOL_VERSION };
 export const MULTIPLAYER_ENABLED = true;
 
 export type PartyRole = 'leader' | 'member';
@@ -56,6 +59,7 @@ export interface RoomSummary {
   combinedRarity: number;
   isPublic: boolean;
   createdAt: number;
+  protocolVersion?: string;
 }
 
 export interface TradeOfferPayload {
@@ -190,12 +194,16 @@ export type ClientNetMessage =
       isPublic: boolean;
       zoneId: string;
       areaLvl: number;
+      protocolVersion?: string;
+      appVersion?: string;
       player: Omit<PlayerPresence, 'role' | 'updatedAt'>;
     }
   | {
       type: 'room:join';
       eventId: string;
       roomId: string;
+      protocolVersion?: string;
+      appVersion?: string;
       player: Omit<PlayerPresence, 'role' | 'updatedAt'>;
     }
   | { type: 'room:leave'; eventId: string }
@@ -257,8 +265,8 @@ export type ClientNetMessage =
 
 // Server -> Client events
 export type ServerNetMessage =
-  | { type: 'room:list_res'; rooms: RoomSummary[] }
-  | { type: 'room:init'; snapshot: RoomStateSnapshot; localPlayerId: string }
+  | { type: 'room:list_res'; rooms: RoomSummary[]; protocolVersion?: string; appVersion?: string }
+  | { type: 'room:init'; snapshot: RoomStateSnapshot; localPlayerId: string; protocolVersion?: string; appVersion?: string }
   | { type: 'room:meta'; playerCount: number; minPlayerLvl: number; combinedRarity: number; leaderId?: string }
   | { type: 'user:joined'; eventId: string; player: PlayerPresence; playerCount: number; minPlayerLvl: number; combinedRarity: number; leaderId?: string }
   | { type: 'user:left'; eventId: string; playerId: string; playerCount: number; minPlayerLvl: number; combinedRarity: number; leaderId?: string }
