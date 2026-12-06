@@ -439,6 +439,8 @@ export const FPS_CAP_OPTIONS: FpsCapOption[] = [0, 30, 60, 90, 120, 144];
 export interface GameSettings {
   screenFit: ScreenFitMode;
   sfxVolume: number;
+  musicVolume: number;
+  musicEnabled: boolean;
   muted: boolean;
   screenShake: ShakeLevel;
   vfxQuality: VfxQuality;
@@ -459,6 +461,8 @@ const SETTINGS_KEY = 'gearAndGrave.settings.v1';
 export const DEFAULT_SETTINGS: GameSettings = {
   screenFit: 'fill',
   sfxVolume: 0.75,
+  musicVolume: 0.45,
+  musicEnabled: true,
   muted: false,
   screenShake: 'normal',
   vfxQuality: 'max',
@@ -515,6 +519,8 @@ export function loadSettings(): GameSettings {
     return {
       screenFit: p.screenFit === 'auto' || p.screenFit === 'compact' ? p.screenFit : 'fill',
       sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
+      musicVolume: typeof p.musicVolume === 'number' ? Math.max(0, Math.min(1, p.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
+      musicEnabled: p.musicEnabled !== false,
       muted: Boolean(p.muted),
       screenShake: p.screenShake === 'off' || p.screenShake === 'high' ? p.screenShake : 'normal',
       vfxQuality: p.vfxQuality === 'normal' ? 'normal' : 'max',

@@ -200,6 +200,8 @@ import {
   detectHardwareAntiAlias,
   resolveAntiAliasSpec
 } from './antiAliasPass';
+import { SoundtrackEngine, type MusicTrackId } from './musicEngine';
+import { ControllerMenuCursor } from './padCursor';
 import {
   RAINS,
   RAIN_ORDER,
@@ -8941,13 +8943,39 @@ export function mountGearAndGrave(elements: {
     t: 'sandbox'
   };
 
+  const musicEngine = new SoundtrackEngine();
+  const padCursor = new ControllerMenuCursor();
+
   let device: 'keys' | 'touch' | 'pad' = 'keys',
     touchAt = 0,
-    padDown: Record<string, boolean> = {};
+    padDown: Record<string, boolean> = {},
+    keyHeld: Record<string, boolean> = {};
+  let activePadIndex: number | null = null;
+  let activePadId = '';
+  let activePadMapping = '';
+  let lastPadInputAt = 0;
+  let padMissingSince = 0;
+  const PAD_SWITCH_LOCK_MS = 1000;
+  const PAD_MISSING_TIMEOUT_MS = 1000;
+  const deviceSwitchLog: { at: string; from: string; to: string; reason: string }[] = [];
+
+  function fmtDiagTime(): string {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function recordDeviceSwitch(from: string, to: string, reason: string) {
+    deviceSwitchLog.unshift({ at: fmtDiagTime(), from, to, reason });
+    if (deviceSwitchLog.length > 8) deviceSwitchLog.length = 8;
+  }
+
   const HINTS: Record<string, string> = {
     keys: 'Move A/D · Jump W/Space · Aim+Click/J · Dodge K/Shift · Skills Z/X/C · Flask Q/1-5 · Soul [R] · Draft [P] · Use E · Bag I · Map M',
     touch: 'Left Stick: Move & Drop · Right Stick: 360° Aim & Attack · Tap Canvas to Aim · Use at Exits/Chests',
-    pad: 'Stick/D-pad · Jump A · Attack X · Dodge B · Skills RB/LT/RT · Flask LB · Use Y · Bag Start'
+    pad: 'Stick/D-pad · Jump A · Attack X · Dodge B · Skills RB/LT/RT · Flask LB · Use Y · Bag Start · Menu: L-Stick Cursor · A Click/Drag · R-Stick Scroll'
   };
   const LABEL: Record<string, Record<string, string>> = {
     keys: { use: 'E', bag: 'I' },
@@ -8957,21 +8985,45 @@ export function mountGearAndGrave(elements: {
   function label(k: string) {
     return LABEL[device][k];
   }
-  function setDevice(d: 'keys' | 'touch' | 'pad', force?: boolean) {
+  function setDevice(d: 'keys' | 'touch' | 'pad', force?: boolean, reason?: string) {
     const nextD = forceTouchHud && d === 'keys' ? 'touch' : d;
     if (nextD === device && !force) return;
+    const prevD = device;
     device = nextD;
-    keys = {};
-    pressed = {};
-    mouse = false;
-    aimInput.joyActive = false;
-    aimInput.joyMag = 0;
+
+    // Release ONLY the inputs owned by the device we are switching away from
+    if (prevD !== nextD) {
+      recordDeviceSwitch(prevD, nextD, reason || 'Input change');
+      if (prevD === 'keys') {
+        Object.keys(keyHeld).forEach((k) => {
+          if (keyHeld[k]) keys[k] = false;
+        });
+        keyHeld = {};
+        mouse = false;
+      } else if (prevD === 'touch') {
+        Object.keys(held).forEach((k) => {
+          if (held[k]) keys[k] = false;
+        });
+        held = {};
+        aimInput.joyActive = false;
+        aimInput.joyMag = 0;
+      } else if (prevD === 'pad') {
+        Object.keys(padPrev).forEach((k) => {
+          if (padPrev[k]) keys[k] = false;
+        });
+        padPrev = {};
+        padDown = {};
+        padCursor.setVisible(false);
+      }
+    }
+
     document.body.className = device === 'touch' ? 'touch' : device === 'pad' ? 'padmode' : '';
     hint.textContent = HINTS[device];
     syncPad();
     if (device === 'pad' && !menu.hidden) {
-      const f = menu.querySelector('button') as HTMLButtonElement | null;
-      if (f) f.focus();
+      padCursor.setVisible(true, menu);
+    } else if (device !== 'pad') {
+      padCursor.setVisible(false);
     }
   }
   function applyScreenSettings() {
@@ -9009,14 +9061,15 @@ export function mountGearAndGrave(elements: {
     }
     cv.style.imageRendering = smoothOn ? 'auto' : 'pixelated';
     muted = settings.muted;
+    musicEngine.setConfig(settings.musicVolume, settings.musicEnabled, settings.muted, isHushActive());
     const tOp = clamp(typeof settings.touchOpacity === 'number' ? settings.touchOpacity : 0.48, 0.15, 1);
     touchPad.style.setProperty('--touch-opacity', String(tOp));
     if (settings.touchHud === 'on') {
       forceTouchHud = true;
-      setDevice('touch', true);
+      setDevice('touch', true, 'Settings: Touch HUD Always On');
     } else if (settings.touchHud === 'off') {
       forceTouchHud = false;
-      if (device === 'touch') setDevice('keys', true);
+      if (device === 'touch') setDevice('keys', true, 'Settings: Touch HUD Off');
     } else {
       forceTouchHud = false;
     }
@@ -9076,6 +9129,9 @@ export function mountGearAndGrave(elements: {
     if (hint.hidden === showHint) hint.hidden = !showHint;
     const c = menu.hidden ? '' : 'open';
     if (wrap.className !== c) wrap.className = c;
+    if (menu.hidden || device !== 'pad') {
+      padCursor.setVisible(false);
+    }
   }
 
   let held: Record<string, boolean> = {};
@@ -9211,49 +9267,148 @@ export function mountGearAndGrave(elements: {
     held = now;
   }
 
-  function menuMove(step: number) {
-    const list = [].slice.call(menu.querySelectorAll('button')) as HTMLButtonElement[];
-    if (!list.length) return;
-    let i = list.indexOf(document.activeElement as HTMLButtonElement);
-    i = i < 0 ? 0 : (i + step + list.length) % list.length;
-    list[i].focus();
-    list[i].scrollIntoView({ block: 'nearest' });
+  const PINNACLE_MUSIC_IDS: Record<string, MusicTrackId> = {
+    pinnacle_vaelor: 'pinnacle_vaelor',
+    pinnacle_nyxara: 'pinnacle_nyxara',
+    pinnacle_malakor: 'pinnacle_malakor',
+    pinnacle_aurelius: 'pinnacle_aurelius',
+    pinnacle_vexarion: 'pinnacle_vexarion'
+  };
+  const BIOME_MUSIC_IDS: Record<string, MusicTrackId> = {
+    whisperwood: 'whisperwood',
+    moss_crypt: 'moss_crypt',
+    sunken_aqueduct: 'sunken_aqueduct',
+    thornmire: 'thornmire',
+    obsidian_vault: 'obsidian_vault',
+    elder_sanctum: 'elder_sanctum',
+    ashen_citadel: 'ashen_citadel'
+  };
+
+  function syncMusicTrack() {
+    let desired: MusicTrackId = 'hub';
+    if (S.mode === 'title') {
+      desired = 'title';
+    } else if (S.mode === 'hub') {
+      desired = 'hub';
+    } else if (S.mode === 'run') {
+      const livePinnacleId =
+        S.pinnacleBoss ||
+        (foes.find((f) => f && !f.dead && f.pinnacleBossId)?.pinnacleBossId as string | undefined) ||
+        null;
+      if (livePinnacleId && PINNACLE_MUSIC_IDS[livePinnacleId]) {
+        desired = PINNACLE_MUSIC_IDS[livePinnacleId];
+      } else if (S.boss || S.trial || S.secretBoss) {
+        desired = 'boss_standard';
+      } else {
+        desired = BIOME_MUSIC_IDS[S.region] || 'whisperwood';
+      }
+    }
+    musicEngine.setTrack(desired);
+    musicEngine.setConfig(settings.musicVolume, settings.musicEnabled, settings.muted, isHushActive());
   }
+
+  function hasGamepadActivity(gp: Gamepad): boolean {
+    if (gp.buttons) {
+      for (let i = 0; i < gp.buttons.length; i++) {
+        const btn = gp.buttons[i];
+        if (btn && (btn.pressed || btn.value > 0.35)) return true;
+      }
+    }
+    if (gp.axes) {
+      const lim = Math.min(4, gp.axes.length);
+      for (let i = 0; i < lim; i++) {
+        if (Math.abs(gp.axes[i] || 0) > 0.35) return true;
+      }
+    }
+    return false;
+  }
+
+  function selectActiveGamepad(list: (Gamepad | null)[]): Gamepad | null {
+    const connected: Gamepad[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const gp = list[i];
+      if (gp && gp.connected) connected.push(gp);
+    }
+    if (!connected.length) return null;
+
+    // If a different connected gamepad is actively receiving real input, switch to it (preferring standard mapping)
+    const activeOthers = connected.filter((gp) => gp.index !== activePadIndex && hasGamepadActivity(gp));
+    if (activeOthers.length > 0) {
+      const picked = activeOthers.find((gp) => gp.mapping === 'standard') || activeOthers[0];
+      activePadIndex = picked.index;
+      activePadId = picked.id || `Gamepad #${picked.index}`;
+      activePadMapping = picked.mapping || 'non-standard';
+      return picked;
+    }
+
+    // Otherwise stay locked to our remembered gamepad index while connected
+    if (activePadIndex !== null) {
+      const current = connected.find((gp) => gp.index === activePadIndex);
+      if (current) {
+        activePadId = current.id || `Gamepad #${current.index}`;
+        activePadMapping = current.mapping || 'non-standard';
+        return current;
+      }
+    }
+
+    // Pick initial pad: prefer mapping === 'standard' over virtual/headset HIDs
+    const preferred =
+      connected.find((gp) => gp.mapping === 'standard' && hasGamepadActivity(gp)) ||
+      connected.find((gp) => gp.mapping === 'standard') ||
+      connected.find((gp) => hasGamepadActivity(gp)) ||
+      connected[0];
+    if (preferred) {
+      activePadIndex = preferred.index;
+      activePadId = preferred.id || `Gamepad #${preferred.index}`;
+      activePadMapping = preferred.mapping || 'non-standard';
+    }
+    return preferred || null;
+  }
+
   function pad() {
-    let list: (Gamepad | null)[] = [],
-      p: Gamepad | null = null;
+    let list: (Gamepad | null)[] = [];
     try {
       list = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
     } catch {
       /* gamepad blocked */
     }
-    for (let i = 0; i < list.length; i++)
-      if (list[i]) {
-        p = list[i];
-        break;
-      }
+    const p = selectActiveGamepad(list);
+    const nowMs = performance.now();
+
     if (!p) {
-      if (device === 'pad') setDevice('keys');
-      padPrev = {};
-      padDown = {};
+      // Do NOT immediately drop out of controller mode on a single missing frame — wait >= 1s
+      if (device === 'pad') {
+        if (padMissingSince === 0) padMissingSince = nowMs;
+        if (nowMs - padMissingSince >= PAD_MISSING_TIMEOUT_MS) {
+          padMissingSince = 0;
+          activePadIndex = null;
+          activePadId = '';
+          activePadMapping = '';
+          setDevice('keys', false, 'Gamepad missing > 1s');
+        }
+      }
       return;
     }
+    padMissingSince = 0;
+
     function b(n: number) {
-      return !!(p && p.buttons[n] && p.buttons[n].pressed);
+      const btn = p && p.buttons[n];
+      return !!(btn && (btn.pressed || btn.value > 0.35));
     }
     const ax = p.axes[0] || 0,
       ay = p.axes[1] || 0;
     const rax = p.axes[2] || 0,
       ray = p.axes[3] || 0;
-    if (Math.hypot(rax, ray) > 0.3 && P) {
-      P.aimAngle = Math.atan2(ray, rax);
-      P.aimActive = true;
-    }
+
     const now: Record<string, boolean> = {
-      left: ax < -0.45 || b(14),
-      right: ax > 0.45 || b(15),
-      up: ay < -0.55 || b(12),
-      down: ay > 0.55 || b(13),
+      left: ax < -0.42 || b(14),
+      right: ax > 0.42 || b(15),
+      up: ay < -0.52 || b(12),
+      down: ay > 0.52 || b(13),
+      dpadLeft: b(14),
+      dpadRight: b(15),
+      dpadUp: b(12),
+      dpadDown: b(13),
       jump: b(0),
       dodge: b(1),
       attack: b(2),
@@ -9265,39 +9420,73 @@ export function mountGearAndGrave(elements: {
       bag: b(9)
     };
     const fresh: Record<string, boolean> = {};
-    let any = false;
+    const released: Record<string, boolean> = {};
+    let anyFresh = false;
+    let anyHeld = false;
     Object.keys(now).forEach((k) => {
+      if (now[k]) anyHeld = true;
       if (now[k] && !padDown[k]) {
         fresh[k] = true;
-        any = true;
+        anyFresh = true;
+      }
+      if (!now[k] && padDown[k]) {
+        released[k] = true;
       }
     });
+    const stickActive = Math.hypot(ax, ay) > 0.35 || Math.hypot(rax, ray) > 0.35;
     padDown = now;
-    if (any && device !== 'pad') {
-      setDevice('pad');
-      padPrev = {};
-    }
-    if (device !== 'pad') return;
-    if (!menu.hidden) {
-      if (fresh.up || fresh.left) menuMove(-1);
-      if (fresh.down || fresh.right) menuMove(1);
-      if (fresh.jump) {
-        const f = document.activeElement as HTMLButtonElement | null;
-        if (f && menu.contains(f)) {
-          const all = [].slice.call(menu.querySelectorAll('button')) as HTMLButtonElement[],
-            at = all.indexOf(f),
-            was = menu.firstChild;
-          f.click();
-          if (!menu.hidden) {
-            const l = menu.querySelectorAll('button');
-            if (l.length) (l[menu.firstChild === was ? Math.min(at, l.length - 1) : 0] as HTMLButtonElement).focus();
-          }
-        } else menuMove(1);
+
+    if (anyFresh || anyHeld || stickActive) {
+      lastPadInputAt = nowMs;
+      musicEngine.unlock();
+      if (device !== 'pad') {
+        setDevice('pad', false, anyFresh ? 'Gamepad button press' : 'Gamepad stick/input');
       }
-      if ((fresh.dodge || fresh.bag) && S.closable) closeMenu();
+    }
+
+    if (device !== 'pad') {
+      padCursor.setVisible(false);
+      return;
+    }
+
+    // Menu navigation via compact Destiny 2-style analog cursor
+    if (!menu.hidden) {
+      // Ensure held gameplay keys owned by pad release cleanly when a menu is open
+      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'bag'].forEach((k) => {
+        if (padPrev[k]) keys[k] = false;
+      });
+      const res = padCursor.update(lastFrameDt, menu, {
+        lx: ax,
+        ly: ay,
+        rx: rax,
+        ry: ray,
+        aDown: !!now.jump,
+        aPressed: !!fresh.jump,
+        aReleased: !!released.jump,
+        bPressed: !!fresh.dodge,
+        xPressed: !!fresh.attack,
+        yPressed: !!fresh.use,
+        lbPressed: !!fresh.flask,
+        rbPressed: !!fresh.s1,
+        dpadLeft: !!fresh.dpadLeft,
+        dpadRight: !!fresh.dpadRight,
+        dpadUp: !!fresh.dpadUp,
+        dpadDown: !!fresh.dpadDown
+      });
+      if ((res.closeRequested || fresh.bag) && S.closable) {
+        closeMenu();
+      }
       padPrev = now;
       return;
     }
+
+    padCursor.setVisible(false);
+
+    if (Math.hypot(rax, ray) > 0.3 && P) {
+      P.aimAngle = Math.atan2(ray, rax);
+      P.aimActive = true;
+    }
+
     ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'bag'].forEach((k) => {
       if (now[k] !== !!padPrev[k]) {
         keys[k] = now[k];
@@ -14175,6 +14364,7 @@ export function mountGearAndGrave(elements: {
     last = ts;
     try {
       pad();
+      syncMusicTrack();
       if (pressed.esc) {
         if (!menu.hidden && S.closable) closeMenu();
         else if (menu.hidden && P && (S.mode === 'hub' || S.mode === 'run')) {
@@ -16394,14 +16584,19 @@ export function mountGearAndGrave(elements: {
     hudCard.appendChild(alphaRow);
     grid.appendChild(hudCard);
 
-    // Audio card
-    const aud = el('div', 'item', `<b>Sound & SFX Volume (${settings.muted ? 'Muted' : Math.round(settings.sfxVolume * 100) + '%'})</b><small class="dim">Layered combat swooshes, crits, shatters, and transition audio.</small>`);
+    // Audio & Soundtrack card
+    const curMusicVol = clamp(typeof settings.musicVolume === 'number' ? settings.musicVolume : 0.45, 0, 1);
+    const aud = el(
+      'div',
+      'item',
+      `<b>Audio & Soundtrack</b><small class="dim">SFX (${settings.muted ? 'Muted' : Math.round(settings.sfxVolume * 100) + '%'}) · Ambient biome, hub & unique Pinnacle Boss music.</small>`
+    );
     const volRow = el('div', 'cust-row');
-    const muteBtn = btn(settings.muted ? 'Unmute Audio' : 'Mute Audio', () => updateSetting({ muted: !settings.muted }));
+    const muteBtn = btn(settings.muted ? 'Unmute All' : 'Mute All', () => updateSetting({ muted: !settings.muted }));
     if (settings.muted) muteBtn.className = 'active-opt';
     volRow.appendChild(muteBtn);
     [0.25, 0.5, 0.75, 1.0].forEach((v) => {
-      const b = btn(`${Math.round(v * 100)}%`, () => {
+      const b = btn(`SFX ${Math.round(v * 100)}%`, () => {
         settings = { ...settings, sfxVolume: v, muted: false };
         saveSettings(settings);
         applyScreenSettings();
@@ -16412,6 +16607,51 @@ export function mountGearAndGrave(elements: {
       volRow.appendChild(b);
     });
     aud.appendChild(volRow);
+
+    const musRow = el('div', 'cust-row');
+    const musToggle = btn(settings.musicEnabled ? 'Music: On' : 'Music: Off', () => {
+      musicEngine.unlock();
+      updateSetting({ musicEnabled: !settings.musicEnabled });
+    });
+    if (settings.musicEnabled && !settings.muted) musToggle.className = 'active-opt';
+    musRow.appendChild(musToggle);
+    [0.2, 0.45, 0.7, 1.0].forEach((v) => {
+      const b = btn(`${Math.round(v * 100)}%`, () => {
+        musicEngine.unlock();
+        updateSetting({ musicVolume: v, musicEnabled: true, muted: false });
+      });
+      if (settings.musicEnabled && !settings.muted && Math.abs(curMusicVol - v) < 0.06) b.className = 'active-opt';
+      musRow.appendChild(b);
+    });
+    aud.appendChild(musRow);
+
+    const musSlRow = el('div', 'touch-opacity-row');
+    musSlRow.appendChild(el('span', 'dim', 'Music Vol:'));
+    const musSl = document.createElement('input');
+    musSl.type = 'range';
+    musSl.min = '0';
+    musSl.max = '100';
+    musSl.step = '5';
+    musSl.value = String(Math.round(curMusicVol * 100));
+    const musVal = el('span', '', `${Math.round(curMusicVol * 100)}%`);
+    musSl.oninput = () => {
+      musicEngine.unlock();
+      const v = clamp(Number(musSl.value) / 100, 0, 1);
+      musVal.textContent = `${Math.round(v * 100)}%`;
+      settings = { ...settings, musicVolume: v, musicEnabled: v > 0 };
+      saveSettings(settings);
+      applyScreenSettings();
+    };
+    musSlRow.appendChild(musSl);
+    musSlRow.appendChild(musVal);
+    aud.appendChild(musSlRow);
+
+    const trackBadge = document.createElement('div');
+    trackBadge.className = 'dim';
+    trackBadge.style.fontSize = '11px';
+    trackBadge.style.marginTop = '4px';
+    trackBadge.textContent = `Now Playing: ${settings.musicEnabled && !settings.muted ? musicEngine.getCurrentTrackLabel() : 'Paused'}`;
+    aud.appendChild(trackBadge);
     grid.appendChild(aud);
 
     // VFX & Shake card
@@ -16504,6 +16744,63 @@ export function mountGearAndGrave(elements: {
       btn('Configure Loot Filter', () => openLootFilterModal(() => settingsMenu(onBack)))
     );
     ctrlCard.appendChild(kbRow);
+
+    // Compact Input & Controller Diagnostics panel (safe textContent only)
+    const diagBox = document.createElement('div');
+    diagBox.style.marginTop = '8px';
+    diagBox.style.padding = '7px 9px';
+    diagBox.style.borderRadius = '6px';
+    diagBox.style.border = '1px solid rgba(255,255,255,0.12)';
+    diagBox.style.background = 'rgba(0,0,0,0.28)';
+    diagBox.style.fontSize = '11px';
+    diagBox.style.lineHeight = '1.45';
+
+    const diagHeader = document.createElement('div');
+    diagHeader.style.display = 'flex';
+    diagHeader.style.justifyContent = 'space-between';
+    diagHeader.style.alignItems = 'center';
+    diagHeader.style.marginBottom = '4px';
+    const diagTitle = document.createElement('strong');
+    diagTitle.textContent = 'Input Diagnostics';
+    const diagRefresh = btn('Refresh', () => settingsMenu(onBack));
+    diagRefresh.style.padding = '2px 7px';
+    diagRefresh.style.fontSize = '10px';
+    diagHeader.appendChild(diagTitle);
+    diagHeader.appendChild(diagRefresh);
+    diagBox.appendChild(diagHeader);
+
+    const padLabel =
+      activePadIndex !== null
+        ? `#${activePadIndex} (${activePadMapping || 'unknown'}) · ${activePadId || 'Connected'}`
+        : 'None detected';
+    const lockRemaining =
+      device === 'pad' ? Math.max(0, Math.round(PAD_SWITCH_LOCK_MS - (performance.now() - lastPadInputAt))) : 0;
+
+    const line1 = document.createElement('div');
+    line1.className = 'dim';
+    line1.textContent = `Device: ${device.toUpperCase()} · Pad Lock: ${lockRemaining > 0 ? lockRemaining + 'ms' : 'Idle'} · Menu Cursor: L-Stick / A Click-Drag / R-Stick Scroll / LB-RB Tabs`;
+    diagBox.appendChild(line1);
+
+    const line2 = document.createElement('div');
+    line2.className = 'dim';
+    line2.textContent = `Gamepad: ${padLabel}`;
+    diagBox.appendChild(line2);
+
+    const line3 = document.createElement('div');
+    line3.className = 'dim';
+    line3.style.marginTop = '3px';
+    if (deviceSwitchLog.length === 0) {
+      line3.textContent = 'Last Switches: None yet';
+    } else {
+      const recent = deviceSwitchLog
+        .slice(0, 4)
+        .map((e) => `[${e.at}] ${e.from}->${e.to} (${e.reason})`)
+        .join(' | ');
+      line3.textContent = `Switches: ${recent}`;
+    }
+    diagBox.appendChild(line3);
+    ctrlCard.appendChild(diagBox);
+
     grid.appendChild(ctrlCard);
 
     menu.appendChild(grid);
@@ -22398,6 +22695,7 @@ export function mountGearAndGrave(elements: {
 
   /* ---------- event wiring & cleanup ---------- */
   const onKeyDown = (e: KeyboardEvent) => {
+    if (!e.isTrusted) return;
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     const a = MAP[e.key.toLowerCase()];
@@ -22406,25 +22704,64 @@ export function mountGearAndGrave(elements: {
     if (menu.hidden || a === 'esc') e.preventDefault();
     if (!keys[a]) pressed[a] = true;
     keys[a] = true;
+    keyHeld[a] = true;
   };
   const onKeyUp = (e: KeyboardEvent) => {
     const a = MAP[e.key.toLowerCase()];
-    if (a) keys[a] = false;
+    if (a) {
+      keys[a] = false;
+      keyHeld[a] = false;
+    }
   };
   const onBlur = () => {
     keys = {};
+    keyHeld = {};
     mouse = false;
   };
-  const onWinKeyDown = () => setDevice('keys');
+  const onWinKeyDown = (e: KeyboardEvent) => {
+    if (!e.isTrusted || e.repeat) return;
+    musicEngine.unlock();
+    const mapped = MAP[e.key.toLowerCase()];
+    if (!mapped) return;
+    if (device === 'pad' && performance.now() - lastPadInputAt < PAD_SWITCH_LOCK_MS) return;
+    setDevice('keys', false, `Mapped key (${e.key})`);
+  };
   const onWinTouchStart = () => {
+    musicEngine.unlock();
     touchAt = Date.now();
-    setDevice('touch');
+    setDevice('touch', false, 'Touch input');
   };
   const onWinTouchEnd = () => {
     touchAt = Date.now();
   };
-  const onWinMouseDown = () => {
-    if (Date.now() - touchAt > 900) setDevice('keys');
+  const onWinMouseDown = (e: MouseEvent) => {
+    if (!e.isTrusted) return;
+    musicEngine.unlock();
+    if (Date.now() - touchAt <= 900) return;
+    if (device === 'pad' && performance.now() - lastPadInputAt < PAD_SWITCH_LOCK_MS) return;
+    setDevice('keys', false, 'Mouse click');
+  };
+  const onGamepadConnected = (e: GamepadEvent) => {
+    const gp = e.gamepad;
+    if (!gp) return;
+    if (activePadIndex === null || (gp.mapping === 'standard' && activePadMapping !== 'standard')) {
+      activePadIndex = gp.index;
+      activePadId = gp.id || `Gamepad #${gp.index}`;
+      activePadMapping = gp.mapping || 'non-standard';
+    }
+  };
+  const onGamepadDisconnected = (e: GamepadEvent) => {
+    const gp = e.gamepad;
+    if (!gp) return;
+    if (gp.index === activePadIndex) {
+      activePadIndex = null;
+      activePadId = '';
+      activePadMapping = '';
+      padMissingSince = 0;
+      if (device === 'pad') {
+        setDevice('keys', false, `Gamepad #${gp.index} disconnected`);
+      }
+    }
   };
   const onCanvasMouseMove = (e: MouseEvent) => {
     const rect = cv.getBoundingClientRect();
@@ -22635,6 +22972,8 @@ export function mountGearAndGrave(elements: {
   window.addEventListener('touchstart', onWinTouchStart, { capture: true, passive: true });
   window.addEventListener('touchend', onWinTouchEnd, { capture: true, passive: true });
   window.addEventListener('mousedown', onWinMouseDown, true);
+  window.addEventListener('gamepadconnected', onGamepadConnected);
+  window.addEventListener('gamepaddisconnected', onGamepadDisconnected);
   cv.addEventListener('mousemove', onCanvasMouseMove);
   cv.addEventListener('mousedown', onCanvasMouseDown);
   cv.addEventListener('touchstart', onCanvasTouchStart, { passive: false });
@@ -22740,6 +23079,8 @@ export function mountGearAndGrave(elements: {
     window.removeEventListener('touchstart', onWinTouchStart, true);
     window.removeEventListener('touchend', onWinTouchEnd, true);
     window.removeEventListener('mousedown', onWinMouseDown, true);
+    window.removeEventListener('gamepadconnected', onGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', onGamepadDisconnected);
     cv.removeEventListener('mousemove', onCanvasMouseMove);
     cv.removeEventListener('mousedown', onCanvasMouseDown);
     cv.removeEventListener('touchstart', onCanvasTouchStart);
@@ -22754,6 +23095,8 @@ export function mountGearAndGrave(elements: {
       touchPad.removeEventListener(n, touches as EventListener);
     });
     touchPad.removeEventListener('contextmenu', onPadContext);
+    padCursor.destroy();
+    musicEngine.destroy();
     aaPass.destroy();
     mpClient.disconnect();
     if (AC) {
