@@ -210,6 +210,21 @@ import {
   type PadPromptPref
 } from './gamepadProfiles';
 import {
+  MOVE_TELEGRAPH_LABELS,
+  getBossBlueprint,
+  getBossPhaseSpec,
+  checkBossPhaseTransition,
+  executeBossMove,
+  tickBiomeBossArena,
+  tickBossConstruct,
+  updateBossArenaObjects,
+  drawBossArenaObjects,
+  drawBossConstruct,
+  type BossArenaObj,
+  type BossConstructKind,
+  type BossHostContext
+} from './bossEncounters';
+import {
   RAINS,
   RAIN_ORDER,
   RAIN_BY_REGION,
@@ -2433,6 +2448,7 @@ export function mountGearAndGrave(elements: {
     fx: any[] = [],
     texts: any[] = [],
     hazards: any[] = [],
+    bossArenaObjs: BossArenaObj[] = [],
     clouds: any[] = [],
     delayedActions: { t: number; fn: () => void }[] = [],
     ST: any,
@@ -4187,6 +4203,7 @@ export function mountGearAndGrave(elements: {
     slashes = [];
     texts = [];
     hazards = [];
+    bossArenaObjs = [];
     drops = [];
     clouds = [];
     minions = [];
@@ -8057,6 +8074,22 @@ export function mountGearAndGrave(elements: {
   function kill(e: any) {
     if (e.dead || e.type === 'dummy') return;
     e.dead = true;
+    if (e.isBossConstruct) {
+      const cCol = e.color || '#ffe066';
+      sfx('hit');
+      addShake(4, 0.16);
+      fx.push({ ring: [e.x, e.y - e.h / 2, 46], c: cCol, t: 0.3, maxT: 0.3 });
+      burstParticles(e.x, e.y - e.h / 2, 22, cCol, 65, 190, { grav: 90, altCol: '#ffffff', size: 2.8 });
+      say(e.x, e.y - e.h - 10, 'CONSTRUCT SHATTERED!', '#ffe066');
+      if (e.constructOwner && !e.constructOwner.dead) {
+        const backlash = Math.max(45, e.constructOwner.max * 0.025);
+        hurt(e.constructOwner, backlash, '#ffe066');
+        fx.push({ line: [e.x, e.y - e.h / 2, e.constructOwner.x, e.constructOwner.y - e.constructOwner.h / 2], c: '#ffe066', t: 0.28, maxT: 0.28 });
+        say(e.constructOwner.x, e.constructOwner.y - e.constructOwner.h - 14, 'BACKLASH!', '#ffe066');
+        if (e.constructOwner.hp <= 0) kill(e.constructOwner);
+      }
+      return;
+    }
     const d = S.depth,
       bossFlag = e.type === 'boss',
       rar = e.rarity || 0;
@@ -8168,6 +8201,7 @@ export function mountGearAndGrave(elements: {
         foes = [];
         shots = [];
         hazards = [];
+        bossArenaObjs = [];
         const nextW = (S.trialWave || 1) + 1;
         say(P.x, P.y - 52, `Wave ${S.trialWave}/4 Cleared! Preparing next Burden...`, '#ffe066');
         setTimeout(() => {
@@ -8181,6 +8215,7 @@ export function mountGearAndGrave(elements: {
         foes = [];
         shots = [];
         hazards = [];
+        bossArenaObjs = [];
         const rushOrder = ['gate', 'matron', 'warden', 'elder', 'warden'];
         const nextKind = rushOrder[S.trialRushIdx] || 'warden';
         spawnBoss(nextKind);
@@ -8201,6 +8236,7 @@ export function mountGearAndGrave(elements: {
       S.trialBurdens = [];
       S.trialNoFlasks = false;
       hazards = [];
+      bossArenaObjs = [];
       clouds = [];
       refillFlasks();
       hero.bossKills = (hero.bossKills || 0) + 1;
@@ -10779,6 +10815,15 @@ export function mountGearAndGrave(elements: {
     });
     hazards = hazards.filter((h) => h.t > -0.25);
 
+    if (S.mode === 'run') {
+      const bCtx = makeBossCtx();
+      if (bossArenaObjs.length) updateBossArenaObjects(dt, bCtx);
+      const activeBoss = foes.find((f) => f.type === 'boss' && !f.dead && !(f.born > 0));
+      if (activeBoss && !isNetEnemyGuest() && !(S.cinematic && S.cinematic.t > 0)) {
+        tickBiomeBossArena(dt, activeBoss, (S.region || 'whisperwood') as RegionId, bCtx);
+      }
+    }
+
     // Regional Environmental Hazards & Interactive Aspects (lava, geysers, poison bushes, dart traps, shock pylons, updraft vents, frost patches)
     P.onFrost = false;
     if (S.mode === 'run' && S.env && S.env.length) {
@@ -11017,6 +11062,10 @@ export function mountGearAndGrave(elements: {
         return;
       }
       if (e.thornCd > 0) e.thornCd -= dt;
+      if (e.isBossConstruct) {
+        tickBossConstruct(e, dt, makeBossCtx());
+        return;
+      }
       const swiftMult = hasAffix(e, 'swift') ? 1.38 : 1;
       const frenzyMult = (hasAffix(e, 'frenzied') || hasEnemyMod(e, 'em_curse_berserk')) && e.hp < e.max * 0.55 ? 1.55 : 1;
       const slow = (has(e, 'chill') ? 0.55 : 1) * swiftMult * frenzyMult * (e.spdMult || 1),
@@ -11543,9 +11592,9 @@ export function mountGearAndGrave(elements: {
     foes = foes.filter((e) => !e.dead);
   }
 
-  function bolt(e: any, y: number, a: number, speed: number, mult: number) {
-    const el: ElementType = e.elem || 'phys';
-    const col = e.projColor || (el !== 'phys' ? ELEM_META[el].color : '#ff6b6b');
+  function bolt(e: any, y: number, a: number, speed: number, mult = 1, elemOv?: ElementType, colOv?: string) {
+    const el: ElementType = elemOv || e.elem || 'phys';
+    const col = colOv || (elemOv && elemOv !== 'phys' ? ELEM_META[elemOv].color : e.projColor || (el !== 'phys' ? ELEM_META[el].color : '#ff6b6b'));
     shots.push({
       x: e.x,
       y,
@@ -11575,266 +11624,293 @@ export function mountGearAndGrave(elements: {
       });
     }
   }
+
+  function spawnBossConstruct(ownerBoss: any, kind: BossConstructKind, x: number, y: number) {
+    const existing = foes.filter((f) => !f.dead && f.isBossConstruct);
+    if (existing.length >= 4) return;
+    const colMap: Record<BossConstructKind, { col: string; elem: ElementType; name: string }> = {
+      steam_valve: { col: '#ff7a3d', elem: 'fire', name: 'Sky-Valve' },
+      prism_mirror: { col: '#7fe0ff', elem: 'cold', name: 'Prism Mirror' },
+      void_eye: { col: '#e056fd', elem: 'chaos', name: 'Void Eye' },
+      clock_gear: { col: '#ffe066', elem: 'light', name: 'Chrono Gear' },
+      soul_urn: { col: '#c98aff', elem: 'chaos', name: 'Soul Urn' },
+      bell_chime: { col: '#ffe066', elem: 'light', name: 'Grave Bell' },
+      thorn_pod: { col: '#8ee05a', elem: 'chaos', name: 'Thorn Pod' },
+      frost_spire: { col: '#bdefff', elem: 'cold', name: 'Frost Spire' }
+    };
+    const meta = colMap[kind] || { col: '#ffe066', elem: 'phys', name: 'Construct' };
+    const hpVal = Math.max(120, Math.round(ownerBoss.max * 0.032));
+    foes.push({
+      isBossConstruct: true,
+      constructKind: kind,
+      constructOwner: ownerBoss,
+      constructCd: 1.7 + Math.random() * 0.8,
+      type: 'construct',
+      name: meta.name,
+      aggro: true,
+      x: clamp(x, 48, WW - 48),
+      y: clamp(y, 70, curFloor),
+      vx: 0,
+      vy: 0,
+      w: 18,
+      h: 22,
+      hp: hpVal,
+      max: hpVal,
+      dmg: ownerBoss.dmg,
+      elem: meta.elem,
+      elemRatio: 0.9,
+      color: meta.col,
+      projColor: meta.col,
+      born: 0.3,
+      cd: 1.5,
+      st: {},
+      affixes: [],
+      mods: [],
+      rarity: 1
+    });
+    fx.push({ ring: [x, y - 11, 24], c: meta.col, t: 0.3, maxT: 0.3 });
+    burstParticles(x, y - 11, 10, meta.col, 30, 110, { grav: 20, altCol: '#ffffff', size: 2.3 });
+  }
+
+  function makeBossCtx(): BossHostContext {
+    return {
+      WW,
+      curFloor,
+      S,
+      P,
+      foes,
+      shots,
+      hazards,
+      fx,
+      delayedActions,
+      arenaObjs: bossArenaObjs,
+      bolt,
+      spawnSlash,
+      burstParticles,
+      damagePlayer,
+      say,
+      addShake,
+      sfx,
+      spawnFoe: (k, pos, rar, aff, isMin) => spawnFoe(k, pos, rar as EnemyRarity | undefined, aff, isMin),
+      spawnConstruct: spawnBossConstruct,
+      clamp,
+      rnd
+    };
+  }
+
   function boss(e: any, dt: number, slow: number, dx: number) {
     if (S.cinematic && S.cinematic.t > 0) return;
     const bDef = e.bossDef || BOSSES[e.kind] || BOSSES.gate;
     const isPinnacle = !!e.pinnacleBossId;
+    e.phase = e.phase || 1;
+    const bCtx = makeBossCtx();
+    const bp = getBossBlueprint(e);
 
-    // 3-Phase Escalation for Pinnacle Bosses (66% HP -> Phase II Enraged, 33% HP -> Phase III Apex)
-    if (isPinnacle) {
-      const hpPct = e.hp / Math.max(1, e.max);
-      if (e.phase === 1 && hpPct <= 0.66) {
-        e.phase = 2;
-        e.phaseInvuln = 1.35;
-        e.hp = Math.max(e.hp, e.max * 0.64);
-        sfx('boss_roar');
-        addShake(8, 0.42);
-        fx.push({ ring: [e.x, e.y - e.h / 2, 95], c: e.color || '#ff9a47', t: 0.45, maxT: 0.45 });
-        burstParticles(e.x, e.y - e.h / 2, 32, e.color || '#ff9a47', 80, 220, { grav: 70, altCol: '#ffffff', size: 3.4 });
-        say(e.x, e.y - e.h - 22, 'PHASE II — OVERFLOW SURGE!', e.color || '#ffe066');
-        e.cd = 0.55;
-      } else if (e.phase === 2 && hpPct <= 0.33) {
-        e.phase = 3;
-        e.phaseInvuln = 1.35;
-        e.hp = Math.max(e.hp, e.max * 0.31);
-        sfx('boss_roar');
-        addShake(10, 0.52);
-        fx.push({ ring: [e.x, e.y - e.h / 2, 130], c: '#ffe066', t: 0.55, maxT: 0.55 });
-        burstParticles(e.x, e.y - e.h / 2, 44, '#ffe066', 90, 260, { grav: 60, altCol: e.color || '#ff5d6c', size: 3.6 });
-        say(e.x, e.y - e.h - 22, 'PHASE III — CISTERN APEX!', '#ffe066');
-        e.cd = 0.42;
-      }
+    // Universal Multi-Phase Transition Check (all Pinnacle, Secret, Campaign & Trial bosses!)
+    checkBossPhaseTransition(e, bCtx);
+    const phaseSpec = getBossPhaseSpec(bp, e.phase);
+    const mad = phaseSpec.cdMult;
+    const spdScale = phaseSpec.spdMult;
+    const fly = !!bp.fly || e.kind === 'matron' || bDef.spr === 'flyer' || bDef.spr === 'valkyrie' || e.pinnacleBossId === 'pinnacle_nyxara';
+
+    // Periodic Cataclysm Countdown in Final Phase (for Pinnacle bosses & apex secret bosses)
+    if (bp.cataclysmMove && e.phase >= bp.phases.length) {
+      if (e.cataclysmCd === undefined) e.cataclysmCd = bp.cataclysmCd || 22;
+      e.cataclysmCd -= dt * slow;
     }
 
-    const mad = isPinnacle ? (e.phase === 3 ? 1.55 : e.phase === 2 ? 1.28 : 1.05) : e.hp < e.max * 0.5 ? 1.35 : 1,
-      fly = e.kind === 'matron' || bDef.spr === 'flyer' || bDef.spr === 'valkyrie' || e.pinnacleBossId === 'pinnacle_nyxara';
-
-    // Malakor active singularity pull channel
+    // Active Singularity / Gravity Pull Channel (Malakor, Elder, etc.)
     if (e.pullT > 0) {
       e.pullT -= dt;
       const pullAng = Math.atan2(e.y - e.h / 2 - (P.y - 10), e.x - P.x);
-      P.x = clamp(P.x + Math.cos(pullAng) * 145 * dt, 10, WW - 10);
-      if (Math.random() < 0.45) fx.push({ ring: [e.x, e.y - e.h / 2, 24 + e.pullT * 55], c: '#e056fd', t: 0.14 });
+      P.x = clamp(P.x + Math.cos(pullAng) * 150 * dt, 12, WW - 12);
+      if (Math.random() < 0.45) fx.push({ ring: [e.x, e.y - e.h / 2, 24 + e.pullT * 55], c: e.color || '#e056fd', t: 0.14 });
       if (e.pullT <= 0) {
-        // Detonate chaos singularity!
-        fx.push({ ring: [e.x, e.y - e.h / 2, 108], c: '#e056fd', t: 0.38, maxT: 0.38 });
-        burstParticles(e.x, e.y - e.h / 2, 28, '#e056fd', 75, 220, { grav: 40, altCol: '#c98aff', size: 3 });
-        addShake(6, 0.25);
-        const rays = e.phase >= 3 ? 14 : 10;
-        for (let i = 0; i < rays; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / rays, 138, 0.92);
+        fx.push({ ring: [e.x, e.y - e.h / 2, 112], c: e.color || '#e056fd', t: 0.38, maxT: 0.38 });
+        burstParticles(e.x, e.y - e.h / 2, 28, e.color || '#e056fd', 75, 220, { grav: 40, altCol: '#ffffff', size: 3 });
+        addShake(6.5, 0.28);
+        const rays = e.phase >= 3 ? 16 : 12;
+        for (let i = 0; i < rays; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / rays, 148, 0.92);
         if (Math.hypot(P.x - e.x, P.y - 10 - (e.y - e.h / 2)) < 98) {
-          damagePlayer(e.dmg * 1.45, e, false, 'chaos', 0.95);
+          damagePlayer(e.dmg * 1.45, e, false, e.elem || 'chaos', 0.95);
         }
       }
     }
 
     if (e.wind > 0) {
-      e.wind -= dt * slow * mad;
+      e.wind -= dt * slow * Math.min(1.3, mad);
       if (e.wind <= 0) {
         const toP = Math.atan2(P.y - 9 - (e.y - e.h / 2), dx);
-        const phBoost = e.phase || 1;
-        if (e.act === 'swipe') {
-          fx.push({ ring: [e.x, e.y - e.h / 2, e.w / 2 + 34], c: e.projColor || '#ff6b6b', t: 0.22 });
-          if (Math.hypot(P.x - e.x, P.y - 9 - (e.y - e.h / 2)) < e.w / 2 + 38)
-            damagePlayer(e.dmg * 1.8, e, e.elem === 'cold', e.elem || 'phys', e.elemRatio || 0.5);
-        }
-        // --- VAELOR SIGNATURE ATTACKS ---
-        if (e.act === 'solar_cleave') {
-          const dir = dx >= 0 ? 1 : -1;
-          e.vx = dir * 340;
-          e.dash = 0.44;
-          spawnSlash(e.x + dir * 24, e.y - e.h * 0.52, 62, dir > 0 ? 0 : Math.PI, '#ff7a3d', 8, 0.28);
-          addShake(5.5, 0.2);
-          const waves = phBoost >= 3 ? 5 : 3;
-          for (let wi = -Math.floor(waves / 2); wi <= Math.floor(waves / 2); wi++) {
-            bolt(e, e.y - e.h * 0.5, (dir > 0 ? 0 : Math.PI) + wi * 0.18, 215, 0.95);
+        const handled = executeBossMove(e, e.act, bCtx);
+        if (!handled) {
+          if (e.act === 'swipe') {
+            fx.push({ ring: [e.x, e.y - e.h / 2, e.w / 2 + 34], c: e.projColor || '#ff6b6b', t: 0.22 });
+            if (Math.hypot(P.x - e.x, P.y - 9 - (e.y - e.h / 2)) < e.w / 2 + 38)
+              damagePlayer(e.dmg * 1.65, e, e.elem === 'cold', e.elem || 'phys', e.elemRatio || 0.5);
           }
-        }
-        if (e.act === 'cinder_rain') {
-          const cnt = 4 + phBoost * 2;
-          for (let ci = 0; ci < cnt; ci++) {
-            const hx = ci === 0 ? P.x : clamp(rnd(45, WW - 45), 24, WW - 24);
-            hazards.push({ x: hx, y: curFloor, t: 0.72 + ci * 0.1, dmg: e.dmg * 1.35, elem: 'fire', elemRatio: 0.95, src: e });
+          if (e.act === 'charge') {
+            e.vx = (dx > 0 ? 1 : -1) * (270 * spdScale);
+            e.dash = 0.68;
           }
-          burstParticles(e.x, e.y - e.h, 18, '#ff7a3d', 60, 180, { ang: -Math.PI / 2, spread: 1.2, grav: 160, altCol: '#ffe066', size: 3 });
-        }
-        if (e.act === 'crucible_nova') {
-          const cnt = 8 + phBoost * 4;
-          fx.push({ ring: [e.x, e.y - e.h / 2, 76], c: '#ff7a3d', t: 0.34, maxT: 0.34 });
-          addShake(5.5, 0.22);
-          for (let i = 0; i < cnt; i++) {
-            bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / cnt + S.t * 0.4, 148, 0.9);
+          if (e.act === 'slam') {
+            e.vy = -335;
+            e.vx = clamp(dx * 1.15, -240, 240);
+            e.slam = true;
           }
-          if (phBoost >= 2) {
-            delayedActions.push({
-              t: 0.36,
-              fn: () => {
-                if (e.dead) return;
-                for (let i = 0; i < cnt; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / cnt + Math.PI / cnt, 122, 0.85);
-              }
+          if (e.act === 'volley') for (let i = 0; i < 6; i++) bolt(e, e.y - 30, Math.PI + (i * Math.PI) / 5, 140, 0.78);
+          if (e.act === 'dive') {
+            e.dash = 0.58;
+            e.vx = Math.cos(toP) * (265 * spdScale);
+            e.vy = Math.max(45, Math.sin(toP) * (265 * spdScale));
+          }
+          if (e.act === 'brood')
+            for (let i = 0; i < 2 && foes.length < 7; i++) {
+              spawnFoe('flyer', { x: clamp(e.x + rnd(-55, 55), 35, WW - 35), y: curFloor - 64 }, 0, [], true);
+              const m = foes[foes.length - 1];
+              if (m) m.hp = m.max = m.max * 0.55;
+            }
+          if (e.act === 'spray') for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, toP + i * 0.26, 158, 0.78);
+          if (e.act === 'pillars') {
+            [P.x, P.x - rnd(55, 105), P.x + rnd(55, 105)].forEach((x) => {
+              hazards.push({ x: clamp(x, 24, WW - 24), t: 0.8, dmg: e.dmg * 1.2, elem: e.elem || 'light', elemRatio: 0.85, src: e });
             });
           }
-        }
-        // --- NYXARA SIGNATURE ATTACKS ---
-        if (e.act === 'rift_barrage') {
-          const fan = phBoost >= 3 ? 3 : 2;
-          for (let i = -fan; i <= fan; i++) bolt(e, e.y - e.h * 0.5, toP + i * 0.16, 205, 0.88);
-          delayedActions.push({
-            t: 0.32,
-            fn: () => {
-              if (e.dead) return;
-              const a2 = Math.atan2(P.y - 10 - (e.y - e.h / 2), P.x - e.x);
-              for (let i = -1; i <= 1; i++) bolt(e, e.y - e.h * 0.5, a2 + i * 0.2, 235, 0.92);
-            }
-          });
-        }
-        if (e.act === 'frost_prism') {
-          const pts = [P.x, P.x - 85, P.x + 85, P.x + (dx > 0 ? 150 : -150)];
-          pts.slice(0, 2 + phBoost).forEach((px, idx) => {
-            hazards.push({ x: clamp(px, 24, WW - 24), y: curFloor, t: 0.78 + idx * 0.08, dmg: e.dmg * 1.25, chill: true, elem: 'cold', elemRatio: 0.92, src: e });
-          });
-          for (let i = 0; i < 6 + phBoost * 2; i++) bolt(e, e.y - e.h * 0.5, (i * Math.PI * 2) / (6 + phBoost * 2), 130, 0.82);
-        }
-        if (e.act === 'starless_dash') {
-          fx.push({ ring: [e.x, e.y - e.h / 2, 34], c: '#7fe0ff', t: 0.26 });
-          const destX = clamp(P.x + (dx > 0 ? 78 : -78), 38, WW - 38);
-          fx.push({ line: [e.x, e.y - e.h / 2, destX, P.y - 30], c: '#bdefff', t: 0.24, maxT: 0.24 });
-          e.x = destX;
-          e.y = clamp(P.y - 26, 75, curFloor - 20);
-          spawnSlash(e.x, e.y - e.h / 2, 54, Math.atan2(P.y - e.y, P.x - e.x), '#7fe0ff', 7, 0.24);
-          if (Math.hypot(P.x - e.x, P.y - 10 - (e.y - e.h / 2)) < 68) {
-            damagePlayer(e.dmg * 1.5, e, true, 'cold', 0.95);
-          }
-          for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, Math.atan2(P.y - e.y, P.x - e.x) + i * 0.24, 170, 0.82);
-        }
-        // --- MALAKOR SIGNATURE ATTACKS ---
-        if (e.act === 'entropy_beams') {
-          const arms = 6 + phBoost * 2;
-          for (let i = 0; i < arms; i++) bolt(e, e.y - e.h * 0.55, toP + (i * Math.PI * 2) / arms, 162, 0.92);
-          delayedActions.push({
-            t: 0.26,
-            fn: () => {
-              if (e.dead) return;
-              for (let i = 0; i < arms; i++) bolt(e, e.y - e.h * 0.55, toP + (i * Math.PI * 2) / arms + 0.22, 182, 0.92);
-            }
-          });
-        }
-        if (e.act === 'singularity_pull') {
-          e.pullT = 0.88;
-          say(e.x, e.y - e.h - 14, 'SINGULARITY!', '#e056fd');
-          fx.push({ ring: [e.x, e.y - e.h / 2, 95], c: '#e056fd', t: 0.4, maxT: 0.4 });
-        }
-        if (e.act === 'blight_eruption') {
-          const fis = 3 + phBoost;
-          for (let i = 0; i < fis; i++) {
-            const fxPos = clamp(P.x + (i - Math.floor(fis / 2)) * 68, 24, WW - 24);
-            hazards.push({ x: fxPos, y: curFloor, t: 0.72 + i * 0.1, dmg: e.dmg * 1.35, elem: 'chaos', elemRatio: 0.95, src: e });
-          }
-          for (let i = -1; i <= 1; i++) bolt(e, e.y - e.h / 2, toP + i * 0.28, 155, 0.88);
-        }
-        // --- AURELIUS SIGNATURE ATTACKS ---
-        if (e.act === 'chrono_slash') {
-          const targetX = clamp(P.x + (dx > 0 ? -52 : 52), 34, WW - 34);
-          fx.push({ line: [e.x, e.y - e.h / 2, targetX, curFloor - 26], c: '#ffe066', t: 0.3, maxT: 0.3 });
-          e.x = targetX;
-          e.y = curFloor;
-          spawnSlash(e.x, e.y - e.h * 0.5, 66, Math.atan2(P.y - 10 - (e.y - e.h / 2), P.x - e.x), '#ffe066', 8, 0.26);
-          addShake(6, 0.2);
-          if (Math.hypot(P.x - e.x, P.y - 10 - (e.y - e.h / 2)) < 74) {
-            damagePlayer(e.dmg * 1.65, e, false, 'light', 0.9);
-          }
-          for (let i = 0; i < 4; i++) bolt(e, e.y - e.h / 2, (i * Math.PI) / 2 + Math.PI / 4, 185, 0.88);
-        }
-        if (e.act === 'clockwork_ring') {
-          const hands = 12;
-          const off = S.t * 1.1;
-          fx.push({ ring: [e.x, e.y - e.h / 2, 68], c: '#ffe066', t: 0.3, maxT: 0.3 });
-          for (let i = 0; i < hands; i++) bolt(e, e.y - e.h / 2, off + (i * Math.PI * 2) / hands, 140, 0.88);
-          if (phBoost >= 2) {
-            delayedActions.push({
-              t: 0.4,
-              fn: () => {
-                if (e.dead) return;
-                for (let i = 0; i < hands; i++) bolt(e, e.y - e.h / 2, -off + (i * Math.PI * 2) / hands + 0.14, 165, 0.88);
-              }
-            });
+          if (e.act === 'ring') for (let i = 0; i < 10; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / 10 + rnd(0, 0.3), 108, 0.78);
+          if (e.act === 'blink') {
+            e.x = clamp(P.x + (Math.random() < 0.5 ? -1 : 1) * rnd(65, 150), 34, WW - 34);
+            e.act = 'swipe';
+            e.actLabel = MOVE_TELEGRAPH_LABELS.swipe?.label || 'SWIPE';
+            e.actColor = e.color || '#ff6b6b';
+            e.wind = 0.55;
+            return;
           }
         }
-        if (e.act === 'time_fracture') {
-          for (let i = -2; i <= 2; i++) {
-            hazards.push({ x: clamp(P.x + i * 56, 24, WW - 24), y: curFloor, t: 0.65 + Math.abs(i) * 0.12, dmg: e.dmg * 1.32, elem: 'light', elemRatio: 0.95, src: e });
-          }
-          for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, toP + i * 0.19, 190, 0.88);
-        }
-
-        // --- STANDARD & SECRET BOSS ATTACKS ---
-        if (e.act === 'charge') {
-          e.vx = (dx > 0 ? 1 : -1) * 265;
-          e.dash = 0.7;
-        }
-        if (e.act === 'slam') {
-          e.vy = -330;
-          e.vx = dx * 1.1;
-          e.slam = true;
-        }
-        if (e.act === 'volley') for (let i = 0; i < 5; i++) bolt(e, e.y - 30, Math.PI + (i * Math.PI) / 4, 132, 0.72);
-        if (e.act === 'dive') {
-          e.dash = 0.6;
-          e.vx = Math.cos(toP) * 255;
-          e.vy = Math.max(40, Math.sin(toP) * 255);
-        }
-        if (e.act === 'brood')
-          for (let i = 0; i < 2 && foes.length < 6; i++) {
-            spawnFoe('flyer', { x: clamp(e.x + rnd(-45, 45), 35, WW - 35), y: curFloor - 60 }, 0, [], true);
-            const m = foes[foes.length - 1];
-            if (m) m.hp = m.max = m.max * 0.6;
-          }
-        if (e.act === 'spray') for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, toP + i * 0.28, 152, 0.72);
-        if (e.act === 'pillars') {
-          [P.x, P.x - rnd(50, 100), P.x + rnd(50, 100)].forEach((x) => {
-            hazards.push({ x: clamp(x, 20, WW - 20), t: 0.85, dmg: e.dmg * 1.2, elem: e.elem || 'light', elemRatio: 0.85, src: e });
-          });
-        }
-        if (e.act === 'ring') for (let i = 0; i < 9; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / 9 + rnd(0, 0.3), 98, 0.72);
-        if (e.act === 'blink') {
-          e.x = clamp(P.x + (Math.random() < 0.5 ? -1 : 1) * rnd(60, 150), 30, WW - 30);
-          e.act = 'swipe';
-          e.wind = 0.68;
-          return;
-        }
-        e.cd = (e.act === 'swipe' ? 1.15 : isPinnacle ? 1.42 : 1.85) / mad;
+        e.actLabel = '';
+        e.cd = (e.act === 'swipe' ? 1.05 : isPinnacle ? 1.28 : e.secretBossId ? 1.42 : 1.62) / mad;
       }
       return;
     }
+
     if (fly) {
       if (e.dash > 0) {
         e.dash -= dt;
-        e.x = clamp(e.x + e.vx * dt, 20, WW - 20);
+        e.x = clamp(e.x + e.vx * dt, 24, WW - 24);
         e.y = Math.min(curFloor, e.y + e.vy * dt);
-        if (e.dash <= 0) e.rest = 0.95;
+        if (e.dash <= 0) e.rest = 0.65;
       } else if (e.rest > 0) e.rest -= dt;
       else {
-        e.x += (dx > 0 ? 1 : -1) * (Math.abs(dx) > 90 ? 58 : 0) * slow * dt;
-        e.y += clamp(curFloor - 48 - e.y, -75 * dt, 75 * dt);
+        e.x = clamp(e.x + (dx > 0 ? 1 : -1) * (Math.abs(dx) > 85 ? 64 * spdScale : 0) * slow * dt, 28, WW - 28);
+        const hoverY = curFloor - 56 - Math.sin(S.t * 2.2) * 14;
+        e.y += clamp(hoverY - e.y, -85 * dt, 85 * dt);
       }
     } else {
       if (e.dash > 0) e.dash -= dt;
-      else if (!e.slam) e.vx = (dx > 0 ? 1 : -1) * (e.kind === 'warden' ? 16 : isPinnacle ? 44 : 30) * slow;
+      else if (!e.slam) e.vx = (dx > 0 ? 1 : -1) * (e.kind === 'warden' ? 24 : isPinnacle ? 48 : 34) * spdScale * slow;
       const land = physics(e, dt, false);
       if (e.slam && land && e.vy === 0) {
         e.slam = false;
-        const sCol = e.projColor || '#ff9a47';
-        shots.push(
-          { x: e.x, y: curFloor - 4, vx: 175, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e },
-          { x: e.x, y: curFloor - 4, vx: -175, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e }
-        );
+        const sCol = e.projColor || e.color || '#ff9a47';
+        const sw = e.slamShockwave;
+        e.slamShockwave = null;
+        addShake(7, 0.3);
+        burstParticles(e.x, curFloor - 4, 24, sCol, 60, 210, { grav: 150, altCol: '#ffe066', size: 3 });
+        if (sw) {
+          bossArenaObjs.push({
+            kind: 'shockwave',
+            x: e.x,
+            y: curFloor,
+            r: 18,
+            maxR: 390,
+            speed: 255,
+            thickness: 14,
+            jumpable: true,
+            hitPlayer: false,
+            dmg: e.dmg * 1.25,
+            elem: sw.elem || e.elem || 'phys',
+            color: sw.color || sCol
+          });
+          if (sw.count > 1) {
+            delayedActions.push({
+              t: 0.42,
+              fn: () => {
+                if (e.dead) return;
+                bossArenaObjs.push({
+                  kind: 'shockwave',
+                  x: e.x,
+                  y: curFloor,
+                  r: 16,
+                  maxR: 420,
+                  speed: 285,
+                  thickness: 14,
+                  jumpable: true,
+                  hitPlayer: false,
+                  dmg: e.dmg * 1.2,
+                  elem: sw.elem || e.elem || 'phys',
+                  color: sw.color || sCol
+                });
+              }
+            });
+          }
+          if (sw.pool) {
+            bossArenaObjs.push({
+              kind: 'pool',
+              x: clamp(e.x - 52, 20, WW - 124),
+              y: curFloor,
+              w: 104,
+              t: 7.0,
+              maxT: 7.0,
+              tickCd: 0,
+              dmg: e.dmg * 0.62,
+              elem: sw.elem || e.elem || 'fire',
+              color: sw.color || sCol,
+              poolStyle: sw.pool,
+              slows: sw.pool === 'wax' || sw.pool === 'frost' || sw.pool === 'ink' || sw.pool === 'bramble'
+            });
+          }
+        } else {
+          bossArenaObjs.push({
+            kind: 'shockwave',
+            x: e.x,
+            y: curFloor,
+            r: 16,
+            maxR: 310,
+            speed: 230,
+            thickness: 12,
+            jumpable: true,
+            hitPlayer: false,
+            dmg: e.dmg * 1.05,
+            elem: e.elem || 'phys',
+            color: sCol
+          });
+          shots.push(
+            { x: e.x, y: curFloor - 4, vx: 185, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e },
+            { x: e.x, y: curFloor - 4, vx: -185, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e }
+          );
+        }
       }
     }
+
     if (e.cd <= 0 && !e.slam && !(e.dash > 0) && !(e.rest > 0) && !(e.pullT > 0)) {
       const close = Math.abs(dx) < e.w / 2 + 38 && Math.abs(P.y - e.y) < 54;
-      const moves = bDef.moves && bDef.moves.length ? bDef.moves : ['charge', 'slam', 'volley'];
-      e.act = close && Math.random() < (isPinnacle ? 0.42 : 0.72) ? 'swipe' : pick(moves);
-      e.wind = e.act === 'swipe' ? 0.56 : isPinnacle ? 0.72 : 0.82;
+      let nextAct: string;
+      if (bp.cataclysmMove && e.phase >= bp.phases.length && e.cataclysmCd <= 0) {
+        nextAct = bp.cataclysmMove;
+        e.cataclysmCd = bp.cataclysmCd || 22;
+      } else {
+        const pool = phaseSpec.moves.length ? phaseSpec.moves : bDef.moves && bDef.moves.length ? bDef.moves : ['charge', 'slam', 'volley'];
+        if (close && Math.random() < (isPinnacle ? 0.25 : 0.4)) {
+          nextAct = 'swipe';
+        } else {
+          const candidates = pool.length > 1 ? pool.filter((m: string) => m !== e.lastAct) : pool;
+          nextAct = pick(candidates);
+        }
+      }
+      e.act = nextAct;
+      e.lastAct = nextAct;
+      const meta = MOVE_TELEGRAPH_LABELS[nextAct];
+      e.actLabel = meta ? meta.label : nextAct.toUpperCase().replace(/_/g, ' ');
+      e.actColor = (meta && meta.color) || e.color || '#ffe066';
+      e.wind = meta ? meta.wind : nextAct === 'swipe' ? 0.52 : isPinnacle ? 0.68 : 0.76;
       e.vx = 0;
     }
   }
@@ -13021,11 +13097,18 @@ export function mountGearAndGrave(elements: {
         if (Math.floor(S.t * 14) % 2) box(h.x - 2, hy - 14, 4, 8, hc);
       }
     });
+    if (bossArenaObjs.length) {
+      drawBossArenaObjects(g, bossArenaObjs, S.t, WW, WH);
+    }
 
     let big: any = null;
     foes.forEach((e) => {
       if (e.born > 0) {
         box(e.x - 5, e.y - 3, 10, 3, '#ff6b6b');
+        return;
+      }
+      if (e.isBossConstruct) {
+        drawBossConstruct(g, e, S.t);
         return;
       }
       const rar: EnemyRarity = (e.rarity || 0) as EnemyRarity;
@@ -13048,24 +13131,32 @@ export function mountGearAndGrave(elements: {
         big = e;
         if (e.pinnacleBossId) {
           drawPinnacleBoss(g, e, S.t);
-          if (e.phaseInvuln > 0) {
-            g.save();
-            g.strokeStyle = '#ffe066';
-            g.lineWidth = 2;
-            g.beginPath();
-            g.arc(e.x, e.y - e.h / 2, Math.max(e.w, e.h) * 0.78 + Math.sin(S.t * 20) * 3, 0, Math.PI * 2);
-            g.stroke();
-            g.restore();
-          }
         } else {
           drawDetailedEnemy(g, e, S.t);
         }
-        if (e.wind > 0 && e.act === 'swipe') {
-          g.strokeStyle = e.projColor || '#ff6b6b';
+        if (e.phaseInvuln > 0) {
+          g.save();
+          g.strokeStyle = '#ffe066';
           g.lineWidth = 2;
           g.beginPath();
-          g.arc(e.x, e.y - e.h / 2, e.w / 2 + 34, 0, 7);
+          g.arc(e.x, e.y - e.h / 2, Math.max(e.w, e.h) * 0.78 + Math.sin(S.t * 20) * 3, 0, Math.PI * 2);
           g.stroke();
+          g.restore();
+        }
+        if (e.wind > 0) {
+          const tCol = e.actColor || e.projColor || '#ffe066';
+          g.save();
+          g.strokeStyle = tCol;
+          g.lineWidth = e.act === 'swipe' ? 2 : 1.5;
+          g.globalAlpha = 0.65 + 0.3 * Math.sin(S.t * 24);
+          g.beginPath();
+          const rad = e.act === 'swipe' ? e.w / 2 + 34 : Math.max(e.w, e.h) * 0.62 + Math.max(0, e.wind) * 14;
+          g.arc(e.x, e.y - e.h / 2, rad, 0, Math.PI * 2);
+          g.stroke();
+          g.restore();
+          if (e.actLabel) {
+            text(`! ${e.actLabel}`, e.x, e.y - e.h - 14, tCol, 'center');
+          }
         }
       } else {
         drawDetailedEnemy(g, e, S.t);
@@ -13551,15 +13642,21 @@ export function mountGearAndGrave(elements: {
       const bName = big.bossDef ? big.bossDef.name : BOSSES[big.kind]?.name || 'BOSS';
       const bMods = (big.mods || []).map((m: string) => ENEMY_MODIFIERS[m]?.name || m).slice(0, 3).join(' · ');
       const isPin = !!big.pinnacleBossId;
-      const phLabel = isPin ? ` · PHASE ${big.phase === 3 ? 'III' : big.phase === 2 ? 'II' : 'I'}` : '';
+      const bp = getBossBlueprint(big);
+      const totalPh = bp.phases.length;
+      const curPh = Math.max(1, big.phase || 1);
+      const phRoman = curPh === 3 ? 'III' : curPh === 2 ? 'II' : 'I';
+      const phLabel = totalPh > 1 ? ` · PHASE ${phRoman}/${totalPh === 3 ? 'III' : 'II'}` : '';
       box(98, 46, 284, 11, '#090b12');
       box(100, 48, Math.max(0, (280 * big.hp) / big.max), 7, big.phaseInvuln > 0 ? '#ffe066' : isPin ? big.color || '#ff9a47' : S.secretBoss ? '#ff4d79' : '#ff6b6b');
-      if (isPin) {
-        g.strokeStyle = '#ffe066';
+      if (isPin || totalPh > 1) {
+        g.strokeStyle = isPin ? '#ffe066' : 'rgba(255,224,102,0.55)';
         g.lineWidth = 1;
         g.strokeRect(99.5, 47.5, 281, 8);
-        box(100 + Math.round(280 * 0.33), 47, 1, 9, '#090b12');
-        box(100 + Math.round(280 * 0.66), 47, 1, 9, '#090b12');
+        for (let pi = 1; pi < bp.phases.length; pi++) {
+          const thr = bp.phases[pi].threshold;
+          box(100 + Math.round(280 * thr), 47, 1, 9, '#090b12');
+        }
       }
       text(
         (isPin ? 'OVERFLOW WARDEN · ' : S.trial ? `TRIAL ${S.trial} · ` : S.secretBoss ? 'SECRET BOSS · ' : '') +
@@ -13571,8 +13668,9 @@ export function mountGearAndGrave(elements: {
         isPin || S.secretBoss ? '#ffe066' : '#fff',
         'center'
       );
-      if (bMods || big.res) {
-        text([big.res, bMods].filter(Boolean).join(' · '), 240, 76, '#b8c4e0', 'center');
+      const subLine = [bp.arenaLabel, big.res, bMods].filter(Boolean).join(' · ');
+      if (subLine) {
+        text(subLine, 240, 76, '#b8c4e0', 'center');
       }
     } else if (S.mode === 'run') {
       // Clean ARPG Top-Center Target Frame for engaged Magic / Rare / Cursed enemies
