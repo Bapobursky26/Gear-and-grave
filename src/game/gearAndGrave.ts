@@ -147,7 +147,16 @@ import {
   type RaidBossDef
 } from './jewelsAndRaids';
 import { MultiplayerClient } from './multiplayer/client';
-import { computePartyDamageScale, type RoomSummary, type TradeSessionState } from './multiplayer/protocol';
+import {
+  computePartyDamageScale,
+  type RoomSummary,
+  type TradeSessionState,
+  type CombatActionPayload,
+  type NetEnemyState,
+  type EnemyAttackPayload,
+  type EnemyKilledPayload,
+  type PlayerPresence
+} from './multiplayer/protocol';
 import {
   PINNACLE_KEYS,
   PINNACLE_KEY_IDS,
@@ -177,13 +186,20 @@ import {
   HUD_THEMES,
   HUD_THEME_ORDER,
   FPS_CAP_OPTIONS,
+  ANTI_ALIAS_OPTIONS,
   resolveHudPalette,
   type RaceId,
   type HeroAppearance,
   type GameSettings,
   type FpsCapOption,
-  type HudThemeId
+  type HudThemeId,
+  type AntiAliasMode
 } from './racesAndAppearance';
+import {
+  WebGLAntiAliasPass,
+  detectHardwareAntiAlias,
+  resolveAntiAliasSpec
+} from './antiAliasPass';
 import {
   RAINS,
   RAIN_ORDER,
@@ -257,6 +273,8 @@ export function mountGearAndGrave(elements: {
     SANDBOX_KEY = 'gearAndGrave.sandbox.v1',
     PREV_KEYS = ['gearAndGrave.v3', 'gearAndGrave.v2'];
   let RENDER_SCALE = 2;
+  const aaPass = new WebGLAntiAliasPass(wrap);
+  let lastFrameDt = 1 / 60;
   const GRID_W = 12,
     GRID_H = 6,
     CELL = 30;
@@ -2428,16 +2446,509 @@ export function mountGearAndGrave(elements: {
   let mpMenuOpen = false;
   let mpTradeDraftItems: any[] = [];
   let mpTradeDraftGold = 0;
+  let enemyNetSeq = 0;
+
+  function currentZoneId(): string {
+    if (!S || S.mode !== 'run') return 'hub';
+    return `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
+  }
+
+  function isNetEnemyGuest(): boolean {
+    if (!mpClient.inRoom || !S || S.mode !== 'run') return false;
+    return !mpClient.isZoneHost(currentZoneId());
+  }
+
+  function isNetEnemyHost(): boolean {
+    if (!mpClient.inRoom || !S || S.mode !== 'run') return false;
+    return mpClient.isZoneHost(currentZoneId());
+  }
+
+  function createSeededRng(seedStr: string): () => number {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return () => {
+      h = (h + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function formatZoneLabel(zoneId: string): string {
+    if (!zoneId || zoneId === 'hub') return 'Dry Harbor (Hub)';
+    const parts = String(zoneId).split(':');
+    const regId = parts[0] as RegionId;
+    const depth = Number(parts[1]) || 1;
+    const room = Number(parts[2]) || 1;
+    const reg = REGIONS[regId];
+    const regName = reg ? reg.name : regId;
+    const roomLbl = room > ROOMS ? 'Boss Chamber' : `Room ${room}/${ROOMS}`;
+    return `${regName} · D${depth} · ${roomLbl}`;
+  }
+
+  function getMaxUnlockedZoneLevel(): number {
+    if (!hero) return 1;
+    if (sandboxActive) return 100;
+    const maxD = Math.max(hero.best || 0, hero.maxDepth || 0, 0);
+    return Math.max(hero.lvl || 1, areaLevel(maxD + 1));
+  }
+
+  function canTeleportToZone(zoneId: string): {
+    ok: boolean;
+    reason?: string;
+    region?: RegionId;
+    depth?: number;
+    room?: number;
+  } {
+    if (!zoneId || zoneId === 'hub') return { ok: true };
+    const parts = String(zoneId).split(':');
+    const regId = parts[0] as RegionId;
+    const depth = Math.max(1, Math.min(200, Math.floor(Number(parts[1]) || 1)));
+    const room = Math.max(1, Math.min(ROOMS + 1, Math.floor(Number(parts[2]) || 1)));
+    const reg = REGIONS[regId];
+    if (!reg) return { ok: false, reason: 'Unknown destination zone.' };
+    if (!hero) return { ok: false, reason: 'Load a hero before teleporting.' };
+
+    const maxUnlockedLvl = getMaxUnlockedZoneLevel();
+    const visited = Array.isArray(hero.visitedRegions) && hero.visitedRegions.includes(regId);
+    if (!sandboxActive && !visited && maxUnlockedLvl < reg.minLvl) {
+      return {
+        ok: false,
+        reason: `Locked: requires Lv ${reg.minLvl} or campaign progress to ${reg.name}`
+      };
+    }
+    const targetAreaLvl = areaLevel(depth);
+    if (!sandboxActive && targetAreaLvl > maxUnlockedLvl + 8) {
+      return {
+        ok: false,
+        reason: `Locked: reach Area Lv ${Math.max(reg.minLvl, targetAreaLvl - 8)} first (yours: Lv ${maxUnlockedLvl})`
+      };
+    }
+    return { ok: true, region: regId, depth, room };
+  }
+
+  function forceEmitLocalMovement(): void {
+    if (!mpClient.inRoom || !hero || !P) return;
+    mpClient.emitMovement(
+      {
+        x: P.x,
+        y: P.y,
+        vx: P.vx || 0,
+        vy: P.vy || 0,
+        face: (P.face >= 0 ? 1 : -1) as -1 | 1,
+        aimAngle: P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI,
+        onGround: !!P.onGround,
+        roll: P.roll || 0,
+        swing: P.swing || 0,
+        hp: P.hp,
+        maxHp: ST.maxLife,
+        es: P.es || 0,
+        maxEs: ST.maxES || 0,
+        spectral: !!P.spectral,
+        zoneId: currentZoneId(),
+        lvl: hero.lvl || 1,
+        prestige: hero.prestige || 0,
+        rarityLuck: ST.rarityPct || 0
+      },
+      true
+    );
+  }
+
+  function teleportToPartyMember(rp: PlayerPresence): void {
+    if (!hero || !P) return;
+    const chk = canTeleportToZone(rp.zoneId);
+    if (!chk.ok) {
+      if (P) say(P.x, P.y - 38, chk.reason || 'Zone not unlocked!', '#ff5d6c');
+      return;
+    }
+    mpMenuOpen = false;
+    closeMenu();
+    if (!rp.zoneId || rp.zoneId === 'hub') {
+      toHub();
+      P.x = clamp(rp.x || HUB.spawn, 28, WW - 28);
+      P.y = curFloor;
+      P.vx = 0;
+      P.vy = 0;
+      say(P.x, P.y - 38, `Teleported to ${rp.name}!`, '#7fe0ff');
+      fx.push({ ring: [P.x, P.y - 10, 34], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
+      forceEmitLocalMovement();
+      return;
+    }
+    const targetDepth = chk.depth || 1;
+    const targetRegion = chk.region || ('whisperwood' as RegionId);
+    const targetRoom = chk.room || 1;
+    startRun(targetDepth, 0, targetRegion);
+    if (S.room !== targetRoom) {
+      S.room = targetRoom;
+      enterRoom();
+    }
+    const safePos = nudgeClearOfSolids(
+      clamp(rp.x || P.x, 34, WW - 34),
+      clamp(rp.y || curFloor, 56, curFloor),
+      8,
+      20
+    );
+    P.x = safePos.x;
+    P.y = safePos.y;
+    P.vx = 0;
+    P.vy = 0;
+    P.inv = 1.2;
+    say(P.x, P.y - 40, `Joined ${rp.name} in ${formatZoneLabel(rp.zoneId)}`, '#7fe0ff');
+    fx.push({ ring: [P.x, P.y - 10, 38], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
+    forceEmitLocalMovement();
+    mpClient.requestEnemiesSync(currentZoneId());
+  }
+
+  function emitZoneEnemiesSync(force = false): void {
+    if (!isNetEnemyHost()) return;
+    mpClient.emitEnemiesSync(
+      currentZoneId(),
+      S.kills || 0,
+      S.need || 12,
+      !!S.door,
+      !!S.roomCleared,
+      serializeEnemiesForNet(),
+      force
+    );
+  }
+
+  function spawnRemoteCombatVisual(playerId: string, action: CombatActionPayload): void {
+    if (!S || (S.mode !== 'run' && S.mode !== 'hub')) return;
+    if (action.zoneId !== currentZoneId()) return;
+    mpClient.triggerRemoteSwing(playerId, action.ang);
+
+    const col = action.color || '#7fe0ff';
+    const ox = action.x;
+    const oy = action.y;
+    const ang = action.ang || 0;
+    const count = clamp(Math.round(action.count || 1), 1, 9);
+    const spread = action.spread || 0.14;
+    const reach = action.reach || 26;
+    const spd = action.spd || 320;
+
+    if (action.kind === 'melee') {
+      spawnSlash(ox, oy, reach, ang, col, action.twoHand || reach > 32 ? 6 : 4, 0.19);
+      burstParticles(ox + Math.cos(ang) * (reach * 0.55), oy + Math.sin(ang) * (reach * 0.55), 7, col, 35, 115, {
+        ang,
+        spread: 1.4,
+        grav: 60,
+        size: 2.1,
+        altCol: '#ffffff',
+        life: 0.24
+      });
+    } else if (action.kind === 'shoot') {
+      if (action.wave) {
+        shots.push({
+          x: ox + Math.cos(ang) * 8,
+          y: oy + Math.sin(ang) * 8,
+          vx: Math.cos(ang) * (action.spd || 260),
+          vy: Math.sin(ang) * (action.spd || 260),
+          ang,
+          mine: true,
+          remoteVisual: true,
+          wave: true,
+          t: 0.72,
+          hits: [],
+          pierce: 99,
+          col
+        });
+        return;
+      }
+      if (action.magic || action.sceptreMark) {
+        fx.push({ ring: [ox + Math.cos(ang) * 8, oy + Math.sin(ang) * 8, action.sceptreMark ? 8 : 11], c: col, t: 0.14, maxT: 0.14 });
+      }
+      burstParticles(ox + Math.cos(ang) * 8, oy + Math.sin(ang) * 8, 5, col, 28, 95, { ang, spread: 0.9, grav: 25, altCol: '#ffffff', life: 0.2 });
+      for (let i = 0; i < count; i++) {
+        const off = (i - (count - 1) / 2) * spread;
+        const sa = ang + off;
+        shots.push({
+          x: ox + Math.cos(sa) * 8,
+          y: oy + Math.sin(sa) * 8,
+          vx: Math.cos(sa) * spd,
+          vy: Math.sin(sa) * spd,
+          ang: sa,
+          mine: true,
+          remoteVisual: true,
+          magic: !!action.magic || !!action.sceptreMark,
+          smallMagic: !!action.smallMagic || !!action.sceptreMark,
+          sceptreMark: !!action.sceptreMark,
+          t: action.sceptreMark ? 1.25 : 1.5,
+          hits: [],
+          pierce: 0,
+          col
+        });
+      }
+    } else if (action.kind === 'skill') {
+      const sk = action.skillId ? SKILLS[action.skillId] : null;
+      const skCol = sk?.color || col;
+      const aoe = action.aoe || 1;
+      const rad = Math.round(42 * aoe);
+      fx.push({ ring: [ox, oy, rad], c: skCol, t: 0.28, maxT: 0.28 });
+      spawnSlash(ox, oy, Math.max(26, Math.round(32 * aoe)), ang, skCol, 5, 0.22);
+      burstParticles(ox, oy, 12, skCol, 45, 165, { ang, spread: 2.2, grav: 65, altCol: '#ffffff', size: 2.4, life: 0.32 });
+      const projTotal = clamp(count, 1, 7);
+      const wr = sk?.weaponReq;
+      const isMagicReq = wr === 'magic' || wr === 'staff' || wr === 'sceptre' || wr === 'magic_or_blade' || wr === 'magic_or_sceptre';
+      const isRangedReq = wr === 'bow' || wr === 'bow_or_shortsword' || wr === 'blade_or_bow' || isMagicReq;
+      if (isRangedReq || projTotal > 1) {
+        const pCount = Math.max(1, Math.min(5, projTotal));
+        for (let i = 0; i < pCount; i++) {
+          const off = (i - (pCount - 1) / 2) * (spread || 0.16);
+          const sa = ang + off;
+          shots.push({
+            x: ox + Math.cos(sa) * 10,
+            y: oy + Math.sin(sa) * 10,
+            vx: Math.cos(sa) * spd,
+            vy: Math.sin(sa) * spd,
+            ang: sa,
+            mine: true,
+            remoteVisual: true,
+            magic: isMagicReq,
+            wave: !isRangedReq,
+            t: 1.15,
+            hits: [],
+            pierce: 2,
+            col: skCol
+          });
+        }
+      }
+    }
+  }
+
+  function serializeEnemiesForNet(): NetEnemyState[] {
+    const out: NetEnemyState[] = [];
+    for (let i = 0; i < foes.length; i++) {
+      const e = foes[i];
+      if (!e || e.dead || e.type === 'dummy') continue;
+      if (!e.netId) e.netId = `e_${++enemyNetSeq}`;
+      const isBoss = e.type === 'boss';
+      out.push({
+        id: e.netId,
+        t: e.defId || e.sprite || e.spr || e.type || 'crypt_shambler',
+        name: e.bossDef?.name || e.name || 'Foe',
+        rar: Number(e.rarity) || 0,
+        x: Math.round(e.x * 10) / 10,
+        y: Math.round(e.y * 10) / 10,
+        vx: Math.round((e.vx || 0) * 10) / 10,
+        vy: Math.round((e.vy || 0) * 10) / 10,
+        w: e.w || 16,
+        h: e.h || 20,
+        hp: Math.max(0, Math.round(e.hp)),
+        max: Math.max(1, Math.round(e.max)),
+        face: (e.vx || 0) < 0 ? -1 : 1,
+        col: e.color || '#c9cde0',
+        elem: e.elem || 'phys',
+        boss: isBoss,
+        bossId: e.pinnacleBossId || e.secretBossId || e.kind || undefined,
+        affixes: Array.isArray(e.affixes) ? e.affixes.slice(0, 4) : [],
+        mods: Array.isArray(e.mods) ? e.mods.slice(0, 4) : [],
+        spiritShield: !!e.spiritShield,
+        phaseInvuln: (e.phaseInvuln || 0) > 0
+      });
+    }
+    return out;
+  }
+
+  function applyRemoteEnemiesSnapshot(list: NetEnemyState[], kills: number, need: number, doorOpen: boolean, roomCleared: boolean): void {
+    if (!S || S.mode !== 'run') return;
+    S.kills = Math.max(S.kills || 0, kills || 0);
+    if (need > 0) S.need = need;
+    if (doorOpen) S.door = true;
+    if (roomCleared) S.roomCleared = true;
+
+    const existingById = new Map<string, any>();
+    for (let i = 0; i < foes.length; i++) {
+      if (foes[i].netId) existingById.set(foes[i].netId, foes[i]);
+    }
+    const nextFoes: any[] = [];
+    const baseDmg = Math.max(8, Math.round(14 * dmgScale(S.depth || 1)));
+
+    for (let i = 0; i < list.length; i++) {
+      const ne = list[i];
+      const prev = existingById.get(ne.id);
+      if (prev) {
+        prev.netTargetX = ne.x;
+        prev.netTargetY = ne.y;
+        prev.netVx = ne.vx;
+        prev.netVy = ne.vy;
+        prev.netUpdatedAt = performance.now();
+        // Snap only on large teleports, otherwise interpolate smoothly in update()
+        if (Math.hypot(prev.x - ne.x, prev.y - ne.y) > 130) {
+          prev.x = ne.x;
+          prev.y = ne.y;
+        }
+        prev.hp = ne.hp;
+        prev.max = Math.max(1, ne.max);
+        prev.phaseInvuln = ne.phaseInvuln ? 0.5 : 0;
+        prev.spiritShield = !!ne.spiritShield;
+        nextFoes.push(prev);
+      } else {
+        const isBoss = !!ne.boss;
+        const def = ENEMY_TYPES[ne.t];
+        const pb = ne.bossId && PINNACLE_BOSS_BY_ID[ne.bossId] ? PINNACLE_BOSS_BY_ID[ne.bossId] : null;
+        const sb = ne.bossId && SECRET_BOSS_BY_ID[ne.bossId] ? SECRET_BOSS_BY_ID[ne.bossId] : null;
+        const bKey = ne.bossId && BOSSES[ne.bossId] ? ne.bossId : 'gate';
+        const bDef = isBoss
+          ? { ...(pb || sb || BOSSES[bKey] || BOSSES.gate), name: ne.name || 'BOSS', color: ne.col || '#d9534f' }
+          : undefined;
+        const spr = pb ? pb.spr : sb ? sb.spr : def ? def.sprite : bDef?.spr || 'walker';
+        const el = (ne.elem || def?.elem || 'phys') as ElementType;
+        nextFoes.push({
+          netId: ne.id,
+          isRemoteSynced: true,
+          type: isBoss ? 'boss' : def?.behavior || 'walker',
+          defId: def ? def.id : ne.t || 'crypt_shambler',
+          kind: ne.bossId || undefined,
+          bossDef: bDef,
+          pinnacleBossId: pb ? pb.id : null,
+          secretBossId: sb ? sb.id : null,
+          sprite: spr,
+          spr,
+          name: ne.name || def?.name || 'Foe',
+          color: ne.col || def?.color || '#c9cde0',
+          projColor: def?.projColor || (el !== 'phys' ? ELEM_META[el]?.color : '#ff6b6b'),
+          elem: el,
+          elemRatio: el !== 'phys' ? 0.7 : 0,
+          rarity: ne.rar || 0,
+          affixes: ne.affixes || [],
+          mods: ne.mods || [],
+          res: ne.affixes && ne.affixes[0] ? ne.affixes[0] : null,
+          x: ne.x,
+          y: ne.y,
+          netTargetX: ne.x,
+          netTargetY: ne.y,
+          netVx: ne.vx,
+          netVy: ne.vy,
+          netUpdatedAt: performance.now(),
+          vx: ne.vx,
+          vy: ne.vy,
+          w: ne.w || 16,
+          h: ne.h || 20,
+          hp: ne.hp,
+          max: Math.max(1, ne.max),
+          dmg: isBoss ? baseDmg * 2 : baseDmg,
+          cd: 1,
+          st: {},
+          born: 0,
+          wind: 0,
+          dash: 0,
+          aggro: true,
+          phase: 1,
+          phaseInvuln: ne.phaseInvuln ? 0.5 : 0,
+          spiritShield: !!ne.spiritShield
+        });
+      }
+    }
+    const dummies = foes.filter((f) => f.type === 'dummy');
+    foes = [...dummies, ...nextFoes];
+  }
+
+  function applyRemoteEnemyAttack(att: EnemyAttackPayload): void {
+    if (!S || S.mode !== 'run' || att.zoneId !== currentZoneId()) return;
+    const el = (att.elem || 'phys') as ElementType;
+    if (att.kind === 'shot' && shots.length < MAX_SHOTS) {
+      shots.push({
+        x: att.x,
+        y: att.y,
+        vx: att.vx || 0,
+        vy: att.vy || 0,
+        dmg: att.dmg,
+        t: att.t || 2.4,
+        col: att.col || '#ff6b6b',
+        chill: el === 'cold',
+        elem: el,
+        elemRatio: att.elemRatio !== undefined ? att.elemRatio : el !== 'phys' ? 0.75 : 0
+      });
+    } else if (att.kind === 'hazard') {
+      hazards.push({
+        x: att.x,
+        y: att.y,
+        t: att.t || 0.85,
+        dmg: att.dmg,
+        elem: el === 'phys' ? 'light' : el,
+        elemRatio: att.elemRatio ?? 0.85,
+        chill: el === 'cold'
+      });
+    }
+  }
+
+  function applyRemoteEnemyKilled(ev: EnemyKilledPayload): void {
+    if (!S || S.mode !== 'run' || ev.zoneId !== currentZoneId()) return;
+    const idx = foes.findIndex((f) => f.netId === ev.enemyId);
+    const e = idx >= 0 ? foes[idx] : null;
+    if (e) {
+      e.dead = true;
+      spawnDeathBurst(e);
+      foes.splice(idx, 1);
+    }
+    sfx('kill');
+    const col = ev.col || '#ffe066';
+    fx.push({ ring: [ev.x, ev.y - 12, ev.boss ? 72 : 24], c: col, t: ev.boss ? 0.42 : 0.22, maxT: ev.boss ? 0.42 : 0.22 });
+    burstParticles(ev.x, ev.y - 12, ev.boss ? 36 : 12, col, 50, ev.boss ? 210 : 155, { grav: 290, size: ev.boss ? 3.5 : 2.6, life: 0.45 });
+    addShake(ev.boss ? 6 : 1.6, ev.boss ? 0.3 : 0.1);
+
+    S.kills = Math.max(S.kills || 0, ev.kills || 0);
+    if (ev.need > 0) S.need = ev.need;
+    if (ev.door) S.door = true;
+    if (hero) {
+      if (ev.gold > 0) {
+        hero.gold = (hero.gold || 0) + ev.gold;
+        say(ev.x, ev.y - 24, `+${ev.gold}g`, '#f2c14e');
+      }
+      if (ev.xp > 0) gainXp(ev.xp);
+      gainFlaskFill(ev.boss ? 45 : 8);
+      if (ST.onKill > 0 && P) P.hp = Math.min(ST.maxLife, P.hp + ST.onKill);
+    }
+    if (ev.boss) {
+      S.door = true;
+      S.done = true;
+      S.bossExit = { x: clamp(WW - 90, 80, WW - 60), y: curFloor };
+      if (P) say(P.x, P.y - 44, 'Boss Defeated with Party!', '#54d17a');
+    }
+  }
 
   mpClient.onEvent = (msg) => {
     if (destroyed) return;
     if (msg.type === 'drop:spawned' && msg.drop && S && (S.mode === 'run' || S.mode === 'hub')) {
-      const curZone = S.mode === 'hub' ? 'hub' : `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
+      const curZone = currentZoneId();
       if (msg.drop.zoneId === curZone && !drops.some((d) => d.dropId === msg.drop.dropId)) {
         drops.push({ x: clamp(msg.drop.x, 24, WW - 24), y: clamp(msg.drop.y, 40, curFloor), item: msg.drop.item, dropId: msg.drop.dropId });
       }
     } else if (msg.type === 'drop:claimed') {
       drops = drops.filter((d) => d.dropId !== msg.dropId);
+    } else if (msg.type === 'combat:action_broadcast' && msg.action) {
+      spawnRemoteCombatVisual(msg.playerId, msg.action);
+    } else if (msg.type === 'combat:hit_broadcast') {
+      if (isNetEnemyHost() && msg.zoneId === currentZoneId()) {
+        const target = foes.find((f) => !f.dead && f.netId === msg.enemyId);
+        if (target) {
+          hurt(target, msg.dmg, msg.color || (msg.crit ? '#ffd23f' : '#7fe0ff'), true);
+          if (target.hp <= 0) {
+            kill(target);
+          } else {
+            emitZoneEnemiesSync(true);
+          }
+        }
+      }
+    } else if (msg.type === 'enemies:sync_broadcast') {
+      if (isNetEnemyGuest() && msg.zoneId === currentZoneId()) {
+        applyRemoteEnemiesSnapshot(msg.enemies, msg.kills, msg.need, msg.door, msg.roomCleared);
+      }
+    } else if (msg.type === 'enemies:request_broadcast') {
+      if (isNetEnemyHost() && msg.zoneId === currentZoneId()) {
+        emitZoneEnemiesSync(true);
+      }
+    } else if (msg.type === 'enemy:attack_broadcast' && msg.attack) {
+      if (isNetEnemyGuest()) {
+        applyRemoteEnemyAttack(msg.attack);
+      }
+    } else if (msg.type === 'enemy:killed_broadcast' && msg.kill) {
+      if (isNetEnemyGuest()) {
+        applyRemoteEnemyKilled(msg.kill);
+      }
     } else if (msg.type === 'trade:incoming' || msg.type === 'trade:state') {
       if (mpMenuOpen || (menu.hidden && msg.type === 'trade:incoming')) {
         openMultiplayerModal();
@@ -2475,6 +2986,15 @@ export function mountGearAndGrave(elements: {
       msg.type === 'room:list_res' ||
       msg.type === 'error'
     ) {
+      if (msg.type === 'room:init' || msg.type === 'user:joined') {
+        if (S && S.mode === 'run') {
+          if (isNetEnemyHost()) {
+            emitZoneEnemiesSync(true);
+          } else if (isNetEnemyGuest()) {
+            mpClient.requestEnemiesSync(currentZoneId());
+          }
+        }
+      }
       if (mpMenuOpen) openMultiplayerModal();
     }
   };
@@ -4460,11 +4980,24 @@ export function mountGearAndGrave(elements: {
         t: S.pinnacleBoss ? 0 : 3.1,
         max: 3.1
       };
+      if (isNetEnemyGuest()) {
+        // Guest waits for authoritative boss/trial enemy snapshot from zone host
+        const curZ = currentZoneId();
+        mpClient.requestEnemiesSync(curZ);
+        setTimeout(() => {
+          if (!destroyed && isNetEnemyGuest() && currentZoneId() === curZ && !foes.length) {
+            mpClient.requestEnemiesSync(curZ);
+          }
+        }, 450);
+        rebuildPassiveMinions();
+        return;
+      }
       if (S.trial === 1) {
         // Trial 1: Spectral Mirror Clone copying player's stats, speed, and skills, splitting into Ascendancy fragments at 70%/40% HP
         const mpMult = 1 + Math.max(0, mpClient.playerCount - 1);
         const mirrorHp = Math.max(900, Math.round(ST.maxLife * 7.5 + ST.damage * 24)) * mpMult;
         foes.push({
+          netId: `e_${++enemyNetSeq}`,
           type: 'boss',
           kind: 'mirror',
           isTrialMirror: true,
@@ -4534,19 +5067,32 @@ export function mountGearAndGrave(elements: {
       } else {
         spawnBoss(S.forcedBoss);
       }
+      if (isNetEnemyHost()) {
+        emitZoneEnemiesSync(true);
+      }
       // Despawn & reload all active summons right beside the player in Boss / Trial / Pinnacle Arenas!
       rebuildPassiveMinions();
       return;
     }
 
     let i: number;
-    do {
-      i = ri(0, VERTICAL_LAYOUTS.length - 1);
-    } while (i === S.last);
+    let flip: boolean;
+    let width: number;
+    if (mpClient.inRoom) {
+      const roomRng = createSeededRng(`${mpClient.snapshot?.seed || 1337}:${currentZoneId()}`);
+      i = Math.floor(roomRng() * VERTICAL_LAYOUTS.length);
+      flip = roomRng() < 0.5;
+      const widths = [2280, 2400, 2560];
+      width = widths[Math.floor(roomRng() * widths.length)];
+    } else {
+      do {
+        i = ri(0, VERTICAL_LAYOUTS.length - 1);
+      } while (i === S.last);
+      flip = Math.random() < 0.5;
+      width = pick([2280, 2400, 2560]);
+    }
     S.last = i;
     const lay = VERTICAL_LAYOUTS[i];
-    const flip = Math.random() < 0.5;
-    const width = pick([2280, 2400, 2560]);
     const k = width / EXPLORE_W_BASE;
     WW = width;
     WH = EXPLORE_H;
@@ -4799,7 +5345,7 @@ export function mountGearAndGrave(elements: {
 
     // Campaign Essence Bosses (4 bosses granting +25 permanent Base Essence each!)
     S.essenceBossSpawned = false;
-    if (hero && !S.endlessFloor && !S.astrolabe && S.room === 2) {
+    if (!isNetEnemyGuest() && hero && !S.endlessFloor && !S.astrolabe && S.room === 2) {
       const eb = ESSENCE_BOSSES.find((b) => b.region === regId && !(hero.essenceBossesDefeated && hero.essenceBossesDefeated[b.id]));
       if (eb) {
         const ebX = clamp(WW * 0.72, 160, WW - 140);
@@ -4807,6 +5353,7 @@ export function mountGearAndGrave(elements: {
         const mpMult = 1 + Math.max(0, mpClient.playerCount - 1);
         const ebHp = Math.round(420 * hpScale(S.depth || 1) * 1.45 * mpMult);
         foes.push({
+          netId: `e_${++enemyNetSeq}`,
           type: 'walker',
           role: 'bruiser',
           defId: 'essence_guardian',
@@ -4850,26 +5397,40 @@ export function mountGearAndGrave(elements: {
     S.fog = new Array(FOG_COLS * FOG_ROWS).fill(false);
     revealFog();
 
-    // Pre-populate foes throughout all wings, platforms, and vaults of the expansive chamber
-    const initCount = Math.min(S.need, Math.max(12, Math.floor(S.need * 0.9)));
-    for (let kIdx = 0; kIdx < initCount; kIdx++) {
-      let sx = rnd(70, WW - 70);
-      let sy = curFloor;
-      if (PLATS.length && kIdx % 4 !== 0) {
-        const platCandidates = PLATS.filter((pl) => pl.w >= 95 && Math.abs(pl.x + pl.w / 2 - P.x) > 150);
-        const pl = platCandidates.length ? pick(platCandidates) : pick(PLATS);
-        sx = clamp(rnd(pl.x + 16, pl.x + pl.w - 16), 34, WW - 34);
-        sy = pl.y;
-      } else {
-        let tries = 0;
-        while (Math.abs(sx - P.x) < 190 && tries < 8) {
-          sx = rnd(70, WW - 70);
-          tries++;
+    if (isNetEnemyGuest()) {
+      // Guest receives authoritative enemy population from the zone host
+      const curZ = currentZoneId();
+      mpClient.requestEnemiesSync(curZ);
+      setTimeout(() => {
+        if (!destroyed && isNetEnemyGuest() && currentZoneId() === curZ && !foes.length) {
+          mpClient.requestEnemiesSync(curZ);
         }
+      }, 450);
+    } else {
+      // Pre-populate foes throughout all wings, platforms, and vaults of the expansive chamber
+      const initCount = Math.min(S.need, Math.max(12, Math.floor(S.need * 0.9)));
+      for (let kIdx = 0; kIdx < initCount; kIdx++) {
+        let sx = rnd(70, WW - 70);
+        let sy = curFloor;
+        if (PLATS.length && kIdx % 4 !== 0) {
+          const platCandidates = PLATS.filter((pl) => pl.w >= 95 && Math.abs(pl.x + pl.w / 2 - P.x) > 150);
+          const pl = platCandidates.length ? pick(platCandidates) : pick(PLATS);
+          sx = clamp(rnd(pl.x + 16, pl.x + pl.w - 16), 34, WW - 34);
+          sy = pl.y;
+        } else {
+          let tries = 0;
+          while (Math.abs(sx - P.x) < 190 && tries < 8) {
+            sx = rnd(70, WW - 70);
+            tries++;
+          }
+        }
+        const fPos = nudgeClearOfSolids(sx, sy, 10, 22);
+        spawnFoe(undefined, { x: fPos.x, y: fPos.y });
+        if (foes.length) foes[foes.length - 1].born = 0;
       }
-      const fPos = nudgeClearOfSolids(sx, sy, 10, 22);
-      spawnFoe(undefined, { x: fPos.x, y: fPos.y });
-      if (foes.length) foes[foes.length - 1].born = 0;
+      if (isNetEnemyHost()) {
+        emitZoneEnemiesSync(true);
+      }
     }
     // Despawn & reload all active summons right beside the player when loading into any new room/zone!
     rebuildPassiveMinions();
@@ -5158,6 +5719,21 @@ export function mountGearAndGrave(elements: {
       const aimAng = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
       const trCol = sk.color || weaponTrailColor();
       const extraProj = sup.extraProj || 0;
+      if (mpClient.inRoom && !isEcho) {
+        mpClient.emitCombatAction({
+          zoneId: currentZoneId(),
+          kind: 'skill',
+          skillId: id,
+          x: P.x,
+          y: P.y - 10,
+          ang: aimAng,
+          color: trCol,
+          aoe: aoeScale,
+          count: 1 + extraProj,
+          spread: 0.16,
+          spd: 320
+        });
+      }
       const bonusPierce = sup.pierce || 0;
       const bonusChain = sup.chain || 0;
 
@@ -6782,6 +7358,7 @@ export function mountGearAndGrave(elements: {
     const displayName = rarity === 3 ? `${pick(RARE_EPITHETS)} ${def.name}` : def.name;
     const spiritShield = !!(hero && hero.soulUnlocked && al >= 25 && rarity >= 2 && Math.random() < (rarity === 3 ? 0.32 : 0.16));
     const e: any = {
+      netId: `e_${++enemyNetSeq}`,
       type: def.behavior,
       role: def.role,
       defId: def.id,
@@ -6918,6 +7495,7 @@ export function mountGearAndGrave(elements: {
     for (let bi = 0; bi < bossCount; bi++) {
       const twinHp = bossCount > 1 ? hp * 0.72 : hp;
       foes.push({
+        netId: `e_${++enemyNetSeq}`,
         type: 'boss',
         kind,
         bossDef: pb
@@ -7017,7 +7595,7 @@ export function mountGearAndGrave(elements: {
   function isUnstoppableBoss(e: any) {
     return !!(e && (e.pinnacleBossId || e.raidBossDef));
   }
-  function hurt(e: any, amt: number, color?: string) {
+  function hurt(e: any, amt: number, color?: string, fromNet?: boolean) {
     if (!e || e.dead) return;
     if (S.cinematic && S.cinematic.t > 0 && e.pinnacleBossId) return;
     if (!Number.isFinite(amt) || amt <= 0) return;
@@ -7038,7 +7616,7 @@ export function mountGearAndGrave(elements: {
     }
     let finalAmt = Math.min(1e12, amt);
     // Automatic Multiplayer Level Downscale: keep your gear, scale outgoing damage to match lower-level party members
-    if (mpClient.inRoom && hero && hero.lvl > mpClient.minPlayerLvl && e.type !== 'dummy' && !ohk) {
+    if (mpClient.inRoom && !fromNet && hero && hero.lvl > mpClient.minPlayerLvl && e.type !== 'dummy' && !ohk) {
       finalAmt *= computePartyDamageScale(hero.lvl, mpClient.minPlayerLvl, mpClient.playerCount);
     }
     if (!ohk) {
@@ -7063,7 +7641,13 @@ export function mountGearAndGrave(elements: {
       }
     }
     if (!Number.isFinite(finalAmt) || finalAmt <= 0) return;
-    e.hp -= finalAmt;
+    if (isNetEnemyGuest() && e.netId && e.type !== 'dummy' && !fromNet) {
+      // Guest reports hit to authoritative zone host and keeps enemy at >=1 HP until host confirms death
+      e.hp = Math.max(1, e.hp - finalAmt);
+      mpClient.emitCombatHit(currentZoneId(), e.netId, finalAmt, color === '#ffd23f', color);
+    } else {
+      e.hp -= finalAmt;
+    }
     e.hitAt = S.t;
     // Trial 1 Mirror Boss splits into Ascendancy Path Fragments at 70% and 40% HP!
     if (e.isTrialMirror && !e.dead && e.hp > 0) {
@@ -7533,7 +8117,26 @@ export function mountGearAndGrave(elements: {
     hero.gold = (hero.gold || 0) + gGain;
     say(e.x, e.y - e.h - 10, '+' + gGain + 'g', '#f2c14e');
     const xpMult = bossFlag ? 1 : [1, 1.5, 2.2, 4.0][rar] || 1;
-    gainXp((bossFlag ? 95 + d * 40 : (11 + d * 5.5) * xpMult) * xpModMult);
+    const xpGain = (bossFlag ? 95 + d * 40 : (11 + d * 5.5) * xpMult) * xpModMult;
+    gainXp(xpGain);
+
+    if (isNetEnemyHost() && e.netId) {
+      mpClient.emitEnemyKilled({
+        zoneId: currentZoneId(),
+        enemyId: e.netId,
+        x: Math.round(e.x),
+        y: Math.round(e.y),
+        boss: bossFlag,
+        rarity: rar,
+        col: kCol,
+        elem: e.elem || 'phys',
+        gold: gGain,
+        xp: Math.round(xpGain),
+        kills: S.kills,
+        need: S.need,
+        door: !!(S.door || S.kills >= S.need || bossFlag)
+      });
+    }
 
     // Campaign Essence Boss Kill -> Permanent +25 Base Essence (up to 100!)
     if (e.essenceBossDef) {
@@ -8390,14 +8993,21 @@ export function mountGearAndGrave(elements: {
     rootStyle.setProperty('--fg', pal.fg);
     rootStyle.setProperty('--dim', pal.dim);
     rootStyle.setProperty('--menu-bg', `rgba(${br}, ${bg}, ${bb}, ${hudAlpha.toFixed(2)})`);
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2;
-    RENDER_SCALE = settings.pixelSharp ? 2 : Math.min(3, Math.max(2, Math.ceil(dpr)));
-    if (cv.width !== W * RENDER_SCALE || cv.height !== H * RENDER_SCALE) {
-      cv.width = W * RENDER_SCALE;
-      cv.height = H * RENDER_SCALE;
+    const aaSpec = resolveAntiAliasSpec(settings.antiAlias, settings.pixelSharp);
+    RENDER_SCALE = aaSpec.renderScale;
+    const targetW = Math.round(W * RENDER_SCALE);
+    const targetH = Math.round(H * RENDER_SCALE);
+    if (cv.width !== targetW || cv.height !== targetH) {
+      cv.width = targetW;
+      cv.height = targetH;
     }
-    g.imageSmoothingEnabled = !settings.pixelSharp;
-    cv.style.imageRendering = settings.pixelSharp ? 'pixelated' : 'auto';
+    aaPass.configure(aaSpec, targetW, targetH);
+    const smoothOn = aaSpec.tier !== 'off';
+    g.imageSmoothingEnabled = smoothOn;
+    if ('imageSmoothingQuality' in g) {
+      (g as unknown as { imageSmoothingQuality: string }).imageSmoothingQuality = smoothOn ? 'high' : 'low';
+    }
+    cv.style.imageRendering = smoothOn ? 'auto' : 'pixelated';
     muted = settings.muted;
     const tOp = clamp(typeof settings.touchOpacity === 'number' ? settings.touchOpacity : 0.48, 0.15, 1);
     touchPad.style.setProperty('--touch-opacity', String(tOp));
@@ -8828,6 +9438,17 @@ export function mountGearAndGrave(elements: {
       P.swingAngle = ang;
       sfx(B.two ? 'heavy_swing' : 'swing');
       spawnSlash(P.x, P.y - 10, reach, ang, trCol, B.two ? 6 : 4, B.two ? 0.22 : 0.17);
+      if (mpClient.inRoom) {
+        mpClient.emitCombatAction({
+          zoneId: currentZoneId(),
+          kind: 'melee',
+          x: P.x,
+          y: P.y - 10,
+          ang,
+          color: trCol,
+          reach
+        });
+      }
       burstParticles(P.x + Math.cos(ang) * (reach * 0.6), P.y - 10 + Math.sin(ang) * (reach * 0.6), B.two ? 11 : 6, trCol, 40, 125, {
         ang,
         spread: 1.5,
@@ -8843,9 +9464,17 @@ export function mountGearAndGrave(elements: {
           angTo = Math.atan2(dy, dx);
         if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < 1.25)) strike(e, 1, false, false);
       });
-      if (hasU('wave') || hasU('tempusfang')) shoot(0, hasU('tempusfang') ? 0.72 : 0.6, false, true);
+      if (hasU('wave') || hasU('tempusfang')) {
+        shoot(0, hasU('tempusfang') ? 0.72 : 0.6, false, true);
+        if (mpClient.inRoom) {
+          mpClient.emitCombatAction({ zoneId: currentZoneId(), kind: 'shoot', wave: true, x: P.x, y: P.y - 10, ang, color: trCol, spd: 260 });
+        }
+      }
       if (extraProj > 0 && P.shotCount % 2 === 0) {
         shoot(0, 0.55 + extraProj * 0.08, false, true);
+        if (mpClient.inRoom) {
+          mpClient.emitCombatAction({ zoneId: currentZoneId(), kind: 'shoot', wave: true, x: P.x, y: P.y - 10, ang, color: trCol, spd: 260 });
+        }
       }
     } else if (isSceptre(ST.weapon)) {
       // Sceptres fire tiny, fast, low-damage Command Bolts that mark targets for all summons to focus!
@@ -8859,6 +9488,22 @@ export function mountGearAndGrave(elements: {
       const total = 1 + extraProj;
       const cmdMult = ST.sovereignBrand ? 0.15 : 0.28;
       const cmdPierce = (ST.sceptreMarkChain || 0) + (ST.bonusPierce || 0);
+      if (mpClient.inRoom) {
+        mpClient.emitCombatAction({
+          zoneId: currentZoneId(),
+          kind: 'shoot',
+          magic: true,
+          smallMagic: true,
+          sceptreMark: true,
+          x: P.x,
+          y: P.y - 10,
+          ang,
+          color: '#c98aff',
+          count: total,
+          spread: 0.12,
+          spd: 430
+        });
+      }
       for (let i = 0; i < total; i++) {
         const off = (i - (total - 1) / 2) * 0.12;
         const sa = ang + off;
@@ -8887,20 +9532,31 @@ export function mountGearAndGrave(elements: {
       const my = P.y - 10 + Math.sin(ang) * 10;
       fx.push({ ring: [mx, my, 12], c: trCol, t: 0.14, maxT: 0.14 });
       burstParticles(mx, my, 7, trCol, 30, 100, { ang, spread: 1.2, grav: 15, altCol: '#ffffff', life: 0.25 });
+      let magicCount = 1;
+      let magicSpread = 0.16;
+      let magicSmall = ST.weapon === 'wand';
       if (ST.weapon === 'wand' && hasU('spark')) {
         const total = 2 + extraProj;
+        magicCount = total;
+        magicSpread = 0.18;
+        magicSmall = true;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.18;
           shoot(off, 0.75, true, false, true);
         }
       } else if (hasU('unmaking')) {
         const total = 2 + extraProj;
+        magicCount = total;
+        magicSpread = 0.14;
+        magicSmall = false;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.14;
           shoot(off, 0.92, true, false, false);
         }
       } else if (extraProj > 0) {
         const total = 1 + extraProj;
+        magicCount = total;
+        magicSpread = 0.16;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.16;
           shoot(off, 0.85, true, false, ST.weapon === 'wand');
@@ -8908,23 +9564,54 @@ export function mountGearAndGrave(elements: {
       } else {
         shoot(0, 1, true, false, ST.weapon === 'wand');
       }
+      if (mpClient.inRoom) {
+        mpClient.emitCombatAction({
+          zoneId: currentZoneId(),
+          kind: 'shoot',
+          magic: true,
+          smallMagic: magicSmall,
+          x: P.x,
+          y: P.y - 10,
+          ang,
+          color: trCol,
+          count: magicCount,
+          spread: magicSpread,
+          spd: B.spd || 210
+        });
+      }
     } else if (hasU('split') || hasU('eclipsefeather')) {
       P.swing = 0.12;
       P.swingAngle = ang;
       sfx('shoot');
       burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 7, trCol, 45, 120, { ang, spread: 0.95, grav: 40, life: 0.22 });
       const total = (hasU('eclipsefeather') ? 5 : 3) + extraProj;
+      const sp = hasU('eclipsefeather') ? 0.12 : 0.15;
       for (let i = 0; i < total; i++) {
-        const off = (i - (total - 1) / 2) * (hasU('eclipsefeather') ? 0.12 : 0.15);
+        const off = (i - (total - 1) / 2) * sp;
         shoot(off, hasU('eclipsefeather') ? 0.68 : 0.62);
+      }
+      if (mpClient.inRoom) {
+        mpClient.emitCombatAction({
+          zoneId: currentZoneId(),
+          kind: 'shoot',
+          x: P.x,
+          y: P.y - 10,
+          ang,
+          color: trCol,
+          count: total,
+          spread: sp,
+          spd: B.spd || 350
+        });
       }
     } else {
       P.swing = 0.12;
       P.swingAngle = ang;
       sfx('shoot');
       burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 5, trCol, 35, 95, { ang, spread: 0.7, grav: 35, life: 0.2 });
+      let arrowCount = 1;
       if (extraProj > 0) {
         const total = 1 + extraProj;
+        arrowCount = total;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.13;
           shoot(off, 0.82);
@@ -8932,7 +9619,23 @@ export function mountGearAndGrave(elements: {
       } else {
         shoot(0, 1);
       }
-      if (ST.deadeye3rd && P.shotCount % 3 === 2) shoot(-0.12, 0.75);
+      if (ST.deadeye3rd && P.shotCount % 3 === 2) {
+        shoot(-0.12, 0.75);
+        arrowCount++;
+      }
+      if (mpClient.inRoom) {
+        mpClient.emitCombatAction({
+          zoneId: currentZoneId(),
+          kind: 'shoot',
+          x: P.x,
+          y: P.y - 10,
+          ang,
+          color: trCol,
+          count: arrowCount,
+          spread: 0.13,
+          spd: B.spd || 350
+        });
+      }
     }
   }
   function shoot(angleOffset: number, mult: number, magic?: boolean, wave?: boolean, smallMagic?: boolean) {
@@ -9339,21 +10042,24 @@ export function mountGearAndGrave(elements: {
       });
     }
 
-    // Multiplayer Real-Time Movement Broadcast
+    // Multiplayer Real-Time Movement Broadcast (~20Hz smooth sync with aim, ground, roll & swing)
     if (mpClient.inRoom && hero && P) {
-      const curZone = S.mode === 'hub' ? 'hub' : `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
       mpClient.emitMovement({
         x: P.x,
         y: P.y,
         vx: P.vx || 0,
         vy: P.vy || 0,
         face: (P.face >= 0 ? 1 : -1) as -1 | 1,
+        aimAngle: P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI,
+        onGround: !!P.onGround,
+        roll: P.roll || 0,
+        swing: P.swing || 0,
         hp: P.hp,
         maxHp: ST.maxLife,
         es: P.es || 0,
         maxEs: ST.maxES || 0,
         spectral: !!P.spectral,
-        zoneId: curZone,
+        zoneId: currentZoneId(),
         lvl: hero.lvl || 1,
         prestige: hero.prestige || 0,
         rarityLuck: ST.rarityPct || 0
@@ -9833,7 +10539,7 @@ export function mountGearAndGrave(elements: {
             queueDraft('Room Milestone · Draft a Synergy Boon or Decree', 3);
           }
         }
-      } else if (S.spawn <= 0 && foes.length < Math.min(13, 6 + Math.floor(S.depth / 2))) {
+      } else if (!isNetEnemyGuest() && S.spawn <= 0 && foes.length < Math.min(13, 6 + Math.floor(S.depth / 2))) {
         spawnFoe();
         S.spawn = Math.max(0.45, 1.35 - S.depth * 0.055);
       }
@@ -10065,6 +10771,29 @@ export function mountGearAndGrave(elements: {
         }
       }
       if (e.type === 'dummy' || S.mode !== 'run' || (!isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))) return;
+      if (isNetEnemyGuest()) {
+        // Guest smoothly interpolates enemy position & dead-reckons between host snapshots
+        const tx = e.netTargetX !== undefined ? e.netTargetX : e.x;
+        const ty = e.netTargetY !== undefined ? e.netTargetY : e.y;
+        const ageSec = Math.min(0.22, Math.max(0, (performance.now() - (e.netUpdatedAt || performance.now())) / 1000));
+        const predX = clamp(tx + (e.netVx || 0) * ageSec * 0.65, 16, WW - 16);
+        const predY = clamp(ty + (e.netVy || 0) * ageSec * 0.65, 24, curFloor);
+        const alpha = 1 - Math.exp(-16 * dt);
+        e.x += (predX - e.x) * alpha;
+        e.y += (predY - e.y) * alpha;
+        e.vx = e.netVx || 0;
+        e.vy = e.netVy || 0;
+        if (touching(P, e)) {
+          damagePlayer(
+            e.type === 'boss' && !(e.dash > 0) && !e.slam ? e.dmg * 0.6 : e.dash > 0 ? e.dmg * 1.3 : e.dmg,
+            e,
+            e.elem === 'cold' || hasAffix(e, 'frostbound'),
+            e.elem || 'phys',
+            e.elemRatio || 0
+          );
+        }
+        return;
+      }
       if (e.thornCd > 0) e.thornCd -= dt;
       const swiftMult = hasAffix(e, 'swift') ? 1.38 : 1;
       const frenzyMult = (hasAffix(e, 'frenzied') || hasEnemyMod(e, 'em_curse_berserk')) && e.hp < e.max * 0.55 ? 1.55 : 1;
@@ -10170,6 +10899,21 @@ export function mountGearAndGrave(elements: {
           elemRatio: elemRatioOv !== undefined ? elemRatioOv : el === 'phys' ? 0 : Math.max(0.7, e.elemRatio || 0.75),
           src: e
         });
+        if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
+          mpClient.emitEnemyAttack({
+            zoneId: currentZoneId(),
+            kind: 'shot',
+            x: Math.round(e.x),
+            y: Math.round(e.y - e.h / 2),
+            vx: Math.round(Math.cos(ang) * spdShot),
+            vy: Math.round(Math.sin(ang) * spdShot),
+            dmg: Math.round(e.dmg),
+            col: eCol,
+            elem: el,
+            elemRatio: elemRatioOv !== undefined ? elemRatioOv : el === 'phys' ? 0 : Math.max(0.7, e.elemRatio || 0.75),
+            t: 2.1
+          });
+        }
       };
 
       if (e.type === 'swarm') {
@@ -10457,6 +11201,10 @@ export function mountGearAndGrave(elements: {
         );
     });
 
+    if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
+      emitZoneEnemiesSync(false);
+    }
+
     shots.forEach((s) => {
       s.t -= dt;
       s.x += s.vx * dt;
@@ -10473,6 +11221,22 @@ export function mountGearAndGrave(elements: {
         }
       }
       if (s.t <= 0) return;
+      if (s.remoteVisual) {
+        // Purely visual projectile fired by a remote party member: pops impact sparks on enemies without duplicating damage
+        for (let i = 0; i < foes.length; i++) {
+          const e = foes[i];
+          if (!e.dead && e.born <= 0 && s.hits.indexOf(e) < 0 && Math.abs(s.x - e.x) < e.w / 2 + 4 && s.y > e.y - e.h - 4 && s.y < e.y + 4) {
+            fx.push({ ring: [s.x, s.y, s.magic ? 14 : 7], c: s.col || '#7fe0ff', t: 0.14 });
+            s.hits.push(e);
+            if (s.pierce > 0) s.pierce--;
+            else {
+              s.t = 0;
+              break;
+            }
+          }
+        }
+        return;
+      }
       if (s.mine) {
         if (s.orbPulse) {
           s.orbTick = (s.orbTick ?? 0.2) - dt;
@@ -10559,6 +11323,7 @@ export function mountGearAndGrave(elements: {
 
   function bolt(e: any, y: number, a: number, speed: number, mult: number) {
     const el: ElementType = e.elem || 'phys';
+    const col = e.projColor || (el !== 'phys' ? ELEM_META[el].color : '#ff6b6b');
     shots.push({
       x: e.x,
       y,
@@ -10566,12 +11331,27 @@ export function mountGearAndGrave(elements: {
       vy: Math.sin(a) * speed,
       dmg: e.dmg * mult,
       t: 5,
-      col: e.projColor || (el !== 'phys' ? ELEM_META[el].color : '#ff6b6b'),
+      col,
       chill: el === 'cold',
       elem: el,
       elemRatio: el === 'phys' ? 0 : Math.max(0.75, e.elemRatio || 0.8),
       src: e
     });
+    if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
+      mpClient.emitEnemyAttack({
+        zoneId: currentZoneId(),
+        kind: 'shot',
+        x: Math.round(e.x),
+        y: Math.round(y),
+        vx: Math.round(Math.cos(a) * speed),
+        vy: Math.round(Math.sin(a) * speed),
+        dmg: Math.round(e.dmg * mult),
+        col,
+        elem: el,
+        elemRatio: el === 'phys' ? 0 : Math.max(0.75, e.elemRatio || 0.8),
+        t: 5
+      });
+    }
   }
   function boss(e: any, dt: number, slow: number, dx: number) {
     if (S.cinematic && S.cinematic.t > 0) return;
@@ -12185,15 +12965,36 @@ export function mountGearAndGrave(elements: {
       }
     });
 
-    // Remote Multiplayer Party Members in same zone
+    // Remote Multiplayer Party Members in same zone (100ms buffered interpolation + dead reckoning)
     if (mpClient.inRoom) {
-      const curZone = S.mode === 'hub' ? 'hub' : `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
+      const curZone = currentZoneId();
       Object.values(mpClient.remotePlayers).forEach((rp) => {
         if (rp.zoneId !== curZone) return;
-        const fakeP = { x: rp.x, y: rp.y, face: rp.face, walkT: S.t * 6, spectral: rp.spectral, roll: 0, swing: 0, onGround: true, aimAngle: rp.face > 0 ? 0 : Math.PI };
+        const sm = mpClient.sampleRemotePlayer(rp.playerId, lastFrameDt);
+        const rx = sm ? sm.x : rp.x;
+        const ry = sm ? sm.y : rp.y;
+        const rFace = sm ? sm.face : rp.face;
+        const rAim = sm ? sm.aimAngle : rFace > 0 ? 0 : Math.PI;
+        const fakeP = {
+          x: rx,
+          y: ry,
+          face: rFace,
+          walkT: sm ? sm.walkT : 0,
+          spectral: rp.spectral,
+          roll: sm ? sm.roll : 0,
+          swing: sm ? sm.swing : 0,
+          swingAngle: rAim,
+          onGround: sm ? sm.onGround : true,
+          aimAngle: rAim
+        };
         const fakeH = { cls: rp.cls, race: rp.race, appearance: rp.appearance, gear: {} };
         drawDetailedHero(g, fakeP, fakeH, S, curFloor);
-        text(`${rp.name} (Lv${rp.lvl})`, rp.x, rp.y - 34, '#7fe0ff', 'center');
+        // Remote player HP bar & name tag
+        const hpRatio = clamp((rp.hp || 0) / Math.max(1, rp.maxHp || 100), 0, 1);
+        box(rx - 14, ry - 30, 28, 3, '#101421');
+        box(rx - 13, ry - 29, Math.round(26 * hpRatio), 1.5, '#54d17a');
+        const isLeader = mpClient.leaderId === rp.playerId;
+        text(`${isLeader ? '★ ' : ''}${rp.name} (Lv${rp.lvl})`, rx, ry - 35, '#7fe0ff', 'center');
       });
     }
 
@@ -13043,6 +13844,11 @@ export function mountGearAndGrave(elements: {
       g.fillRect(0, 0, W, H);
       g.restore();
     }
+
+    // GPU WebGL FXAA + Contrast-Adaptive Sharpening post-process pass
+    if (aaPass.isActive) {
+      aaPass.present(cv);
+    }
   }
   function drawHub() {
     const useKey = label('use');
@@ -13365,6 +14171,7 @@ export function mountGearAndGrave(elements: {
     frameFxCount = 0;
     const maxDt = settings.fpsCap === 30 ? 0.05 : 0.033;
     const dt = Math.min(maxDt, Math.max(0, (ts - last) / 1000 || 0));
+    lastFrameDt = dt || 1 / 60;
     last = ts;
     try {
       pad();
@@ -15498,10 +16305,29 @@ export function mountGearAndGrave(elements: {
       fpsRow.appendChild(b);
     });
     disp.appendChild(fpsRow);
-    const sharpBtn = btn(settings.pixelSharp ? 'Pixel Crispness: Sharp (Pixelated)' : 'Pixel Crispness: Smooth', () =>
-      updateSetting({ pixelSharp: !settings.pixelSharp })
+    const hwProfile = detectHardwareAntiAlias();
+    const activeAaSpec = resolveAntiAliasSpec(settings.antiAlias, settings.pixelSharp);
+    const aaHeader = el(
+      'div',
+      'dim',
+      `<b>Anti-Aliasing Shader:</b> ${activeAaSpec.label} · Detected: ${hwProfile.label}${hwProfile.webglSupported ? ' (WebGL FXAA)' : ' (Hi-DPI 2D)'}`
     );
-    disp.appendChild(sharpBtn);
+    aaHeader.style.marginTop = '8px';
+    aaHeader.style.fontSize = '11px';
+    disp.appendChild(aaHeader);
+    const aaRow = el('div', 'cust-row');
+    ANTI_ALIAS_OPTIONS.forEach((mode: AntiAliasMode) => {
+      const lbl =
+        mode === 'auto'
+          ? `Auto (${hwProfile.tier})`
+          : mode === 'off'
+            ? 'Off (Pixel)'
+            : `${mode.toUpperCase()} AA`;
+      const b = btn(lbl, () => updateSetting({ antiAlias: mode, pixelSharp: mode === 'off' }));
+      if ((settings.antiAlias || 'auto') === mode) b.className = 'active-opt';
+      aaRow.appendChild(b);
+    });
+    disp.appendChild(aaRow);
     grid.appendChild(disp);
 
     // HUD Theme & Color Customization card
@@ -21442,15 +22268,17 @@ export function mountGearAndGrave(elements: {
     rh.textContent = `Party Roster (${mpClient.playerCount})`;
     rosCol.appendChild(rh);
 
+    const curZ = currentZoneId();
     // Local Player Entry
     const selfRow = el('div', 'item');
     const selfB = document.createElement('b');
     selfB.style.color = '#ffe066';
-    selfB.textContent = `${hero.name} (You) · Lv ${hero.lvl}${hero.prestige ? `+P${hero.prestige}` : ''}`;
+    const selfIsLeader = mpClient.leaderId === mpClient.localPlayerId;
+    selfB.textContent = `${selfIsLeader ? '★ ' : ''}${hero.name} (You) · Lv ${hero.lvl}${hero.prestige ? `+P${hero.prestige}` : ''}`;
     selfRow.appendChild(selfB);
     const selfS = document.createElement('small');
     selfS.className = 'dim';
-    selfS.textContent = `${CLASSES[hero.cls]?.name || hero.cls} · Rarity +${Math.round(ST.rarityPct || 0)}%`;
+    selfS.textContent = `${CLASSES[hero.cls]?.name || hero.cls} · ${formatZoneLabel(curZ)} · Rarity +${Math.round(ST.rarityPct || 0)}%`;
     selfRow.appendChild(selfS);
     rosCol.appendChild(selfRow);
 
@@ -21465,19 +22293,48 @@ export function mountGearAndGrave(elements: {
         const pr = el('div', 'item');
         const pb = document.createElement('b');
         pb.style.color = '#7fe0ff';
-        pb.textContent = `${rp.name} · Lv ${rp.lvl}${rp.prestige ? `+P${rp.prestige}` : ''}`;
+        const isLeader = mpClient.leaderId === rp.playerId;
+        pb.textContent = `${isLeader ? '★ ' : ''}${rp.name} · Lv ${rp.lvl}${rp.prestige ? `+P${rp.prestige}` : ''}`;
         pr.appendChild(pb);
         const ps = document.createElement('small');
         ps.className = 'dim';
-        ps.textContent = `${CLASSES[rp.cls]?.name || rp.cls} · Zone: ${rp.zoneId} · Rarity +${rp.rarityLuck || 0}%`;
+        ps.textContent = `${CLASSES[rp.cls]?.name || rp.cls} · ${formatZoneLabel(rp.zoneId)} · Rarity +${rp.rarityLuck || 0}%`;
         pr.appendChild(ps);
+
+        const actRow = el('div', 'cust-row');
+        if (rp.zoneId === curZ) {
+          const sameTag = document.createElement('span');
+          sameTag.className = 'dim';
+          sameTag.style.fontSize = '11px';
+          sameTag.style.padding = '4px 6px';
+          sameTag.textContent = 'Same Zone (Synced)';
+          actRow.appendChild(sameTag);
+        } else {
+          const tpChk = canTeleportToZone(rp.zoneId);
+          const tpBtn = btn(tpChk.ok ? `Teleport to ${rp.name}` : 'Zone Locked', () => teleportToPartyMember(rp));
+          if (!tpChk.ok) {
+            tpBtn.disabled = true;
+            tpBtn.title = tpChk.reason || 'Zone locked';
+          }
+          actRow.appendChild(tpBtn);
+          if (!tpChk.ok && tpChk.reason) {
+            const lockNote = document.createElement('small');
+            lockNote.style.color = '#ff8fa3';
+            lockNote.style.display = 'block';
+            lockNote.style.marginTop = '4px';
+            lockNote.textContent = tpChk.reason;
+            pr.appendChild(lockNote);
+          }
+        }
+
         const trBtn = btn('Trade Items / Gold', () => {
           mpTradeDraftItems = [];
           mpTradeDraftGold = 0;
           mpClient.requestTrade(rp.playerId);
         });
         if (mpClient.activeTrade) trBtn.disabled = true;
-        pr.appendChild(trBtn);
+        actRow.appendChild(trBtn);
+        pr.appendChild(actRow);
         rosCol.appendChild(pr);
       });
     }
@@ -21897,6 +22754,8 @@ export function mountGearAndGrave(elements: {
       touchPad.removeEventListener(n, touches as EventListener);
     });
     touchPad.removeEventListener('contextmenu', onPadContext);
+    aaPass.destroy();
+    mpClient.disconnect();
     if (AC) {
       AC.close().catch(() => {});
       AC = null;

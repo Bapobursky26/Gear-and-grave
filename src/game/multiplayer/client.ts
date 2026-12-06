@@ -2,6 +2,10 @@
 import {
   MULTIPLAYER_ENABLED,
   type ClientNetMessage,
+  type CombatActionPayload,
+  type EnemyAttackPayload,
+  type EnemyKilledPayload,
+  type NetEnemyState,
   type PlayerPresence,
   type RoomStateSnapshot,
   type RoomSummary,
@@ -10,6 +14,44 @@ import {
   type TradeOfferPayload,
   type TradeSessionState
 } from './protocol';
+
+interface MotionSample {
+  at: number; // local performance.now() timestamp
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  face: -1 | 1;
+  aimAngle: number;
+  onGround: boolean;
+  roll: number;
+  swing: number;
+}
+
+export interface InterpolatedRemoteState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  face: -1 | 1;
+  aimAngle: number;
+  onGround: boolean;
+  roll: number;
+  swing: number;
+  walkT: number;
+}
+
+interface RemoteMotionTrack {
+  zoneId: string;
+  samples: MotionSample[];
+  renderX: number;
+  renderY: number;
+  renderAim: number;
+  walkT: number;
+  forcedSwing: number;
+  forcedAim: number;
+  initialized: boolean;
+}
 
 const MP_SERVER_STORAGE_KEY = 'gg_mp_server_url';
 
@@ -37,13 +79,17 @@ export class MultiplayerClient {
   private seenEvents = new Set<string>();
   private seq = 0;
   private lastMoveEmitAt = 0;
+  private lastEnemySyncAt = 0;
   private customServerBase = '';
+  private motionTracks = new Map<string, RemoteMotionTrack>();
 
   public connected = false;
   public connecting = false;
   public inRoom = false;
   public roomId = '';
   public localPlayerId = '';
+  public leaderId = '';
+  public localZoneId = 'hub';
   public snapshot: RoomStateSnapshot | null = null;
   public remotePlayers: Record<string, PlayerPresence> = {};
   public sharedDrops: Record<string, SharedGroundDrop> = {};
@@ -232,7 +278,9 @@ export class MultiplayerClient {
         this.connecting = false;
         this.inRoom = false;
         this.roomId = '';
+        this.leaderId = '';
         this.remotePlayers = {};
+        this.motionTracks.clear();
         this.activeTrade = null;
         this.playerCount = 1;
         this.minPlayerLvl = 1;
@@ -312,8 +360,10 @@ export class MultiplayerClient {
     this.connecting = false;
     this.inRoom = false;
     this.roomId = '';
+    this.leaderId = '';
     this.snapshot = null;
     this.remotePlayers = {};
+    this.motionTracks.clear();
     this.sharedDrops = {};
     this.activeTrade = null;
     this.playerCount = 1;
@@ -321,34 +371,227 @@ export class MultiplayerClient {
     this.combinedRarity = 0;
   }
 
-  public emitMovement(payload: {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    face: -1 | 1;
-    hp: number;
-    maxHp: number;
-    es: number;
-    maxEs: number;
-    spectral: boolean;
-    zoneId: string;
-    lvl: number;
-    prestige: number;
-    rarityLuck: number;
-  }): void {
+  /** Deterministic single enemy simulation host per zone (leader if present in zone, else lowest playerId in zone) */
+  public isZoneHost(zoneId: string): boolean {
+    if (!this.inRoom || !this.localPlayerId) return true;
+    const peersInZone = Object.values(this.remotePlayers).filter((p) => p.zoneId === zoneId);
+    if (peersInZone.length === 0) return true;
+    if (this.leaderId === this.localPlayerId) return true;
+    if (peersInZone.some((p) => p.playerId === this.leaderId)) return false;
+    const allIds = [this.localPlayerId, ...peersInZone.map((p) => p.playerId)].sort();
+    return allIds[0] === this.localPlayerId;
+  }
+
+  public hasRemotePeerInZone(zoneId: string): boolean {
+    if (!this.inRoom) return false;
+    return Object.values(this.remotePlayers).some((p) => p.zoneId === zoneId);
+  }
+
+  public pushRemoteSample(
+    playerId: string,
+    zoneId: string,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    face: -1 | 1,
+    aimAngle?: number,
+    onGround?: boolean,
+    roll?: number,
+    swing?: number
+  ): void {
+    const now = performance.now();
+    const resolvedAim = typeof aimAngle === 'number' && Number.isFinite(aimAngle) ? aimAngle : face > 0 ? 0 : Math.PI;
+    const sample: MotionSample = {
+      at: now,
+      x,
+      y,
+      vx,
+      vy,
+      face,
+      aimAngle: resolvedAim,
+      onGround: onGround !== false,
+      roll: roll || 0,
+      swing: swing || 0
+    };
+    let tr = this.motionTracks.get(playerId);
+    if (!tr || tr.zoneId !== zoneId) {
+      tr = {
+        zoneId,
+        samples: [sample],
+        renderX: x,
+        renderY: y,
+        renderAim: resolvedAim,
+        walkT: 0,
+        forcedSwing: 0,
+        forcedAim: resolvedAim,
+        initialized: true
+      };
+      this.motionTracks.set(playerId, tr);
+      return;
+    }
+    tr.samples.push(sample);
+    if (tr.samples.length > 14) tr.samples.shift();
+  }
+
+  public triggerRemoteSwing(playerId: string, ang: number): void {
+    const tr = this.motionTracks.get(playerId);
+    if (!tr) return;
+    tr.forcedSwing = 0.2;
+    if (Number.isFinite(ang)) tr.forcedAim = ang;
+  }
+
+  /**
+   * Sample smoothly interpolated remote player position ~100ms in the past,
+   * using velocity dead reckoning for brief gaps and gentle correction easing.
+   */
+  public sampleRemotePlayer(playerId: string, dt: number): InterpolatedRemoteState | null {
+    const rp = this.remotePlayers[playerId];
+    if (!rp) return null;
+    const tr = this.motionTracks.get(playerId);
+    if (!tr || !tr.samples.length) {
+      return {
+        x: rp.x,
+        y: rp.y,
+        vx: rp.vx || 0,
+        vy: rp.vy || 0,
+        face: rp.face,
+        aimAngle: rp.aimAngle ?? (rp.face > 0 ? 0 : Math.PI),
+        onGround: rp.onGround !== false,
+        roll: rp.roll || 0,
+        swing: rp.swing || 0,
+        walkT: 0
+      };
+    }
+
+    const now = performance.now();
+    const renderTime = now - 100; // 100ms interpolation buffer
+    const list = tr.samples;
+    let targetX = list[list.length - 1].x;
+    let targetY = list[list.length - 1].y;
+    let vx = list[list.length - 1].vx;
+    let vy = list[list.length - 1].vy;
+    let face: -1 | 1 = list[list.length - 1].face;
+    let aimAngle = list[list.length - 1].aimAngle;
+    let onGround = list[list.length - 1].onGround;
+    let roll = list[list.length - 1].roll;
+    let swing = list[list.length - 1].swing;
+
+    if (list.length >= 2 && renderTime <= list[list.length - 1].at) {
+      // Find surrounding pair [a, b] where a.at <= renderTime <= b.at
+      let idx = list.length - 2;
+      while (idx > 0 && list[idx].at > renderTime) idx--;
+      const a = list[idx];
+      const b = list[idx + 1];
+      const span = Math.max(1, b.at - a.at);
+      const t = Math.max(0, Math.min(1, (renderTime - a.at) / span));
+      targetX = a.x + (b.x - a.x) * t;
+      targetY = a.y + (b.y - a.y) * t;
+      vx = a.vx + (b.vx - a.vx) * t;
+      vy = a.vy + (b.vy - a.vy) * t;
+      face = t < 0.5 ? a.face : b.face;
+      // Shortest-angle interpolation for aim
+      let dAng = b.aimAngle - a.aimAngle;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      aimAngle = a.aimAngle + dAng * t;
+      onGround = t < 0.5 ? a.onGround : b.onGround;
+      roll = Math.max(a.roll, b.roll);
+      swing = Math.max(a.swing, b.swing);
+    } else {
+      // Short network gap: dead-reckon using velocity (clamped to 240ms max extrapolation)
+      const last = list[list.length - 1];
+      const gapSec = Math.max(0, Math.min(0.24, (renderTime - last.at) / 1000));
+      targetX = last.x + last.vx * gapSec;
+      targetY = last.y + last.vy * gapSec;
+      vx = last.vx;
+      vy = last.vy;
+    }
+
+    // Ease smoothly toward target instead of snapping (snap only on huge teleports > 220px)
+    const dist = Math.hypot(targetX - tr.renderX, targetY - tr.renderY);
+    if (!tr.initialized || dist > 220) {
+      tr.renderX = targetX;
+      tr.renderY = targetY;
+      tr.renderAim = aimAngle;
+      tr.initialized = true;
+    } else {
+      const smooth = 1 - Math.exp(-Math.max(0.001, dt) * 20);
+      tr.renderX += (targetX - tr.renderX) * smooth;
+      tr.renderY += (targetY - tr.renderY) * smooth;
+      let dA = aimAngle - tr.renderAim;
+      while (dA > Math.PI) dA -= Math.PI * 2;
+      while (dA < -Math.PI) dA += Math.PI * 2;
+      tr.renderAim += dA * smooth;
+    }
+
+    if (tr.forcedSwing > 0) {
+      tr.forcedSwing = Math.max(0, tr.forcedSwing - dt);
+      swing = Math.max(swing, tr.forcedSwing);
+      aimAngle = tr.forcedAim;
+      tr.renderAim = tr.forcedAim;
+      face = Math.cos(tr.forcedAim) >= 0 ? 1 : -1;
+    }
+
+    const moveSpd = Math.hypot(vx, vy);
+    if (moveSpd > 8) {
+      tr.walkT += Math.max(0, dt) * Math.min(14, 4 + moveSpd * 0.055);
+    }
+
+    return {
+      x: tr.renderX,
+      y: tr.renderY,
+      vx,
+      vy,
+      face,
+      aimAngle: tr.renderAim,
+      onGround,
+      roll,
+      swing,
+      walkT: tr.walkT
+    };
+  }
+
+  public emitMovement(
+    payload: {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      face: -1 | 1;
+      aimAngle?: number;
+      onGround?: boolean;
+      roll?: number;
+      swing?: number;
+      hp: number;
+      maxHp: number;
+      es: number;
+      maxEs: number;
+      spectral: boolean;
+      zoneId: string;
+      lvl: number;
+      prestige: number;
+      rarityLuck: number;
+    },
+    force = false
+  ): void {
+    this.localZoneId = payload.zoneId;
     if (!this.connected || !this.inRoom) return;
     const now = performance.now();
-    if (now - this.lastMoveEmitAt < 55) return; // ~18Hz
+    if (!force && now - this.lastMoveEmitAt < 50) return; // Steady ~20Hz
     this.lastMoveEmitAt = now;
     this.send({
       type: 'player:move',
       seq: ++this.seq,
-      x: Math.round(payload.x),
-      y: Math.round(payload.y),
+      x: Math.round(payload.x * 10) / 10,
+      y: Math.round(payload.y * 10) / 10,
       vx: Math.round(payload.vx),
       vy: Math.round(payload.vy),
       face: payload.face,
+      aimAngle: payload.aimAngle !== undefined ? Math.round(payload.aimAngle * 1000) / 1000 : undefined,
+      onGround: payload.onGround,
+      roll: payload.roll ? Math.round(payload.roll * 100) / 100 : 0,
+      swing: payload.swing ? Math.round(payload.swing * 100) / 100 : 0,
       hp: Math.round(payload.hp),
       maxHp: Math.round(payload.maxHp),
       es: Math.round(payload.es),
@@ -358,6 +601,76 @@ export class MultiplayerClient {
       lvl: payload.lvl,
       prestige: payload.prestige,
       rarityLuck: Math.round(payload.rarityLuck)
+    });
+  }
+
+  public emitCombatAction(action: CombatActionPayload): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'combat:action',
+      eventId: `ca_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      action
+    });
+  }
+
+  public emitCombatHit(zoneId: string, enemyId: string, dmg: number, crit: boolean, color?: string, status?: string): void {
+    if (!this.connected || !this.inRoom || !enemyId || dmg <= 0) return;
+    this.send({
+      type: 'combat:hit',
+      eventId: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      zoneId,
+      enemyId,
+      dmg: Math.round(dmg),
+      crit,
+      color,
+      status
+    });
+  }
+
+  public emitEnemiesSync(
+    zoneId: string,
+    kills: number,
+    need: number,
+    door: boolean,
+    roomCleared: boolean,
+    enemies: NetEnemyState[],
+    force = false
+  ): void {
+    if (!this.connected || !this.inRoom) return;
+    const now = performance.now();
+    if (!force && now - this.lastEnemySyncAt < 72) return; // ~14Hz authoritative enemy snapshots
+    this.lastEnemySyncAt = now;
+    this.send({
+      type: 'enemies:sync',
+      zoneId,
+      kills,
+      need,
+      door,
+      roomCleared,
+      enemies
+    });
+  }
+
+  public requestEnemiesSync(zoneId: string): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({ type: 'enemies:request', zoneId });
+  }
+
+  public emitEnemyAttack(attack: EnemyAttackPayload): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'enemy:attack',
+      eventId: `ea_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      attack
+    });
+  }
+
+  public emitEnemyKilled(kill: EnemyKilledPayload): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'enemy:killed',
+      eventId: `ek_${kill.enemyId}_${Date.now()}`,
+      kill
     });
   }
 
@@ -449,34 +762,59 @@ export class MultiplayerClient {
       this.snapshot = msg.snapshot;
       this.inRoom = true;
       this.roomId = msg.snapshot.roomId;
+      this.leaderId = msg.snapshot.leaderId || '';
       this.playerCount = Math.max(1, msg.snapshot.playerCount || Object.keys(msg.snapshot.players).length);
       this.minPlayerLvl = msg.snapshot.minPlayerLvl || 1;
       this.combinedRarity = msg.snapshot.combinedRarity || 0;
       this.sharedDrops = { ...(msg.snapshot.groundDrops || {}) };
-      // Identify our own server-assigned playerId (the newly added peer or matching name)
       const allP = Object.values(msg.snapshot.players);
-      const latest = allP.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
-      if (latest) this.localPlayerId = latest.playerId;
+      if (msg.localPlayerId) {
+        this.localPlayerId = msg.localPlayerId;
+      } else {
+        const latest = allP.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+        if (latest) this.localPlayerId = latest.playerId;
+      }
       this.remotePlayers = {};
+      this.motionTracks.clear();
       allP.forEach((p) => {
-        if (p.playerId !== this.localPlayerId) this.remotePlayers[p.playerId] = p;
+        if (p.playerId !== this.localPlayerId) {
+          this.remotePlayers[p.playerId] = p;
+          this.pushRemoteSample(p.playerId, p.zoneId, p.x, p.y, p.vx || 0, p.vy || 0, p.face, p.aimAngle, p.onGround, p.roll, p.swing);
+        }
       });
     } else if (msg.type === 'room:meta') {
       this.playerCount = Math.max(1, msg.playerCount);
       this.minPlayerLvl = msg.minPlayerLvl || 1;
       this.combinedRarity = msg.combinedRarity || 0;
+      if (msg.leaderId) this.leaderId = msg.leaderId;
     } else if (msg.type === 'user:joined') {
       this.playerCount = Math.max(1, msg.playerCount);
       this.minPlayerLvl = msg.minPlayerLvl || 1;
       this.combinedRarity = msg.combinedRarity || 0;
+      if (msg.leaderId) this.leaderId = msg.leaderId;
       if (msg.player.playerId !== this.localPlayerId) {
         this.remotePlayers[msg.player.playerId] = msg.player;
+        this.pushRemoteSample(
+          msg.player.playerId,
+          msg.player.zoneId,
+          msg.player.x,
+          msg.player.y,
+          msg.player.vx || 0,
+          msg.player.vy || 0,
+          msg.player.face,
+          msg.player.aimAngle,
+          msg.player.onGround,
+          msg.player.roll,
+          msg.player.swing
+        );
       }
     } else if (msg.type === 'user:left') {
       this.playerCount = Math.max(1, msg.playerCount);
       this.minPlayerLvl = msg.minPlayerLvl || 1;
       this.combinedRarity = msg.combinedRarity || 0;
+      if (msg.leaderId) this.leaderId = msg.leaderId;
       delete this.remotePlayers[msg.playerId];
+      this.motionTracks.delete(msg.playerId);
     } else if (msg.type === 'player:delta') {
       const rp = this.remotePlayers[msg.playerId];
       if (rp) {
@@ -485,6 +823,10 @@ export class MultiplayerClient {
         rp.vx = msg.vx;
         rp.vy = msg.vy;
         rp.face = msg.face;
+        rp.aimAngle = msg.aimAngle;
+        rp.onGround = msg.onGround;
+        rp.roll = msg.roll;
+        rp.swing = msg.swing;
         rp.hp = msg.hp;
         rp.maxHp = msg.maxHp;
         rp.es = msg.es;
@@ -495,7 +837,22 @@ export class MultiplayerClient {
         rp.prestige = msg.prestige;
         rp.rarityLuck = msg.rarityLuck;
         rp.updatedAt = Date.now();
+        this.pushRemoteSample(
+          msg.playerId,
+          msg.zoneId,
+          msg.x,
+          msg.y,
+          msg.vx,
+          msg.vy,
+          msg.face,
+          msg.aimAngle,
+          msg.onGround,
+          msg.roll,
+          msg.swing
+        );
       }
+    } else if (msg.type === 'combat:action_broadcast') {
+      this.triggerRemoteSwing(msg.playerId, msg.action.ang);
     } else if (msg.type === 'drop:spawned') {
       this.sharedDrops[msg.drop.dropId] = msg.drop;
     } else if (msg.type === 'drop:claimed') {

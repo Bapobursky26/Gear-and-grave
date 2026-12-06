@@ -126,7 +126,8 @@ export class AuthoritativePartyHub {
         name: safeName,
         isPublic: Boolean(msg.isPublic),
         seed: crypto.randomInt(1, 1_000_000_000),
-        zoneId: sanitizeText(msg.zoneId, 32) || 'whisperwood',
+        leaderId: peer.id,
+        zoneId: sanitizeText(msg.zoneId, 40) || 'hub',
         areaLvl: Math.floor(clampNum(msg.areaLvl, 1, 120, 1)),
         prestigeLvl: Math.floor(clampNum(msg.player?.prestige, 0, 9999, 0)),
         players: {},
@@ -175,16 +176,23 @@ export class AuthoritativePartyHub {
       sender.vx = clampNum(msg.vx, -1200, 1200, 0);
       sender.vy = clampNum(msg.vy, -1200, 1200, 0);
       sender.face = msg.face === -1 ? -1 : 1;
+      sender.aimAngle = clampNum(msg.aimAngle, -Math.PI * 2, Math.PI * 2, sender.face > 0 ? 0 : Math.PI);
+      sender.onGround = msg.onGround !== false;
+      sender.roll = clampNum(msg.roll, 0, 2, 0);
+      sender.swing = clampNum(msg.swing, 0, 2, 0);
       sender.hp = clampNum(msg.hp, 0, 1_000_000, sender.hp);
       sender.maxHp = clampNum(msg.maxHp, 1, 1_000_000, sender.maxHp);
       sender.es = clampNum(msg.es, 0, 1_000_000, 0);
       sender.maxEs = clampNum(msg.maxEs, 0, 1_000_000, 0);
       sender.spectral = Boolean(msg.spectral);
-      sender.zoneId = sanitizeText(msg.zoneId, 32) || sender.zoneId;
+      sender.zoneId = sanitizeText(msg.zoneId, 48) || sender.zoneId;
       sender.lvl = Math.floor(clampNum(msg.lvl, 1, 100, sender.lvl));
       sender.prestige = Math.floor(clampNum(msg.prestige, 0, 99999, sender.prestige));
       sender.rarityLuck = Math.floor(clampNum(msg.rarityLuck, 0, 10000, sender.rarityLuck));
       sender.updatedAt = Date.now();
+      if (sender.playerId === room.leaderId) {
+        room.zoneId = sender.zoneId;
+      }
 
       this.broadcast(
         roomId,
@@ -196,6 +204,10 @@ export class AuthoritativePartyHub {
           vx: sender.vx,
           vy: sender.vy,
           face: sender.face,
+          aimAngle: sender.aimAngle,
+          onGround: sender.onGround,
+          roll: sender.roll,
+          swing: sender.swing,
           hp: sender.hp,
           maxHp: sender.maxHp,
           es: sender.es,
@@ -204,30 +216,184 @@ export class AuthoritativePartyHub {
           zoneId: sender.zoneId,
           lvl: sender.lvl,
           prestige: sender.prestige,
-          rarityLuck: sender.rarityLuck
+          rarityLuck: sender.rarityLuck,
+          serverAt: sender.updatedAt
         },
         sender.playerId
       );
 
       if (prevLvl !== sender.lvl || prevRarity !== sender.rarityLuck) {
         const meta = this.recomputeMeta(room);
-        this.broadcast(roomId, { type: 'room:meta', ...meta });
+        this.broadcast(roomId, { type: 'room:meta', ...meta, leaderId: room.leaderId });
       }
       return;
     }
 
+    if (msg.type === 'combat:action' && msg.action && typeof msg.action === 'object') {
+      const a = msg.action;
+      const kind = a.kind === 'melee' || a.kind === 'shoot' || a.kind === 'skill' ? a.kind : 'melee';
+      this.broadcast(
+        roomId,
+        {
+          type: 'combat:action_broadcast',
+          eventId: sanitizeText(msg.eventId, 48) || `act_${Date.now()}`,
+          playerId: sender.playerId,
+          action: {
+            kind,
+            zoneId: sanitizeText(a.zoneId, 48) || sender.zoneId,
+            x: clampNum(a.x, -200, 6000, sender.x),
+            y: clampNum(a.y, -200, 3000, sender.y),
+            ang: clampNum(a.ang, -Math.PI * 2, Math.PI * 2, 0),
+            color: sanitizeText(a.color, 24) || '#ffffff',
+            weapon: sanitizeText(a.weapon, 32) || undefined,
+            skillId: sanitizeText(a.skillId, 40) || undefined,
+            reach: clampNum(a.reach, 8, 220, 24),
+            twoHand: Boolean(a.twoHand),
+            magic: Boolean(a.magic),
+            wave: Boolean(a.wave),
+            smallMagic: Boolean(a.smallMagic),
+            sceptreMark: Boolean(a.sceptreMark),
+            count: Math.floor(clampNum(a.count, 1, 12, 1)),
+            spread: clampNum(a.spread, 0, 2, 0.14),
+            spd: clampNum(a.spd, 60, 750, 320),
+            aoe: clampNum(a.aoe, 10, 260, 48)
+          }
+        },
+        sender.playerId
+      );
+      return;
+    }
+
     if (msg.type === 'combat:hit') {
-      const dmg = clampNum(msg.dmg, 0, 10_000_000, 0);
-      const enemyIdx = Math.floor(clampNum(msg.enemyIdx, 0, 200, 0));
+      const dmg = clampNum(msg.dmg, 0, 1_000_000_000, 0);
+      const enemyId = sanitizeText(msg.enemyId, 40);
+      if (!enemyId || dmg <= 0) return;
       this.broadcast(
         roomId,
         {
           type: 'combat:hit_broadcast',
-          eventId: sanitizeText(msg.eventId, 48),
+          eventId: sanitizeText(msg.eventId, 48) || `hit_${Date.now()}`,
           playerId: sender.playerId,
-          enemyIdx,
+          zoneId: sanitizeText(msg.zoneId, 48) || sender.zoneId,
+          enemyId,
           dmg,
-          crit: Boolean(msg.crit)
+          crit: Boolean(msg.crit),
+          color: sanitizeText(msg.color, 24) || undefined,
+          status: sanitizeText(msg.status, 24) || undefined
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'enemies:sync' && Array.isArray(msg.enemies)) {
+      const safeEnemies = msg.enemies.slice(0, 36).map((e) => ({
+        id: sanitizeText(e?.id, 32),
+        t: sanitizeText(e?.t, 32) || 'slime',
+        name: sanitizeText(e?.name, 48) || 'Foe',
+        rar: Math.floor(clampNum(e?.rar, 0, 4, 0)),
+        x: clampNum(e?.x, -200, 6000, 120),
+        y: clampNum(e?.y, -200, 3000, 220),
+        vx: clampNum(e?.vx, -1000, 1000, 0),
+        vy: clampNum(e?.vy, -1000, 1000, 0),
+        w: clampNum(e?.w, 8, 120, 16),
+        h: clampNum(e?.h, 8, 140, 20),
+        hp: clampNum(e?.hp, 0, 1e12, 1),
+        max: clampNum(e?.max, 1, 1e12, 1),
+        face: (e?.face === -1 ? -1 : 1) as -1 | 1,
+        col: sanitizeText(e?.col, 24) || undefined,
+        elem: sanitizeText(e?.elem, 20) || undefined,
+        boss: Boolean(e?.boss),
+        bossId: sanitizeText(e?.bossId, 40) || undefined,
+        affixes: Array.isArray(e?.affixes) ? e.affixes.slice(0, 6).map((x) => sanitizeText(x, 24)) : undefined,
+        mods: Array.isArray(e?.mods) ? e.mods.slice(0, 6).map((x) => sanitizeText(x, 32)) : undefined,
+        st: Array.isArray(e?.st) ? e.st.slice(0, 6).map((x) => sanitizeText(x, 16)) : undefined,
+        spiritShield: Boolean(e?.spiritShield),
+        phaseInvuln: Boolean(e?.phaseInvuln)
+      })).filter((e) => e.id);
+      this.broadcast(
+        roomId,
+        {
+          type: 'enemies:sync_broadcast',
+          hostId: sender.playerId,
+          zoneId: sanitizeText(msg.zoneId, 48) || sender.zoneId,
+          kills: Math.floor(clampNum(msg.kills, 0, 9999, 0)),
+          need: Math.floor(clampNum(msg.need, 1, 9999, 1)),
+          door: Boolean(msg.door),
+          roomCleared: Boolean(msg.roomCleared),
+          enemies: safeEnemies,
+          serverAt: Date.now()
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'enemies:request') {
+      this.broadcast(
+        roomId,
+        {
+          type: 'enemies:request_broadcast',
+          requesterId: sender.playerId,
+          zoneId: sanitizeText(msg.zoneId, 48) || sender.zoneId
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'enemy:attack' && msg.attack && typeof msg.attack === 'object') {
+      const atk = msg.attack;
+      this.broadcast(
+        roomId,
+        {
+          type: 'enemy:attack_broadcast',
+          eventId: sanitizeText(msg.eventId, 48) || `eatk_${Date.now()}`,
+          hostId: sender.playerId,
+          attack: {
+            zoneId: sanitizeText(atk.zoneId, 48) || sender.zoneId,
+            kind: atk.kind === 'hazard' ? 'hazard' : 'shot',
+            x: clampNum(atk.x, -200, 6000, 120),
+            y: clampNum(atk.y, -200, 3000, 220),
+            vx: clampNum(atk.vx, -900, 900, 0),
+            vy: clampNum(atk.vy, -900, 900, 0),
+            dmg: clampNum(atk.dmg, 1, 10_000_000, 10),
+            col: sanitizeText(atk.col, 24) || '#ff6b7a',
+            elem: sanitizeText(atk.elem, 20) || 'phys',
+            elemRatio: clampNum(atk.elemRatio, 0, 1, 0),
+            t: clampNum(atk.t, 0.1, 4, 0.8)
+          }
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'enemy:killed' && msg.kill && typeof msg.kill === 'object') {
+      const kl = msg.kill;
+      const eid = sanitizeText(kl.enemyId, 40);
+      if (!eid) return;
+      this.broadcast(
+        roomId,
+        {
+          type: 'enemy:killed_broadcast',
+          eventId: sanitizeText(msg.eventId, 48) || `ek_${eid}`,
+          hostId: sender.playerId,
+          kill: {
+            zoneId: sanitizeText(kl.zoneId, 48) || sender.zoneId,
+            enemyId: eid,
+            x: clampNum(kl.x, -200, 6000, 120),
+            y: clampNum(kl.y, -200, 3000, 220),
+            boss: Boolean(kl.boss),
+            rarity: Math.floor(clampNum(kl.rarity, 0, 4, 0)),
+            col: sanitizeText(kl.col, 24) || '#c9cde0',
+            elem: sanitizeText(kl.elem, 20) || 'phys',
+            gold: Math.floor(clampNum(kl.gold, 0, 5_000_000, 0)),
+            xp: Math.floor(clampNum(kl.xp, 0, 50_000_000, 0)),
+            kills: Math.floor(clampNum(kl.kills, 0, 9999, 0)),
+            need: Math.floor(clampNum(kl.need, 1, 9999, 1)),
+            door: Boolean(kl.door)
+          }
         },
         sender.playerId
       );
@@ -448,16 +614,21 @@ export class AuthoritativePartyHub {
     room.players[peer.id] = presence;
     peers.set(peer.id, peer);
     peer.roomId = roomId;
+    if (!room.leaderId || !room.players[room.leaderId]) {
+      room.leaderId = peer.id;
+      presence.role = 'leader';
+    }
     const meta = this.recomputeMeta(room);
 
-    this.sendTo(peer, { type: 'room:init', snapshot: room });
+    this.sendTo(peer, { type: 'room:init', snapshot: room, localPlayerId: peer.id });
     this.broadcast(
       roomId,
       {
         type: 'user:joined',
         eventId: sanitizeText(eventId, 48) || `join_${peer.id}_${Date.now()}`,
         player: presence,
-        ...meta
+        ...meta,
+        leaderId: room.leaderId
       },
       peer.id
     );
@@ -480,8 +651,18 @@ export class AuthoritativePartyHub {
     delete room.players[playerId];
     peers.delete(playerId);
 
+    // Promote a new party leader seamlessly if the current leader left
+    if (room.leaderId === playerId) {
+      const nextIds = Object.keys(room.players);
+      room.leaderId = nextIds[0] || '';
+      if (room.leaderId && room.players[room.leaderId]) {
+        room.players[room.leaderId].role = 'leader';
+        room.hostName = room.players[room.leaderId].name;
+      }
+    }
+
     const meta = this.recomputeMeta(room);
-    this.broadcast(roomId, { type: 'user:left', eventId, playerId, ...meta });
+    this.broadcast(roomId, { type: 'user:left', eventId, playerId, ...meta, leaderId: room.leaderId });
 
     if (meta.playerCount === 0) {
       this.rooms.delete(roomId);

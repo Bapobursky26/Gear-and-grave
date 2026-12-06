@@ -29,6 +29,10 @@ export interface PlayerPresence {
   vx: number;
   vy: number;
   face: -1 | 1;
+  aimAngle?: number;
+  onGround?: boolean;
+  roll?: number;
+  swing?: number;
   hp: number;
   maxHp: number;
   es?: number;
@@ -84,11 +88,88 @@ export interface SharedGroundDrop {
   item: any;
 }
 
+export interface CombatActionPayload {
+  kind: 'melee' | 'shoot' | 'skill';
+  zoneId: string;
+  x: number;
+  y: number;
+  ang: number;
+  color?: string;
+  weapon?: string;
+  skillId?: string;
+  reach?: number;
+  twoHand?: boolean;
+  magic?: boolean;
+  wave?: boolean;
+  smallMagic?: boolean;
+  sceptreMark?: boolean;
+  count?: number;
+  spread?: number;
+  spd?: number;
+  aoe?: number;
+}
+
+export interface NetEnemyState {
+  id: string;
+  t: string;
+  name: string;
+  rar: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  hp: number;
+  max: number;
+  face: -1 | 1;
+  col?: string;
+  elem?: string;
+  boss?: boolean;
+  bossId?: string;
+  affixes?: string[];
+  mods?: string[];
+  st?: string[];
+  spiritShield?: boolean;
+  phaseInvuln?: boolean;
+}
+
+export interface EnemyAttackPayload {
+  zoneId: string;
+  kind: 'shot' | 'hazard';
+  x: number;
+  y: number;
+  vx?: number;
+  vy?: number;
+  dmg: number;
+  col?: string;
+  elem?: string;
+  elemRatio?: number;
+  t?: number;
+}
+
+export interface EnemyKilledPayload {
+  zoneId: string;
+  enemyId: string;
+  x: number;
+  y: number;
+  boss: boolean;
+  rarity: number;
+  col?: string;
+  elem?: string;
+  gold: number;
+  xp: number;
+  kills: number;
+  need: number;
+  door: boolean;
+}
+
 export interface RoomStateSnapshot {
   roomId: string;
   name: string;
   isPublic: boolean;
   seed: number;
+  leaderId: string;
   zoneId: string;
   areaLvl: number;
   prestigeLvl: number;
@@ -127,6 +208,10 @@ export type ClientNetMessage =
       vx: number;
       vy: number;
       face: -1 | 1;
+      aimAngle?: number;
+      onGround?: boolean;
+      roll?: number;
+      swing?: number;
       hp: number;
       maxHp: number;
       es?: number;
@@ -137,7 +222,29 @@ export type ClientNetMessage =
       prestige: number;
       rarityLuck: number;
     }
-  | { type: 'combat:hit'; eventId: string; enemyIdx: number; dmg: number; crit: boolean }
+  | { type: 'combat:action'; eventId: string; action: CombatActionPayload }
+  | {
+      type: 'combat:hit';
+      eventId: string;
+      zoneId: string;
+      enemyId: string;
+      dmg: number;
+      crit: boolean;
+      color?: string;
+      status?: string;
+    }
+  | {
+      type: 'enemies:sync';
+      zoneId: string;
+      kills: number;
+      need: number;
+      door: boolean;
+      roomCleared: boolean;
+      enemies: NetEnemyState[];
+    }
+  | { type: 'enemies:request'; zoneId: string }
+  | { type: 'enemy:attack'; eventId: string; attack: EnemyAttackPayload }
+  | { type: 'enemy:killed'; eventId: string; kill: EnemyKilledPayload }
   | { type: 'drop:spawn'; eventId: string; dropId: string; x: number; y: number; zoneId: string; item: any }
   | { type: 'drop:claim'; eventId: string; dropId: string }
   | { type: 'chat:send'; eventId: string; text: string }
@@ -151,10 +258,10 @@ export type ClientNetMessage =
 // Server -> Client events
 export type ServerNetMessage =
   | { type: 'room:list_res'; rooms: RoomSummary[] }
-  | { type: 'room:init'; snapshot: RoomStateSnapshot }
-  | { type: 'room:meta'; playerCount: number; minPlayerLvl: number; combinedRarity: number }
-  | { type: 'user:joined'; eventId: string; player: PlayerPresence; playerCount: number; minPlayerLvl: number; combinedRarity: number }
-  | { type: 'user:left'; eventId: string; playerId: string; playerCount: number; minPlayerLvl: number; combinedRarity: number }
+  | { type: 'room:init'; snapshot: RoomStateSnapshot; localPlayerId: string }
+  | { type: 'room:meta'; playerCount: number; minPlayerLvl: number; combinedRarity: number; leaderId?: string }
+  | { type: 'user:joined'; eventId: string; player: PlayerPresence; playerCount: number; minPlayerLvl: number; combinedRarity: number; leaderId?: string }
+  | { type: 'user:left'; eventId: string; playerId: string; playerCount: number; minPlayerLvl: number; combinedRarity: number; leaderId?: string }
   | {
       type: 'player:delta';
       playerId: string;
@@ -163,6 +270,10 @@ export type ServerNetMessage =
       vx: number;
       vy: number;
       face: -1 | 1;
+      aimAngle?: number;
+      onGround?: boolean;
+      roll?: number;
+      swing?: number;
       hp: number;
       maxHp: number;
       es?: number;
@@ -172,8 +283,34 @@ export type ServerNetMessage =
       lvl: number;
       prestige: number;
       rarityLuck: number;
+      serverAt: number;
     }
-  | { type: 'combat:hit_broadcast'; eventId: string; playerId: string; enemyIdx: number; dmg: number; crit: boolean }
+  | { type: 'combat:action_broadcast'; eventId: string; playerId: string; action: CombatActionPayload }
+  | {
+      type: 'combat:hit_broadcast';
+      eventId: string;
+      playerId: string;
+      zoneId: string;
+      enemyId: string;
+      dmg: number;
+      crit: boolean;
+      color?: string;
+      status?: string;
+    }
+  | {
+      type: 'enemies:sync_broadcast';
+      hostId: string;
+      zoneId: string;
+      kills: number;
+      need: number;
+      door: boolean;
+      roomCleared: boolean;
+      enemies: NetEnemyState[];
+      serverAt: number;
+    }
+  | { type: 'enemies:request_broadcast'; requesterId: string; zoneId: string }
+  | { type: 'enemy:attack_broadcast'; eventId: string; hostId: string; attack: EnemyAttackPayload }
+  | { type: 'enemy:killed_broadcast'; eventId: string; hostId: string; kill: EnemyKilledPayload }
   | { type: 'drop:spawned'; eventId: string; drop: SharedGroundDrop }
   | { type: 'drop:claimed'; eventId: string; dropId: string; playerId: string }
   | { type: 'chat:broadcast'; eventId: string; playerId: string; name: string; text: string; at: number }

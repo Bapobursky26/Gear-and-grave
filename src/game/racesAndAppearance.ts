@@ -432,6 +432,8 @@ export const HUD_THEME_ORDER: Exclude<HudThemeId, 'custom'>[] = [
   'gilded'
 ];
 
+export type AntiAliasMode = 'auto' | 'off' | '4x' | '8x' | '16x' | '32x';
+export const ANTI_ALIAS_OPTIONS: AntiAliasMode[] = ['auto', 'off', '4x', '8x', '16x', '32x'];
 export const FPS_CAP_OPTIONS: FpsCapOption[] = [0, 30, 60, 90, 120, 144];
 
 export interface GameSettings {
@@ -445,6 +447,7 @@ export interface GameSettings {
   touchOpacity: number;
   showKeybinds: boolean;
   pixelSharp: boolean;
+  antiAlias: AntiAliasMode;
   fpsCap: FpsCapOption;
   hudTheme: HudThemeId;
   hudAccent: string;
@@ -463,7 +466,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchHud: 'auto',
   touchOpacity: 0.48,
   showKeybinds: true,
-  pixelSharp: true,
+  pixelSharp: false,
+  antiAlias: 'auto',
   fpsCap: 0,
   hudTheme: 'cistern',
   hudAccent: '#f2c14e',
@@ -505,6 +509,9 @@ export function loadSettings(): GameSettings {
       typeof p.hudAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.hudAccent)
         ? p.hudAccent
         : DEFAULT_SETTINGS.hudAccent;
+    const validAA: AntiAliasMode = ANTI_ALIAS_OPTIONS.includes(p.antiAlias as AntiAliasMode)
+      ? (p.antiAlias as AntiAliasMode)
+      : 'auto';
     return {
       screenFit: p.screenFit === 'auto' || p.screenFit === 'compact' ? p.screenFit : 'fill',
       sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
@@ -515,7 +522,8 @@ export function loadSettings(): GameSettings {
       touchHud: p.touchHud === 'on' || p.touchHud === 'off' ? p.touchHud : 'auto',
       touchOpacity: typeof p.touchOpacity === 'number' ? Math.max(0.15, Math.min(1, p.touchOpacity)) : DEFAULT_SETTINGS.touchOpacity,
       showKeybinds: p.showKeybinds !== false,
-      pixelSharp: p.pixelSharp !== false,
+      pixelSharp: validAA === 'off',
+      antiAlias: validAA,
       fpsCap: validFps,
       hudTheme: validTheme,
       hudAccent: validAccent,
