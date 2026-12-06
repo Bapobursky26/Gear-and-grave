@@ -203,6 +203,13 @@ import {
 import { SoundtrackEngine, type MusicTrackId } from './musicEngine';
 import { ControllerMenuCursor } from './padCursor';
 import {
+  detectGamepadBrand,
+  resolvePadPrompts,
+  formatPadHintBar,
+  type PadPrompts,
+  type PadPromptPref
+} from './gamepadProfiles';
+import {
   RAINS,
   RAIN_ORDER,
   RAIN_BY_REGION,
@@ -8972,16 +8979,28 @@ export function mountGearAndGrave(elements: {
     if (deviceSwitchLog.length > 8) deviceSwitchLog.length = 8;
   }
 
+  let currentPadPrompts: PadPrompts = resolvePadPrompts('', settings.padPrompts);
+
   const HINTS: Record<string, string> = {
     keys: 'Move A/D · Jump W/Space · Aim+Click/J · Dodge K/Shift · Skills Z/X/C · Flask Q/1-5 · Soul [R] · Draft [P] · Use E · Bag I · Map M',
     touch: 'Left Stick: Move & Drop · Right Stick: 360° Aim & Attack · Tap Canvas to Aim · Use at Exits/Chests',
-    pad: 'Stick/D-pad · Jump A · Attack X · Dodge B · Skills RB/LT/RT · Flask LB · Use Y · Bag Start · Menu: L-Stick Cursor · A Click/Drag · R-Stick Scroll'
+    pad: formatPadHintBar(currentPadPrompts)
   };
   const LABEL: Record<string, Record<string, string>> = {
     keys: { use: 'E', bag: 'I' },
     touch: { use: 'Use', bag: 'Bag' },
-    pad: { use: 'Y', bag: 'Start' }
+    pad: { use: currentPadPrompts.use, bag: currentPadPrompts.start }
   };
+  function refreshPadPrompts() {
+    const next = resolvePadPrompts(activePadId, settings.padPrompts);
+    currentPadPrompts = next;
+    HINTS.pad = formatPadHintBar(next);
+    LABEL.pad = { use: next.use, bag: next.start };
+    padCursor.setPrompts(next);
+    if (device === 'pad') {
+      hint.textContent = HINTS.pad;
+    }
+  }
   function label(k: string) {
     return LABEL[device][k];
   }
@@ -9017,6 +9036,9 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    if (device === 'pad') {
+      refreshPadPrompts();
+    }
     document.body.className = device === 'touch' ? 'touch' : device === 'pad' ? 'padmode' : '';
     hint.textContent = HINTS[device];
     syncPad();
@@ -9062,6 +9084,7 @@ export function mountGearAndGrave(elements: {
     cv.style.imageRendering = smoothOn ? 'auto' : 'pixelated';
     muted = settings.muted;
     musicEngine.setConfig(settings.musicVolume, settings.musicEnabled, settings.muted, isHushActive());
+    refreshPadPrompts();
     const tOp = clamp(typeof settings.touchOpacity === 'number' ? settings.touchOpacity : 0.48, 0.15, 1);
     touchPad.style.setProperty('--touch-opacity', String(tOp));
     if (settings.touchHud === 'on') {
@@ -9335,9 +9358,11 @@ export function mountGearAndGrave(elements: {
     const activeOthers = connected.filter((gp) => gp.index !== activePadIndex && hasGamepadActivity(gp));
     if (activeOthers.length > 0) {
       const picked = activeOthers.find((gp) => gp.mapping === 'standard') || activeOthers[0];
+      const changedId = picked.id !== activePadId;
       activePadIndex = picked.index;
       activePadId = picked.id || `Gamepad #${picked.index}`;
       activePadMapping = picked.mapping || 'non-standard';
+      if (changedId) refreshPadPrompts();
       return picked;
     }
 
@@ -9345,8 +9370,11 @@ export function mountGearAndGrave(elements: {
     if (activePadIndex !== null) {
       const current = connected.find((gp) => gp.index === activePadIndex);
       if (current) {
-        activePadId = current.id || `Gamepad #${current.index}`;
+        const nextId = current.id || `Gamepad #${current.index}`;
+        const changedId = nextId !== activePadId;
+        activePadId = nextId;
         activePadMapping = current.mapping || 'non-standard';
+        if (changedId) refreshPadPrompts();
         return current;
       }
     }
@@ -9358,9 +9386,12 @@ export function mountGearAndGrave(elements: {
       connected.find((gp) => hasGamepadActivity(gp)) ||
       connected[0];
     if (preferred) {
+      const nextId = preferred.id || `Gamepad #${preferred.index}`;
+      const changedId = nextId !== activePadId;
       activePadIndex = preferred.index;
-      activePadId = preferred.id || `Gamepad #${preferred.index}`;
+      activePadId = nextId;
       activePadMapping = preferred.mapping || 'non-standard';
+      if (changedId) refreshPadPrompts();
     }
     return preferred || null;
   }
@@ -9384,6 +9415,7 @@ export function mountGearAndGrave(elements: {
           activePadIndex = null;
           activePadId = '';
           activePadMapping = '';
+          refreshPadPrompts();
           setDevice('keys', false, 'Gamepad missing > 1s');
         }
       }
@@ -9468,12 +9500,13 @@ export function mountGearAndGrave(elements: {
         yPressed: !!fresh.use,
         lbPressed: !!fresh.flask,
         rbPressed: !!fresh.s1,
+        startPressed: !!fresh.bag,
         dpadLeft: !!fresh.dpadLeft,
         dpadRight: !!fresh.dpadRight,
         dpadUp: !!fresh.dpadUp,
         dpadDown: !!fresh.dpadDown
       });
-      if ((res.closeRequested || fresh.bag) && S.closable) {
+      if ((res.closeRequested || (fresh.bag && !res.overlayConsumedStart)) && S.closable) {
         closeMenu();
       }
       padPrev = now;
@@ -14859,13 +14892,27 @@ export function mountGearAndGrave(elements: {
     const boxDiv = el('div', 'item');
     boxDiv.style.maxWidth = '420px';
 
+    const inpRow = document.createElement('div');
+    inpRow.style.display = 'flex';
+    inpRow.style.gap = '6px';
+    inpRow.style.marginBottom = '8px';
+
     const inp = document.createElement('input');
     inp.type = 'password';
     inp.placeholder = 'Tester Access Code';
     inp.maxLength = 128;
-    inp.style.width = '100%';
-    inp.style.marginBottom = '8px';
-    boxDiv.appendChild(inp);
+    inp.style.flex = '1 1 auto';
+    inp.style.minWidth = '0';
+    inpRow.appendChild(inp);
+
+    const showBtn = btn('Show', () => {
+      const showing = inp.type === 'text';
+      inp.type = showing ? 'password' : 'text';
+      showBtn.textContent = showing ? 'Show' : 'Hide';
+    });
+    showBtn.style.flex = '0 0 auto';
+    inpRow.appendChild(showBtn);
+    boxDiv.appendChild(inpRow);
 
     const statusLine = document.createElement('small');
     statusLine.className = 'dim';
@@ -14900,7 +14947,9 @@ export function mountGearAndGrave(elements: {
     boxDiv.appendChild(submitBtn);
     boxDiv.appendChild(statusLine);
     menu.appendChild(boxDiv);
-    setTimeout(() => inp.focus(), 20);
+    if (device !== 'pad') {
+      setTimeout(() => inp.focus(), 20);
+    }
   }
 
   function equipScaledRareKit(target: any, lvl: number) {
@@ -16745,6 +16794,22 @@ export function mountGearAndGrave(elements: {
     );
     ctrlCard.appendChild(kbRow);
 
+    // Controller Prompt Style (Auto-detects PlayStation / Xbox / Nintendo, or manual override)
+    const promptRow = el('div', 'cust-row');
+    (
+      [
+        ['auto', 'Pad Prompts: Auto'],
+        ['playstation', 'PlayStation (✕○□△)'],
+        ['xbox', 'Xbox (ABXY)'],
+        ['nintendo', 'Nintendo (BAYX)']
+      ] as [PadPromptPref, string][]
+    ).forEach(([pref, lbl]) => {
+      const b = btn(lbl, () => updateSetting({ padPrompts: pref }));
+      if ((settings.padPrompts || 'auto') === pref) b.className = 'active-opt';
+      promptRow.appendChild(b);
+    });
+    ctrlCard.appendChild(promptRow);
+
     // Compact Input & Controller Diagnostics panel (safe textContent only)
     const diagBox = document.createElement('div');
     diagBox.style.marginTop = '8px';
@@ -16769,17 +16834,35 @@ export function mountGearAndGrave(elements: {
     diagHeader.appendChild(diagRefresh);
     diagBox.appendChild(diagHeader);
 
+    const detectedBrand = detectGamepadBrand(activePadId);
+    const detectedLabel =
+      detectedBrand === 'playstation'
+        ? 'PlayStation'
+        : detectedBrand === 'xbox'
+          ? 'Xbox'
+          : detectedBrand === 'nintendo'
+            ? 'Nintendo'
+            : 'Generic';
     const padLabel =
       activePadIndex !== null
-        ? `#${activePadIndex} (${activePadMapping || 'unknown'}) · ${activePadId || 'Connected'}`
+        ? `#${activePadIndex} (${activePadMapping || 'unknown'} · ${detectedLabel}) · ${activePadId || 'Connected'}`
         : 'None detected';
     const lockRemaining =
       device === 'pad' ? Math.max(0, Math.round(PAD_SWITCH_LOCK_MS - (performance.now() - lastPadInputAt))) : 0;
 
     const line1 = document.createElement('div');
     line1.className = 'dim';
-    line1.textContent = `Device: ${device.toUpperCase()} · Pad Lock: ${lockRemaining > 0 ? lockRemaining + 'ms' : 'Idle'} · Menu Cursor: L-Stick / A Click-Drag / R-Stick Scroll / LB-RB Tabs`;
+    line1.textContent =
+      `Device: ${device.toUpperCase()} · Prompts: ${currentPadPrompts.brandName} (${settings.padPrompts === 'auto' ? 'Auto' : 'Manual'}) · ` +
+      `Pad Lock: ${lockRemaining > 0 ? lockRemaining + 'ms' : 'Idle'}`;
     diagBox.appendChild(line1);
+
+    const lineCursor = document.createElement('div');
+    lineCursor.className = 'dim';
+    lineCursor.textContent =
+      `Menu Cursor: ${currentPadPrompts.lstick} Move · ${currentPadPrompts.confirm} Click/Type/Drag · ` +
+      `${currentPadPrompts.rstick} Scroll · ${currentPadPrompts.lb}/${currentPadPrompts.rb} Tabs · ${currentPadPrompts.cancel} Back`;
+    diagBox.appendChild(lineCursor);
 
     const line2 = document.createElement('div');
     line2.className = 'dim';
@@ -22721,14 +22804,20 @@ export function mountGearAndGrave(elements: {
   const onWinKeyDown = (e: KeyboardEvent) => {
     if (!e.isTrusted || e.repeat) return;
     musicEngine.unlock();
+    // Never flip controller mode to keyboard while typing inside an input/textarea/select or OSK
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || padCursor.isOverlayOpen()) return;
     const mapped = MAP[e.key.toLowerCase()];
     if (!mapped) return;
     if (device === 'pad' && performance.now() - lastPadInputAt < PAD_SWITCH_LOCK_MS) return;
     setDevice('keys', false, `Mapped key (${e.key})`);
   };
-  const onWinTouchStart = () => {
+  const onWinTouchStart = (e: TouchEvent) => {
     musicEngine.unlock();
     touchAt = Date.now();
+    // Allow tapping inside Controller OSK / Select Picker without kicking out of pad mode
+    const tgt = e.target as Element | null;
+    if (tgt && tgt.closest('#pad-osk-overlay, #pad-select-overlay')) return;
     setDevice('touch', false, 'Touch input');
   };
   const onWinTouchEnd = () => {
@@ -22737,6 +22826,8 @@ export function mountGearAndGrave(elements: {
   const onWinMouseDown = (e: MouseEvent) => {
     if (!e.isTrusted) return;
     musicEngine.unlock();
+    const tgt = e.target as Element | null;
+    if (tgt && tgt.closest('#pad-osk-overlay, #pad-select-overlay')) return;
     if (Date.now() - touchAt <= 900) return;
     if (device === 'pad' && performance.now() - lastPadInputAt < PAD_SWITCH_LOCK_MS) return;
     setDevice('keys', false, 'Mouse click');
@@ -22748,6 +22839,7 @@ export function mountGearAndGrave(elements: {
       activePadIndex = gp.index;
       activePadId = gp.id || `Gamepad #${gp.index}`;
       activePadMapping = gp.mapping || 'non-standard';
+      refreshPadPrompts();
     }
   };
   const onGamepadDisconnected = (e: GamepadEvent) => {
@@ -22758,6 +22850,7 @@ export function mountGearAndGrave(elements: {
       activePadId = '';
       activePadMapping = '';
       padMissingSince = 0;
+      refreshPadPrompts();
       if (device === 'pad') {
         setDevice('keys', false, `Gamepad #${gp.index} disconnected`);
       }

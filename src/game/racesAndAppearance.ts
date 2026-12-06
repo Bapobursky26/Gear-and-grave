@@ -435,6 +435,8 @@ export const HUD_THEME_ORDER: Exclude<HudThemeId, 'custom'>[] = [
 export type AntiAliasMode = 'auto' | 'off' | '4x' | '8x' | '16x' | '32x';
 export const ANTI_ALIAS_OPTIONS: AntiAliasMode[] = ['auto', 'off', '4x', '8x', '16x', '32x'];
 export const FPS_CAP_OPTIONS: FpsCapOption[] = [0, 30, 60, 90, 120, 144];
+export type PadPromptSetting = 'auto' | 'playstation' | 'xbox' | 'nintendo';
+export const PAD_PROMPT_SETTINGS: PadPromptSetting[] = ['auto', 'playstation', 'xbox', 'nintendo'];
 
 export interface GameSettings {
   screenFit: ScreenFitMode;
@@ -448,6 +450,7 @@ export interface GameSettings {
   touchHud: TouchHudMode;
   touchOpacity: number;
   showKeybinds: boolean;
+  padPrompts: PadPromptSetting;
   pixelSharp: boolean;
   antiAlias: AntiAliasMode;
   fpsCap: FpsCapOption;
@@ -470,6 +473,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchHud: 'auto',
   touchOpacity: 0.48,
   showKeybinds: true,
+  padPrompts: 'auto',
   pixelSharp: false,
   antiAlias: 'auto',
   fpsCap: 0,
@@ -516,6 +520,9 @@ export function loadSettings(): GameSettings {
     const validAA: AntiAliasMode = ANTI_ALIAS_OPTIONS.includes(p.antiAlias as AntiAliasMode)
       ? (p.antiAlias as AntiAliasMode)
       : 'auto';
+    const validPadPrompts: PadPromptSetting = PAD_PROMPT_SETTINGS.includes(p.padPrompts as PadPromptSetting)
+      ? (p.padPrompts as PadPromptSetting)
+      : 'auto';
     return {
       screenFit: p.screenFit === 'auto' || p.screenFit === 'compact' ? p.screenFit : 'fill',
       sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
@@ -528,6 +535,7 @@ export function loadSettings(): GameSettings {
       touchHud: p.touchHud === 'on' || p.touchHud === 'off' ? p.touchHud : 'auto',
       touchOpacity: typeof p.touchOpacity === 'number' ? Math.max(0.15, Math.min(1, p.touchOpacity)) : DEFAULT_SETTINGS.touchOpacity,
       showKeybinds: p.showKeybinds !== false,
+      padPrompts: validPadPrompts,
       pixelSharp: validAA === 'off',
       antiAlias: validAA,
       fpsCap: validFps,
