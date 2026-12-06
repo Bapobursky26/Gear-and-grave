@@ -1,0 +1,1268 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { RegionId } from './campaignRegions';
+
+/* ============================================================================
+   1. ESSENCE RESOURCE, CAMPAIGN ESSENCE BOSSES & NON-SUMMONER AURAS
+   ============================================================================ */
+
+export interface EssenceBossDef {
+  id: string;
+  name: string;
+  title: string;
+  region: RegionId;
+  minDepth: number;
+  areaLvl: number;
+  rewardEssence: number; // +25 permanent Essence each (4 bosses = 100 base Essence)
+  color: string;
+  spr: string;
+  elem: 'phys' | 'fire' | 'cold' | 'light' | 'void' | 'chaos';
+  lore: string;
+}
+
+export const ESSENCE_BOSSES: EssenceBossDef[] = [
+  {
+    id: 'ess_boss_1',
+    name: 'OSSIARCH OF THE SALT ROOT',
+    title: 'Essence Warden I · +25 Base Essence',
+    region: 'whisperwood',
+    minDepth: 2,
+    areaLvl: 8,
+    rewardEssence: 25,
+    color: '#7fe0ff',
+    spr: 'necro',
+    elem: 'cold',
+    lore: 'An orchard spirit bound in brine crystals; defeating it opens your first 25 Essence conduit.'
+  },
+  {
+    id: 'ess_boss_2',
+    name: 'PRISMATIC CHOIRMASTER',
+    title: 'Essence Warden II · +25 Base Essence',
+    region: 'sunken_aqueduct',
+    minDepth: 6,
+    areaLvl: 20,
+    rewardEssence: 25,
+    color: '#a389f4',
+    spr: 'arcmage',
+    elem: 'light',
+    lore: 'Chants living ink into hollow vessels beneath the Black Archive.'
+  },
+  {
+    id: 'ess_boss_3',
+    name: 'TALLOW MARIONETTE',
+    title: 'Essence Warden III · +25 Base Essence',
+    region: 'thornmire',
+    minDepth: 9,
+    areaLvl: 38,
+    rewardEssence: 25,
+    color: '#ffb84d',
+    spr: 'weaver',
+    elem: 'fire',
+    lore: 'A waxen puppeteer animating dozens of wick-souls across the Tallow Deep.'
+  },
+  {
+    id: 'ess_boss_4',
+    name: 'THE SILENT SHEPHERD',
+    title: 'Essence Warden IV · +25 Base Essence (100 Base Cap)',
+    region: 'elder_sanctum',
+    minDepth: 17,
+    areaLvl: 76,
+    rewardEssence: 25,
+    color: '#e056fd',
+    spr: 'reaper',
+    elem: 'chaos',
+    lore: 'Herds forgotten echoes in The Quiet. Claiming its core unlocks the full 100 base Essence capacity.'
+  }
+];
+
+export interface EssenceAuraDef {
+  id: string;
+  name: string;
+  cost: number; // Essence reserved while active
+  color: string;
+  icon: string;
+  recommendedFor: string;
+  desc: string;
+  effects: Record<string, number>;
+}
+
+export const ESSENCE_AURAS: EssenceAuraDef[] = [
+  {
+    id: 'aura_haste',
+    name: 'Haste Aura',
+    cost: 35,
+    color: '#54d17a',
+    icon: '⚡',
+    recommendedFor: 'Ranger / Swift',
+    desc: 'Reserves 35 Essence: +18% Attack Speed, +16% Move Speed, +12% Skill Cooldown Recovery.',
+    effects: { haste: 18, move: 16, cdr: 12 }
+  },
+  {
+    id: 'aura_thorns',
+    name: 'Thorn Skin Aura',
+    cost: 35,
+    color: '#ff9a47',
+    icon: '✴',
+    recommendedFor: 'Warrior / Tank',
+    desc: 'Reserves 35 Essence: Reflects 260% of damage taken back to attackers, +45 Armor & +6% DR.',
+    effects: { thornsPct: 260, armor: 45, dmgReduce: 6 }
+  },
+  {
+    id: 'aura_clarity',
+    name: 'Arcane Clarity Aura',
+    cost: 40,
+    color: '#7fe0ff',
+    icon: '✦',
+    recommendedFor: 'Mage / Caster',
+    desc: 'Reserves 40 Essence: +26% Elemental Damage, +22% Active Skill Damage & +14% Skill CDR.',
+    effects: { elem: 26, skillDmgPct: 22, cdr: 14 }
+  },
+  {
+    id: 'aura_grace',
+    name: 'Phantom Grace Aura',
+    cost: 35,
+    color: '#a8f288',
+    icon: '◈',
+    recommendedFor: 'Ranger / Evasion',
+    desc: 'Reserves 35 Essence: +220 Flat Evasion Rating, +24% Increased Evasion & +15% Dodge Recovery.',
+    effects: { evasion: 220, evasionPct: 24, dodgeCd: 15 }
+  },
+  {
+    id: 'aura_discipline',
+    name: 'Discipline Ward Aura',
+    cost: 40,
+    color: '#60a5fa',
+    icon: '❖',
+    recommendedFor: 'Mage / Summoner',
+    desc: 'Reserves 40 Essence: +120 Flat Energy Shield, +22% Max Energy Shield & +35% ES Recharge Rate.',
+    effects: { maxES: 120, esPct: 22, esRechargePct: 35 }
+  },
+  {
+    id: 'aura_purity',
+    name: 'Purity of the Rains',
+    cost: 45,
+    color: '#ffe066',
+    icon: '❂',
+    recommendedFor: 'All Classes',
+    desc: 'Reserves 45 Essence: +22% All Elemental Resistances & +10% Chaos Resistance.',
+    effects: { resAll: 22, resChaos: 10 }
+  },
+  {
+    id: 'aura_precision',
+    name: 'Deadeye Precision Aura',
+    cost: 30,
+    color: '#f2c14e',
+    icon: '◎',
+    recommendedFor: 'Crit Builds',
+    desc: 'Reserves 30 Essence: +0.6% Base Weapon Crit, +40% Increased Crit Chance & +28% Crit Damage.',
+    effects: { flatBaseCrit: 0.6, crit: 40, critDmg: 28 }
+  },
+  {
+    id: 'aura_vitality',
+    name: 'Sanguine Vitality Aura',
+    cost: 30,
+    color: '#ff5d7a',
+    icon: '♥',
+    recommendedFor: 'Sustain',
+    desc: 'Reserves 30 Essence: +14% Max Life, +2.5% Max Life Regen/sec & +2% Life Leech.',
+    effects: { maxLifePct: 14, regenPct: 2.5, leech: 2 }
+  },
+  {
+    id: 'aura_command',
+    name: 'Sovereign Command Aura',
+    cost: 45,
+    color: '#c98aff',
+    icon: '♛',
+    recommendedFor: 'Summoner',
+    desc: 'Reserves 45 Essence: +38% Minion Damage, +22% Minion Attack Speed & +30% Minion Max Life.',
+    effects: { minionDmgPct: 38, minionSpdPct: 22, minionLifePct: 30 }
+  }
+];
+
+export const ESSENCE_AURA_BY_ID: Record<string, EssenceAuraDef> = ESSENCE_AURAS.reduce((acc, a) => {
+  acc[a.id] = a;
+  return acc;
+}, {} as Record<string, EssenceAuraDef>);
+
+/* ============================================================================
+   1B. "CAST ON" ESSENCE META GEMS (100 ESSENCE EACH, 0->100% TRIGGER METER)
+   ============================================================================ */
+
+export type CastOnGemId = 'cast_on_crit' | 'cast_on_evade' | 'cast_on_ailment';
+
+export interface CastOnGemDef {
+  id: CastOnGemId;
+  name: string;
+  shortName: string;
+  cost: number; // 100 Essence each
+  color: string;
+  icon: string;
+  triggerLabel: string;
+  meterPerProc: number;
+  meterSecondary?: number;
+  internalCd: number; // small safety floor (seconds) to prevent runaway lag loops
+  desc: string;
+}
+
+export const CAST_ON_GEMS: CastOnGemDef[] = [
+  {
+    id: 'cast_on_crit',
+    name: 'Cast on Crit',
+    shortName: 'CoC',
+    cost: 100,
+    color: '#ffe066',
+    icon: '✦',
+    triggerLabel: 'Critical Strikes',
+    meterPerProc: 28,
+    meterSecondary: 14,
+    internalCd: 0.35,
+    desc: 'Reserves 100 Essence: Critical Hits charge Energy (+28%, +14% on echoes/chains). At 100%, automatically casts the slotted Skill Gem for free!'
+  },
+  {
+    id: 'cast_on_evade',
+    name: 'Cast on Evade',
+    shortName: 'CoE',
+    cost: 100,
+    color: '#54d17a',
+    icon: '◈',
+    triggerLabel: 'Evades & Dodges',
+    meterPerProc: 42,
+    meterSecondary: 28,
+    internalCd: 0.35,
+    desc: 'Reserves 100 Essence: Evading enemy attacks (+42%) or Dodge-Rolling (+28%) charges Energy. At 100%, automatically casts the slotted Skill Gem!'
+  },
+  {
+    id: 'cast_on_ailment',
+    name: 'Cast on Ailment',
+    shortName: 'CoA',
+    cost: 100,
+    color: '#e056fd',
+    icon: '☣',
+    triggerLabel: 'Ailments & DoT Ticks',
+    meterPerProc: 18,
+    meterSecondary: 7,
+    internalCd: 0.4,
+    desc: 'Reserves 100 Essence: Inflicting Burn, Poison, Chill, Shock, or Wither (+18%) and DoT ticks (+7%) charge Energy. At 100%, auto-casts the slotted Skill Gem!'
+  }
+];
+
+export const CAST_ON_BY_ID: Record<CastOnGemId, CastOnGemDef> = CAST_ON_GEMS.reduce((acc, g) => {
+  acc[g.id] = g;
+  return acc;
+}, {} as Record<CastOnGemId, CastOnGemDef>);
+
+/* ============================================================================
+   1C. ESSENCE SUPPORT GEMS (FOR AURAS, PASSIVE MINIONS & CAST-ON META GEMS)
+   ============================================================================ */
+
+export type EssenceSupportTarget = 'aura' | 'minion' | 'cast_on' | 'any';
+
+export interface EssenceSupportDef {
+  id: string;
+  name: string;
+  code: string;
+  color: string;
+  cost: number; // gold cost at trainer / broker
+  req: number;
+  targets: EssenceSupportTarget[];
+  desc: string;
+  mods: {
+    resCostMult?: number; // e.g. 0.84 = -16% Essence reservation cost
+    energyGainPct?: number; // +% Cast-On trigger meter charge rate
+    triggerDmgPct?: number; // +% Cast-On triggered skill damage
+    doubleTriggerChance?: number; // 0..1 chance for Cast-On to fire twice
+    triggerAoePct?: number; // +% Cast-On AoE
+    triggerExtraProj?: number; // +extra projectiles on Cast-On
+    auraEffPct?: number; // +% Aura effect on linked aura
+    auraMovePct?: number; // +Move speed while linked aura active
+    auraCdrPct?: number; // +CDR while linked aura active
+    minionDmgPct?: number; // +% Minion damage on linked minion
+    minionSpdPct?: number; // +% Minion speed on linked minion
+    minionLifePct?: number; // +% Minion life on linked minion
+    minionCrit?: number; // +% Minion crit chance
+    esPct?: number; // +% Max ES per linked gem
+    esDelayPct?: number; // -% ES Recharge delay
+  };
+}
+
+export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
+  ess_sup_efficiency: {
+    id: 'ess_sup_efficiency',
+    name: 'Enlighten Binding',
+    code: 'ENL',
+    color: '#7fe0ff',
+    cost: 16,
+    req: 12,
+    targets: ['any'],
+    desc: 'Reduces Essence reservation cost of the linked Aura, Minion, or Cast-On gem by 16% (up to -28% at Rank 5).',
+    mods: { resCostMult: 0.84 }
+  },
+  ess_sup_energy: {
+    id: 'ess_sup_energy',
+    name: 'Kinetic Conduit',
+    code: 'KIN',
+    color: '#ffe066',
+    cost: 18,
+    req: 16,
+    targets: ['cast_on'],
+    desc: '+42% faster Trigger Energy meter charge on the linked Cast-On gem.',
+    mods: { energyGainPct: 42 }
+  },
+  ess_sup_echo: {
+    id: 'ess_sup_echo',
+    name: 'Resonant Trigger',
+    code: 'RES',
+    color: '#e056fd',
+    cost: 22,
+    req: 28,
+    targets: ['cast_on'],
+    desc: '+28% MORE triggered skill damage & 32% chance for linked Cast-On gem to cast twice.',
+    mods: { triggerDmgPct: 28, doubleTriggerChance: 0.32 }
+  },
+  ess_sup_overcharge: {
+    id: 'ess_sup_overcharge',
+    name: 'Overclocked Meta',
+    code: 'OVC',
+    color: '#ff9a47',
+    cost: 20,
+    req: 24,
+    targets: ['cast_on'],
+    desc: 'Triggered skill gains +28% Area of Effect, +1 Extra Projectile & +18% Trigger Energy Gain.',
+    mods: { triggerAoePct: 28, triggerExtraProj: 1, energyGainPct: 18 }
+  },
+  ess_sup_generosity: {
+    id: 'ess_sup_generosity',
+    name: 'Amplified Resonance',
+    code: 'AMP',
+    color: '#f2c14e',
+    cost: 16,
+    req: 14,
+    targets: ['aura'],
+    desc: '+34% increased Aura Effect on the linked Essence Aura.',
+    mods: { auraEffPct: 34 }
+  },
+  ess_sup_swift_aura: {
+    id: 'ess_sup_swift_aura',
+    name: 'Quicksilver Resonance',
+    code: 'QSR',
+    color: '#54d17a',
+    cost: 18,
+    req: 20,
+    targets: ['aura'],
+    desc: 'Linked Aura additionally grants +10% Move Speed and +12% Skill Cooldown Recovery.',
+    mods: { auraMovePct: 10, auraCdrPct: 12 }
+  },
+  ess_sup_frenzy: {
+    id: 'ess_sup_frenzy',
+    name: 'Bloodlust Tether',
+    code: 'BLD',
+    color: '#ff5d6c',
+    cost: 16,
+    req: 10,
+    targets: ['minion'],
+    desc: 'Linked Minions gain +26% Attack Speed and +24% Minion Damage.',
+    mods: { minionSpdPct: 26, minionDmgPct: 24 }
+  },
+  ess_sup_elemental_army: {
+    id: 'ess_sup_elemental_army',
+    name: 'Prismatic Tether',
+    code: 'PRT',
+    color: '#60a5fa',
+    cost: 18,
+    req: 18,
+    targets: ['minion'],
+    desc: 'Linked Minions gain +38% Damage and +30% Max Life.',
+    mods: { minionDmgPct: 38, minionLifePct: 30 }
+  },
+  ess_sup_brutal_swarm: {
+    id: 'ess_sup_brutal_swarm',
+    name: 'Executioner Tether',
+    code: 'EXE',
+    color: '#c98aff',
+    cost: 22,
+    req: 30,
+    targets: ['minion'],
+    desc: 'Linked Minions gain +32% Crit Chance and +30% Minion Damage.',
+    mods: { minionCrit: 32, minionDmgPct: 30 }
+  },
+  ess_sup_warding_tether: {
+    id: 'ess_sup_warding_tether',
+    name: 'Aegis Conduit',
+    code: 'AEG',
+    color: '#9bf2ea',
+    cost: 20,
+    req: 22,
+    targets: ['any'],
+    desc: 'Grants +12% Max Energy Shield & -10% ES Recharge Delay while the linked Essence Gem is active.',
+    mods: { esPct: 12, esDelayPct: 10 }
+  }
+};
+
+export const ESSENCE_SUPPORT_IDS = Object.keys(ESSENCE_SUPPORTS);
+
+export function isEssenceSupportCompatible(targetKind: 'aura' | 'minion' | 'cast_on', supId: string): boolean {
+  const def = ESSENCE_SUPPORTS[supId];
+  if (!def) return false;
+  return def.targets.includes('any') || def.targets.includes(targetKind);
+}
+
+/* ============================================================================
+   2. SUMMONER PASSIVE MINIONS (RESERVED BY ESSENCE, ALWAYS ACTIVE)
+   ============================================================================ */
+
+export type MinionArchetypeId =
+  | 'skel_vanguard'
+  | 'glass_wraith'
+  | 'ink_sentinel'
+  | 'tallow_golem'
+  | 'storm_sprite'
+  | 'abyss_reaper';
+
+export interface MinionBlueprint {
+  id: MinionArchetypeId;
+  name: string;
+  essenceCost: number;
+  maxBase: number; // default max copies without bonus maxMinions
+  role: 'melee' | 'ranged' | 'tank' | 'flyer';
+  elem: 'phys' | 'fire' | 'cold' | 'light' | 'chaos';
+  hpRatio: number; // % of hero max life
+  dmgRatio: number; // % of hero base damage
+  speed: number;
+  range: number;
+  atkCd: number;
+  color: string;
+  glow: string;
+  desc: string;
+}
+
+export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
+  skel_vanguard: {
+    id: 'skel_vanguard',
+    name: 'Saltbone Vanguard',
+    essenceCost: 22,
+    maxBase: 3,
+    role: 'melee',
+    elem: 'phys',
+    hpRatio: 0.72,
+    dmgRatio: 0.58,
+    speed: 135,
+    range: 28,
+    atkCd: 0.78,
+    color: '#e8eef5',
+    glow: '#9ad3ff',
+    desc: 'Fast melee skeleton warrior that leaps between platforms and slashes nearby foes.'
+  },
+  glass_wraith: {
+    id: 'glass_wraith',
+    name: 'Prism Wraith',
+    essenceCost: 28,
+    maxBase: 3,
+    role: 'flyer',
+    elem: 'cold',
+    hpRatio: 0.55,
+    dmgRatio: 0.68,
+    speed: 155,
+    range: 175,
+    atkCd: 0.92,
+    color: '#7fe0ff',
+    glow: '#bdefff',
+    desc: 'Hovering spectral archer firing piercing Cold bolts that Chill foes.'
+  },
+  ink_sentinel: {
+    id: 'ink_sentinel',
+    name: 'Inkbound Construct',
+    essenceCost: 34,
+    maxBase: 2,
+    role: 'ranged',
+    elem: 'chaos',
+    hpRatio: 0.85,
+    dmgRatio: 0.82,
+    speed: 120,
+    range: 165,
+    atkCd: 1.05,
+    color: '#c98aff',
+    glow: '#e056fd',
+    desc: 'Conjured Wright script-mage hurling Chaos orbs that inflict Wither.'
+  },
+  tallow_golem: {
+    id: 'tallow_golem',
+    name: 'Tallow Iron Golem',
+    essenceCost: 48,
+    maxBase: 1,
+    role: 'tank',
+    elem: 'fire',
+    hpRatio: 1.85,
+    dmgRatio: 1.15,
+    speed: 98,
+    range: 36,
+    atkCd: 1.25,
+    color: '#ff9a47',
+    glow: '#ff6b3d',
+    desc: 'Colossal molten sentinel that taunts enemies and slams the floor in fiery shockwaves.'
+  },
+  storm_sprite: {
+    id: 'storm_sprite',
+    name: 'Cistern Storm Sprite',
+    essenceCost: 26,
+    maxBase: 3,
+    role: 'flyer',
+    elem: 'light',
+    hpRatio: 0.5,
+    dmgRatio: 0.62,
+    speed: 175,
+    range: 155,
+    atkCd: 0.72,
+    color: '#ffe066',
+    glow: '#fff3a1',
+    desc: 'Darting voltaic spirit unleashing rapid Chain Lightning bolts.'
+  },
+  abyss_reaper: {
+    id: 'abyss_reaper',
+    name: 'Hollow Sovereign Reaper',
+    essenceCost: 55,
+    maxBase: 1,
+    role: 'melee',
+    elem: 'chaos',
+    hpRatio: 1.5,
+    dmgRatio: 1.48,
+    speed: 158,
+    range: 42,
+    atkCd: 0.85,
+    color: '#e056fd',
+    glow: '#ff4d79',
+    desc: 'Apex spectral executioner cleaving wide Chaos crescents with high crit rate.'
+  }
+};
+
+export const MINION_ORDER: MinionArchetypeId[] = [
+  'skel_vanguard',
+  'glass_wraith',
+  'storm_sprite',
+  'ink_sentinel',
+  'tallow_golem',
+  'abyss_reaper'
+];
+
+export const SCEPTRE_INNATE_MINIONS: Record<string, { minion: MinionArchetypeId; bonusCount: number; label: string }> = {
+  sceptre_bone: { minion: 'skel_vanguard', bonusCount: 1, label: 'Innate: +1 Free Saltbone Vanguard' },
+  sceptre_prism: { minion: 'glass_wraith', bonusCount: 1, label: 'Innate: +1 Free Prism Wraith' },
+  sceptre_tallow: { minion: 'tallow_golem', bonusCount: 1, label: 'Innate: +1 Free Tallow Golem' },
+  sceptre_storm: { minion: 'storm_sprite', bonusCount: 2, label: 'Innate: +2 Free Storm Sprites' },
+  sceptre_hollow: { minion: 'abyss_reaper', bonusCount: 1, label: 'Innate: +1 Free Hollow Reaper' }
+};
+
+/* ============================================================================
+   3. EVASION RATING vs ENEMY ACCURACY + ENERGY SHIELD FORMULAS
+   ============================================================================ */
+
+/** Enemies scale accuracy with area level and prestige so Evasion stays meaningful from Act I through Prestige */
+export function calcEnemyAccuracy(areaLvl: number, prestigeLvl = 0): number {
+  const lvl = Math.max(1, areaLvl || 1);
+  const base = 140 + lvl * 26 + Math.pow(lvl, 1.38) * 2.8;
+  const pBonus = prestigeLvl > 0 ? prestigeLvl * 24 : 0;
+  return Math.round(base + pBonus);
+}
+
+/** Smooth PoE-style Evasion formula: scales cleanly against enemy accuracy, capped at 78% from rating alone */
+export function calcEvasionChanceFromRating(evasionRating: number, enemyAccuracy: number): number {
+  const ev = Math.max(0, evasionRating || 0);
+  if (ev <= 0) return 0;
+  const acc = Math.max(80, enemyAccuracy || 140);
+  // Chance to evade = ev / (ev + acc * 1.25)
+  const raw = ev / (ev + acc * 1.25);
+  return Math.min(0.78, Math.max(0, raw));
+}
+
+export const ES_RECHARGE_DELAY = 5.0; // 5.0s out of combat after being hit before ES starts recharging (reducible via Skill Web)
+export const ES_BASE_RECHARGE_RATE = 0.22; // 22% of max ES per second once recharge begins
+
+/* ============================================================================
+   4. EXTRA WEAPON BASES (SCEPTRES & ORBS/BALLS) + EVASION / ES / HYBRID ARMORS
+   ============================================================================ */
+
+export const EXTRA_ITEM_BASES: Record<string, any> = {
+  // === MULTIPLE SCEPTRES (MAIN-HAND: COMMAND BOLTS MARK TARGETS + BUILT-IN MINIONS) ===
+  sceptre_bone: {
+    slot: 'main',
+    twoH: false,
+    name: 'Bone Sceptre',
+    req: 1,
+    dmg: 10,
+    cd: 0.36,
+    spd: 420,
+    rng: 195,
+    kind: 'magic',
+    wClass: 'sceptre',
+    crit: 6,
+    sock: 2,
+    innateMinion: 'skel_vanguard',
+    implicit: { minionDmgPct: 10 }
+  },
+  sceptre_prism: {
+    slot: 'main',
+    twoH: false,
+    name: 'Prism Sceptre',
+    req: 12,
+    dmg: 11,
+    cd: 0.34,
+    spd: 430,
+    rng: 205,
+    kind: 'magic',
+    wClass: 'sceptre',
+    crit: 7,
+    sock: 2,
+    innateMinion: 'glass_wraith',
+    implicit: { minionDmgPct: 16, minionSpdPct: 6 }
+  },
+  sceptre_storm: {
+    slot: 'main',
+    twoH: false,
+    name: 'Voltaic Sceptre',
+    req: 24,
+    dmg: 12,
+    cd: 0.32,
+    spd: 440,
+    rng: 210,
+    kind: 'magic',
+    wClass: 'sceptre',
+    crit: 7.5,
+    sock: 2,
+    innateMinion: 'storm_sprite',
+    implicit: { minionSpdPct: 10, essenceFlat: 10 }
+  },
+  sceptre_tallow: {
+    slot: 'main',
+    twoH: false,
+    name: 'Tallow Censer-Sceptre',
+    req: 38,
+    dmg: 13,
+    cd: 0.37,
+    spd: 410,
+    rng: 200,
+    kind: 'magic',
+    wClass: 'sceptre',
+    crit: 7,
+    sock: 3,
+    innateMinion: 'tallow_golem',
+    implicit: { minionLifePct: 22, minionDmgPct: 18 }
+  },
+  sceptre_hollow: {
+    slot: 'main',
+    twoH: false,
+    name: 'Hollow Sovereign Sceptre',
+    req: 58,
+    dmg: 14,
+    cd: 0.34,
+    spd: 440,
+    rng: 215,
+    kind: 'magic',
+    wClass: 'sceptre',
+    crit: 8,
+    sock: 3,
+    innateMinion: 'abyss_reaper',
+    implicit: { minionDmgPct: 26, maxMinions: 1, essenceFlat: 18 }
+  },
+
+  // === MULTIPLE BALLS / ESSENCE ORBS (OFF-HAND, +100 ESSENCE BASE + BALANCED ES) ===
+  ball_glass: {
+    slot: 'off',
+    name: 'Glass Essence Orb',
+    req: 1,
+    es: 6,
+    essenceFlat: 100,
+    wClass: 'ball',
+    sock: 1,
+    implicit: { essenceFlat: 100, minionDmgPct: 8 }
+  },
+  ball_ink: {
+    slot: 'off',
+    name: 'Inkwell Spirit Sphere',
+    req: 16,
+    es: 10,
+    essenceFlat: 100,
+    wClass: 'ball',
+    sock: 2,
+    implicit: { essenceFlat: 100, minionSpdPct: 10, auraEffPct: 8 }
+  },
+  ball_tallow: {
+    slot: 'off',
+    name: 'Amber Cistern Orb',
+    req: 32,
+    es: 14,
+    essenceFlat: 100,
+    wClass: 'ball',
+    sock: 2,
+    implicit: { essenceFlat: 100, minionLifePct: 18, esPct: 10 }
+  },
+  ball_abyss: {
+    slot: 'off',
+    name: 'Abyssal Soul Globe',
+    req: 52,
+    es: 18,
+    essenceFlat: 100,
+    wClass: 'ball',
+    sock: 2,
+    implicit: { essenceFlat: 100, minionDmgPct: 20, maxMinions: 1 }
+  },
+
+  // === PURE EVASION ARMOR (CLOAKS, HOODS & LEATHER JERKINS — BALANCED AGAINST CORE ARMOR) ===
+  ev_hood: { slot: 'helm', name: 'Windrunner Cowl', req: 1, def: 0, evasion: 24, es: 0, defenseClass: 'ev', sock: 2 },
+  ev_garb: { slot: 'chest', name: 'Stalker Cloak & Jerkin', req: 1, def: 0, evasion: 52, es: 0, defenseClass: 'ev', sock: 3 },
+  ev_wraps: { slot: 'gloves', name: 'Gale Leather Bracers', req: 1, def: 0, evasion: 18, es: 0, defenseClass: 'ev', sock: 2 },
+  ev_striders: { slot: 'boots', name: 'Whisper Striders', req: 1, def: 0, evasion: 20, es: 0, defenseClass: 'ev', sock: 2 },
+
+  // === PURE ENERGY SHIELD ARMOR (FLOWING SILK ROBES, COWLS & SLIPPERS — NOT PLATED ARMOR) ===
+  es_circlet: { slot: 'helm', name: 'Astral Silk Circlet', req: 1, def: 0, evasion: 0, es: 10, defenseClass: 'es', sock: 2 },
+  es_vestment: { slot: 'chest', name: 'Cistern Silk Robes', req: 1, def: 0, evasion: 0, es: 22, defenseClass: 'es', sock: 3 },
+  es_silk: { slot: 'gloves', name: 'Spiritweave Velvet Gloves', req: 1, def: 0, evasion: 0, es: 8, defenseClass: 'es', sock: 2 },
+  es_slippers: { slot: 'boots', name: 'Aether Satin Slippers', req: 1, def: 0, evasion: 0, es: 8, defenseClass: 'es', sock: 2 },
+
+  // === HYBRID: ARMOR + EVASION (~60% OF EACH PURE BASE) ===
+  hy_ar_ev_helm: { slot: 'helm', name: 'Brigandine Sallet', req: 8, def: 1, evasion: 15, es: 0, defenseClass: 'ar_ev', sock: 2 },
+  hy_ar_ev_chest: { slot: 'chest', name: 'Scale Hauberk', req: 8, def: 2, evasion: 32, es: 0, defenseClass: 'ar_ev', sock: 3 },
+  hy_ar_ev_gloves: { slot: 'gloves', name: 'Vanguard Vambraces', req: 8, def: 1, evasion: 11, es: 0, defenseClass: 'ar_ev', sock: 2 },
+  hy_ar_ev_boots: { slot: 'boots', name: 'Outrider Greaves', req: 8, def: 1, evasion: 12, es: 0, defenseClass: 'ar_ev', sock: 2 },
+
+  // === HYBRID: ARMOR + ENERGY SHIELD (~60% OF EACH PURE BASE) ===
+  hy_ar_es_helm: { slot: 'helm', name: 'Templar Crown', req: 10, def: 1, evasion: 0, es: 6, defenseClass: 'ar_es', sock: 2 },
+  hy_ar_es_chest: { slot: 'chest', name: 'Runic Saintplate', req: 10, def: 2, evasion: 0, es: 13, defenseClass: 'ar_es', sock: 3 },
+  hy_ar_es_gloves: { slot: 'gloves', name: 'Inquisitor Gauntlets', req: 10, def: 1, evasion: 0, es: 5, defenseClass: 'ar_es', sock: 2 },
+  hy_ar_es_boots: { slot: 'boots', name: 'Sanctum Sabatons', req: 10, def: 1, evasion: 0, es: 5, defenseClass: 'ar_es', sock: 2 },
+
+  // === HYBRID: EVASION + ENERGY SHIELD (~60% OF EACH PURE BASE) ===
+  hy_ev_es_helm: { slot: 'helm', name: 'Mirage Mask', req: 10, def: 0, evasion: 15, es: 6, defenseClass: 'ev_es', sock: 2 },
+  hy_ev_es_chest: { slot: 'chest', name: 'Shadowsilk Coat', req: 10, def: 0, evasion: 32, es: 13, defenseClass: 'ev_es', sock: 3 },
+  hy_ev_es_gloves: { slot: 'gloves', name: 'Phantom Mitts', req: 10, def: 0, evasion: 11, es: 5, defenseClass: 'ev_es', sock: 2 },
+  hy_ev_es_boots: { slot: 'boots', name: 'Veilstep Boots', req: 10, def: 0, evasion: 12, es: 5, defenseClass: 'ev_es', sock: 2 }
+};
+
+/* ============================================================================
+   5. EXPANDED UNIQUES ACROSS ALL TYPES (BALANCED SCEPTRES, BALLS, EV/ES/HYBRID)
+   ============================================================================ */
+
+export const EXTRA_UNIQUES: any[] = [
+  // Unique Ring rolling +15 Essence
+  {
+    base: 'ring',
+    req: 14,
+    name: 'Signet of the Hollow Well',
+    u: 'essence_ring',
+    text: '+15 Max Essence (pushable higher with Corruption!), +16% Minion Damage & +8% All Elem Res.',
+    mods: [
+      ['essenceFlat', 15, 15],
+      ['minionDmgPct', 12, 20],
+      ['resAll', 6, 10]
+    ]
+  },
+  // Unique Essence Amulet (rolls up to +30 Essence!)
+  {
+    base: 'amulet',
+    req: 28,
+    name: 'Pendulum of the Seven Cisterns',
+    u: 'cistern_pendulum',
+    text: '+22–30 Max Essence, +1 Max Minion, +18% Aura Effect & +14% Energy Shield.',
+    mods: [
+      ['essenceFlat', 22, 30],
+      ['maxMinions', 1, 1],
+      ['auraEffPct', 14, 22],
+      ['esPct', 10, 16]
+    ]
+  },
+  // Unique Sceptres
+  {
+    base: 'sceptre_bone',
+    req: 12,
+    dmg: [20, 30],
+    name: 'Ossuary Shepherd',
+    u: 'ossuary_shepherd',
+    text: '+1 Max Minion, +36% Minion Damage & Sceptre-Marked targets take +18% extra Minion Damage.',
+    mods: [
+      ['maxMinions', 1, 1],
+      ['minionDmgPct', 30, 44],
+      ['minionMarkedDmgPct', 14, 22],
+      ['minionSpdPct', 10, 16]
+    ]
+  },
+  {
+    base: 'sceptre_prism',
+    req: 34,
+    dmg: [46, 66],
+    name: 'Shatterglass Choir-Rod',
+    u: 'choir_rod',
+    text: 'Minions gain +30% Crit Chance & Chill foes on hit. +18% ES Recharge Speed & +22 Max Essence.',
+    mods: [
+      ['minionDmgPct', 36, 54],
+      ['minionCrit', 24, 36],
+      ['essenceFlat', 16, 24]
+    ]
+  },
+  {
+    base: 'sceptre_tallow',
+    req: 54,
+    dmg: [74, 102],
+    name: 'Wick-Sovereign Crozier',
+    u: 'wick_crozier',
+    text: 'Minions ignite foes & explode in molten fire on death. +50% Minion Life & +18% Aura Effect.',
+    mods: [
+      ['minionDmgPct', 44, 66],
+      ['minionLifePct', 42, 62],
+      ['auraEffPct', 14, 22]
+    ]
+  },
+  // Unique Essence Balls / Orbs
+  {
+    base: 'ball_glass',
+    req: 18,
+    es: [32, 46],
+    name: 'Orb of Endless Echoes',
+    u: 'orb_echoes',
+    text: '+100 Base Essence & +60–85% Increased Essence! +1 Max Minion & +20% Minion Speed.',
+    mods: [
+      ['essencePct', 60, 85],
+      ['maxMinions', 1, 1],
+      ['minionSpdPct', 16, 24]
+    ]
+  },
+  {
+    base: 'ball_abyss',
+    req: 48,
+    es: [95, 130],
+    name: 'Heart of the Quiet Cistern',
+    u: 'quiet_heart',
+    text: '+100 Base Essence, +70–95% Increased Essence, -18% ES Recharge Delay & +12% Chaos Res.',
+    mods: [
+      ['essencePct', 70, 95],
+      ['esRechargeDelayPct', 14, 22],
+      ['resChaos', 10, 14]
+    ]
+  },
+  // Unique Evasion Armor
+  {
+    base: 'ev_garb',
+    req: 26,
+    evasion: [210, 275],
+    name: 'Zephyrskin Mantle',
+    u: 'zephyrskin',
+    text: 'High Evasion mantle! Evading an attack grants +18% Attack & Move Speed for 3s.',
+    mods: [
+      ['evasionPct', 32, 52],
+      ['move', 12, 18],
+      ['haste', 8, 14]
+    ]
+  },
+  {
+    base: 'ev_striders',
+    req: 38,
+    evasion: [130, 175],
+    name: 'Mirage Windtreads',
+    u: 'mirage_treads',
+    text: '+24% Move Speed, +24% Dodge Recovery & high Evasion Rating.',
+    mods: [
+      ['evasion', 110, 165],
+      ['move', 20, 28],
+      ['dodgeCd', 18, 28]
+    ]
+  },
+  // Unique Energy Shield Armor
+  {
+    base: 'es_vestment',
+    req: 32,
+    es: [135, 185],
+    name: 'Shroud of the Seventh Sky',
+    u: 'seventh_shroud',
+    text: 'High Energy Shield vestment! -20% ES Recharge Delay & +14% Chaos Resistance.',
+    mods: [
+      ['esPct', 34, 52],
+      ['maxES', 65, 105],
+      ['esRechargeDelayPct', 15, 22],
+      ['resChaos', 10, 15]
+    ]
+  },
+  {
+    base: 'es_circlet',
+    req: 44,
+    es: [95, 135],
+    name: 'Crown of the Archivist',
+    u: 'archivist_crown',
+    text: '+22% Active Skill Damage, +26% Minion Damage & +85–125 Flat Energy Shield.',
+    mods: [
+      ['maxES', 85, 125],
+      ['skillDmgPct', 18, 28],
+      ['minionDmgPct', 22, 34]
+    ]
+  },
+  // Unique Hybrid Armors
+  {
+    base: 'hy_ar_ev_chest',
+    req: 36,
+    def: [24, 34],
+    evasion: [165, 220],
+    name: 'Ironwind Brigandine',
+    u: 'ironwind_brig',
+    text: 'Hybrid Armor & Evasion! +14% Attack Speed, +14% All Res & balanced defense.',
+    mods: [
+      ['armorPct', 28, 44],
+      ['evasionPct', 28, 44],
+      ['resAll', 11, 16]
+    ]
+  },
+  {
+    base: 'hy_ar_es_chest',
+    req: 42,
+    def: [26, 38],
+    es: [95, 135],
+    name: 'Aegis of the Last Wright',
+    u: 'wright_aegis',
+    text: 'Hybrid Armor & Energy Shield! Solid ES recharge recovery & +16% Max Life.',
+    mods: [
+      ['armorPct', 30, 48],
+      ['esPct', 30, 48],
+      ['esRechargePct', 16, 26],
+      ['maxLifePct', 12, 20]
+    ]
+  },
+  {
+    base: 'hy_ev_es_helm',
+    req: 30,
+    evasion: [95, 135],
+    es: [60, 88],
+    name: 'Visage of the Hollow Veil',
+    u: 'hollow_visage',
+    text: 'Hybrid Evasion & Energy Shield! +22% Spectral Form Duration & +32% Crit Damage.',
+    mods: [
+      ['evasion', 80, 125],
+      ['maxES', 48, 78],
+      ['critDmg', 26, 40]
+    ]
+  },
+  // More Unique Weapons & Accessories
+  {
+    base: 'greatsword',
+    req: 46,
+    dmg: [132, 178],
+    name: 'Saltbreaker Claymore',
+    u: 'saltbreaker',
+    text: 'Heavy salt-crusted greatsword that shatters enemy armor and triggers shockwaves on crit.',
+    mods: [
+      ['wPct', 55, 82],
+      ['wCritDmg', 40, 65],
+      ['wFlat', 18, 30]
+    ]
+  },
+  {
+    base: 'heavybow',
+    req: 48,
+    dmg: [108, 152],
+    name: 'Rainpiercer Greatbow',
+    u: 'rainpiercer',
+    text: 'Fires +2 extra arrows that pierce 4 foes and deal +35% Far-Shot Damage.',
+    mods: [
+      ['wPct', 48, 74],
+      ['wHaste', 14, 22],
+      ['wCrit', 26, 42]
+    ]
+  },
+  {
+    base: 'staff',
+    req: 50,
+    dmg: [118, 164],
+    name: 'Spillway Archstaff',
+    u: 'spillway_staff',
+    text: '+34% Skill Cooldown Recovery, +28% AoE & +75–115 Flat Energy Shield.',
+    mods: [
+      ['wElemPct', 48, 74],
+      ['wElemFlat', 30, 48],
+      ['maxES', 75, 115]
+    ]
+  },
+  {
+    base: 'hy_ev_es_boots',
+    req: 40,
+    evasion: [105, 145],
+    es: [56, 84],
+    name: 'Soulstep Slippers',
+    u: 'soulstep',
+    text: '+20% Move Speed, -20% Spectral Lockout Cooldown & +10% Evade Chance.',
+    mods: [
+      ['move', 18, 25],
+      ['evasion', 85, 130],
+      ['maxES', 45, 72]
+    ]
+  },
+  {
+    base: 'hy_ar_es_gloves',
+    req: 34,
+    def: [14, 22],
+    es: [52, 78],
+    name: 'Grasp of the Cistern',
+    u: 'cistern_grasp',
+    text: '+16% Attack Speed, +28% Minion Damage & -14% Energy Shield Recharge Delay.',
+    mods: [
+      ['haste', 14, 20],
+      ['minionDmgPct', 24, 36],
+      ['esRechargeDelayPct', 10, 16],
+      ['maxES', 42, 68]
+    ]
+  },
+  // === 18 NEW CLASS-SPANNING UNIQUES (ROBES, CLOAKS, HEAVY PLATE, CAST-ON META & WEAPONS) ===
+  {
+    base: 'es_vestment',
+    req: 54,
+    es: [185, 240],
+    name: "Archmage's Starweave Robes",
+    u: 'starweave_robes',
+    text: 'Flowing star-silk robes! +35% Active Skill Damage, +24% Trigger Energy Gain & -22% ES Recharge Delay.',
+    mods: [
+      ['esPct', 42, 62],
+      ['skillDmgPct', 28, 40],
+      ['triggerEnergyPct', 20, 30],
+      ['esRechargeDelayPct', 16, 24]
+    ]
+  },
+  {
+    base: 'es_circlet',
+    req: 28,
+    es: [72, 105],
+    name: 'Cowl of the Lucid Conduit',
+    u: 'lucid_cowl',
+    text: 'Silk scholar cowl! +22% Cast-On Trigger Energy Gain, +22% Elemental Damage & +15 Max Essence.',
+    mods: [
+      ['maxES', 55, 85],
+      ['triggerEnergyPct', 18, 28],
+      ['elem', 18, 28],
+      ['essenceFlat', 12, 18]
+    ]
+  },
+  {
+    base: 'es_silk',
+    req: 40,
+    es: [64, 92],
+    name: 'Velvet Gloves of the Catalyst',
+    u: 'catalyst_velvet',
+    text: 'Embroidered silk wraps! +32% Cast-On Trigger Damage, +18% Crit Chance & +25% ES Recharge Rate.',
+    mods: [
+      ['maxES', 50, 78],
+      ['triggerDmgPct', 24, 38],
+      ['crit', 16, 26],
+      ['esRechargePct', 20, 32]
+    ]
+  },
+  {
+    base: 'es_slippers',
+    req: 46,
+    es: [68, 96],
+    name: 'Astral Loom Slippers',
+    u: 'astral_slippers',
+    text: 'Weightless satin slippers! +22% Move Speed, +16% Skill CDR & -18% ES Recharge Delay.',
+    mods: [
+      ['maxES', 52, 82],
+      ['move', 18, 26],
+      ['cdr', 12, 20],
+      ['esRechargeDelayPct', 14, 22]
+    ]
+  },
+  {
+    base: 'ev_garb',
+    req: 50,
+    evasion: [275, 360],
+    name: "Nightstalker's Shadowcloak",
+    u: 'nightstalker_cloak',
+    text: 'Hooded leather jerkin & shadowcloak! +35% Cast-On-Evade Energy Gain, +22% Move Speed & +36% Crit Damage.',
+    mods: [
+      ['evasionPct', 40, 62],
+      ['triggerEnergyPct', 26, 40],
+      ['move', 16, 24],
+      ['critDmg', 28, 44]
+    ]
+  },
+  {
+    base: 'ev_hood',
+    req: 34,
+    evasion: [135, 185],
+    name: 'Cowl of the Mirage Blade',
+    u: 'mirage_cowl',
+    text: 'Ranger hood! +24% Crit Chance, +14% Attack Speed & +10% Flat Evade Chance.',
+    mods: [
+      ['evasion', 110, 160],
+      ['crit', 20, 30],
+      ['haste', 12, 18],
+      ['evadeChance', 8, 12]
+    ]
+  },
+  {
+    base: 'ev_wraps',
+    req: 42,
+    evasion: [120, 165],
+    name: 'Galeweaver Buckled Bracers',
+    u: 'galeweaver_bracers',
+    text: 'Leather archery bracers! +20% Attack Speed, +26% Poison & Bleed Damage & +18% Dodge Recovery.',
+    mods: [
+      ['evasion', 95, 145],
+      ['haste', 16, 24],
+      ['poisonPct', 22, 34],
+      ['dodgeCd', 14, 22]
+    ]
+  },
+  {
+    base: 'armor',
+    req: 52,
+    def: [65, 92],
+    name: "Juggernaut's Citadel Plate",
+    u: 'citadel_plate',
+    text: 'Colossal forged plate cuirass! +55% Armor, +24% Max Life, +12% Damage Reduction & +18% All Res.',
+    mods: [
+      ['armorPct', 45, 68],
+      ['maxLifePct', 18, 28],
+      ['dmgReduce', 9, 14],
+      ['resAll', 14, 20]
+    ]
+  },
+  {
+    base: 'helm',
+    req: 46,
+    def: [38, 56],
+    name: 'Ironclad Bastion Greathelm',
+    u: 'bastion_greathelm',
+    text: 'Slitted steel greathelm! +40% Armor, +28% Melee Damage & +12% Chaos Resistance.',
+    mods: [
+      ['armor', 45, 72],
+      ['dmgPct', 22, 34],
+      ['resChaos', 10, 14]
+    ]
+  },
+  {
+    base: 'gloves',
+    req: 40,
+    def: [28, 42],
+    name: "Warlord's Crusher Gauntlets",
+    u: 'crusher_gauntlets',
+    text: 'Spiked iron gauntlets! +24% Attack Speed, +36% Crit Damage & +28% Area of Effect.',
+    mods: [
+      ['armor', 30, 48],
+      ['haste', 18, 26],
+      ['critDmg', 28, 44],
+      ['aoePct', 22, 32]
+    ]
+  },
+  {
+    base: 'sword',
+    req: 38,
+    dmg: [86, 122],
+    name: 'Triggerheart Sabre',
+    u: 'triggerheart_sabre',
+    text: 'Built for Cast on Crit! +1.4% Base Crit, +32% Trigger Energy Gain & +35% Cast-On Damage.',
+    mods: [
+      ['wCritFlat', 1.2, 1.8],
+      ['wCrit', 32, 48],
+      ['triggerEnergyPct', 26, 38],
+      ['triggerDmgPct', 28, 42]
+    ]
+  },
+  {
+    base: 'hammer',
+    req: 54,
+    dmg: [148, 198],
+    name: 'Tectonic Worldbreaker',
+    u: 'tectonic_worldbreaker',
+    text: 'Earthshattering warhammer! +42% Area of Effect, +65% Weapon Damage & crits unleash seismic waves.',
+    mods: [
+      ['wPct', 56, 82],
+      ['aoePct', 34, 48],
+      ['wCritDmg', 42, 65]
+    ]
+  },
+  {
+    base: 'bow',
+    req: 36,
+    dmg: [78, 114],
+    name: 'Tempest Mirage Recurve',
+    u: 'tempest_recurve',
+    text: 'Built for Cast on Evade! +28% Attack Speed, +12% Evade Chance & +34% Trigger Energy Gain.',
+    mods: [
+      ['wHaste', 22, 32],
+      ['evadeChance', 9, 14],
+      ['triggerEnergyPct', 26, 40],
+      ['wCrit', 24, 38]
+    ]
+  },
+  {
+    base: 'shortbow',
+    req: 24,
+    dmg: [48, 72],
+    name: 'Venomneedle Shortbow',
+    u: 'venomneedle_bow',
+    text: 'Toxic skirmisher bow! +45% Poison Chance, +50% Poison Damage & +28% Cast-On-Ailment Energy Gain.',
+    mods: [
+      ['poisonChance', 38, 54],
+      ['poisonPct', 40, 62],
+      ['triggerEnergyPct', 22, 32],
+      ['wHaste', 16, 24]
+    ]
+  },
+  {
+    base: 'staff',
+    req: 44,
+    dmg: [106, 148],
+    name: 'Ailment Loom Archstaff',
+    u: 'ailment_loom_staff',
+    text: 'Built for Cast on Ailment! +42% Burn & Poison Damage, +38% Trigger Energy Gain & +32% Cast-On Damage.',
+    mods: [
+      ['wElemPct', 44, 68],
+      ['burnPct', 34, 52],
+      ['triggerEnergyPct', 30, 44],
+      ['triggerDmgPct', 26, 40]
+    ]
+  },
+  {
+    base: 'wand',
+    req: 32,
+    dmg: [62, 92],
+    name: 'Sparkbrand Catalyst',
+    u: 'sparkbrand_wand',
+    text: 'Lightning conduit wand! +26% Skill CDR, +38% Elemental Damage & +28% Crit Chance.',
+    mods: [
+      ['wElemPct', 36, 54],
+      ['cdr', 20, 30],
+      ['wCrit', 24, 36]
+    ]
+  },
+  {
+    base: 'sceptre_hollow',
+    req: 46,
+    dmg: [62, 88],
+    name: 'Grim Ossuary Sovereign',
+    u: 'grim_ossuary',
+    text: '+2 Max Minions, +52% Minion Damage, +32 Max Essence & -14% Essence Reservation Cost.',
+    mods: [
+      ['maxMinions', 2, 2],
+      ['minionDmgPct', 44, 62],
+      ['essenceFlat', 26, 36],
+      ['essenceResEffPct', 12, 18]
+    ]
+  },
+  {
+    base: 'amulet',
+    req: 36,
+    name: 'Prism-Core Catalyst',
+    u: 'prism_catalyst',
+    text: 'Meta-gem masterpiece! -18% Essence Reservation Cost, +36% Trigger Energy Gain & +22 Max Essence.',
+    mods: [
+      ['essenceResEffPct', 14, 22],
+      ['triggerEnergyPct', 28, 42],
+      ['essenceFlat', 18, 26],
+      ['resAll', 10, 15]
+    ]
+  },
+  {
+    base: 'ring',
+    req: 30,
+    name: 'Band of Perpetual Sparks',
+    u: 'perpetual_sparks_ring',
+    text: '+24% Trigger Energy Gain, +24% Cast-On Damage, +16 Max Essence & +14% Attack/Cast Speed.',
+    mods: [
+      ['triggerEnergyPct', 20, 30],
+      ['triggerDmgPct', 18, 30],
+      ['essenceFlat', 14, 20],
+      ['haste', 10, 16]
+    ]
+  }
+];

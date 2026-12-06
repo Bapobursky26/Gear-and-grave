@@ -1,0 +1,535 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export type RaceId = 'human' | 'ashborn' | 'sylvan' | 'stoneforged' | 'gloomkin' | 'frostborn';
+
+export type HairStyleId = 'spiky' | 'long' | 'ponytail' | 'crest' | 'bob' | 'braided' | 'hood' | 'shaved';
+export type FaceDetailId = 'none' | 'scar' | 'beard' | 'warpaint' | 'circlet' | 'fangs';
+
+export interface RaceDef {
+  id: RaceId;
+  name: string;
+  title: string;
+  lore: string;
+  color: string;
+  benefits: string[];
+  drawbacks: string[];
+  defaultSkin: string;
+  defaultHair: string;
+  defaultEye: string;
+  defaultCloak: string;
+  defaultDetail: FaceDetailId;
+  traits: {
+    ears?: 'pointed' | 'normal';
+    horns?: 'curved' | 'frost' | 'none';
+    stature?: 'stout' | 'tall' | 'lithe' | 'normal';
+    eyeGlow?: boolean;
+    auraColor?: string;
+  };
+  mods: {
+    lifePct?: number;
+    armorPct?: number;
+    movePct?: number;
+    hastePct?: number;
+    dmgPct?: number;
+    meleeDmgPct?: number;
+    bowDmgPct?: number;
+    elemDmgPct?: number;
+    critPct?: number;
+    critDmg?: number;
+    dodgeCdrPct?: number;
+    flaskPct?: number;
+    xpPct?: number;
+    goldPct?: number;
+    startPts?: number;
+    resFire?: number;
+    resCold?: number;
+    resLight?: number;
+    resVoid?: number;
+    resChaos?: number;
+    resAll?: number;
+  };
+}
+
+export const RACE_ORDER: RaceId[] = [
+  'human',
+  'ashborn',
+  'sylvan',
+  'stoneforged',
+  'gloomkin',
+  'frostborn'
+];
+
+export const RACES: Record<RaceId, RaceDef> = {
+  human: {
+    id: 'human',
+    name: 'Human',
+    title: 'Adaptable Wayfarer',
+    lore: 'Relentless frontier seekers who master any craft quickly and claim extra bounty from the depths.',
+    color: '#f2c14e',
+    benefits: ['+1 Starting Skill Web Point', '+12% Experience Gain', '+15% Gold Find'],
+    drawbacks: ['No innate elemental resistance bonus', '-5% Elemental Damage scaling'],
+    defaultSkin: '#f1c7a0',
+    defaultHair: '#d99e38',
+    defaultEye: '#26344d',
+    defaultCloak: '#3b8c86',
+    defaultDetail: 'none',
+    traits: { ears: 'normal', horns: 'none', stature: 'normal', eyeGlow: false },
+    mods: { startPts: 1, xpPct: 12, goldPct: 15, elemDmgPct: -5 }
+  },
+  ashborn: {
+    id: 'ashborn',
+    name: 'Ashborn',
+    title: 'Ember-Horned Scion',
+    lore: 'Forged in volcanic rifts, their obsidian horns crackle with heat and amplify elemental strikes.',
+    color: '#ff7a3d',
+    benefits: ['+25% Fire Resistance', '+18% Elemental Damage', '+10% Critical Damage'],
+    drawbacks: ['-15% Cold Resistance', '-8% Maximum Life'],
+    defaultSkin: '#c96f5d',
+    defaultHair: '#2b181d',
+    defaultEye: '#ffe066',
+    defaultCloak: '#9e322b',
+    defaultDetail: 'none',
+    traits: { ears: 'pointed', horns: 'curved', stature: 'normal', eyeGlow: true, auraColor: '#ff7a3d' },
+    mods: { resFire: 25, elemDmgPct: 18, critDmg: 10, resCold: -15, lifePct: -8 }
+  },
+  sylvan: {
+    id: 'sylvan',
+    name: 'Sylvan',
+    title: 'Canopy Windrunner',
+    lore: 'Swift forest-born archers and duelists with keen sight and effortless agility across cliffs.',
+    color: '#54d17a',
+    benefits: ['+12% Move Speed', '+14% Bow & Ranged Damage', '+14% Dodge Cooldown Recovery', '+8% Critical Chance'],
+    drawbacks: ['-12% Maximum Life', '-15% Armor'],
+    defaultSkin: '#f5d9bf',
+    defaultHair: '#d8e8b0',
+    defaultEye: '#54d17a',
+    defaultCloak: '#2d6e47',
+    defaultDetail: 'circlet',
+    traits: { ears: 'pointed', horns: 'none', stature: 'lithe', eyeGlow: true },
+    mods: { movePct: 12, bowDmgPct: 14, dodgeCdrPct: 14, critPct: 8, lifePct: -12, armorPct: -15 }
+  },
+  stoneforged: {
+    id: 'stoneforged',
+    name: 'Stoneforged',
+    title: 'Deephold Bastion',
+    lore: 'Iron-blooded mountain kin whose granite bones shrug off blows that shatter lesser delvers.',
+    color: '#9aa8c7',
+    benefits: ['+24% Armor', '+18% Maximum Life', '+10% All Elemental Resistances'],
+    drawbacks: ['-10% Move Speed', '-14% Dodge Cooldown Recovery'],
+    defaultSkin: '#d9a78b',
+    defaultHair: '#b55635',
+    defaultEye: '#7fe0ff',
+    defaultCloak: '#515c7a',
+    defaultDetail: 'beard',
+    traits: { ears: 'normal', horns: 'none', stature: 'stout', eyeGlow: false },
+    mods: { armorPct: 24, lifePct: 18, resAll: 10, movePct: -10, dodgeCdrPct: -14 }
+  },
+  gloomkin: {
+    id: 'gloomkin',
+    name: 'Gloomkin',
+    title: 'Umbral Shadowborn',
+    lore: 'Touched by the Abyssal Veil, they strike with blinding ferocity at the cost of mortal vitality.',
+    color: '#c98aff',
+    benefits: ['+25% Void & +8% Chaos Resistance', '+10% Attack Speed', '+22% Critical Damage'],
+    drawbacks: ['-20% Flask Healing', '-12% Fire Resistance'],
+    defaultSkin: '#9b96b8',
+    defaultHair: '#1f1c30',
+    defaultEye: '#d9a8ff',
+    defaultCloak: '#4c2c73',
+    defaultDetail: 'warpaint',
+    traits: { ears: 'pointed', horns: 'none', stature: 'lithe', eyeGlow: true, auraColor: '#c98aff' },
+    mods: { resVoid: 25, resChaos: 8, hastePct: 10, critDmg: 22, flaskPct: -20, resFire: -12 }
+  },
+  frostborn: {
+    id: 'frostborn',
+    name: 'Frostborn',
+    title: 'Rime-Crowned Giantkin',
+    lore: 'Towering northern warriors whose glacier-cold blood fuels crushing blows and unyielding resolve.',
+    color: '#7fe0ff',
+    benefits: ['+25% Cold Resistance', '+16% Melee Damage', '+12% Maximum Life'],
+    drawbacks: ['-15% Fire Resistance', '-6% Attack Speed'],
+    defaultSkin: '#c7e3f2',
+    defaultHair: '#eef7ff',
+    defaultEye: '#7fe0ff',
+    defaultCloak: '#2b5f8a',
+    defaultDetail: 'scar',
+    traits: { ears: 'normal', horns: 'frost', stature: 'tall', eyeGlow: true, auraColor: '#7fe0ff' },
+    mods: { resCold: 25, meleeDmgPct: 16, lifePct: 12, resFire: -15, hastePct: -6 }
+  }
+};
+
+export interface HeroAppearance {
+  skin: string;
+  hairStyle: HairStyleId;
+  hairColor: string;
+  eyeColor: string;
+  cloakColor: string;
+  detail: FaceDetailId;
+  hideHelm: boolean;
+}
+
+export const HAIR_STYLES: { id: HairStyleId; label: string }[] = [
+  { id: 'spiky', label: 'Spiky' },
+  { id: 'long', label: 'Flowing' },
+  { id: 'ponytail', label: 'Ponytail' },
+  { id: 'crest', label: 'Crest' },
+  { id: 'bob', label: 'Cut Bob' },
+  { id: 'braided', label: 'Braided' },
+  { id: 'hood', label: 'Cowl' },
+  { id: 'shaved', label: 'Shaved' }
+];
+
+export const FACE_DETAILS: { id: FaceDetailId; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'beard', label: 'Beard' },
+  { id: 'scar', label: 'Battle Scar' },
+  { id: 'warpaint', label: 'Warpaint' },
+  { id: 'circlet', label: 'Circlet' },
+  { id: 'fangs', label: 'Fangs / Mask' }
+];
+
+export const SKIN_PALETTE = [
+  '#fde3cc',
+  '#f1c7a0',
+  '#d9a78b',
+  '#b57a55',
+  '#7d4f38',
+  '#c96f5d',
+  '#9b96b8',
+  '#c7e3f2',
+  '#98bfa0'
+];
+
+export const HAIR_PALETTE = [
+  '#1b1e2b',
+  '#523526',
+  '#b55635',
+  '#d99e38',
+  '#eef0f7',
+  '#c43b5a',
+  '#3b9e6c',
+  '#4e86db',
+  '#9d63d6'
+];
+
+export const EYE_PALETTE = [
+  '#1b2030',
+  '#54d17a',
+  '#7fe0ff',
+  '#ffe066',
+  '#ff5d6c',
+  '#d9a8ff',
+  '#ff9a47',
+  '#ffffff'
+];
+
+export const CLOAK_PALETTE = [
+  '#3b8c86',
+  '#9e322b',
+  '#2d6e47',
+  '#4c2c73',
+  '#2b5f8a',
+  '#b8822e',
+  '#515c7a',
+  '#232738',
+  '#a63a72'
+];
+
+export function defaultAppearanceForRace(raceId: RaceId): HeroAppearance {
+  const r = RACES[raceId] || RACES.human;
+  const defaultStyle: HairStyleId =
+    raceId === 'sylvan'
+      ? 'long'
+      : raceId === 'stoneforged'
+        ? 'braided'
+        : raceId === 'gloomkin'
+          ? 'hood'
+          : raceId === 'frostborn'
+            ? 'crest'
+            : 'spiky';
+  return {
+    skin: r.defaultSkin,
+    hairStyle: defaultStyle,
+    hairColor: r.defaultHair,
+    eyeColor: r.defaultEye,
+    cloakColor: r.defaultCloak,
+    detail: r.defaultDetail,
+    hideHelm: false
+  };
+}
+
+export function normalizeAppearance(app: Partial<HeroAppearance> | undefined, raceId: RaceId): HeroAppearance {
+  const base = defaultAppearanceForRace(raceId);
+  if (!app || typeof app !== 'object') return base;
+  return {
+    skin: typeof app.skin === 'string' && app.skin ? app.skin : base.skin,
+    hairStyle: HAIR_STYLES.some((h) => h.id === app.hairStyle) ? (app.hairStyle as HairStyleId) : base.hairStyle,
+    hairColor: typeof app.hairColor === 'string' && app.hairColor ? app.hairColor : base.hairColor,
+    eyeColor: typeof app.eyeColor === 'string' && app.eyeColor ? app.eyeColor : base.eyeColor,
+    cloakColor: typeof app.cloakColor === 'string' && app.cloakColor ? app.cloakColor : base.cloakColor,
+    detail: FACE_DETAILS.some((d) => d.id === app.detail) ? (app.detail as FaceDetailId) : base.detail,
+    hideHelm: Boolean(app.hideHelm)
+  };
+}
+
+export function randomAppearance(raceId: RaceId): HeroAppearance {
+  const pickOne = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+  return {
+    skin: pickOne(SKIN_PALETTE),
+    hairStyle: pickOne(HAIR_STYLES).id,
+    hairColor: pickOne(HAIR_PALETTE),
+    eyeColor: pickOne(EYE_PALETTE),
+    cloakColor: pickOne(CLOAK_PALETTE),
+    detail: pickOne(FACE_DETAILS).id,
+    hideHelm: Math.random() < 0.35
+  };
+}
+
+/* ---------- Persistent Game Settings ---------- */
+export type ScreenFitMode = 'auto' | 'fill' | 'compact';
+export type ShakeLevel = 'off' | 'normal' | 'high';
+export type VfxQuality = 'normal' | 'max';
+export type TouchHudMode = 'auto' | 'on' | 'off';
+export type FpsCapOption = 0 | 30 | 60 | 90 | 120 | 144;
+export type HudThemeId = 'cistern' | 'crimson' | 'emerald' | 'amethyst' | 'obsidian' | 'gilded' | 'custom';
+
+export interface HudThemePreset {
+  id: HudThemeId;
+  name: string;
+  bg: string;
+  panel: string;
+  panel2: string;
+  line: string;
+  gold: string;
+  fg: string;
+  dim: string;
+  canvasBg: string;
+  canvasBorder: string;
+  canvasAccent: string;
+  canvasHp: string;
+  canvasEs: string;
+  canvasXp: string;
+  canvasText: string;
+}
+
+export const HUD_THEMES: Record<Exclude<HudThemeId, 'custom'>, HudThemePreset> = {
+  cistern: {
+    id: 'cistern',
+    name: 'Cistern Gold (Default)',
+    bg: '#161925',
+    panel: '#22283a',
+    panel2: '#1b2030',
+    line: '#3d4766',
+    gold: '#f2c14e',
+    fg: '#eef0f7',
+    dim: '#98a1bd',
+    canvasBg: '#10121c',
+    canvasBorder: '#3d4766',
+    canvasAccent: '#f2c14e',
+    canvasHp: '#ff6b6b',
+    canvasEs: '#7fe0ff',
+    canvasXp: '#f2c14e',
+    canvasText: '#eef0f7'
+  },
+  crimson: {
+    id: 'crimson',
+    name: 'Blood Altar',
+    bg: '#1b1116',
+    panel: '#2d1a22',
+    panel2: '#23141b',
+    line: '#6b3242',
+    gold: '#ff6b7a',
+    fg: '#faeef0',
+    dim: '#c298a1',
+    canvasBg: '#160d11',
+    canvasBorder: '#7a3347',
+    canvasAccent: '#ff6b7a',
+    canvasHp: '#ff4757',
+    canvasEs: '#ffb8c6',
+    canvasXp: '#ff9f43',
+    canvasText: '#faeef0'
+  },
+  emerald: {
+    id: 'emerald',
+    name: 'Verdant Saltwood',
+    bg: '#101c19',
+    panel: '#1a2e28',
+    panel2: '#142420',
+    line: '#316354',
+    gold: '#54e08a',
+    fg: '#eafaf2',
+    dim: '#8fb8a8',
+    canvasBg: '#0c1613',
+    canvasBorder: '#316354',
+    canvasAccent: '#54e08a',
+    canvasHp: '#ff6b6b',
+    canvasEs: '#64f5d2',
+    canvasXp: '#a8f288',
+    canvasText: '#eafaf2'
+  },
+  amethyst: {
+    id: 'amethyst',
+    name: 'Hollow Veil',
+    bg: '#161124',
+    panel: '#251d3d',
+    panel2: '#1d1631',
+    line: '#554185',
+    gold: '#c98aff',
+    fg: '#f3edff',
+    dim: '#a89bc9',
+    canvasBg: '#110d1c',
+    canvasBorder: '#5f4896',
+    canvasAccent: '#c98aff',
+    canvasHp: '#ff5d8f',
+    canvasEs: '#9bf2ea',
+    canvasXp: '#e056fd',
+    canvasText: '#f3edff'
+  },
+  obsidian: {
+    id: 'obsidian',
+    name: 'Obsidian Frost',
+    bg: '#0d121a',
+    panel: '#182230',
+    panel2: '#121a26',
+    line: '#334a66',
+    gold: '#7fe0ff',
+    fg: '#e8f4fc',
+    dim: '#8aa4bf',
+    canvasBg: '#0a0f17',
+    canvasBorder: '#365578',
+    canvasAccent: '#7fe0ff',
+    canvasHp: '#ff6b6b',
+    canvasEs: '#7fe0ff',
+    canvasXp: '#60a5fa',
+    canvasText: '#e8f4fc'
+  },
+  gilded: {
+    id: 'gilded',
+    name: 'Sovereign Ivory',
+    bg: '#1c1812',
+    panel: '#2e271d',
+    panel2: '#241e16',
+    line: '#6b5a3e',
+    gold: '#ffe066',
+    fg: '#fbf6e9',
+    dim: '#bfb299',
+    canvasBg: '#16120d',
+    canvasBorder: '#7a6544',
+    canvasAccent: '#ffe066',
+    canvasHp: '#f25c54',
+    canvasEs: '#90e0ef',
+    canvasXp: '#ffe066',
+    canvasText: '#fbf6e9'
+  }
+};
+
+export const HUD_THEME_ORDER: Exclude<HudThemeId, 'custom'>[] = [
+  'cistern',
+  'obsidian',
+  'crimson',
+  'emerald',
+  'amethyst',
+  'gilded'
+];
+
+export const FPS_CAP_OPTIONS: FpsCapOption[] = [0, 30, 60, 90, 120, 144];
+
+export interface GameSettings {
+  screenFit: ScreenFitMode;
+  sfxVolume: number;
+  muted: boolean;
+  screenShake: ShakeLevel;
+  vfxQuality: VfxQuality;
+  showDmgNumbers: boolean;
+  touchHud: TouchHudMode;
+  touchOpacity: number;
+  showKeybinds: boolean;
+  pixelSharp: boolean;
+  fpsCap: FpsCapOption;
+  hudTheme: HudThemeId;
+  hudAccent: string;
+  hudBgAlpha: number;
+}
+
+const SETTINGS_KEY = 'gearAndGrave.settings.v1';
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  screenFit: 'fill',
+  sfxVolume: 0.75,
+  muted: false,
+  screenShake: 'normal',
+  vfxQuality: 'max',
+  showDmgNumbers: true,
+  touchHud: 'auto',
+  touchOpacity: 0.48,
+  showKeybinds: true,
+  pixelSharp: true,
+  fpsCap: 0,
+  hudTheme: 'cistern',
+  hudAccent: '#f2c14e',
+  hudBgAlpha: 0.94
+};
+
+export function resolveHudPalette(s: GameSettings): HudThemePreset {
+  const base =
+    s.hudTheme && s.hudTheme !== 'custom' && HUD_THEMES[s.hudTheme]
+      ? HUD_THEMES[s.hudTheme]
+      : HUD_THEMES.cistern;
+  if (s.hudTheme === 'custom' && /^#[0-9a-fA-F]{6}$/.test(s.hudAccent || '')) {
+    return {
+      ...base,
+      id: 'custom',
+      name: 'Custom Accent',
+      gold: s.hudAccent,
+      line: s.hudAccent,
+      canvasBorder: s.hudAccent,
+      canvasAccent: s.hudAccent
+    };
+  }
+  return base;
+}
+
+export function loadSettings(): GameSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const p = JSON.parse(raw);
+    const validFps: FpsCapOption = FPS_CAP_OPTIONS.includes(Number(p.fpsCap) as FpsCapOption)
+      ? (Number(p.fpsCap) as FpsCapOption)
+      : 0;
+    const validTheme: HudThemeId =
+      p.hudTheme === 'custom' || (typeof p.hudTheme === 'string' && p.hudTheme in HUD_THEMES)
+        ? (p.hudTheme as HudThemeId)
+        : 'cistern';
+    const validAccent =
+      typeof p.hudAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.hudAccent)
+        ? p.hudAccent
+        : DEFAULT_SETTINGS.hudAccent;
+    return {
+      screenFit: p.screenFit === 'auto' || p.screenFit === 'compact' ? p.screenFit : 'fill',
+      sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
+      muted: Boolean(p.muted),
+      screenShake: p.screenShake === 'off' || p.screenShake === 'high' ? p.screenShake : 'normal',
+      vfxQuality: p.vfxQuality === 'normal' ? 'normal' : 'max',
+      showDmgNumbers: p.showDmgNumbers !== false,
+      touchHud: p.touchHud === 'on' || p.touchHud === 'off' ? p.touchHud : 'auto',
+      touchOpacity: typeof p.touchOpacity === 'number' ? Math.max(0.15, Math.min(1, p.touchOpacity)) : DEFAULT_SETTINGS.touchOpacity,
+      showKeybinds: p.showKeybinds !== false,
+      pixelSharp: p.pixelSharp !== false,
+      fpsCap: validFps,
+      hudTheme: validTheme,
+      hudAccent: validAccent,
+      hudBgAlpha: typeof p.hudBgAlpha === 'number' ? Math.max(0.55, Math.min(0.98, p.hudBgAlpha)) : DEFAULT_SETTINGS.hudBgAlpha
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(s: GameSettings) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  } catch {
+    /* ignore storage block */
+  }
+}

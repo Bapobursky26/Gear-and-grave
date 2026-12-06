@@ -1,0 +1,2035 @@
+export type SkillTag =
+  | 'melee'
+  | 'bow'
+  | 'spell'
+  | 'projectile'
+  | 'aoe'
+  | 'phys'
+  | 'fire'
+  | 'cold'
+  | 'light'
+  | 'chaos'
+  | 'elem'
+  | 'dot'
+  | 'chain'
+  | 'crit'
+  | 'move'
+  | 'buff'
+  | 'strike'
+  | 'trap'
+  | 'blood'
+  | 'stun'
+  | 'minion'
+  | 'aura';
+
+export type WeaponReqId =
+  | 'melee'
+  | 'blade'
+  | 'onehand_blade'
+  | 'twohand_melee'
+  | 'bow'
+  | 'magic'
+  | 'staff'
+  | 'sceptre'
+  | 'magic_or_sceptre'
+  | 'shield'
+  | 'melee_or_shield'
+  | 'blade_or_bow'
+  | 'bow_or_shortsword'
+  | 'magic_or_blade';
+
+export interface SkillDef {
+  id: string;
+  name: string;
+  tier: 1 | 2 | 3 | 4;
+  req: number;
+  cost: number;
+  cd: number;
+  kind: string;
+  weaponReq: WeaponReqId;
+  tags: SkillTag[];
+  color: string;
+  desc: string;
+  synergyNote: string;
+}
+
+export interface SupportGemDef {
+  id: string;
+  name: string;
+  code: string;
+  tier: 1 | 2 | 3;
+  req: number;
+  cost: number;
+  color: string;
+  tags: (SkillTag | 'any')[];
+  cdMult: number;
+  desc: string;
+  // Base values at Rank 1; each extra rank scales beneficial effects by +12%
+  mods: {
+    dmgMult?: number; // multiplicative hit dmg delta e.g. 0.45 = +45%, -0.18 = -18%
+    extraProj?: number;
+    aoePct?: number; // +/- % AoE radius
+    chain?: number;
+    pierce?: number;
+    addedElem?: 'fire' | 'cold' | 'light' | 'chaos';
+    addedDmgPct?: number; // extra hit mult of added element
+    burnChance?: number;
+    chillForce?: boolean;
+    shockChance?: number;
+    witherForce?: boolean;
+    leechPct?: number; // % of skill dmg healed
+    cullThreshold?: number; // executes non-boss below threshold (e.g. 0.15)
+    physOnly?: boolean; // Brutality: blocks elemental/chaos ailments
+    critChanceBonus?: number; // flat % bonus skill crit
+    critDmgBonus?: number; // extra crit dmg %
+    repeatMelee?: boolean; // Multistrike repeat
+    spellEcho?: boolean; // Delayed arcane echo
+  };
+}
+
+export const WEAPON_REQ_LABELS: Record<WeaponReqId, string> = {
+  melee: 'Melee Weapon (Sword / Hammer)',
+  blade: 'Sword / Blade',
+  onehand_blade: '1H Sword (Shortsword / Arming Sword)',
+  twohand_melee: '2H Melee (Longsword / Greatsword / Warhammer)',
+  bow: 'Bow (Shortbow / Longbow / Heavy Bow)',
+  magic: 'Wand, Staff, or Sceptre',
+  staff: 'Staff (2H)',
+  sceptre: 'Sceptre (Summoner)',
+  magic_or_sceptre: 'Sceptre, Wand, or Staff',
+  shield: 'Shield (Off-Hand)',
+  melee_or_shield: 'Melee Weapon or Shield',
+  blade_or_bow: 'Sword or Bow',
+  bow_or_shortsword: 'Bow or Shortsword',
+  magic_or_blade: 'Wand, Staff, Sceptre, or Sword'
+};
+
+const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'hammer']);
+const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword']);
+const ONEHAND_BLADES = new Set(['shortsword', 'sword']);
+const TWOHAND_MELEE = new Set(['longsword', 'greatsword', 'hammer']);
+const BOW_BASES = new Set(['shortbow', 'bow', 'heavybow']);
+const SCEPTRE_BASES = new Set(['sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
+const MAGIC_BASES = new Set(['wand', 'staff', 'sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
+
+export function checkSkillWeapon(
+  weaponReq: WeaponReqId,
+  mainBase?: string | null,
+  offBase?: string | null
+): { ok: boolean; reason: string } {
+  const m = mainBase || '';
+  const o = offBase || '';
+  let ok = false;
+  switch (weaponReq) {
+    case 'melee':
+      ok = MELEE_BASES.has(m);
+      break;
+    case 'blade':
+      ok = BLADE_BASES.has(m);
+      break;
+    case 'onehand_blade':
+      ok = ONEHAND_BLADES.has(m);
+      break;
+    case 'twohand_melee':
+      ok = TWOHAND_MELEE.has(m);
+      break;
+    case 'bow':
+      ok = BOW_BASES.has(m);
+      break;
+    case 'magic':
+      ok = MAGIC_BASES.has(m);
+      break;
+    case 'staff':
+      ok = m === 'staff';
+      break;
+    case 'sceptre':
+      ok = SCEPTRE_BASES.has(m);
+      break;
+    case 'magic_or_sceptre':
+      ok = MAGIC_BASES.has(m) || SCEPTRE_BASES.has(m);
+      break;
+    case 'shield':
+      ok = o === 'shield';
+      break;
+    case 'melee_or_shield':
+      ok = MELEE_BASES.has(m) || o === 'shield';
+      break;
+    case 'blade_or_bow':
+      ok = BLADE_BASES.has(m) || BOW_BASES.has(m);
+      break;
+    case 'bow_or_shortsword':
+      ok = BOW_BASES.has(m) || m === 'shortsword';
+      break;
+    case 'magic_or_blade':
+      ok = MAGIC_BASES.has(m) || BLADE_BASES.has(m);
+      break;
+  }
+  return {
+    ok,
+    reason: ok ? WEAPON_REQ_LABELS[weaponReq] : `Requires ${WEAPON_REQ_LABELS[weaponReq]}`
+  };
+}
+
+export const SKILL_TIER_COLORS: Record<1 | 2 | 3 | 4, string> = {
+  1: '#eef0f7',
+  2: '#7fa8ff',
+  3: '#d9a8ff',
+  4: '#f2c14e'
+};
+
+export const SKILLS_DATA: Record<string, SkillDef> = {
+  // === TIER 1 — RELIABLE CORE WORKHORSES (Lv 1–8) ===
+  cleave: {
+    id: 'cleave',
+    name: 'Whirlwind Cleave',
+    tier: 1,
+    req: 1,
+    cost: 3,
+    cd: 4.2,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'aoe', 'phys', 'strike'],
+    color: '#f2c14e',
+    desc: 'Spin and slash all nearby foes 3 times for 85% weapon damage each.',
+    synergyNote: 'Fast, dependable melee AoE. Scales strongly with Multistrike, Expanded Area, or Brutality.'
+  },
+  volley: {
+    id: 'volley',
+    name: 'Shadow Volley',
+    tier: 1,
+    req: 1,
+    cost: 3,
+    cd: 4.2,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'phys'],
+    color: '#a8f288',
+    desc: 'Fire a fan of 5 piercing bolts dealing 75% weapon damage each.',
+    synergyNote: 'Snappy bow fan with low cooldown. Pairs cleanly with Multiple Projectiles, Chain, or Added Cold.'
+  },
+  nova: {
+    id: 'nova',
+    name: 'Arcane Nova',
+    tier: 1,
+    req: 1,
+    cost: 3,
+    cd: 4.8,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'cold', 'elem'],
+    color: '#7fe0ff',
+    desc: 'Release a frost-arcane ring dealing 160% elemental damage and Chilling/Freezing foes.',
+    synergyNote: 'Instant defensive freeze ring. Sets up Hex Detonation and scales with Spell Echo or Concentrated Effect.'
+  },
+  shield_bash: {
+    id: 'shield_bash',
+    name: 'Aegis Slam',
+    tier: 1,
+    req: 4,
+    cost: 4,
+    cd: 4.8,
+    kind: 'melee',
+    weaponReq: 'shield',
+    tags: ['melee', 'aoe', 'phys', 'stun'],
+    color: '#8fb4ff',
+    desc: 'Charge and slam your shield for 135% dmg + 1.4% per Armor, stunning non-bosses for 1.3s.',
+    synergyNote: 'Turns high Armor into direct burst damage. Works alongside any 1H main-hand.'
+  },
+  warcry: {
+    id: 'warcry',
+    name: 'War Cry',
+    tier: 1,
+    req: 5,
+    cost: 5,
+    cd: 10.5,
+    kind: 'buff',
+    weaponReq: 'melee_or_shield',
+    tags: ['melee', 'aoe', 'buff'],
+    color: '#ff9a47',
+    desc: 'Roar for +35% damage and +20 armor for 6s, knocking back close foes.',
+    synergyNote: 'Reliable melee buff with knockback breathing room. Benefits from Swift Alacrity.'
+  },
+  frost_lance: {
+    id: 'frost_lance',
+    name: 'Glacial Lance',
+    tier: 1,
+    req: 6,
+    cost: 5,
+    cd: 3.4,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'cold', 'elem'],
+    color: '#bdefff',
+    desc: 'Hurl a fast piercing ice spear (145% dmg) that shatters Chilled/Frozen foes in a frost burst.',
+    synergyNote: 'Low-cooldown sniper spell. Shatters crowd-controlled targets; great with Multiple Projectiles or Chain.'
+  },
+  puncture: {
+    id: 'puncture',
+    name: 'Rend Arrow',
+    tier: 1,
+    req: 7,
+    cost: 5,
+    cd: 3.6,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'phys', 'dot'],
+    color: '#ff7a6b',
+    desc: 'Launch a barbed arrow (155% dmg) inflicting deep bleed/poison; deals +55% from afar.',
+    synergyNote: 'Single-target kiting specialist with short cooldown. Huge with Piercing, Brutality, or Culling Strike.'
+  },
+  dash: {
+    id: 'dash',
+    name: 'Phantom Dash',
+    tier: 1,
+    req: 8,
+    cost: 6,
+    cd: 6.2,
+    kind: 'move',
+    weaponReq: 'blade_or_bow',
+    tags: ['melee', 'move', 'crit', 'aoe'],
+    color: '#d9a8ff',
+    desc: 'Blink forward with brief invulnerability and detonate an afterimage for 180% guaranteed crit.',
+    synergyNote: 'Mobility + guaranteed crit opener. Links well with Critical Strikes or Added Chaos.'
+  },
+
+  // === TIER 2 — TACTICAL SPECIALISTS & AILMENT ENABLERS (Lv 12–24) ===
+  trap: {
+    id: 'trap',
+    name: 'Venom Trap',
+    tier: 2,
+    req: 12,
+    cost: 7,
+    cd: 7.5,
+    kind: 'venom',
+    weaponReq: 'bow_or_shortsword',
+    tags: ['trap', 'aoe', 'chaos', 'dot'],
+    color: '#8ee05a',
+    desc: 'Drop a toxic cloud that rapidly Poisons, Withers, and slows enemies inside for 5s.',
+    synergyNote: 'Area denial & ailment stacker. Primes targets for Hex Detonation and Elemental Convergence.'
+  },
+  meteor: {
+    id: 'meteor',
+    name: 'Meteor Strike',
+    tier: 2,
+    req: 16,
+    cost: 9,
+    cd: 8.8,
+    kind: 'fire',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'fire', 'elem'],
+    color: '#ff7a3d',
+    desc: 'Call a fiery meteor onto your aimed target for 275% damage + heavy Burn.',
+    synergyNote: 'Slower cooldown nuke. Devastating with Concentrated Effect, Spell Echo, or Added Fire.'
+  },
+  earthshatter: {
+    id: 'earthshatter',
+    name: 'Earthshatter',
+    tier: 2,
+    req: 18,
+    cost: 10,
+    cd: 6.8,
+    kind: 'melee',
+    weaponReq: 'twohand_melee',
+    tags: ['melee', 'aoe', 'phys', 'fire'],
+    color: '#ff9a47',
+    desc: 'Slam the ground to erupt 3 cascading tectonic spikes (130% dmg each) along your aim line.',
+    synergyNote: 'Forward linear control for 2H weapons. Multi-hit spikes shred bosses with Expanded Area or Multistrike.'
+  },
+  siphon: {
+    id: 'siphon',
+    name: 'Siphon Pulse',
+    tier: 2,
+    req: 20,
+    cost: 10,
+    cd: 8.2,
+    kind: 'blood',
+    weaponReq: 'magic_or_blade',
+    tags: ['spell', 'aoe', 'chaos', 'blood'],
+    color: '#ff5d7a',
+    desc: 'Drain nearby foes with a Chaos-blood nova for 170% damage, healing 25% of damage dealt.',
+    synergyNote: 'Hybrid sustain nova. Scales with Chaos/Added supports and keeps Glass/Blood Tithe builds alive.'
+  },
+  ricochet: {
+    id: 'ricochet',
+    name: 'Storm Ricochet',
+    tier: 2,
+    req: 22,
+    cost: 11,
+    cd: 5.4,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'light', 'chain'],
+    color: '#ffe066',
+    desc: 'Fire a crackling arrow (125% dmg) that bounces between up to 4 foes, gaining +18% dmg per bounce.',
+    synergyNote: 'Outperforms Shadow Volley in clustered rooms, weaker vs lone bosses unless linked with Chain/Added Light.'
+  },
+  blight_orb: {
+    id: 'blight_orb',
+    name: 'Chaos Orb',
+    tier: 2,
+    req: 24,
+    cost: 12,
+    cd: 6.0,
+    kind: 'chaos',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'chaos', 'dot', 'aoe'],
+    color: '#e056fd',
+    desc: 'Launch a slow pulsing Chaos sphere that repeatedly hits foes and inflicts Wither (+18% dmg taken).',
+    synergyNote: 'Premier debuff & Chaos DoT setup. Amplifies all follow-up hits and scales with Multiple Projectiles.'
+  },
+
+  // === TIER 3 — HIGH-SYNERGY BUILD DEFINERS (Lv 25–40) ===
+  tempest: {
+    id: 'tempest',
+    name: 'Tempest Call',
+    tier: 3,
+    req: 25,
+    cost: 13,
+    cd: 9.2,
+    kind: 'storm',
+    weaponReq: 'magic',
+    tags: ['spell', 'chain', 'light', 'elem'],
+    color: '#d9a8ff',
+    desc: 'Strike up to 5 enemies with chained lightning for 205% elemental damage and Shock.',
+    synergyNote: 'Auto-targeting lightning clear. Shines against Chilled foes (Superconduct) and with Spell Echo.'
+  },
+  blade_flurry: {
+    id: 'blade_flurry',
+    name: 'Crimson Flurry',
+    tier: 3,
+    req: 32,
+    cost: 15,
+    cd: 7.4,
+    kind: 'melee',
+    weaponReq: 'onehand_blade',
+    tags: ['melee', 'strike', 'phys', 'crit'],
+    color: '#ff5d6c',
+    desc: 'Unleash 5 rapid aimed thrusts (68% dmg each). Every critical hit refunds 0.65s of cooldown.',
+    synergyNote: 'Narrow arc & lower per-hit base than Cleave, but high-crit 1H builds can loop it nearly nonstop!'
+  },
+  rain_of_arrows: {
+    id: 'rain_of_arrows',
+    name: 'Arrow Tempest',
+    tier: 3,
+    req: 36,
+    cost: 16,
+    cd: 8.0,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'aoe', 'projectile', 'elem'],
+    color: '#7fe0ff',
+    desc: 'Rain 9 arrows onto your aimed target zone (62% dmg each), bypassing ground obstacles.',
+    synergyNote: 'Massive hit count in one area — explosive synergy with Added Fire/Cold/Chaos and Concentrated Effect.'
+  },
+  hexblast: {
+    id: 'hexblast',
+    name: 'Hex Detonation',
+    tier: 3,
+    req: 40,
+    cost: 18,
+    cd: 6.4,
+    kind: 'chaos',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'chaos', 'elem'],
+    color: '#e056fd',
+    desc: 'Detonate active ailments (Burn/Chill/Poison/Wither/Shock) in a Chaos blast: 115% base +55% MORE dmg per ailment!',
+    synergyNote: 'Modest on its own — monstrous payoff when paired with Venom Trap, Arcane Nova, Chaos Orb, or Elemental Supports.'
+  },
+
+  // === TIER 4 — APEX MASTERIES (Lv 52–64) ===
+  cataclysm: {
+    id: 'cataclysm',
+    name: 'Sundering Cataclysm',
+    tier: 4,
+    req: 52,
+    cost: 22,
+    cd: 11.5,
+    kind: 'melee',
+    weaponReq: 'twohand_melee',
+    tags: ['melee', 'aoe', 'fire', 'phys'],
+    color: '#ff6b3d',
+    desc: 'Vault forward and smash the earth for 260% dmg + 1.2% per Str, igniting twin molten shockwaves.',
+    synergyNote: 'Longer cooldown than Cleave or Earthshatter, but rewards Strength/Fire stacking with room-shaking burst.'
+  },
+  astral_barrage: {
+    id: 'astral_barrage',
+    name: 'Astral Barrage',
+    tier: 4,
+    req: 58,
+    cost: 24,
+    cd: 9.0,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'chaos', 'crit'],
+    color: '#f368e0',
+    desc: 'Fire 6 converging star-forged arrows (88% dmg, +75% crit dmg). Crits trigger a 70% Chaos pulse.',
+    synergyNote: 'Slower cadence than Shadow Volley, engineered for endgame Crit + Chaos bow specialists.'
+  },
+  void_singularity: {
+    id: 'void_singularity',
+    name: 'Entropy Singularity',
+    tier: 4,
+    req: 64,
+    cost: 28,
+    cd: 12.0,
+    kind: 'chaos',
+    weaponReq: 'staff',
+    tags: ['spell', 'aoe', 'chaos', 'elem'],
+    color: '#c98aff',
+    desc: 'Conjure a gravity well at aim point that pulls foes inward and erupts in 3 escalating Chaos pulses.',
+    synergyNote: 'Staff-only apex spell. Grouping enemies unlocks absurd combos with Spell Echo, Expanded Area, and Hex Detonation.'
+  },
+  // === EXPANDED SKILLS ACROSS TIERS ===
+  cyclone_slash: {
+    id: 'cyclone_slash',
+    name: 'Gale Cyclone',
+    tier: 2,
+    req: 15,
+    cost: 8,
+    cd: 5.5,
+    kind: 'melee',
+    weaponReq: 'blade',
+    tags: ['melee', 'aoe', 'phys', 'move', 'strike'],
+    color: '#7fe0ff',
+    desc: 'Surge forward in a slicing vortex hitting enemies 4 times for 72% damage along your path.',
+    synergyNote: 'Blends mobility and multi-hit melee cleaving. Shreds packs with Multistrike, Life Gain on Hit, or Ruthless.'
+  },
+  searing_lance: {
+    id: 'searing_lance',
+    name: 'Cinder Javelin',
+    tier: 2,
+    req: 19,
+    cost: 10,
+    cd: 4.6,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'fire', 'elem'],
+    color: '#ff7a3d',
+    desc: 'Fire a blazing piercing arrow (175% Fire dmg) that ignites and leaves a burning blast behind.',
+    synergyNote: 'High-impact elemental bow shot. Combos explosively with Immolate, Multiple Projectiles, and Fork.'
+  },
+  frost_comet: {
+    id: 'frost_comet',
+    name: 'Glacial Comet',
+    tier: 3,
+    req: 34,
+    cost: 16,
+    cd: 8.4,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'cold', 'elem'],
+    color: '#bdefff',
+    desc: 'Drop a colossal prism comet onto your aim point for 310% Cold damage, freezing non-bosses solid.',
+    synergyNote: 'Massive burst spell with Hypothermia, Spell Echo, and Concentrated Effect.'
+  },
+  venom_barrage: {
+    id: 'venom_barrage',
+    name: 'Viper Hail',
+    tier: 3,
+    req: 30,
+    cost: 14,
+    cd: 5.8,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'chaos', 'dot'],
+    color: '#8ee05a',
+    desc: 'Loose 7 venom-drenched arrows (64% dmg each) applying stacked Poison and Wither.',
+    synergyNote: 'Best-in-slot poison ramp skill. Insane with Deadly Ailments, Void Manipulation, and Fork.'
+  },
+  aegis_bastion: {
+    id: 'aegis_bastion',
+    name: 'Iron Bastion Pulse',
+    tier: 3,
+    req: 28,
+    cost: 14,
+    cd: 9.0,
+    kind: 'melee',
+    weaponReq: 'shield',
+    tags: ['melee', 'aoe', 'phys', 'buff', 'stun'],
+    color: '#60a5fa',
+    desc: 'Unleash a shockwave scaling with Armor (210% + 2% per Armor) and fortify yourself with +35% DR for 4s.',
+    synergyNote: 'Ultimate shield skill for tanky juggernauts pushing high Astrolabes and Pinnacles.'
+  },
+  solar_beam: {
+    id: 'solar_beam',
+    name: 'Prism Ray',
+    tier: 4,
+    req: 54,
+    cost: 24,
+    cd: 8.6,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'fire', 'light', 'elem'],
+    color: '#ffe066',
+    desc: 'Fire a piercing beam of concentrated Glass-Rain light dealing 3 rapid hits of 135% Elemental damage.',
+    synergyNote: 'Line-clearing beam that procs Burn & Shock simultaneously. Loves Elemental Focus, Empower, and Arcane Surge.'
+  },
+  reaper_scythe: {
+    id: 'reaper_scythe',
+    name: 'Crimson Harvest',
+    tier: 4,
+    req: 56,
+    cost: 24,
+    cd: 9.4,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'aoe', 'blood', 'chaos', 'crit'],
+    color: '#ff4d79',
+    desc: 'Sweep a massive blood-chaos crescent (245% dmg, +60% crit dmg) executing foes below 18% HP and healing 18% Life.',
+    synergyNote: 'Endgame melee finisher that scales with Crit, Chaos, and Leech supports.'
+  },
+  // === 12 NEW EXPANSION SKILLS ACROSS ALL WEAPON TYPES ===
+  frost_shot: {
+    id: 'frost_shot',
+    name: 'Rime Shot',
+    tier: 1,
+    req: 5,
+    cost: 4,
+    cd: 3.8,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'cold', 'elem', 'aoe'],
+    color: '#7fe0ff',
+    desc: 'Fire a chilled arrow (135% dmg) that bursts into a frost cone behind its target, Chilling foes.',
+    synergyNote: 'Early cold bow workhorse. Combos cleanly with Hypothermia, Pierce, and Multiple Projectiles.'
+  },
+  chain_frost: {
+    id: 'chain_frost',
+    name: 'Shatter Shards',
+    tier: 1,
+    req: 7,
+    cost: 5,
+    cd: 3.6,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'cold', 'chain', 'elem'],
+    color: '#bdefff',
+    desc: 'Fire 3 crystalline frost shards (85% dmg each) that bounce between Chilled targets.',
+    synergyNote: 'Fast clear spell with natural bounces; scales with Chaining Arc and Spell Echo.'
+  },
+  molten_slam: {
+    id: 'molten_slam',
+    name: 'Molten Strike',
+    tier: 2,
+    req: 14,
+    cost: 8,
+    cd: 5.2,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'projectile', 'fire', 'aoe', 'elem'],
+    color: '#ff7a3d',
+    desc: 'Smash forward for 145% melee Fire dmg and erupt 5 magma orbs (65% each) raining around you.',
+    synergyNote: 'Hybrid Melee + Projectile + AoE skill! Benefits from BOTH Multistrike and Multiple Projectiles!'
+  },
+  blade_vortex: {
+    id: 'blade_vortex',
+    name: 'Whirling Blades',
+    tier: 2,
+    req: 17,
+    cost: 9,
+    cd: 6.2,
+    kind: 'melee',
+    weaponReq: 'blade',
+    tags: ['melee', 'aoe', 'phys', 'crit', 'strike'],
+    color: '#eef0f7',
+    desc: 'Conjure a razor storm around you hitting nearby enemies 6 times for 58% dmg with +25% crit chance.',
+    synergyNote: 'High hit-frequency blade blender. Insane with Culling Strike, Life Gain on Hit, and Brutality.'
+  },
+  piercing_snipe: {
+    id: 'piercing_snipe',
+    name: 'Railbolt Snipe',
+    tier: 2,
+    req: 21,
+    cost: 11,
+    cd: 5.0,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'phys', 'crit'],
+    color: '#ffe066',
+    desc: 'Loose an ultra-fast piercing rail arrow (240% dmg, +45% crit dmg) through every enemy in line.',
+    synergyNote: 'Pure single-line sniper bolt. Devastating on bosses with Lethal Precision and Vicious Projectiles.'
+  },
+  arc_nova: {
+    id: 'arc_nova',
+    name: 'Ball Lightning',
+    tier: 2,
+    req: 23,
+    cost: 11,
+    cd: 5.6,
+    kind: 'storm',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'light', 'aoe', 'elem'],
+    color: '#ffe066',
+    desc: 'Launch a slow drifting lightning sphere that zaps nearby foes 5 times (62% each) and Shocks.',
+    synergyNote: 'Multi-hit lightning projectile. Scales wildly with Expanded Area, Multiple Projectiles, and Overcharge.'
+  },
+  titan_leap: {
+    id: 'titan_leap',
+    name: 'Titan Leap Slam',
+    tier: 3,
+    req: 29,
+    cost: 14,
+    cd: 6.0,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'move', 'aoe', 'phys', 'stun'],
+    color: '#ff9a47',
+    desc: 'Vault toward your aim point and crash down for 220% dmg, stunning non-bosses and sending shockwaves.',
+    synergyNote: 'Gap-closer + heavy AoE slam. Links cleanly with Ruthless, Momentum, and Expanded Area.'
+  },
+  splitting_steel: {
+    id: 'splitting_steel',
+    name: 'Shattersteel Volley',
+    tier: 3,
+    req: 33,
+    cost: 15,
+    cd: 5.8,
+    kind: 'bow',
+    weaponReq: 'blade_or_bow',
+    tags: ['bow', 'projectile', 'phys', 'aoe'],
+    color: '#cfd6eb',
+    desc: 'Hurl a heavy steel lance (165% dmg) that shatters on impact into 6 razor splinters (65% each).',
+    synergyNote: 'Works with Swords OR Bows! Combos with Fork, Brutality, and Awakened Multishot.'
+  },
+  plague_surge: {
+    id: 'plague_surge',
+    name: 'Blight Cascade',
+    tier: 3,
+    req: 37,
+    cost: 17,
+    cd: 7.2,
+    kind: 'chaos',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'chaos', 'dot'],
+    color: '#a3e635',
+    desc: 'Unleash 4 cascading waves of venomous Chaos (105% each), stacking Poison and Wither across the room.',
+    synergyNote: 'Premier endgame DoT wave clear. Primes whole rooms for Hex Detonation.'
+  },
+  judgment_cleave: {
+    id: 'judgment_cleave',
+    name: 'Sovereign Verdict',
+    tier: 4,
+    req: 55,
+    cost: 24,
+    cd: 9.6,
+    kind: 'melee',
+    weaponReq: 'twohand_melee',
+    tags: ['melee', 'aoe', 'fire', 'light', 'crit'],
+    color: '#ffe066',
+    desc: 'Call down a titanic radiant greatsword arc for 320% dmg + twin lightning-fire fissures.',
+    synergyNote: '2H apex nuke. Scales with Elemental Focus, Multistrike, and Empower.'
+  },
+  eclipse_volley: {
+    id: 'eclipse_volley',
+    name: 'Eclipse Arrowstorm',
+    tier: 4,
+    req: 60,
+    cost: 26,
+    cd: 9.2,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'cold', 'chaos', 'crit'],
+    color: '#c98aff',
+    desc: 'Fire 8 eclipse arrows (92% dmg each) that pierce, Chill, Wither, and detonate on crit.',
+    synergyNote: 'Ultimate endgame bow barrage. Combines Cold & Chaos scaling with Awakened Multishot.'
+  },
+  supernova: {
+    id: 'supernova',
+    name: 'Cistern Supernova',
+    tier: 4,
+    req: 66,
+    cost: 28,
+    cd: 11.4,
+    kind: 'magic',
+    weaponReq: 'staff',
+    tags: ['spell', 'aoe', 'fire', 'cold', 'light', 'elem'],
+    color: '#ff9a47',
+    desc: 'Detonate a tri-elemental star (360% dmg) applying Burn, Freeze-Chill, and Shock across a massive radius.',
+    synergyNote: 'Staff apex catastrophe. Guaranteed triple-ailment setup for Hex Detonation and Elemental Focus.'
+  },
+  // === 8 SUMMONER ACTIVE SKILLS (SCEPTRE / ESSENCE SYNERGY) ===
+  summon_swarm: {
+    id: 'summon_swarm',
+    name: 'Soul Swarm',
+    tier: 1,
+    req: 1,
+    cost: 3,
+    cd: 4.5,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'spell', 'projectile', 'chaos'],
+    color: '#c98aff',
+    desc: 'Unleash 4 spectral skulls that home in on foes (88% dmg each) and rally your minions to attack.',
+    synergyNote: 'Core Sceptre opener. Links with Multiple Projectiles, Minion Fury, and Added Chaos.'
+  },
+  convocation: {
+    id: 'convocation',
+    name: 'Convocation Pulse',
+    tier: 1,
+    req: 4,
+    cost: 4,
+    cd: 6.2,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'aoe', 'buff', 'elem'],
+    color: '#7fe0ff',
+    desc: 'Recall all active minions to your side, healing them 45%, restoring 20% Energy Shield, and blasting foes for 135% dmg.',
+    synergyNote: 'Saves minions from hazards and keeps Energy Shield topped off.'
+  },
+  bone_offering: {
+    id: 'bone_offering',
+    name: 'Bone Offering',
+    tier: 2,
+    req: 14,
+    cost: 8,
+    cd: 8.5,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'buff', 'aoe', 'phys'],
+    color: '#e8eef5',
+    desc: 'Empower yourself and all minions for 6s: +40% Minion Attack Speed, +35% Minion Damage & +15% Evade.',
+    synergyNote: 'Massive burst steroid for minion armies. Links cleanly with Swift Alacrity & Minion Frenzy.'
+  },
+  minion_detonate: {
+    id: 'minion_detonate',
+    name: 'Soul Detonation',
+    tier: 2,
+    req: 20,
+    cost: 10,
+    cd: 6.6,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'aoe', 'fire', 'chaos'],
+    color: '#ff7a3d',
+    desc: 'Each active minion releases a 145% Fire-Chaos nova around itself without dying, Igniting & Withering foes.',
+    synergyNote: 'Scales linearly with your total minion count! Monstrous with Expanded Area and Immolation Core.'
+  },
+  spirit_chains: {
+    id: 'spirit_chains',
+    name: 'Tether of Torment',
+    tier: 2,
+    req: 24,
+    cost: 12,
+    cd: 6.0,
+    kind: 'minion',
+    weaponReq: 'magic_or_sceptre',
+    tags: ['minion', 'spell', 'chain', 'chaos', 'dot'],
+    color: '#e056fd',
+    desc: 'Lash up to 5 enemies with soul chains (165% Chaos dmg), Withering them so minions deal +35% extra damage.',
+    synergyNote: 'Amplifies all minion hits against bosses. Great with Chaining Arc and Deadly Ailments.'
+  },
+  spectral_legion: {
+    id: 'spectral_legion',
+    name: 'Spectral Legion',
+    tier: 3,
+    req: 34,
+    cost: 16,
+    cd: 10.2,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'aoe', 'cold', 'chaos'],
+    color: '#7fe0ff',
+    desc: 'Call 6 temporary phantom lancers to charge across the arena dealing 125% Cold-Chaos dmg each.',
+    synergyNote: 'Room-wide summon cavalry charge. Scales with Minion Damage, Expanded Area, and Spell Echo.'
+  },
+  abyssal_choir: {
+    id: 'abyssal_choir',
+    name: 'Choir of the Cistern',
+    tier: 3,
+    req: 42,
+    cost: 19,
+    cd: 8.8,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'spell', 'aoe', 'light', 'elem'],
+    color: '#ffe066',
+    desc: 'Every active minion fires a converging lightning beam at your target (115% per minion) and Shocks.',
+    synergyNote: 'Focused boss-melter for large Essence minion armies.'
+  },
+  sovereign_apotheosis: {
+    id: 'sovereign_apotheosis',
+    name: 'Hollow Apotheosis',
+    tier: 4,
+    req: 58,
+    cost: 26,
+    cd: 12.5,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'aoe', 'chaos', 'buff', 'crit'],
+    color: '#e056fd',
+    desc: 'Overcharge all minions into Abyssal forms for 7s (+75% Dmg, +45% Crit) and detonate a 320% Chaos Nova.',
+    synergyNote: 'Ultimate Summoner capstone. Pairs with Awakened Empower and Precision Edge.'
+  },
+  // === 16 NEW UNIQUE ACTIVE SKILL GEMS ACROSS ALL CLASSES ===
+  // --- MELEE (4) ---
+  seismic_slam: {
+    id: 'seismic_slam',
+    name: 'Seismic Slam',
+    tier: 2,
+    req: 14,
+    cost: 10,
+    cd: 5.4,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'aoe', 'phys', 'strike'],
+    color: '#ff9a47',
+    desc: 'Slam the ground sending 3 jagged seismic fissures forward (155% Phys each) that erupt into aftershocks.',
+    synergyNote: 'Massive ground clear. Scales with Expanded Area, Impaling Spikes, and Multistrike.'
+  },
+  crimson_bladestorm: {
+    id: 'crimson_bladestorm',
+    name: 'Crimson Bladestorm',
+    tier: 2,
+    req: 20,
+    cost: 13,
+    cd: 6.2,
+    kind: 'melee',
+    weaponReq: 'blade',
+    tags: ['melee', 'aoe', 'phys', 'dot', 'crit'],
+    color: '#ff4d6d',
+    desc: 'Unleash a whirling vortex of crimson blades that surges forward, shredding foes 4 times (95% each) and inflicting heavy Bleed/Poison.',
+    synergyNote: 'Incredible Cast-on-Crit & Cast-on-Ailment engine for sword duelists.'
+  },
+  sunder_wave: {
+    id: 'sunder_wave',
+    name: 'Tectonic Sunder',
+    tier: 3,
+    req: 34,
+    cost: 18,
+    cd: 7.4,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'aoe', 'phys', 'fire', 'chain'],
+    color: '#ff7a3d',
+    desc: 'Crack the floor with a fiery fissure (215% dmg); every hit enemy triggers a secondary shockwave blast.',
+    synergyNote: 'Chain-detonates dense monster packs. Synergizes with Elemental Focus and Expanded Area.'
+  },
+  riposte_aegis: {
+    id: 'riposte_aegis',
+    name: 'Vanguard Counterstrike',
+    tier: 3,
+    req: 44,
+    cost: 20,
+    cd: 7.8,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'aoe', 'phys', 'buff'],
+    color: '#ffe066',
+    desc: 'Brace briefly (+35% DR for 2.5s), then unleash a golden shockwave (240% + Armor scaling) that crushes surrounding foes.',
+    synergyNote: 'Defensive juggernaut nuke. Scales cleanly with heavy plate Armor.'
+  },
+  // --- RANGER (4) ---
+  shrapnel_barrage: {
+    id: 'shrapnel_barrage',
+    name: 'Shrapnel Barrage',
+    tier: 1,
+    req: 6,
+    cost: 7,
+    cd: 4.4,
+    kind: 'ranged',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'phys', 'crit'],
+    color: '#f2c14e',
+    desc: 'Blast a tight shotgun cone of 7 razor arrows (78% each) that shred close-to-mid targets.',
+    synergyNote: 'Rapid multi-hit crit generator. Amazing with Barrage Volley and Piercing.'
+  },
+  venom_snare: {
+    id: 'venom_snare',
+    name: 'Venom Snare',
+    tier: 2,
+    req: 18,
+    cost: 12,
+    cd: 5.8,
+    kind: 'ranged',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'aoe', 'chaos', 'dot'],
+    color: '#54d17a',
+    desc: 'Fire a toxic canister that bursts into 6 venom needles (110% Chaos each), stacking heavy Poison and Chilling foes.',
+    synergyNote: 'Prime Cast-on-Ailment enabler. Pairs with Blighted Decay and Multiple Projectiles.'
+  },
+  phantom_volley: {
+    id: 'phantom_volley',
+    name: 'Mirage Archer Volley',
+    tier: 3,
+    req: 32,
+    cost: 17,
+    cd: 7.2,
+    kind: 'ranged',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'cold', 'crit', 'move'],
+    color: '#7fe0ff',
+    desc: 'Vault backward with brief invulnerability while a spectral mirage fires two waves of 5 piercing frost arrows (105% each).',
+    synergyNote: 'Kiting masterpiece. Combines mobility, Chill, and huge multi-hit crit output.'
+  },
+  starfall_rain: {
+    id: 'starfall_rain',
+    name: 'Celestial Arrowstorm',
+    tier: 4,
+    req: 56,
+    cost: 26,
+    cd: 10.5,
+    kind: 'ranged',
+    weaponReq: 'bow',
+    tags: ['bow', 'aoe', 'projectile', 'fire', 'light', 'elem'],
+    color: '#ffe066',
+    desc: 'Rain 10 blazing star-arrows from above across the arena (165% Fire-Lightning each) that Shock and Burn on impact.',
+    synergyNote: 'Tier-4 Ranger screen-clear capstone. Incredible inside Cast on Crit / Cast on Evade!'
+  },
+  // --- MAGE (4) ---
+  frostblink_nova: {
+    id: 'frostblink_nova',
+    name: 'Frostblink Step',
+    tier: 1,
+    req: 8,
+    cost: 8,
+    cd: 4.2,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'cold', 'elem', 'move'],
+    color: '#bdefff',
+    desc: 'Teleport forward through obstacles, detonating a 135% Cold Nova at both departure and arrival points that Chills foes.',
+    synergyNote: 'Zippy mage mobility + instant Chill applicator for Frostbite Chill and Cast on Ailment.'
+  },
+  stormbrand: {
+    id: 'stormbrand',
+    name: 'Stormbrand Conduit',
+    tier: 2,
+    req: 22,
+    cost: 14,
+    cd: 6.4,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'chain', 'light', 'elem', 'crit'],
+    color: '#ffe066',
+    desc: 'Plant a volatile lightning brand that pulses 4 rapid chain-zaps (105% Lightning each) into up to 4 nearby foes and Shocks.',
+    synergyNote: 'Relentless sustained shocks & crits. Huge synergy with Tempest Arc and Spell Echo.'
+  },
+  prismatic_beam: {
+    id: 'prismatic_beam',
+    name: 'Prismatic Ray',
+    tier: 3,
+    req: 36,
+    cost: 18,
+    cd: 7.0,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'fire', 'cold', 'light', 'elem'],
+    color: '#d9a8ff',
+    desc: 'Channel a piercing tri-elemental beam across the room (245% Fire/Cold/Light) that Burns, Chills, and Shocks every enemy hit.',
+    synergyNote: 'Applies all three elemental ailments at once—unmatched for Cast on Ailment builds!'
+  },
+  arcane_comet: {
+    id: 'arcane_comet',
+    name: 'Arcane Comet',
+    tier: 4,
+    req: 54,
+    cost: 26,
+    cd: 9.8,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'fire', 'cold', 'elem', 'crit'],
+    color: '#7fe0ff',
+    desc: 'Call down a colossal astral comet at your target that obliterates a massive radius for 360% Cosmic Fire-Cold damage.',
+    synergyNote: 'Signature Tier-4 Mage nuke. Devastating when triggered via Cast on Crit or Awakened Unleash!'
+  },
+  // --- SUMMONER (4) ---
+  convocation_surge: {
+    id: 'convocation_surge',
+    name: 'Convocation Surge',
+    tier: 1,
+    req: 6,
+    cost: 7,
+    cd: 5.0,
+    kind: 'minion',
+    weaponReq: 'magic_or_sceptre',
+    tags: ['minion', 'buff', 'aoe'],
+    color: '#9bf2ea',
+    desc: 'Instantly recall all active minions to your side, heal them for 45% HP, grant +35% Haste for 4s, and blast foes around them.',
+    synergyNote: 'Essential tactical reposition + burst heal for your Essence minion army.'
+  },
+  carrion_swarm: {
+    id: 'carrion_swarm',
+    name: 'Carrion Spirit Swarm',
+    tier: 2,
+    req: 18,
+    cost: 12,
+    cd: 5.8,
+    kind: 'minion',
+    weaponReq: 'magic_or_sceptre',
+    tags: ['minion', 'projectile', 'chaos', 'dot'],
+    color: '#c98aff',
+    desc: 'Unleash 7 homing spectral bats (92% Chaos each, scaling with Minion Dmg) that Wither enemies and leech 6% life back.',
+    synergyNote: 'Autonomous seeking projectiles that fuel Cast on Ailment and sustain your Summoner.'
+  },
+  soul_offering: {
+    id: 'soul_offering',
+    name: 'Sovereign Offering',
+    tier: 3,
+    req: 30,
+    cost: 16,
+    cd: 8.2,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'buff', 'aoe', 'chaos', 'crit'],
+    color: '#e056fd',
+    desc: 'Erect a dark conduit granting all minions +45% Damage & +35% Crit for 6s while detonating a 195% Chaos ring.',
+    synergyNote: 'Core boss-phase damage multiplier for Essence retinues.'
+  },
+  necrotic_pillar: {
+    id: 'necrotic_pillar',
+    name: 'Cataclysmic Ossuary',
+    tier: 4,
+    req: 52,
+    cost: 25,
+    cd: 11.0,
+    kind: 'minion',
+    weaponReq: 'sceptre',
+    tags: ['minion', 'spell', 'aoe', 'chaos', 'cold'],
+    color: '#9bf2ea',
+    desc: 'Summon 4 towering bone-void obelisks that fire converging barrages (150% each, scaling with Minion Dmg) across the arena.',
+    synergyNote: 'Endgame Summoner artillery. Pairs with Awakened Sovereign Command and Spell Echo.'
+  }
+};
+
+export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
+  sup_gmp: {
+    id: 'sup_gmp',
+    name: 'Multiple Projectiles',
+    code: 'MP',
+    tier: 1,
+    req: 1,
+    cost: 5,
+    color: '#54d17a',
+    tags: ['projectile'],
+    cdMult: 1.14,
+    desc: '+2 extra projectiles in a fan, -16% hit damage. (+14% CD)',
+    mods: { extraProj: 2, dmgMult: -0.16 }
+  },
+  sup_inc_aoe: {
+    id: 'sup_inc_aoe',
+    name: 'Expanded Area',
+    code: 'AOE',
+    tier: 1,
+    req: 1,
+    cost: 5,
+    color: '#7fa8ff',
+    tags: ['aoe'],
+    cdMult: 1.1,
+    desc: '+38% area radius & reach, +10% hit damage. (+10% CD)',
+    mods: { aoePct: 38, dmgMult: 0.1 }
+  },
+  sup_swift: {
+    id: 'sup_swift',
+    name: 'Swift Alacrity',
+    code: 'CD',
+    tier: 1,
+    req: 1,
+    cost: 5,
+    color: '#7fe0ff',
+    tags: ['any'],
+    cdMult: 0.76,
+    desc: '-24% skill cooldown, -8% hit damage.',
+    mods: { dmgMult: -0.08 }
+  },
+  sup_added_fire: {
+    id: 'sup_added_fire',
+    name: 'Added Fire',
+    code: 'FIR',
+    tier: 1,
+    req: 4,
+    cost: 6,
+    color: '#ff7a3d',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+24% extra Fire damage & 55% chance to Burn. (+10% CD)',
+    mods: { addedElem: 'fire', addedDmgPct: 0.24, burnChance: 0.55 }
+  },
+  sup_added_cold: {
+    id: 'sup_added_cold',
+    name: 'Added Cold',
+    code: 'CLD',
+    tier: 1,
+    req: 4,
+    cost: 6,
+    color: '#7fe0ff',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+20% extra Cold damage & Chills foes toward Freeze. (+10% CD)',
+    mods: { addedElem: 'cold', addedDmgPct: 0.2, chillForce: true }
+  },
+  sup_conc: {
+    id: 'sup_conc',
+    name: 'Concentrated Effect',
+    code: 'CON',
+    tier: 1,
+    req: 6,
+    cost: 7,
+    color: '#ff9a47',
+    tags: ['aoe'],
+    cdMult: 1.12,
+    desc: '-26% area radius, +44% MORE hit damage. (+12% CD)',
+    mods: { aoePct: -26, dmgMult: 0.44 }
+  },
+  sup_added_light: {
+    id: 'sup_added_light',
+    name: 'Added Lightning',
+    code: 'LGT',
+    tier: 1,
+    req: 6,
+    cost: 7,
+    color: '#ffe066',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+23% extra Lightning damage & 35% chance to Shock (+20% dmg taken). (+10% CD)',
+    mods: { addedElem: 'light', addedDmgPct: 0.23, shockChance: 0.35 }
+  },
+  sup_leech: {
+    id: 'sup_leech',
+    name: 'Siphoning Leech',
+    code: 'LCH',
+    tier: 1,
+    req: 8,
+    cost: 8,
+    color: '#ff5d7a',
+    tags: ['any'],
+    cdMult: 1.14,
+    desc: 'Heals 10% of skill damage dealt (capped at 20% max HP per cast). (+14% CD)',
+    mods: { leechPct: 0.1 }
+  },
+  sup_pierce: {
+    id: 'sup_pierce',
+    name: 'Piercing Volley',
+    code: 'PRC',
+    tier: 2,
+    req: 12,
+    cost: 10,
+    color: '#a8f288',
+    tags: ['projectile'],
+    cdMult: 1.08,
+    desc: '+3 projectile pierce & +18% projectile damage. (+8% CD)',
+    mods: { pierce: 3, dmgMult: 0.18 }
+  },
+  sup_cull: {
+    id: 'sup_cull',
+    name: 'Culling Strike',
+    code: 'CUL',
+    tier: 2,
+    req: 14,
+    cost: 11,
+    color: '#ff5d6c',
+    tags: ['any'],
+    cdMult: 1.08,
+    desc: 'Executes non-bosses below 15% HP (bosses below 8%) & +14% dmg. (+8% CD)',
+    mods: { cullThreshold: 0.15, dmgMult: 0.14 }
+  },
+  sup_chain: {
+    id: 'sup_chain',
+    name: 'Chaining Arc',
+    code: 'CHN',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#ffe066',
+    tags: ['projectile', 'chain'],
+    cdMult: 1.16,
+    desc: 'Projectiles & arcs chain +2 additional times, -10% hit damage. (+16% CD)',
+    mods: { chain: 2, dmgMult: -0.1 }
+  },
+  sup_brutality: {
+    id: 'sup_brutality',
+    name: 'Brutality',
+    code: 'BRT',
+    tier: 2,
+    req: 18,
+    cost: 13,
+    color: '#cfd6eb',
+    tags: ['melee', 'bow', 'phys'],
+    cdMult: 1.14,
+    desc: '+46% MORE Physical damage; supported skill cannot apply elemental/chaos ailments. (+14% CD)',
+    mods: { dmgMult: 0.46, physOnly: true }
+  },
+  sup_crit_dmg: {
+    id: 'sup_crit_dmg',
+    name: 'Lethal Precision',
+    code: 'CRT',
+    tier: 2,
+    req: 20,
+    cost: 14,
+    color: '#f2c14e',
+    tags: ['any'],
+    cdMult: 1.14,
+    desc: '+22% flat skill Crit Chance & +55% Crit Damage Multiplier. (+14% CD)',
+    mods: { critChanceBonus: 22, critDmgBonus: 55 }
+  },
+  sup_added_chaos: {
+    id: 'sup_added_chaos',
+    name: 'Added Chaos',
+    code: 'CHS',
+    tier: 2,
+    req: 24,
+    cost: 15,
+    color: '#e056fd',
+    tags: ['any'],
+    cdMult: 1.16,
+    desc: '+26% extra Chaos damage & inflicts Wither (+18% dmg taken for 4s). (+16% CD)',
+    mods: { addedElem: 'chaos', addedDmgPct: 0.26, witherForce: true }
+  },
+  sup_multistrike: {
+    id: 'sup_multistrike',
+    name: 'Multistrike',
+    code: 'MST',
+    tier: 3,
+    req: 30,
+    cost: 20,
+    color: '#ff9a47',
+    tags: ['melee'],
+    cdMult: 1.22,
+    desc: 'Repeats melee skill a second time shortly after at 62% power. (+22% CD)',
+    mods: { repeatMelee: true }
+  },
+  sup_spell_echo: {
+    id: 'sup_spell_echo',
+    name: 'Spell Echo',
+    code: 'ECH',
+    tier: 3,
+    req: 32,
+    cost: 20,
+    color: '#c98aff',
+    tags: ['spell'],
+    cdMult: 1.24,
+    desc: 'Triggers a delayed arcane echo of the spell at 62% power after 0.35s. (+24% CD)',
+    mods: { spellEcho: true }
+  },
+  // === 14 NEW SUPPORT GEMS ===
+  sup_fork: {
+    id: 'sup_fork',
+    name: 'Forking Barrage',
+    code: 'FRK',
+    tier: 2,
+    req: 14,
+    cost: 11,
+    color: '#54d17a',
+    tags: ['projectile'],
+    cdMult: 1.12,
+    desc: '+1 extra projectile, +1 Chain & +1 Pierce, -6% hit damage. (+12% CD)',
+    mods: { extraProj: 1, chain: 1, pierce: 1, dmgMult: -0.06 }
+  },
+  sup_empower: {
+    id: 'sup_empower',
+    name: 'Awakened Empower',
+    code: 'EMP',
+    tier: 3,
+    req: 42,
+    cost: 24,
+    color: '#f2c14e',
+    tags: ['any'],
+    cdMult: 1.16,
+    desc: '+34% MORE total skill damage & +12% AoE across any active skill. (+16% CD)',
+    mods: { dmgMult: 0.34, aoePct: 12 }
+  },
+  sup_elemental_focus: {
+    id: 'sup_elemental_focus',
+    name: 'Elemental Focus',
+    code: 'ELF',
+    tier: 2,
+    req: 18,
+    cost: 13,
+    color: '#7fe0ff',
+    tags: ['elem', 'fire', 'cold', 'light', 'spell'],
+    cdMult: 1.1,
+    desc: '+42% MORE Elemental hit damage & +18% Crit Damage. (+10% CD)',
+    mods: { dmgMult: 0.42, critDmgBonus: 18 }
+  },
+  sup_deadly_ailments: {
+    id: 'sup_deadly_ailments',
+    name: 'Deadly Ailments',
+    code: 'AIL',
+    tier: 2,
+    req: 20,
+    cost: 13,
+    color: '#8ee05a',
+    tags: ['dot', 'chaos', 'fire', 'bow', 'spell'],
+    cdMult: 1.1,
+    desc: '+32% extra Chaos damage, 70% Burn chance & inflicts Wither. (+10% CD)',
+    mods: { addedElem: 'chaos', addedDmgPct: 0.32, burnChance: 0.7, witherForce: true }
+  },
+  sup_hypothermia: {
+    id: 'sup_hypothermia',
+    name: 'Hypothermia',
+    code: 'HYP',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#bdefff',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+28% MORE damage, +15% Added Cold & guaranteed Chill toward Freeze. (+10% CD)',
+    mods: { dmgMult: 0.28, addedElem: 'cold', addedDmgPct: 0.15, chillForce: true }
+  },
+  sup_immolate: {
+    id: 'sup_immolate',
+    name: 'Immolation Core',
+    code: 'IMM',
+    tier: 2,
+    req: 22,
+    cost: 14,
+    color: '#ff7a3d',
+    tags: ['any'],
+    cdMult: 1.12,
+    desc: '+36% Added Fire damage, 85% Burn chance & +18% AoE. (+12% CD)',
+    mods: { addedElem: 'fire', addedDmgPct: 0.36, burnChance: 0.85, aoePct: 18 }
+  },
+  sup_void_manip: {
+    id: 'sup_void_manip',
+    name: 'Void Manipulation',
+    code: 'VOD',
+    tier: 3,
+    req: 34,
+    cost: 19,
+    color: '#e056fd',
+    tags: ['chaos', 'spell', 'bow', 'melee'],
+    cdMult: 1.14,
+    desc: '+36% MORE Chaos/hit damage & +24% Added Chaos + Wither. (+14% CD)',
+    mods: { dmgMult: 0.36, addedElem: 'chaos', addedDmgPct: 0.24, witherForce: true }
+  },
+  sup_ruthless: {
+    id: 'sup_ruthless',
+    name: 'Ruthless Blows',
+    code: 'RTH',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#ff5d6c',
+    tags: ['melee', 'strike'],
+    cdMult: 1.14,
+    desc: '+42% MORE Melee hit damage & +30% Crit Damage. (+14% CD)',
+    mods: { dmgMult: 0.42, critDmgBonus: 30 }
+  },
+  sup_rapid_assault: {
+    id: 'sup_rapid_assault',
+    name: 'Rapid Assault',
+    code: 'RPD',
+    tier: 2,
+    req: 24,
+    cost: 15,
+    color: '#60a5fa',
+    tags: ['any'],
+    cdMult: 0.72,
+    desc: '-28% skill cooldown & +12% MORE damage. High-cadence upgrade.',
+    mods: { dmgMult: 0.12 }
+  },
+  sup_bloodlust: {
+    id: 'sup_bloodlust',
+    name: 'Crimson Bloodlust',
+    code: 'BLD',
+    tier: 3,
+    req: 36,
+    cost: 19,
+    color: '#ff4d79',
+    tags: ['melee', 'blood', 'phys'],
+    cdMult: 1.14,
+    desc: '+38% MORE damage, 14% Skill Life Leech & +16% Crit Chance. (+14% CD)',
+    mods: { dmgMult: 0.38, leechPct: 0.14, critChanceBonus: 16 }
+  },
+  sup_arcane_surge: {
+    id: 'sup_arcane_surge',
+    name: 'Arcane Surge',
+    code: 'SRG',
+    tier: 2,
+    req: 15,
+    cost: 12,
+    color: '#7fa8ff',
+    tags: ['spell'],
+    cdMult: 0.84,
+    desc: '-16% spell cooldown, +24% MORE spell damage & +18% AoE.',
+    mods: { dmgMult: 0.24, aoePct: 18 }
+  },
+  sup_point_blank: {
+    id: 'sup_point_blank',
+    name: 'Vicious Projectiles',
+    code: 'VPJ',
+    tier: 2,
+    req: 20,
+    cost: 14,
+    color: '#a8f288',
+    tags: ['bow', 'projectile'],
+    cdMult: 1.12,
+    desc: '+44% MORE projectile damage & +2 Pierce. (+12% CD)',
+    mods: { dmgMult: 0.44, pierce: 2 }
+  },
+  sup_life_on_hit: {
+    id: 'sup_life_on_hit',
+    name: 'Vital Siphon',
+    code: 'VIT',
+    tier: 2,
+    req: 12,
+    cost: 10,
+    color: '#54d17a',
+    tags: ['any'],
+    cdMult: 1.06,
+    desc: 'Heals 16% of skill damage dealt & +14% MORE damage. (+6% CD)',
+    mods: { leechPct: 0.16, dmgMult: 0.14 }
+  },
+  sup_executioner: {
+    id: 'sup_executioner',
+    name: 'Apex Execution',
+    code: 'EXE',
+    tier: 3,
+    req: 40,
+    cost: 22,
+    color: '#ffe066',
+    tags: ['any'],
+    cdMult: 1.12,
+    desc: 'Executes non-bosses below 20% HP (bosses 10%), +26% MORE dmg & +40% Crit Dmg. (+12% CD)',
+    mods: { cullThreshold: 0.2, dmgMult: 0.26, critDmgBonus: 40 }
+  },
+  // === 16 NEW EXPANSION SUPPORT GEMS ===
+  sup_combustion: {
+    id: 'sup_combustion',
+    name: 'Combustion',
+    code: 'CMB',
+    tier: 2,
+    req: 14,
+    cost: 11,
+    color: '#ff6b3d',
+    tags: ['fire', 'elem', 'spell', 'bow', 'melee'],
+    cdMult: 1.08,
+    desc: '+28% MORE Fire/hit damage, +18% Added Fire & 90% Burn chance. (+8% CD)',
+    mods: { dmgMult: 0.28, addedElem: 'fire', addedDmgPct: 0.18, burnChance: 0.9 }
+  },
+  sup_overcharge: {
+    id: 'sup_overcharge',
+    name: 'Overcharge',
+    code: 'OVC',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#ffe066',
+    tags: ['light', 'elem', 'chain', 'spell'],
+    cdMult: 1.1,
+    desc: '+30% Added Lightning, 75% Shock chance & +1 Chain. (+10% CD)',
+    mods: { addedElem: 'light', addedDmgPct: 0.3, shockChance: 0.75, chain: 1 }
+  },
+  sup_lifetap: {
+    id: 'sup_lifetap',
+    name: 'Lifetap Surge',
+    code: 'LTP',
+    tier: 1,
+    req: 10,
+    cost: 9,
+    color: '#ff5d7a',
+    tags: ['any'],
+    cdMult: 0.9,
+    desc: '-10% skill cooldown, +20% MORE dmg & heals 6% of skill dmg dealt.',
+    mods: { dmgMult: 0.2, leechPct: 0.06 }
+  },
+  sup_momentum: {
+    id: 'sup_momentum',
+    name: 'Momentum Drive',
+    code: 'MOM',
+    tier: 2,
+    req: 15,
+    cost: 11,
+    color: '#7be0c3',
+    tags: ['melee', 'bow', 'move'],
+    cdMult: 0.82,
+    desc: '-18% cooldown, +22% MORE damage & +14% Crit Chance.',
+    mods: { dmgMult: 0.22, critChanceBonus: 14 }
+  },
+  sup_ancestral_call: {
+    id: 'sup_ancestral_call',
+    name: 'Ancestral Reach',
+    code: 'ANC',
+    tier: 2,
+    req: 18,
+    cost: 13,
+    color: '#f2c14e',
+    tags: ['melee', 'strike'],
+    cdMult: 1.12,
+    desc: '+50% Melee AoE/Reach & +26% MORE strike damage. (+12% CD)',
+    mods: { aoePct: 50, dmgMult: 0.26 }
+  },
+  sup_chaos_pen: {
+    id: 'sup_chaos_pen',
+    name: 'Abyssal Penetration',
+    code: 'CHP',
+    tier: 3,
+    req: 34,
+    cost: 19,
+    color: '#e056fd',
+    tags: ['chaos', 'dot', 'spell', 'bow'],
+    cdMult: 1.12,
+    desc: '+44% MORE Chaos/hit damage, +22% Added Chaos & inflicts Wither. (+12% CD)',
+    mods: { dmgMult: 0.44, addedElem: 'chaos', addedDmgPct: 0.22, witherForce: true }
+  },
+  sup_elem_pen: {
+    id: 'sup_elem_pen',
+    name: 'Prismatic Penetration',
+    code: 'PEN',
+    tier: 3,
+    req: 36,
+    cost: 20,
+    color: '#7fe0ff',
+    tags: ['elem', 'fire', 'cold', 'light', 'spell'],
+    cdMult: 1.14,
+    desc: '+48% MORE Elemental hit damage & +25% Crit Damage. (+14% CD)',
+    mods: { dmgMult: 0.48, critDmgBonus: 25 }
+  },
+  sup_precision_edge: {
+    id: 'sup_precision_edge',
+    name: 'Heartseeker Crit',
+    code: 'HRT',
+    tier: 3,
+    req: 32,
+    cost: 18,
+    color: '#ffe066',
+    tags: ['any'],
+    cdMult: 1.12,
+    desc: '+34% flat skill Crit Chance & +85% Crit Damage Multiplier. (+12% CD)',
+    mods: { critChanceBonus: 34, critDmgBonus: 85 }
+  },
+  sup_vampiric_frenzy: {
+    id: 'sup_vampiric_frenzy',
+    name: 'Sanguine Overdrive',
+    code: 'SNG',
+    tier: 3,
+    req: 38,
+    cost: 21,
+    color: '#d6336c',
+    tags: ['any'],
+    cdMult: 0.88,
+    desc: '-12% cooldown, +28% MORE damage & heals 20% of damage dealt.',
+    mods: { dmgMult: 0.28, leechPct: 0.2 }
+  },
+  sup_shatter_burst: {
+    id: 'sup_shatter_burst',
+    name: 'Glacial Shatter',
+    code: 'SHT',
+    tier: 3,
+    req: 30,
+    cost: 18,
+    color: '#bdefff',
+    tags: ['cold', 'aoe', 'spell', 'bow'],
+    cdMult: 1.12,
+    desc: '+36% MORE damage, +26% Added Cold, +26% AoE & guaranteed Chill. (+12% CD)',
+    mods: { dmgMult: 0.36, addedElem: 'cold', addedDmgPct: 0.26, aoePct: 26, chillForce: true }
+  },
+  sup_toxic_bloom: {
+    id: 'sup_toxic_bloom',
+    name: 'Toxic Proliferation',
+    code: 'TOX',
+    tier: 2,
+    req: 22,
+    cost: 14,
+    color: '#a3e635',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+30% AoE, +28% Added Chaos & guaranteed Wither. (+10% CD)',
+    mods: { aoePct: 30, addedElem: 'chaos', addedDmgPct: 0.28, witherForce: true }
+  },
+  sup_overload_surge: {
+    id: 'sup_overload_surge',
+    name: 'Tempest Conduit',
+    code: 'TMP',
+    tier: 3,
+    req: 35,
+    cost: 19,
+    color: '#d9a8ff',
+    tags: ['any'],
+    cdMult: 1.14,
+    desc: '+35% Added Lightning, +3 Chains & 65% Shock chance. (+14% CD)',
+    mods: { addedElem: 'light', addedDmgPct: 0.35, chain: 3, shockChance: 0.65 }
+  },
+  sup_awakened_gmp: {
+    id: 'sup_awakened_gmp',
+    name: 'Awakened Multishot',
+    code: 'AMP',
+    tier: 3,
+    req: 48,
+    cost: 26,
+    color: '#54d17a',
+    tags: ['projectile'],
+    cdMult: 1.16,
+    desc: '+4 extra projectiles in a wide barrage with ZERO damage penalty! (+16% CD)',
+    mods: { extraProj: 4, dmgMult: 0.08 }
+  },
+  sup_awakened_aoe: {
+    id: 'sup_awakened_aoe',
+    name: 'Awakened Cascade',
+    code: 'AAO',
+    tier: 3,
+    req: 46,
+    cost: 25,
+    color: '#60a5fa',
+    tags: ['aoe'],
+    cdMult: 1.12,
+    desc: '+62% Area Radius & +30% MORE damage. (+12% CD)',
+    mods: { aoePct: 62, dmgMult: 0.3 }
+  },
+  sup_awakened_echo: {
+    id: 'sup_awakened_echo',
+    name: 'Awakened Spell Echo',
+    code: 'AEC',
+    tier: 3,
+    req: 52,
+    cost: 28,
+    color: '#c98aff',
+    tags: ['spell'],
+    cdMult: 1.18,
+    desc: 'Echoes spell at full synergy power & +24% MORE spell damage. (+18% CD)',
+    mods: { spellEcho: true, dmgMult: 0.24 }
+  },
+  sup_awakened_multistrike: {
+    id: 'sup_awakened_multistrike',
+    name: 'Awakened Multistrike',
+    code: 'AMS',
+    tier: 3,
+    req: 52,
+    cost: 28,
+    color: '#ff9a47',
+    tags: ['melee'],
+    cdMult: 1.18,
+    desc: 'Repeats melee strike & grants +26% MORE melee damage +15% Crit. (+18% CD)',
+    mods: { repeatMelee: true, dmgMult: 0.26, critChanceBonus: 15 }
+  },
+  // === 6 SUMMONER / MINION SUPPORT GEMS ===
+  sup_minion_fury: {
+    id: 'sup_minion_fury',
+    name: 'Minion Fury',
+    code: 'MNF',
+    tier: 1,
+    req: 4,
+    cost: 6,
+    color: '#c98aff',
+    tags: ['minion'],
+    cdMult: 1.1,
+    desc: '+42% MORE Minion Skill Damage & +18% AoE. (+10% CD)',
+    mods: { dmgMult: 0.42, aoePct: 18 }
+  },
+  sup_feeding_frenzy: {
+    id: 'sup_feeding_frenzy',
+    name: 'Feeding Frenzy',
+    code: 'FRZ',
+    tier: 1,
+    req: 8,
+    cost: 8,
+    color: '#54d17a',
+    tags: ['minion'],
+    cdMult: 0.84,
+    desc: '-16% cooldown, +24% MORE Minion Skill damage & +12% Crit Chance.',
+    mods: { dmgMult: 0.24, critChanceBonus: 12 }
+  },
+  sup_spectral_leech: {
+    id: 'sup_spectral_leech',
+    name: 'Soul Siphon Support',
+    code: 'SSL',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#7fe0ff',
+    tags: ['minion', 'spell'],
+    cdMult: 1.1,
+    desc: 'Heals 14% of skill damage dealt & adds +22% Chaos damage + Wither. (+10% CD)',
+    mods: { leechPct: 0.14, addedElem: 'chaos', addedDmgPct: 0.22, witherForce: true }
+  },
+  sup_deathmark: {
+    id: 'sup_deathmark',
+    name: 'Predator Mark',
+    code: 'PRD',
+    tier: 2,
+    req: 22,
+    cost: 14,
+    color: '#ff5d6c',
+    tags: ['minion'],
+    cdMult: 1.12,
+    desc: '+48% MORE Minion Skill damage & executes foes below 18% HP. (+12% CD)',
+    mods: { dmgMult: 0.48, cullThreshold: 0.18 }
+  },
+  sup_elemental_army: {
+    id: 'sup_elemental_army',
+    name: 'Prismatic Legion',
+    code: 'PLG',
+    tier: 2,
+    req: 26,
+    cost: 15,
+    color: '#ffe066',
+    tags: ['minion'],
+    cdMult: 1.12,
+    desc: '+34% Added Lightning & Cold, guaranteed Chill & 55% Shock chance. (+12% CD)',
+    mods: { addedElem: 'light', addedDmgPct: 0.34, chillForce: true, shockChance: 0.55 }
+  },
+  sup_awakened_minion: {
+    id: 'sup_awakened_minion',
+    name: 'Awakened Sovereign Command',
+    code: 'ASC',
+    tier: 3,
+    req: 48,
+    cost: 26,
+    color: '#e056fd',
+    tags: ['minion'],
+    cdMult: 1.14,
+    desc: '+62% MORE Minion Skill damage, +30% AoE & +45% Crit Damage. (+14% CD)',
+    mods: { dmgMult: 0.62, aoePct: 30, critDmgBonus: 45 }
+  },
+  // === 10 NEW ACTIVE SKILL SUPPORT GEMS ===
+  sup_barrage_volley: {
+    id: 'sup_barrage_volley',
+    name: 'Barrage Volley',
+    code: 'BRG',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#f2c14e',
+    tags: ['projectile'],
+    cdMult: 1.16,
+    desc: '+3 extra projectiles & +1 Pierce, -12% hit damage. (+16% CD)',
+    mods: { extraProj: 3, pierce: 1, dmgMult: -0.12 }
+  },
+  sup_impale: {
+    id: 'sup_impale',
+    name: 'Impaling Spikes',
+    code: 'IMP',
+    tier: 2,
+    req: 18,
+    cost: 13,
+    color: '#ff9a47',
+    tags: ['melee', 'bow', 'phys'],
+    cdMult: 1.1,
+    desc: '+38% MORE Physical/Hit damage & +28% Crit Damage. (+10% CD)',
+    mods: { dmgMult: 0.38, critDmgBonus: 28 }
+  },
+  sup_arcane_flux: {
+    id: 'sup_arcane_flux',
+    name: 'Arcane Flux',
+    code: 'FLX',
+    tier: 1,
+    req: 8,
+    cost: 8,
+    color: '#7fe0ff',
+    tags: ['spell', 'elem'],
+    cdMult: 0.86,
+    desc: '+24% MORE Spell/Elem damage & -14% Cooldown!',
+    mods: { dmgMult: 0.24 }
+  },
+  sup_elem_focus: {
+    id: 'sup_elem_focus',
+    name: 'Elemental Focus',
+    code: 'ELF',
+    tier: 2,
+    req: 24,
+    cost: 15,
+    color: '#ff7a3d',
+    tags: ['elem', 'spell', 'fire', 'cold', 'light'],
+    cdMult: 1.12,
+    desc: '+50% MORE Elemental damage & +20% Added Fire. (+12% CD)',
+    mods: { dmgMult: 0.5, addedElem: 'fire', addedDmgPct: 0.2 }
+  },
+  sup_frostbite_chill: {
+    id: 'sup_frostbite_chill',
+    name: 'Frostbite Chill',
+    code: 'FRB',
+    tier: 2,
+    req: 20,
+    cost: 14,
+    color: '#bdefff',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+36% MORE damage, +28% Added Cold & guaranteed Chill/Freeze buildup. (+10% CD)',
+    mods: { dmgMult: 0.36, addedElem: 'cold', addedDmgPct: 0.28, chillForce: true }
+  },
+  sup_tempest_arc: {
+    id: 'sup_tempest_arc',
+    name: 'Tempest Arc',
+    code: 'TMP',
+    tier: 2,
+    req: 22,
+    cost: 14,
+    color: '#ffe066',
+    tags: ['any'],
+    cdMult: 1.12,
+    desc: '+34% Added Lightning, 75% Shock chance & +2 Chains. (+12% CD)',
+    mods: { addedElem: 'light', addedDmgPct: 0.34, shockChance: 0.75, chain: 2 }
+  },
+  sup_unleash: {
+    id: 'sup_unleash',
+    name: 'Awakened Unleash',
+    code: 'UNL',
+    tier: 3,
+    req: 46,
+    cost: 25,
+    color: '#c98aff',
+    tags: ['spell', 'aoe'],
+    cdMult: 1.22,
+    desc: 'Echoes spells automatically with +32% MORE damage & +26% AoE! (+22% CD)',
+    mods: { spellEcho: true, dmgMult: 0.32, aoePct: 26 }
+  },
+  sup_blood_siphon: {
+    id: 'sup_blood_siphon',
+    name: 'Blood Siphon',
+    code: 'BSP',
+    tier: 1,
+    req: 10,
+    cost: 9,
+    color: '#ff5d6c',
+    tags: ['any'],
+    cdMult: 1.06,
+    desc: 'Heals 12% of skill damage dealt & grants +24% MORE skill damage. (+6% CD)',
+    mods: { leechPct: 0.12, dmgMult: 0.24 }
+  },
+  sup_decay: {
+    id: 'sup_decay',
+    name: 'Blighted Decay',
+    code: 'DCY',
+    tier: 2,
+    req: 26,
+    cost: 15,
+    color: '#54d17a',
+    tags: ['any'],
+    cdMult: 1.1,
+    desc: '+42% Added Chaos, guarantees Wither & +28% MORE damage. (+10% CD)',
+    mods: { addedElem: 'chaos', addedDmgPct: 0.42, witherForce: true, dmgMult: 0.28 }
+  },
+  sup_awakened_crit: {
+    id: 'sup_awakened_crit',
+    name: 'Awakened Critical Strikes',
+    code: 'ACR',
+    tier: 3,
+    req: 44,
+    cost: 24,
+    color: '#ffe066',
+    tags: ['any'],
+    cdMult: 1.12,
+    desc: '+45% Crit Chance, +65% Crit Damage & +24% MORE damage. (+12% CD)',
+    mods: { critChanceBonus: 45, critDmgBonus: 65, dmgMult: 0.24 }
+  }
+};
+
+export const SKILL_IDS = Object.keys(SKILLS_DATA);
+export const SUPPORT_IDS = Object.keys(SUPPORT_GEMS);
+
+export const MAX_SUPPORT_SOCKETS = 6;
+
+export function unlockedSupportSocketsForLevel(lvl: number, isSandbox = false, bonusSockets = 0): number {
+  const base = isSandbox ? 4 : lvl >= 35 ? 3 : lvl >= 15 ? 2 : 1;
+  return Math.min(MAX_SUPPORT_SOCKETS, base + Math.max(0, Math.floor(bonusSockets || 0)));
+}
+
+export function isSupportCompatible(skillId: string, supportId: string): boolean {
+  const sk = SKILLS_DATA[skillId];
+  const sup = SUPPORT_GEMS[supportId];
+  if (!sk || !sup) return false;
+  if (sup.tags.includes('any')) return true;
+  return sup.tags.some((t) => t !== 'any' && sk.tags.includes(t));
+}
+
+export interface AggregatedSupportMods {
+  dmgMult: number;
+  cdMult: number;
+  aoePct: number;
+  extraProj: number;
+  chain: number;
+  pierce: number;
+  addedFire: number;
+  addedCold: number;
+  addedLight: number;
+  addedChaos: number;
+  burnChance: number;
+  chillForce: boolean;
+  shockChance: number;
+  witherForce: boolean;
+  leechPct: number;
+  cullThreshold: number;
+  physOnly: boolean;
+  critChanceBonus: number;
+  critDmgBonus: number;
+  repeatMelee: boolean;
+  spellEcho: boolean;
+  colors: string[];
+  names: string[];
+}
+
+export function aggregateSupports(
+  skillId: string,
+  linkedIds: (string | null | undefined)[],
+  ownedRanks: Record<string, number>
+): AggregatedSupportMods {
+  const out: AggregatedSupportMods = {
+    dmgMult: 1,
+    cdMult: 1,
+    aoePct: 0,
+    extraProj: 0,
+    chain: 0,
+    pierce: 0,
+    addedFire: 0,
+    addedCold: 0,
+    addedLight: 0,
+    addedChaos: 0,
+    burnChance: 0,
+    chillForce: false,
+    shockChance: 0,
+    witherForce: false,
+    leechPct: 0,
+    cullThreshold: 0,
+    physOnly: false,
+    critChanceBonus: 0,
+    critDmgBonus: 0,
+    repeatMelee: false,
+    spellEcho: false,
+    colors: [],
+    names: []
+  };
+
+  const seen = new Set<string>();
+  (linkedIds || []).forEach((supId) => {
+    if (!supId || seen.has(supId) || !isSupportCompatible(skillId, supId)) return;
+    const def = SUPPORT_GEMS[supId];
+    if (!def) return;
+    seen.add(supId);
+    const rk = Math.max(1, Math.min(5, ownedRanks[supId] || 1));
+    const rkScale = 1 + (rk - 1) * 0.12;
+    out.cdMult *= def.cdMult;
+    out.colors.push(def.color);
+    out.names.push(`${def.name} R${rk}`);
+
+    const m = def.mods;
+    if (m.dmgMult !== undefined) {
+      const scaled = m.dmgMult > 0 ? m.dmgMult * rkScale : m.dmgMult * Math.max(0.55, 1 - (rk - 1) * 0.08);
+      out.dmgMult *= Math.max(0.35, 1 + scaled);
+    }
+    if (m.extraProj) out.extraProj += m.extraProj + (rk >= 5 ? 1 : 0);
+    if (m.aoePct) out.aoePct += m.aoePct > 0 ? Math.round(m.aoePct * rkScale) : m.aoePct;
+    if (m.chain) out.chain += m.chain + (rk >= 4 ? 1 : 0);
+    if (m.pierce) out.pierce += m.pierce + Math.floor((rk - 1) / 2);
+    if (m.addedElem && m.addedDmgPct) {
+      const val = m.addedDmgPct * rkScale;
+      if (m.addedElem === 'fire') out.addedFire += val;
+      if (m.addedElem === 'cold') out.addedCold += val;
+      if (m.addedElem === 'light') out.addedLight += val;
+      if (m.addedElem === 'chaos') out.addedChaos += val;
+    }
+    if (m.burnChance) out.burnChance = Math.min(1, out.burnChance + m.burnChance * rkScale);
+    if (m.chillForce) out.chillForce = true;
+    if (m.shockChance) out.shockChance = Math.min(1, out.shockChance + m.shockChance * rkScale);
+    if (m.witherForce) out.witherForce = true;
+    if (m.leechPct) out.leechPct += m.leechPct * rkScale;
+    if (m.cullThreshold) out.cullThreshold = Math.max(out.cullThreshold, m.cullThreshold + (rk - 1) * 0.015);
+    if (m.physOnly) out.physOnly = true;
+    if (m.critChanceBonus) out.critChanceBonus += Math.round(m.critChanceBonus * rkScale);
+    if (m.critDmgBonus) out.critDmgBonus += Math.round(m.critDmgBonus * rkScale);
+    if (m.repeatMelee) out.repeatMelee = true;
+    if (m.spellEcho) out.spellEcho = true;
+  });
+
+  if (out.physOnly) {
+    out.addedFire = 0;
+    out.addedCold = 0;
+    out.addedLight = 0;
+    out.addedChaos = 0;
+    out.burnChance = 0;
+    out.chillForce = false;
+    out.shockChance = 0;
+    out.witherForce = false;
+  }
+
+  return out;
+}

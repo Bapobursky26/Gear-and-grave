@@ -1,0 +1,2778 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export type NodeKind = 'start' | 'attr' | 'lesser' | 'major' | 'keystone' | 'jewel';
+export type AttrKind = 'str' | 'dex' | 'int' | 'hybrid';
+
+export interface WebNode {
+  id: string;
+  name: string;
+  kind: NodeKind;
+  attr?: AttrKind;
+  x: number;
+  y: number;
+  desc: string;
+  cls?: 'melee' | 'ranger' | 'mage' | 'summoner';
+  effects: Record<string, number>;
+}
+
+export interface AscNode {
+  id: string;
+  name: string;
+  req?: string;
+  desc: string;
+  effects: Record<string, number>;
+}
+
+export interface Ascendancy {
+  id: string;
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner';
+  name: string;
+  tagline: string;
+  nodes: AscNode[];
+}
+
+export const MAX_LEVEL = 100;
+export const MAX_BONUS_PTS = 25;
+export const MAX_TOTAL_PTS = 125;
+
+export const ASCENDANCIES: Record<string, Ascendancy> = {
+  juggernaut: {
+    id: 'juggernaut',
+    cls: 'melee',
+    name: 'Juggernaut',
+    tagline: 'Immovable bastion of iron, thorns, and relentless life.',
+    nodes: [
+      { id: 'asc_jug_1', name: 'Unstoppable Hull', desc: '+18% Max Life, +25 Armor, +6% Damage Reduction', effects: { maxLifePct: 18, armor: 25, dmgReduce: 6 } },
+      { id: 'asc_jug_2', name: 'Spiked Retaliation', req: 'asc_jug_1', desc: 'Being hit unleashes a 140% weapon blast & +15% Armor per Chest/Helm', effects: { thornsPct: 140, helmChestArmorPct: 20 } },
+      { id: 'asc_jug_3', name: 'Iron Recovery', req: 'asc_jug_1', desc: 'Regenerate 2.5% Max Life/sec & +30% Flask Healing', effects: { regenPct: 2.5, flaskPct: 30 } },
+      { id: 'asc_jug_4', name: 'APEX: Living Fortress', req: 'asc_jug_2', desc: 'Gain +1% Total Damage per 12 Armor & immune to Freeze', effects: { dmgPer12Armor: 1, freezeImmune: 1 } }
+    ]
+  },
+  berserker: {
+    id: 'berserker',
+    cls: 'melee',
+    name: 'Berserker',
+    tagline: 'Frenzied slaughter fueled by bloodlust and raw speed.',
+    nodes: [
+      { id: 'asc_ber_1', name: 'Carnage', desc: '+20% Melee Damage & +12% Attack Speed', effects: { meleeDmgPct: 20, haste: 12 } },
+      { id: 'asc_ber_2', name: 'Blood Frenzy', req: 'asc_ber_1', desc: 'Hits grant stacking +6% Attack Speed (up to +54% for 4s)', effects: { frenzyOnHit: 1 } },
+      { id: 'asc_ber_3', name: 'Sanguine Thirst', req: 'asc_ber_1', desc: '+3% Life Leech & +10 Life on Kill', effects: { leech: 3, onKill: 10 } },
+      { id: 'asc_ber_4', name: 'APEX: Aspect of Slaughter', req: 'asc_ber_2', desc: '+40% Total Damage & +45% Crit Damage, +10% Damage Taken', effects: { dmgPct: 40, critDmg: 45, dmgReduce: -10 } }
+    ]
+  },
+  battlemaster: {
+    id: 'battlemaster',
+    cls: 'melee',
+    name: 'Battlemaster',
+    tagline: 'Tactical weapon mastery with swift skills and crushing crits.',
+    nodes: [
+      { id: 'asc_bat_1', name: 'Weapon Virtuoso', desc: '+15% Physical Damage, +35% Increased Crit Chance, +12% Skill CDR', effects: { physDmgPct: 15, crit: 35, cdr: 12 } },
+      { id: 'asc_bat_2', name: 'Commanding Tempo', req: 'asc_bat_1', desc: 'Casting an Active Skill heals 10% Max Life & grants +20% Haste for 3s', effects: { skillHealPct: 10, skillHasteBuff: 1 } },
+      { id: 'asc_bat_3', name: 'Dual & Heavy Mastery', req: 'asc_bat_1', desc: '+20% 1H Sword Speed & +25% 2H Weapon Damage', effects: { oneHandSwordSpd: 20, twoHandDmgPct: 25 } },
+      { id: 'asc_bat_4', name: 'APEX: Master of Arms', req: 'asc_bat_2', desc: '20% chance for attacks to strike twice & +30% Crit Damage', effects: { doubleHitChance: 20, critDmg: 30 } }
+    ]
+  },
+  deadeye: {
+    id: 'deadeye',
+    cls: 'ranger',
+    name: 'Deadeye',
+    tagline: 'Piercing volleys, lethal range, and surgical precision.',
+    nodes: [
+      { id: 'asc_dea_1', name: 'Endless Munitions', desc: '+18% Projectile Damage, +10% Attack Speed, +1 Pierce', effects: { projPct: 18, haste: 10, bonusPierce: 1 } },
+      { id: 'asc_dea_2', name: 'Far Shot', req: 'asc_dea_1', desc: 'Projectiles deal up to +45% Damage at long range', effects: { farPct: 45 } },
+      { id: 'asc_dea_3', name: 'Rupturing Arrows', req: 'asc_dea_1', desc: '+45% Increased Bow Crit Chance & +40% Crit Damage', effects: { bowCrit: 45, critDmg: 40 } },
+      { id: 'asc_dea_4', name: 'APEX: Twinwind Volley', req: 'asc_dea_2', desc: 'Every 3rd attack is a guaranteed Crit & fires an extra spread arrow', effects: { deadeye3rd: 1 } }
+    ]
+  },
+  pathfinder: {
+    id: 'pathfinder',
+    cls: 'ranger',
+    name: 'Pathfinder',
+    tagline: 'Master alchemist who spreads toxic plagues and flask power.',
+    nodes: [
+      { id: 'asc_pat_1', name: 'Nature\'s Boon', desc: '+30% Flask Healing, +40% Flask Fill Gained, +8% Move Speed', effects: { flaskPct: 30, flaskFillPct: 40, move: 8 } },
+      { id: 'asc_pat_2', name: 'Master Toxicist', req: 'asc_pat_1', desc: '+45% Poison Damage & Poisoned foes take +25% Hit Damage', effects: { poisonPct: 45, dmgVsPoisoned: 25 } },
+      { id: 'asc_pat_3', name: 'Alchemical Overdrive', req: 'asc_pat_1', desc: 'Drinking a Flask grants +35% Total Damage & +15% Speed for 5s', effects: { flaskOverdrive: 1 } },
+      { id: 'asc_pat_4', name: 'APEX: Blight Spreader', req: 'asc_pat_2', desc: 'Poison spreads to nearby foes on death & +20% Poison Chance', effects: { spreadPoison: 1, poisonChance: 20 } }
+    ]
+  },
+  shadowstalker: {
+    id: 'shadowstalker',
+    cls: 'ranger',
+    name: 'Shadowstalker',
+    tagline: 'Untouchable phantom striking out of every dodge roll.',
+    nodes: [
+      { id: 'asc_sha_1', name: 'Ghost Step', desc: '+12% Move Speed, +25% Dodge Recovery, 15% Evade Chance', effects: { move: 12, dodgeCd: 25, evadeChance: 15 } },
+      { id: 'asc_sha_2', name: 'Shadow Dance', req: 'asc_sha_1', desc: 'Dodging grants guaranteed Crits for 1.4s & +30% Haste for 3s', effects: { shadowDance: 1 } },
+      { id: 'asc_sha_3', name: 'Skyborn Assassin', req: 'asc_sha_1', desc: '+35% Airborne Damage & +55% Increased Crit Chance', effects: { airPct: 35, crit: 55 } },
+      { id: 'asc_sha_4', name: 'APEX: Mirage Strike', req: 'asc_sha_2', desc: 'Dodging releases a 120% Shadow Blast & +50% Crit Damage', effects: { dodgeBlast: 1, critDmg: 50 } }
+    ]
+  },
+  elementalist: {
+    id: 'elementalist',
+    cls: 'mage',
+    name: 'Elementalist',
+    tagline: 'Overwhelming elemental devastation and explosive ailments.',
+    nodes: [
+      { id: 'asc_ele_1', name: 'Shaper of Storms & Flame', desc: '+25% Elemental Damage & +15% Rune Proc Chance', effects: { elem: 25, proc: 15 } },
+      { id: 'asc_ele_2', name: 'Pyre Detonation', req: 'asc_ele_1', desc: '+40% Burn Damage & Crits on Burning foes explode for 120% Fire', effects: { burnPct: 40, burnCritBoom: 1 } },
+      { id: 'asc_ele_3', name: 'Shattering Winter', req: 'asc_ele_1', desc: '+25% Chill Chance & +35% Damage to Chilled/Frozen foes', effects: { chillBonus: 25, dmgVsChilled: 35 } },
+      { id: 'asc_ele_4', name: 'APEX: Convergence', req: 'asc_ele_2', desc: '+30% Spell AoE Radius & +35% Elemental Damage', effects: { aoePct: 30, elem: 35 } }
+    ]
+  },
+  stormweaver: {
+    id: 'stormweaver',
+    cls: 'mage',
+    name: 'Stormweaver',
+    tagline: 'Rapid-fire arcane casting with relentless chain lightning.',
+    nodes: [
+      { id: 'asc_sto_1', name: 'Tempest Surge', desc: '+15% Attack Speed, +15% Skill CDR, +25% Chain Damage', effects: { haste: 15, cdr: 15, chainPct: 25 } },
+      { id: 'asc_sto_2', name: 'Overload Cascade', req: 'asc_sto_1', desc: '35% chance on hit to unleash free Chain Lightning', effects: { overloadProc: 35 } },
+      { id: 'asc_sto_3', name: 'Arcane Velocity', req: 'asc_sto_1', desc: '+25% Wand & Staff Damage & +35% Increased Crit Chance', effects: { magicWepDmgPct: 25, crit: 35 } },
+      { id: 'asc_sto_4', name: 'APEX: Archmage Conduit', req: 'asc_sto_2', desc: 'Active Skills deal +45% Damage & cooldown 20% faster', effects: { skillDmgPct: 45, cdr: 20 } }
+    ]
+  },
+  bloodmage: {
+    id: 'bloodmage',
+    cls: 'mage',
+    name: 'Bloodmage',
+    tagline: 'Forbidden crimson sorcery trading life for overwhelming power.',
+    nodes: [
+      { id: 'asc_blo_1', name: 'Crimson Vessel', desc: '+20% Max Life, +2.5% Life Leech, +12% Elemental Damage', effects: { maxLifePct: 20, leech: 2.5, elem: 12 } },
+      { id: 'asc_blo_2', name: 'Vitality Conduit', req: 'asc_blo_1', desc: '+1% Elemental Damage per 18 Max Life', effects: { elemPer18Life: 1 } },
+      { id: 'asc_blo_3', name: 'Rune Bloodbinding', req: 'asc_blo_1', desc: '+12% Elemental Damage & +5% Proc per Socketed Rune', effects: { elemPerRune: 12, procPerRune: 5 } },
+      { id: 'asc_blo_4', name: 'APEX: Sanguine Feast', req: 'asc_blo_2', desc: 'Burn & Poison also Leech Life & +35% Crit Damage', effects: { dotLeech: 1, critDmg: 35 } }
+    ]
+  },
+  necrolord: {
+    id: 'necrolord',
+    cls: 'summoner',
+    name: 'Hollow Shepherd',
+    tagline: 'Command a relentless legion of Essence-bound minions and bone offerings.',
+    nodes: [
+      { id: 'asc_nec_1', name: 'Bone Legion', desc: '+1 Max Minion, +28% Minion Damage & +25 Max Essence', effects: { maxMinions: 1, minionDmgPct: 28, essenceFlat: 25 } },
+      { id: 'asc_nec_2', name: 'Frenzied Horde', req: 'asc_nec_1', desc: '+25% Minion Attack Speed & +35% Minion Max Life', effects: { minionSpdPct: 25, minionLifePct: 35 } },
+      { id: 'asc_nec_3', name: 'Siphoning Tether', req: 'asc_nec_1', desc: '+22% Max Energy Shield, +20% ES Recharge & +25% Minion Crit', effects: { esPct: 22, esRechargePct: 20, minionCrit: 25 } },
+      { id: 'asc_nec_4', name: 'APEX: Sovereign of the Hollow', req: 'asc_nec_2', desc: '+2 Max Minions, +55% Minion Damage & +20% Aura Effect', effects: { maxMinions: 2, minionDmgPct: 55, auraEffPct: 20 } }
+    ]
+  },
+  cistern_binder: {
+    id: 'cistern_binder',
+    cls: 'summoner',
+    name: 'Cistern Binder',
+    tagline: 'Radiant Aura architect layering towering Energy Shield over an empowered vanguard.',
+    nodes: [
+      { id: 'asc_cis_1', name: 'Radiant Conduit', desc: '+30% Aura Effect, +40 Max Essence & +80 Flat Energy Shield', effects: { auraEffPct: 30, essenceFlat: 40, maxES: 80 } },
+      { id: 'asc_cis_2', name: 'Aegis Ward', req: 'asc_cis_1', desc: '+35% Max Energy Shield, +40% ES Recharge & +12% All Elem Res', effects: { esPct: 35, esRechargePct: 40, resAll: 12 } },
+      { id: 'asc_cis_3', name: 'Gilded Constructs', req: 'asc_cis_1', desc: '+45% Minion Max Life, +30% Minion Damage & +10% Chaos Res', effects: { minionLifePct: 45, minionDmgPct: 30, resChaos: 10 } },
+      { id: 'asc_cis_4', name: 'APEX: Living Cistern', req: 'asc_cis_2', desc: '+45% Aura Effect, +1 Max Minion & +200 Flat Energy Shield', effects: { auraEffPct: 45, maxMinions: 1, maxES: 200 } }
+    ]
+  },
+  wraithcaller: {
+    id: 'wraithcaller',
+    cls: 'summoner',
+    name: 'Wraithcaller',
+    tagline: 'Master of the Spectral Veil blending Chaos spells, Evasion, and phantom legions.',
+    nodes: [
+      { id: 'asc_wra_1', name: 'Veil Walker', desc: '+28% Spectral Form Duration, +220 Evasion & +25% Minion Damage', effects: { soulDurPct: 28, evasion: 220, minionDmgPct: 25 } },
+      { id: 'asc_wra_2', name: 'Phantom Volley', req: 'asc_wra_1', desc: '+35% Active Skill Damage, +18% Skill CDR & +15% Chaos Res', effects: { skillDmgPct: 35, cdr: 18, resChaos: 15 } },
+      { id: 'asc_wra_3', name: 'Spectral Choir', req: 'asc_wra_1', desc: '+1 Max Minion, +30% Minion Crit & +35% Crit Damage', effects: { maxMinions: 1, minionCrit: 30, critDmg: 35 } },
+      { id: 'asc_wra_4', name: 'APEX: Lord of the Quiet', req: 'asc_wra_2', desc: '+45% Minion & Skill Damage, -35% Spectral Lockout & +25% ES', effects: { minionDmgPct: 45, skillDmgPct: 45, soulLockoutRed: 35, esPct: 25 } }
+    ]
+  }
+};
+
+export interface SkillWebData {
+  nodes: WebNode[];
+  byId: Record<string, WebNode>;
+  edges: [string, string][];
+  adj: Record<string, string[]>;
+}
+
+function buildWeb(): SkillWebData {
+  const nodes: WebNode[] = [];
+  const byId: Record<string, WebNode> = {};
+  const edges: [string, string][] = [];
+  const adj: Record<string, string[]> = {};
+
+  function add(n: WebNode) {
+    n.x = Math.round(n.x);
+    n.y = Math.round(n.y);
+    nodes.push(n);
+    byId[n.id] = n;
+    adj[n.id] = [];
+  }
+  function link(a: string, b: string) {
+    if (!byId[a] || !byId[b] || a === b) return;
+    if (adj[a].indexOf(b) >= 0) return;
+    edges.push([a, b]);
+    adj[a].push(b);
+    adj[b].push(a);
+  }
+  function polar(deg: number, r: number) {
+    const rad = (deg * Math.PI) / 180;
+    return { x: Math.cos(rad) * r, y: Math.sin(rad) * r };
+  }
+
+  // 1. Class Starting Nodes (around center hub, closest to primary stats)
+  const pWar = polar(150, 125);
+  add({
+    id: 'start_melee',
+    name: 'Warrior Origin',
+    kind: 'start',
+    cls: 'melee',
+    attr: 'str',
+    x: pWar.x,
+    y: pWar.y,
+    desc: 'Warrior Starting Node · +10 Strength, +15 Max Life',
+    effects: { str: 10, maxLife: 15 }
+  });
+
+  const pRan = polar(30, 125);
+  add({
+    id: 'start_ranger',
+    name: 'Ranger Origin',
+    kind: 'start',
+    cls: 'ranger',
+    attr: 'dex',
+    x: pRan.x,
+    y: pRan.y,
+    desc: 'Ranger Starting Node · +10 Dexterity, +3% Attack Speed',
+    effects: { dex: 10, haste: 3 }
+  });
+
+  const pMag = polar(270, 125);
+  add({
+    id: 'start_mage',
+    name: 'Mage Origin',
+    kind: 'start',
+    cls: 'mage',
+    attr: 'int',
+    x: pMag.x,
+    y: pMag.y,
+    desc: 'Mage Starting Node · +10 Intelligence, +6% Elemental Damage',
+    effects: { int: 10, elem: 6 }
+  });
+
+  // 3 Center-Ring Hybrid Bridge Nodes connecting the 3 Class Starts
+  const bSW_N = polar(210, 130);
+  add({
+    id: 'hub_str_int',
+    name: 'Templar Crossroad',
+    kind: 'attr',
+    attr: 'hybrid',
+    x: bSW_N.x,
+    y: bSW_N.y,
+    desc: '+6 Strength, +6 Intelligence, +5 Armor',
+    effects: { str: 6, int: 6, armor: 5 }
+  });
+  const bSE_N = polar(330, 130);
+  add({
+    id: 'hub_dex_int',
+    name: 'Shadow Crossroad',
+    kind: 'attr',
+    attr: 'hybrid',
+    x: bSE_N.x,
+    y: bSE_N.y,
+    desc: '+6 Dexterity, +6 Intelligence, +8% Increased Crit Chance',
+    effects: { dex: 6, int: 6, crit: 8 }
+  });
+  const bS = polar(90, 130);
+  add({
+    id: 'hub_str_dex',
+    name: 'Gladiator Crossroad',
+    kind: 'attr',
+    attr: 'hybrid',
+    x: bS.x,
+    y: bS.y,
+    desc: '+6 Strength, +6 Dexterity, +12 Max Life',
+    effects: { str: 6, dex: 6, maxLife: 12 }
+  });
+
+  add({
+    id: 'start_summoner',
+    name: 'Summoner Origin',
+    kind: 'start',
+    cls: 'summoner',
+    attr: 'int',
+    x: 0,
+    y: 0,
+    desc: 'Summoner Starting Node · +10 Intelligence, +25 Max Essence, +15% Minion Damage, +25 Flat ES',
+    effects: { int: 10, essenceFlat: 25, minionDmgPct: 15, maxES: 25 }
+  });
+
+  link('start_melee', 'hub_str_int');
+  link('hub_str_int', 'start_mage');
+  link('start_mage', 'hub_dex_int');
+  link('hub_dex_int', 'start_ranger');
+  link('start_ranger', 'hub_str_dex');
+  link('start_summoner', 'hub_str_int');
+  link('start_summoner', 'hub_dex_int');
+  link('start_summoner', 'hub_str_dex');
+  link('start_summoner', 'start_mage');
+  link('hub_str_dex', 'start_melee');
+
+  // 2. Six Radial Spokes (Inner r=230, Mid r=390, Outer r=575, Rim r=730)
+  const spokes: {
+    key: string;
+    deg: number;
+    attr: AttrKind;
+    hub: string;
+    labels: [string, string, string];
+  }[] = [
+    { key: 'str', deg: 150, attr: 'str', hub: 'start_melee', labels: ['Might', 'Brawn', 'Titan'] },
+    { key: 'strint', deg: 210, attr: 'hybrid', hub: 'hub_str_int', labels: ['Resolve', 'Sanctity', 'Bulwark'] },
+    { key: 'int', deg: 270, attr: 'int', hub: 'start_mage', labels: ['Arcana', 'Mind', 'Insight'] },
+    { key: 'dexint', deg: 330, attr: 'hybrid', hub: 'hub_dex_int', labels: ['Cunning', 'Guile', 'Phantom'] },
+    { key: 'dex', deg: 30, attr: 'dex', hub: 'start_ranger', labels: ['Agility', 'Grace', 'Zephyr'] },
+    { key: 'strdex', deg: 90, attr: 'hybrid', hub: 'hub_str_dex', labels: ['Valor', 'Verve', 'Arena'] }
+  ];
+
+  const radii = [235, 390, 565, 725, 930, 1100, 1270, 1440];
+  const spokeNames = ['Might', 'Brawn', 'Titan', 'Colossus', 'Legend', 'Sovereign', 'Mythic'];
+  spokes.forEach((sp) => {
+    let prev = sp.hub;
+    radii.forEach((r, idx) => {
+      const id = `sp_${sp.key}_${idx}`;
+      const pt = polar(sp.deg, r);
+      let name = '';
+      let desc = '';
+      const effects: Record<string, number> = {};
+      const lbl =
+        idx < 3
+          ? sp.labels[idx]
+          : idx === 3
+            ? sp.labels[2] + ' Mastery'
+            : idx === 4
+              ? sp.labels[2] + ' Zenith'
+              : idx === 5
+                ? sp.labels[2] + ' Pinnacle'
+                : idx === 6
+                  ? sp.labels[2] + ' Sovereign'
+                  : sp.labels[2] + ' Ascendant';
+      if (sp.attr === 'str') {
+        name = `${lbl} (STR)`;
+        const val = idx >= 6 ? 20 : idx >= 4 ? 16 : idx >= 2 ? 12 : 10;
+        effects.str = val;
+        desc = `+${val} Strength`;
+      } else if (sp.attr === 'dex') {
+        name = `${lbl} (DEX)`;
+        const val = idx >= 4 ? 16 : idx >= 2 ? 12 : 10;
+        effects.dex = val;
+        desc = `+${val} Dexterity`;
+      } else if (sp.attr === 'int') {
+        name = `${lbl} (INT)`;
+        const val = idx >= 4 ? 16 : idx >= 2 ? 12 : 10;
+        effects.int = val;
+        desc = `+${val} Intelligence`;
+      } else if (sp.key === 'strint') {
+        name = `${lbl} (STR/INT)`;
+        const val = idx >= 4 ? 8 : 6;
+        effects.str = val;
+        effects.int = val;
+        desc = `+${val} Strength, +${val} Intelligence`;
+      } else if (sp.key === 'dexint') {
+        name = `${lbl} (DEX/INT)`;
+        const val = idx >= 4 ? 8 : 6;
+        effects.dex = val;
+        effects.int = val;
+        desc = `+${val} Dexterity, +${val} Intelligence`;
+      } else {
+        name = `${lbl} (STR/DEX)`;
+        const val = idx >= 4 ? 8 : 6;
+        effects.str = val;
+        effects.dex = val;
+        desc = `+${val} Strength, +${val} Dexterity`;
+      }
+      if (spokeNames.length < 0) desc += '';
+      add({ id, name, kind: 'attr', attr: sp.attr, x: pt.x, y: pt.y, desc, effects });
+      link(prev, id);
+      prev = id;
+    });
+  });
+
+  // Connect concentric spider-web rings between adjacent spokes with travel nodes
+  const ringDefs: { rIdx: number; r: number; label: string }[] = [
+    { rIdx: 0, r: 235, label: 'Inner' },
+    { rIdx: 1, r: 390, label: 'Mid' },
+    { rIdx: 2, r: 565, label: 'Outer' },
+    { rIdx: 3, r: 725, label: 'Deep' },
+    { rIdx: 4, r: 930, label: 'Grand' },
+    { rIdx: 5, r: 1100, label: 'Astral' },
+    { rIdx: 6, r: 1270, label: 'Sovereign' },
+    { rIdx: 7, r: 1440, label: 'Ascendant' }
+  ];
+  ringDefs.forEach((rd) => {
+    for (let i = 0; i < spokes.length; i++) {
+      const a = spokes[i];
+      const b = spokes[(i + 1) % spokes.length];
+      const degMid = a.deg + (((b.deg - a.deg + 360) % 360) / 2);
+      const id = `ring_${rd.rIdx}_${i}`;
+      const pt = polar(degMid, rd.r);
+      const effects: Record<string, number> = {};
+      let desc = '';
+      if (i === 0) {
+        effects.str = 5;
+        effects.int = 5;
+        effects.armor = 3;
+        desc = '+5 Strength, +5 Intelligence, +3 Armor';
+      } else if (i === 1) {
+        effects.int = 8;
+        effects.elem = 4;
+        desc = '+8 Intelligence, +4% Elemental Damage';
+      } else if (i === 2) {
+        effects.dex = 5;
+        effects.int = 5;
+        effects.crit = 6;
+        desc = '+5 Dexterity, +5 Intelligence, +6% Increased Crit Chance';
+      } else if (i === 3) {
+        effects.dex = 8;
+        effects.haste = 2;
+        desc = '+8 Dexterity, +2% Attack Speed';
+      } else if (i === 4) {
+        effects.str = 5;
+        effects.dex = 5;
+        effects.maxLife = 8;
+        desc = '+5 Strength, +5 Dexterity, +8 Max Life';
+      } else {
+        effects.str = 8;
+        effects.maxLife = 10;
+        desc = '+8 Strength, +10 Max Life';
+      }
+      add({
+        id,
+        name: `${rd.label} Web Crossing`,
+        kind: 'attr',
+        attr: 'hybrid',
+        x: pt.x,
+        y: pt.y,
+        desc,
+        effects
+      });
+      link(`sp_${a.key}_${rd.rIdx}`, id);
+      link(id, `sp_${b.key}_${rd.rIdx}`);
+    }
+  });
+
+  // Helper to build a Lesser -> Lesser -> Major cluster loop off an anchor node
+  interface ClusterDef {
+    id: string;
+    anchor: string;
+    secondAnchor?: string;
+    deg: number;
+    rBase: number;
+    spreadDeg: number;
+    attr: AttrKind;
+    lesserA: { name: string; desc: string; effects: Record<string, number> };
+    lesserB: { name: string; desc: string; effects: Record<string, number> };
+    lesserC?: { name: string; desc: string; effects: Record<string, number> };
+    major: { name: string; desc: string; effects: Record<string, number> };
+  }
+
+  function addCluster(c: ClusterDef) {
+    const pA = polar(c.deg - c.spreadDeg, c.rBase);
+    const pB = polar(c.deg + c.spreadDeg, c.rBase);
+    const pM = polar(c.deg, c.rBase + (c.lesserC ? 92 : 68));
+
+    add({ id: `${c.id}_a`, name: c.lesserA.name, kind: 'lesser', attr: c.attr, x: pA.x, y: pA.y, desc: c.lesserA.desc, effects: c.lesserA.effects });
+    add({ id: `${c.id}_b`, name: c.lesserB.name, kind: 'lesser', attr: c.attr, x: pB.x, y: pB.y, desc: c.lesserB.desc, effects: c.lesserB.effects });
+    add({ id: `${c.id}_m`, name: c.major.name, kind: 'major', attr: c.attr, x: pM.x, y: pM.y, desc: c.major.desc, effects: c.major.effects });
+
+    link(c.anchor, `${c.id}_a`);
+    link(c.anchor, `${c.id}_b`);
+    if (c.secondAnchor) {
+      link(c.secondAnchor, `${c.id}_a`);
+      link(c.secondAnchor, `${c.id}_b`);
+    }
+    if (c.lesserC) {
+      const pC = polar(c.deg, c.rBase + 40);
+      add({ id: `${c.id}_c`, name: c.lesserC.name, kind: 'lesser', attr: c.attr, x: pC.x, y: pC.y, desc: c.lesserC.desc, effects: c.lesserC.effects });
+      link(`${c.id}_a`, `${c.id}_c`);
+      link(`${c.id}_b`, `${c.id}_c`);
+      link(`${c.id}_c`, `${c.id}_m`);
+    } else {
+      link(`${c.id}_a`, `${c.id}_m`);
+      link(`${c.id}_b`, `${c.id}_m`);
+    }
+  }
+
+  // 3. Thematic Clusters across the entire Spider Web
+  const clusters: ClusterDef[] = [
+    // STR Sector (150°)
+    {
+      id: 'cl_life',
+      anchor: 'sp_str_0',
+      deg: 132,
+      rBase: 300,
+      spreadDeg: 6,
+      attr: 'str',
+      lesserA: { name: 'Stout Heart', desc: '+15 Max Life, +3% Max Life', effects: { maxLife: 15, maxLifePct: 3 } },
+      lesserB: { name: 'Warm Blood', desc: '+15 Max Life, +1.2 Life Regen/s', effects: { maxLife: 15, regen: 1.2 } },
+      major: { name: "Juggernaut's Vitality", desc: '+45 Max Life, +12% Max Life, +3 Life Regen/s', effects: { maxLife: 45, maxLifePct: 12, regen: 3 } }
+    },
+    {
+      id: 'cl_plate',
+      anchor: 'sp_str_1',
+      deg: 168,
+      rBase: 450,
+      spreadDeg: 6,
+      attr: 'str',
+      lesserA: { name: 'Steel Rivets', desc: '+8 Armor, +10% Armor from Chestpiece & Helm', effects: { armor: 8, helmChestArmorPct: 10 } },
+      lesserB: { name: 'Iron Scales', desc: '+8 Armor, +1% Damage Reduction', effects: { armor: 8, dmgReduce: 1 } },
+      lesserC: { name: 'Tempered Core', desc: '+12 Armor, +4% Max Life', effects: { armor: 12, maxLifePct: 4 } },
+      major: { name: 'Fortress Plate', desc: '+24 Armor, +30% Armor from Chest & Helm, +4% Damage Reduction', effects: { armor: 24, helmChestArmorPct: 30, dmgReduce: 4 } }
+    },
+    {
+      id: 'cl_2h',
+      anchor: 'sp_str_2',
+      deg: 140,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'str',
+      lesserA: { name: 'Heavy Swing', desc: '+8% Two-Handed Weapon Damage', effects: { twoHandDmgPct: 8 } },
+      lesserB: { name: 'Momentum Cleave', desc: '+4% Two-Handed Attack Speed, +6% Physical Damage', effects: { twoHandSpdPct: 4, physDmgPct: 6 } },
+      major: { name: 'Colossus Mastery', desc: '+22% Two-Handed Damage, +10% Two-Handed Speed, +20% Crit Damage', effects: { twoHandDmgPct: 22, twoHandSpdPct: 10, critDmg: 20 } }
+    },
+    {
+      id: 'cl_crush',
+      anchor: 'sp_str_2',
+      deg: 162,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'str',
+      lesserA: { name: 'Merciless Edge', desc: '+8% Melee Damage, +8% Low-Life Execution Damage', effects: { meleeDmgPct: 8, wExec: 8 } },
+      lesserB: { name: 'Bone Breaker', desc: '+10% Crit Damage, +6% Melee Damage', effects: { critDmg: 10, meleeDmgPct: 6 } },
+      major: { name: 'Skullcrusher', desc: '+18% Melee Damage, +25% Low-Life Exec, +25% Crit Damage', effects: { meleeDmgPct: 18, wExec: 25, critDmg: 25 } }
+    },
+    {
+      id: 'cl_thorns',
+      anchor: 'sp_str_1',
+      deg: 132,
+      rBase: 455,
+      spreadDeg: 5,
+      attr: 'str',
+      lesserA: { name: 'Barbed Guard', desc: '+6 Armor, +25% Thorns Blast on hit', effects: { armor: 6, thornsPct: 25 } },
+      lesserB: { name: 'Steadfast Stance', desc: '+2% Damage Reduction, +10 Max Life', effects: { dmgReduce: 2, maxLife: 10 } },
+      major: { name: 'Spiked Bulwark', desc: '+16 Armor, +80% Thorns Blast on hit, +5% Damage Reduction', effects: { armor: 16, thornsPct: 80, dmgReduce: 5 } }
+    },
+
+    // STR/INT Sector (210°)
+    {
+      id: 'cl_shield',
+      anchor: 'sp_strint_0',
+      deg: 192,
+      rBase: 300,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Shield Wall', desc: '+10% Shield Armor, +5 Armor', effects: { shieldArmorPct: 10, armor: 5 } },
+      lesserB: { name: 'Deflection', desc: '+2% Damage Reduction with a Shield', effects: { shieldDmgReduce: 2 } },
+      major: { name: 'Aegis Bearer', desc: '+35% Shield Armor, +6% Damage Reduction & +15 Armor while holding a Shield', effects: { shieldArmorPct: 35, shieldDmgReduce: 6, armor: 15 } }
+    },
+    {
+      id: 'cl_fire',
+      anchor: 'sp_strint_1',
+      deg: 224,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Kindling Spark', desc: '+8% Elemental Damage, +4% Fire Rune Proc', effects: { elem: 8, proc: 4 } },
+      lesserB: { name: 'Smoldering Ash', desc: '+14% Burn Damage', effects: { burnPct: 14 } },
+      lesserC: { name: 'Seared Flesh', desc: '+10% Burn Damage, +6% Elemental Damage', effects: { burnPct: 10, elem: 6 } },
+      major: { name: 'Cinder Judgement', desc: '+28% Burn Damage, +16% Elemental Damage, +10% Rune Proc', effects: { burnPct: 28, elem: 16, proc: 10 } }
+    },
+    {
+      id: 'cl_warlord',
+      anchor: 'sp_strint_1',
+      deg: 196,
+      rBase: 455,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Battle Cadence', desc: '+5% Skill Cooldown Recovery, +2% Attack Speed', effects: { cdr: 5, haste: 2 } },
+      lesserB: { name: 'Arcane Steel', desc: '+6% Global Damage, +6% Elemental Damage', effects: { dmgPct: 6, elem: 6 } },
+      major: { name: 'Spellblade Tempo', desc: '+14% Skill CDR, +8% Attack Speed, Casting a Skill heals 5% Max Life', effects: { cdr: 14, haste: 8, skillHealPct: 5 } }
+    },
+    {
+      id: 'cl_flask',
+      anchor: 'sp_strint_2',
+      deg: 218,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Deep Vials', desc: '+10% Flask Fill Gained, +6% Flask Healing', effects: { flaskFillPct: 10, flaskPct: 6 } },
+      lesserB: { name: 'Distilled Draft', desc: '+12% Flask Healing, +10 Max Life', effects: { flaskPct: 12, maxLife: 10 } },
+      major: { name: "Alchemist's Belt", desc: '+25% Flask Healing, +25% Flask Fill, +10% Healing per equipped Flask', effects: { flaskPct: 25, flaskFillPct: 25, flaskPerFlask: 10 } }
+    },
+
+    // INT Sector (270°)
+    {
+      id: 'cl_wandstaff',
+      anchor: 'sp_int_0',
+      deg: 252,
+      rBase: 300,
+      spreadDeg: 6,
+      attr: 'int',
+      lesserA: { name: 'Runed Rod', desc: '+8% Wand & Staff Damage', effects: { magicWepDmgPct: 8 } },
+      lesserB: { name: 'Expanding Pulse', desc: '+8% Spell Blast Radius, +5% Elemental Damage', effects: { aoePct: 8, elem: 5 } },
+      major: { name: 'Archmage Focus', desc: '+22% Wand & Staff Damage, +24% Spell AoE Radius, +12% Elemental Damage', effects: { magicWepDmgPct: 22, aoePct: 24, elem: 12 } }
+    },
+    {
+      id: 'cl_storm',
+      anchor: 'sp_int_1',
+      deg: 254,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'int',
+      lesserA: { name: 'Static Charge', desc: '+15% Chain Lightning Damage, +2% Attack Speed', effects: { chainPct: 15, haste: 2 } },
+      lesserB: { name: 'Forked Spark', desc: '+8% Elemental Damage, +4% Rune Proc', effects: { elem: 8, proc: 4 } },
+      lesserC: { name: 'High Voltage', desc: '+15% Chain Lightning Damage, +12% Increased Crit Chance', effects: { chainPct: 15, crit: 12 } },
+      major: { name: 'Tempest Conduit', desc: '+35% Chain Lightning Damage, +12% Attack Speed, 15% Overload Lightning Proc', effects: { chainPct: 35, haste: 12, overloadProc: 15 } }
+    },
+    {
+      id: 'cl_frost',
+      anchor: 'sp_int_1',
+      deg: 286,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'int',
+      lesserA: { name: 'Biting Wind', desc: '+8% Chill Chance on hit, +6% Elemental Damage', effects: { chillBonus: 8, elem: 6 } },
+      lesserB: { name: 'Shatter Point', desc: '+12% Damage to Chilled/Frozen foes', effects: { dmgVsChilled: 12 } },
+      major: { name: 'Permafrost Core', desc: '+18% Chill Chance, +28% Damage to Chilled/Frozen foes, +10% Elemental Damage', effects: { chillBonus: 18, dmgVsChilled: 28, elem: 10 } }
+    },
+    {
+      id: 'cl_runes',
+      anchor: 'sp_int_2',
+      deg: 258,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'int',
+      lesserA: { name: 'Etched Sigils', desc: '+6% Rune Proc Chance', effects: { proc: 6 } },
+      lesserB: { name: 'Harmonic Socket', desc: '+4% Elemental Damage per Socketed Rune', effects: { elemPerRune: 4 } },
+      major: { name: 'Rune Grandmaster', desc: '+14% Rune Proc Chance, +8% Elemental Damage & +3% Proc per Socketed Rune', effects: { proc: 14, elemPerRune: 8, procPerRune: 3 } }
+    },
+    {
+      id: 'cl_grimoire',
+      anchor: 'sp_int_2',
+      deg: 282,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'int',
+      lesserA: { name: 'Arcane Ink', desc: '+10% Elemental Damage while holding a Grimoire', effects: { grimoireElemPct: 10 } },
+      lesserB: { name: 'Quickened Chant', desc: '+6% Skill Cooldown Recovery', effects: { cdr: 6 } },
+      major: { name: 'Forbidden Grimoire', desc: '+28% Elemental Damage & +14% Skill CDR while holding a Grimoire', effects: { grimoireElemPct: 28, grimoireCdr: 14 } }
+    },
+
+    // DEX/INT Sector (330°)
+    {
+      id: 'cl_venom',
+      anchor: 'sp_dexint_0',
+      deg: 312,
+      rBase: 300,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Coated Edge', desc: '+8% Poison Chance on hit, +10% Poison Damage', effects: { poisonChance: 8, poisonPct: 10 } },
+      lesserB: { name: 'Vile Brew', desc: '+14% Poison Damage, +4% Rune Proc', effects: { poisonPct: 14, proc: 4 } },
+      major: { name: 'Plague Alchemist', desc: '+32% Poison Damage, +16% Poison Chance, +20% Hit Damage vs Poisoned foes', effects: { poisonPct: 32, poisonChance: 16, dmgVsPoisoned: 20 } }
+    },
+    {
+      id: 'cl_wind',
+      anchor: 'sp_dexint_1',
+      deg: 344,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Fleet Stride', desc: '+2% Move Speed, +6% Dodge Recovery', effects: { move: 2, dodgeCd: 6 } },
+      lesserB: { name: 'Vaulting Strike', desc: '+12% Airborne Damage, +2% Move Speed', effects: { airPct: 12, move: 2 } },
+      major: { name: 'Windstalker', desc: '+8% Move Speed, +20% Dodge Recovery, +22% Airborne Damage', effects: { move: 8, dodgeCd: 20, airPct: 22 } }
+    },
+    {
+      id: 'cl_crit',
+      anchor: 'sp_dexint_1',
+      deg: 316,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Keen Eye', desc: '+12% Increased Crit Chance', effects: { crit: 12 } },
+      lesserB: { name: 'True Strike', desc: '+12% Crit Damage, +10% Increased Crit Chance', effects: { critDmg: 12, crit: 10 } },
+      lesserC: { name: 'Vital Piercer', desc: '+15% Crit Damage, +2% Attack Speed', effects: { critDmg: 15, haste: 2 } },
+      major: { name: 'Heartseeker', desc: '+35% Increased Crit Chance, +40% Crit Damage', effects: { crit: 35, critDmg: 40 } }
+    },
+    {
+      id: 'cl_rings',
+      anchor: 'sp_dexint_2',
+      deg: 336,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Gilded Finger', desc: '+10% Gold Find, +2% Damage per equipped Ring', effects: { goldPct: 10, dmgPerRing: 2 } },
+      lesserB: { name: 'Band of Life', desc: '+4 Max Life per equipped Ring, +8% XP Bonus', effects: { lifePerRing: 4, xpPct: 8 } },
+      major: { name: 'Sovereign of Rings', desc: '+4% Total Damage & +8 Max Life per equipped Ring (scales up to 10 Rings!)', effects: { dmgPerRing: 4, lifePerRing: 8 } }
+    },
+
+    // DEX Sector (30°)
+    {
+      id: 'cl_bow',
+      anchor: 'sp_dex_0',
+      deg: 12,
+      rBase: 300,
+      spreadDeg: 6,
+      attr: 'dex',
+      lesserA: { name: 'Yew Tension', desc: '+8% Bow Damage', effects: { bowDmgPct: 8 } },
+      lesserB: { name: 'Rapid Nock', desc: '+3% Bow Attack Speed, +12% Increased Crit Chance', effects: { bowSpdPct: 3, crit: 12 } },
+      major: { name: 'Windforce Archery', desc: '+20% Bow Damage, +12% Bow Attack Speed, +1 Arrow Pierce', effects: { bowDmgPct: 20, bowSpdPct: 12, bonusPierce: 1 } }
+    },
+    {
+      id: 'cl_quiver',
+      anchor: 'sp_dex_1',
+      deg: 46,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'dex',
+      lesserA: { name: 'Broadhead Tips', desc: '+8% Projectile Damage, +10% Far-Shot Damage', effects: { projPct: 8, farPct: 10 } },
+      lesserB: { name: 'Feathered Fletch', desc: '+8% Bow Attack Speed while wearing a Quiver', effects: { quiverBowSpd: 8 } },
+      major: { name: 'Eagle-Eye Quiver', desc: '+18% Projectile Damage, +25% Far-Shot Damage, +18% Bow Speed with Quiver', effects: { projPct: 18, farPct: 25, quiverBowSpd: 18 } }
+    },
+    {
+      id: 'cl_tempo',
+      anchor: 'sp_dex_1',
+      deg: 14,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'dex',
+      lesserA: { name: 'Quickstep', desc: '+1% Attack Speed, +1% Move Speed', effects: { haste: 1, move: 1 } },
+      lesserB: { name: 'Flurry Rhythm', desc: '+2% Attack Speed, +1% Move Speed', effects: { haste: 2, move: 1 } },
+      lesserC: { name: 'Swift Hands', desc: '+3% Attack Speed, +4% Dodge Recovery', effects: { haste: 3, dodgeCd: 4 } },
+      major: { name: 'Quicksilver Flow', desc: '+6% Attack Speed, +4% Move Speed, +10% Dodge Recovery', effects: { haste: 6, move: 4, dodgeCd: 10 } }
+    },
+    {
+      id: 'cl_boots',
+      anchor: 'sp_dex_2',
+      deg: 36,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'dex',
+      lesserA: { name: 'Light Soles', desc: '+3% Move Speed while wearing Boots', effects: { bootsMovePct: 3 } },
+      lesserB: { name: 'Tumbling Grace', desc: '+8% Dodge Recovery, +5% Evade Chance', effects: { dodgeCd: 8, evadeChance: 5 } },
+      major: { name: "Strider's Grace", desc: '+10% Move Speed & +18% Dodge Recovery while wearing Boots, +8% Evade', effects: { bootsMovePct: 10, dodgeCd: 18, evadeChance: 8 } }
+    },
+
+    // STR/DEX Sector (90°)
+    {
+      id: 'cl_1hsword',
+      anchor: 'sp_strdex_0',
+      deg: 72,
+      rBase: 300,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Keen Edge', desc: '+7% 1H Sword Damage', effects: { oneHandSwordDmg: 7 } },
+      lesserB: { name: 'Whirling Wrist', desc: '+4% 1H Sword Attack Speed, +10% Increased Crit Chance', effects: { oneHandSwordSpd: 4, crit: 10 } },
+      major: { name: 'Twin-Fang Duelist', desc: '+18% 1H Sword Damage, +14% 1H Sword Speed, +25% Increased Crit Chance', effects: { oneHandSwordDmg: 18, oneHandSwordSpd: 14, crit: 25 } }
+    },
+    {
+      id: 'cl_leech',
+      anchor: 'sp_strdex_1',
+      deg: 106,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Blood Taste', desc: '+0.6% Life Leech', effects: { leech: 0.6 } },
+      lesserB: { name: 'Siphoning Cut', desc: '+4 Life on Kill, +10 Max Life', effects: { onKill: 4, maxLife: 10 } },
+      major: { name: 'Crimson Feast', desc: '+2.2% Life Leech, +12 Life on Kill, +12% Max Life', effects: { leech: 2.2, onKill: 12, maxLifePct: 12 } }
+    },
+    {
+      id: 'cl_gladiator',
+      anchor: 'sp_strdex_2',
+      deg: 82,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Arena Brutality', desc: '+8% Physical Damage, +12 Max Life', effects: { physDmgPct: 8, maxLife: 12 } },
+      lesserB: { name: 'Pit Fighter', desc: '+3% Attack Speed, +6 Armor', effects: { haste: 3, armor: 6 } },
+      major: { name: 'Arena Champion', desc: '+20% Physical Damage, +30 Max Life, +14 Armor, +6% Attack Speed', effects: { physDmgPct: 20, maxLife: 30, armor: 14, haste: 6 } }
+    },
+
+    // Additional Inner-Ring Sector Clusters (rBase = 288)
+    {
+      id: 'cl_heavy_impact',
+      anchor: 'sp_str_0',
+      deg: 168,
+      rBase: 288,
+      spreadDeg: 5,
+      attr: 'str',
+      lesserA: { name: 'Brutal Heft', desc: '+8% Melee Damage, +5% Two-Handed Damage', effects: { meleeDmgPct: 8, twoHandDmgPct: 5 } },
+      lesserB: { name: 'Sweeping Arc', desc: '+8% Melee Reach/AoE, +10 Max Life', effects: { aoePct: 8, maxLife: 10 } },
+      major: { name: 'Juggernaut Impact', desc: '+18% Melee Damage, +14% Two-Handed Damage, +18% AoE/Reach', effects: { meleeDmgPct: 18, twoHandDmgPct: 14, aoePct: 18 } }
+    },
+    {
+      id: 'cl_sanctified_ward',
+      anchor: 'sp_strint_0',
+      deg: 226,
+      rBase: 288,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Runic Plate', desc: '+6 Armor, +6% Elemental Damage', effects: { armor: 6, elem: 6 } },
+      lesserB: { name: 'Blessed Vigor', desc: '+14 Max Life, +1.5 Life Regen/s', effects: { maxLife: 14, regen: 1.5 } },
+      major: { name: 'Templar Bastion', desc: '+16 Armor, +15% Elemental Damage, +30 Max Life, +2% Damage Reduction', effects: { armor: 16, elem: 15, maxLife: 30, dmgReduce: 2 } }
+    },
+    {
+      id: 'cl_arcane_tempo',
+      anchor: 'sp_int_0',
+      deg: 288,
+      rBase: 288,
+      spreadDeg: 5,
+      attr: 'int',
+      lesserA: { name: 'Quick Chant', desc: '+2% Attack Speed, +4% Skill CDR', effects: { haste: 2, cdr: 4 } },
+      lesserB: { name: 'Nimble Casting', desc: '+1% Attack Speed, +1% Move Speed, +5% Elemental Damage', effects: { haste: 1, move: 1, elem: 5 } },
+      major: { name: 'Spellweaver Cadence', desc: '+6% Attack Speed, +12% Skill CDR, +14% Elemental Damage', effects: { haste: 6, cdr: 12, elem: 14 } }
+    },
+    {
+      id: 'cl_shadow_edge',
+      anchor: 'sp_dexint_0',
+      deg: 348,
+      rBase: 288,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Lethal Tempo', desc: '+2% Attack Speed, +10% Increased Crit Chance', effects: { haste: 2, crit: 10 } },
+      lesserB: { name: 'Shadow Footwork', desc: '+2% Move Speed, +10% Crit Damage', effects: { move: 2, critDmg: 10 } },
+      major: { name: "Assassin's Rhythm", desc: '+5% Attack Speed, +4% Move Speed, +24% Increased Crit Chance, +25% Crit Damage', effects: { haste: 5, move: 4, crit: 24, critDmg: 25 } }
+    },
+    {
+      id: 'cl_evasion_wind',
+      anchor: 'sp_dex_0',
+      deg: 48,
+      rBase: 288,
+      spreadDeg: 5,
+      attr: 'dex',
+      lesserA: { name: 'Blurred Step', desc: '+4% Evade Chance, +1% Move Speed', effects: { evadeChance: 4, move: 1 } },
+      lesserB: { name: 'Featherweight', desc: '+8% Dodge Recovery, +6% Projectile Damage', effects: { dodgeCd: 8, projPct: 6 } },
+      major: { name: 'Phantom Reflexes', desc: '+10% Evade Chance, +16% Dodge Recovery, +15% Projectile Damage', effects: { evadeChance: 10, dodgeCd: 16, projPct: 15 } }
+    },
+    {
+      id: 'cl_blood_iron',
+      anchor: 'sp_strdex_0',
+      deg: 108,
+      rBase: 288,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Furious Steel', desc: '+2% Attack Speed, +6% Physical Damage', effects: { haste: 2, physDmgPct: 6 } },
+      lesserB: { name: 'Red Thirst', desc: '+0.6% Life Leech, +8 Max Life', effects: { leech: 0.6, maxLife: 8 } },
+      major: { name: 'Slayer Frenzy', desc: '+5% Attack Speed, +16% Physical Damage, +1.5% Life Leech', effects: { haste: 5, physDmgPct: 16, leech: 1.5 } }
+    },
+
+    // Additional Outer-Ring Bridge Clusters (rBase = 635, anchored on ring_2 crossings)
+    {
+      id: 'cl_bastion_armor',
+      anchor: 'ring_2_0',
+      deg: 188,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Ironclad Crown', desc: '+14% Armor from Chestpiece & Helm', effects: { helmChestArmorPct: 14 } },
+      lesserB: { name: 'Steadfast Guard', desc: '+10 Armor, +2% Damage Reduction', effects: { armor: 10, dmgReduce: 2 } },
+      lesserC: { name: 'Unbroken Spirit', desc: '+18 Max Life, +8 Armor', effects: { maxLife: 18, armor: 8 } },
+      major: { name: 'Immortal Bastion', desc: '+35% Armor from Chest & Helm, +22 Armor, +5% Damage Reduction', effects: { helmChestArmorPct: 35, armor: 22, dmgReduce: 5 } }
+    },
+    {
+      id: 'cl_elem_mastery',
+      anchor: 'ring_2_1',
+      deg: 238,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'int',
+      lesserA: { name: 'Prismatic Spark', desc: '+10% Elemental Damage, +12% Increased Crit Chance', effects: { elem: 10, crit: 12 } },
+      lesserB: { name: 'Deep Resonance', desc: '+15% Crit Damage, +5% Skill CDR', effects: { critDmg: 15, cdr: 5 } },
+      major: { name: 'Astral Convergence', desc: '+24% Elemental Damage, +30% Increased Crit Chance, +30% Crit Damage', effects: { elem: 24, crit: 30, critDmg: 30 } }
+    },
+    {
+      id: 'cl_gold_fortune',
+      anchor: 'ring_2_2',
+      deg: 306,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Fortune Seeker', desc: '+18% Gold Find, +8% Bonus XP', effects: { goldPct: 18, xpPct: 8 } },
+      lesserB: { name: 'Guildmaster Eye', desc: '+6% Rune Proc Chance, +12% Gold Find', effects: { proc: 6, goldPct: 12 } },
+      major: { name: 'Relic Hunter', desc: '+40% Gold Find, +18% Bonus XP, +12% Rune Proc, +10% Global Damage', effects: { goldPct: 40, xpPct: 18, proc: 12, dmgPct: 10 } }
+    },
+    {
+      id: 'cl_alch_trickster',
+      anchor: 'ring_2_3',
+      deg: 0,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'dex',
+      lesserA: { name: 'Quick Draft', desc: '+12% Flask Fill Gained, +2% Move Speed', effects: { flaskFillPct: 12, move: 2 } },
+      lesserB: { name: 'Potent Vials', desc: '+12% Flask Healing, +2% Attack Speed', effects: { flaskPct: 12, haste: 2 } },
+      major: { name: 'Vial Acrobat', desc: '+25% Flask Healing, +25% Flask Fill, +5% Attack Speed, +4% Move Speed', effects: { flaskPct: 25, flaskFillPct: 25, haste: 5, move: 4 } }
+    },
+    {
+      id: 'cl_rapid_volley',
+      anchor: 'ring_2_4',
+      deg: 60,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'dex',
+      lesserA: { name: 'Hair Trigger', desc: '+3% Attack Speed, +8% Projectile Damage', effects: { haste: 3, projPct: 8 } },
+      lesserB: { name: 'Longstrider Aim', desc: '+22% Increased Bow Crit Chance, +12% Crit Damage', effects: { bowCrit: 22, critDmg: 12 } },
+      lesserC: { name: 'Gale Strings', desc: '+4% Bow Attack Speed, +1% Move Speed', effects: { bowSpdPct: 4, move: 1 } },
+      major: { name: 'Storm of Arrows', desc: '+10% Attack Speed, +20% Projectile Damage, +38% Increased Bow Crit, +1 Pierce', effects: { haste: 10, projPct: 20, bowCrit: 38, bonusPierce: 1 } }
+    },
+    {
+      id: 'cl_blade_dancer',
+      anchor: 'ring_2_5',
+      deg: 112,
+      rBase: 635,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Swift Riposte', desc: '+4% 1H Sword Speed, +4% Evade Chance', effects: { oneHandSwordSpd: 4, evadeChance: 4 } },
+      lesserB: { name: 'Steel Flourish', desc: '+10% 1H Sword Damage, +2% Move Speed', effects: { oneHandSwordDmg: 10, move: 2 } },
+      major: { name: 'Phantom Bladesman', desc: '+22% 1H Sword Damage, +14% 1H Sword Speed, +10% Evade, +5% Move Speed', effects: { oneHandSwordDmg: 22, oneHandSwordSpd: 14, evadeChance: 10, move: 5 } }
+    },
+
+    // ================= DEEP & GRAND OUTER-RING CLUSTERS (rBase = 845 & 1015) =================
+    // STR & STR/INT Deep Clusters
+    {
+      id: 'cl_titan_regen',
+      anchor: 'sp_str_4',
+      deg: 142,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'str',
+      lesserA: { name: 'Troll Blood', desc: '+0.8% Max Life Regen/s, +16 Max Life', effects: { regenPct: 0.8, maxLife: 16 } },
+      lesserB: { name: 'Unbreakable Sinew', desc: '+6% Max Life, +8 Armor', effects: { maxLifePct: 6, armor: 8 } },
+      lesserC: { name: 'Living Fortress', desc: '+1% Max Life Regen/s, +2% Damage Reduction', effects: { regenPct: 1, dmgReduce: 2 } },
+      major: { name: 'Behemoth Regeneration', desc: '+2.4% Max Life Regen/s, +16% Max Life, +20 Armor', effects: { regenPct: 2.4, maxLifePct: 16, armor: 20 } }
+    },
+    {
+      id: 'cl_exec_brute',
+      anchor: 'ring_3_5',
+      deg: 122,
+      rBase: 815,
+      spreadDeg: 4.5,
+      attr: 'str',
+      lesserA: { name: 'Cull the Weak', desc: '+12% Low-Life Execution Damage', effects: { wExec: 12 } },
+      lesserB: { name: 'Crushing Blow', desc: '+10% Physical Damage, +15% Crit Damage', effects: { physDmgPct: 10, critDmg: 15 } },
+      major: { name: 'Apex Executioner', desc: '+30% Low-Life Execution, +22% Physical Damage, +25% Crit Damage', effects: { wExec: 30, physDmgPct: 22, critDmg: 25 } }
+    },
+    {
+      id: 'cl_bastion_thorns',
+      anchor: 'sp_str_4',
+      deg: 160,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'str',
+      lesserA: { name: 'Iron Carapace', desc: '+12% Armor, +2% Damage Reduction', effects: { armorPct: 12, dmgReduce: 2 } },
+      lesserB: { name: 'Jagged Plates', desc: '+45% Thorns Blast on hit, +10 Armor', effects: { thornsPct: 45, armor: 10 } },
+      major: { name: 'Dreadnought Armor', desc: '+28% Armor, +95% Thorns Blast, +5% Damage Reduction', effects: { armorPct: 28, thornsPct: 95, dmgReduce: 5 } }
+    },
+    {
+      id: 'cl_templar_judgement',
+      anchor: 'ring_3_0',
+      deg: 180,
+      rBase: 815,
+      spreadDeg: 4.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Sacred Flame', desc: '+10% Elemental Damage, +8% Physical Damage', effects: { elem: 10, physDmgPct: 8 } },
+      lesserB: { name: 'Righteous Seal', desc: '+12% Skill Damage, +6% Skill CDR', effects: { skillDmgPct: 12, cdr: 6 } },
+      lesserC: { name: 'Zealot Tempo', desc: '+4% Attack Speed, +8% Armor', effects: { haste: 4, armorPct: 8 } },
+      major: { name: 'Inquisitor Verdict', desc: '+25% Skill Damage, +18% Elemental & Physical Damage, +12% CDR', effects: { skillDmgPct: 25, elem: 18, physDmgPct: 18, cdr: 12 } }
+    },
+    {
+      id: 'cl_aegis_master',
+      anchor: 'sp_strint_4',
+      deg: 202,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Bulwark Rim', desc: '+20% Shield Armor, +2% Damage Reduction with Shield', effects: { shieldArmorPct: 20, shieldDmgReduce: 2 } },
+      lesserB: { name: 'Vial Endurance', desc: '+15% Flask Healing, +15 Max Life', effects: { flaskPct: 15, maxLife: 15 } },
+      major: { name: 'Citadel Sentinel', desc: '+50% Shield Armor, +5% Shield DR, +28% Flask Healing', effects: { shieldArmorPct: 50, shieldDmgReduce: 5, flaskPct: 28 } }
+    },
+    {
+      id: 'cl_pyromancer',
+      anchor: 'sp_strint_4',
+      deg: 222,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Blazing Brand', desc: '+18% Burn Damage, +6% Rune Proc', effects: { burnPct: 18, proc: 6 } },
+      lesserB: { name: 'Cinder Nova', desc: '+14% Spell AoE Radius, +10% Elemental Damage', effects: { aoePct: 14, elem: 10 } },
+      major: { name: 'Infernal Choir', desc: '+42% Burn Damage, +24% AoE Radius, +22% Elemental Damage', effects: { burnPct: 42, aoePct: 24, elem: 22 } }
+    },
+
+    // INT & DEX/INT Deep Clusters
+    {
+      id: 'cl_conduit_grand',
+      anchor: 'ring_3_1',
+      deg: 242,
+      rBase: 815,
+      spreadDeg: 4.5,
+      attr: 'int',
+      lesserA: { name: 'Arcane Surge', desc: '+12% Skill Damage, +6% Attack Speed', effects: { skillDmgPct: 12, haste: 6 } },
+      lesserB: { name: 'Spell Slinger', desc: '+12% Wand & Staff Damage, +8% Skill CDR', effects: { magicWepDmgPct: 12, cdr: 8 } },
+      major: { name: 'Grand Conjurer', desc: '+30% Skill Damage, +25% Wand & Staff Damage, +16% Skill CDR', effects: { skillDmgPct: 30, magicWepDmgPct: 25, cdr: 16 } }
+    },
+    {
+      id: 'cl_tempest_sky',
+      anchor: 'sp_int_4',
+      deg: 262,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'int',
+      lesserA: { name: 'Storm Arc', desc: '+22% Chain Lightning Damage', effects: { chainPct: 22 } },
+      lesserB: { name: 'Static Overload', desc: '+12% Overload Lightning Proc, +3% Attack Speed', effects: { overloadProc: 12, haste: 3 } },
+      lesserC: { name: 'Skybreaker Pulse', desc: '+18% Crit Damage, +10% Elemental Damage', effects: { critDmg: 18, elem: 10 } },
+      major: { name: 'Lord of Thunder', desc: '+48% Chain Lightning Damage, +22% Overload Proc, +25% Elemental Damage', effects: { chainPct: 48, overloadProc: 22, elem: 25 } }
+    },
+    {
+      id: 'cl_winter_heart',
+      anchor: 'sp_int_4',
+      deg: 280,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'int',
+      lesserA: { name: 'Glacial Lance', desc: '+12% Chill Chance, +14% Damage vs Chilled/Frozen', effects: { chillBonus: 12, dmgVsChilled: 14 } },
+      lesserB: { name: 'Crystalline Ward', desc: '+12% Armor, +18 Max Life', effects: { armorPct: 12, maxLife: 18 } },
+      major: { name: 'Absolute Zero', desc: '+25% Chill Chance, +38% Damage vs Chilled/Frozen, +15% AoE', effects: { chillBonus: 25, dmgVsChilled: 38, aoePct: 15 } }
+    },
+    {
+      id: 'cl_runic_nexus',
+      anchor: 'ring_3_2',
+      deg: 298,
+      rBase: 815,
+      spreadDeg: 4.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Socket Harmony', desc: '+6% Elemental Damage per Socketed Rune', effects: { elemPerRune: 6 } },
+      lesserB: { name: 'Living Inscription', desc: '+3% Rune Proc Chance per Socketed Rune', effects: { procPerRune: 3 } },
+      major: { name: 'Sovereign of Runes', desc: '+12% Elemental Damage & +5% Proc per Rune, +12% Global Proc', effects: { elemPerRune: 12, procPerRune: 5, proc: 12 } }
+    },
+    {
+      id: 'cl_viper_master',
+      anchor: 'sp_dexint_4',
+      deg: 320,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Venom Glands', desc: '+12% Poison Chance, +18% Poison Damage', effects: { poisonChance: 12, poisonPct: 18 } },
+      lesserB: { name: 'Festering Wound', desc: '+15% Hit Damage vs Poisoned foes', effects: { dmgVsPoisoned: 15 } },
+      lesserC: { name: 'Blight Catalyst', desc: '+8% Skill CDR, +14% Poison Damage', effects: { cdr: 8, poisonPct: 14 } },
+      major: { name: 'Arch-Toxicist', desc: '+45% Poison Damage, +22% Poison Chance, +32% Damage vs Poisoned', effects: { poisonPct: 45, poisonChance: 22, dmgVsPoisoned: 32 } }
+    },
+    {
+      id: 'cl_nightblade',
+      anchor: 'sp_dexint_4',
+      deg: 340,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Deadly Precision', desc: '+0.2% Base Weapon Crit, +18% Crit Damage', effects: { flatBaseCrit: 0.2, critDmg: 18 } },
+      lesserB: { name: 'Mist Veil', desc: '+6% Evade Chance, +10% Dodge Recovery', effects: { evadeChance: 6, dodgeCd: 10 } },
+      major: { name: 'Nightmare Assassin', desc: '+0.5% Base Weapon Crit, +40% Increased Crit, +45% Crit Damage, +8% Evade', effects: { flatBaseCrit: 0.5, crit: 40, critDmg: 45, evadeChance: 8 } }
+    },
+
+    // DEX & STR/DEX Deep Clusters
+    {
+      id: 'cl_deadeye_range',
+      anchor: 'ring_3_3',
+      deg: 0,
+      rBase: 815,
+      spreadDeg: 4.5,
+      attr: 'dex',
+      lesserA: { name: 'Wind Tunnel', desc: '+14% Projectile Damage, +14% Far-Shot Damage', effects: { projPct: 14, farPct: 14 } },
+      lesserB: { name: 'Bodkin Heads', desc: '+1 Arrow Pierce, +20% Increased Bow Crit', effects: { bonusPierce: 1, bowCrit: 20 } },
+      major: { name: 'Horizon Sniper', desc: '+28% Projectile Damage, +32% Far-Shot Damage, +1 Pierce, +35% Bow Crit', effects: { projPct: 28, farPct: 32, bonusPierce: 1, bowCrit: 35 } }
+    },
+    {
+      id: 'cl_sky_acrobat',
+      anchor: 'sp_dex_4',
+      deg: 20,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'dex',
+      lesserA: { name: 'Gale Vault', desc: '+18% Airborne Damage, +3% Move Speed', effects: { airPct: 18, move: 3 } },
+      lesserB: { name: 'Mirage Step', desc: '+8% Evade Chance, +14% Dodge Recovery', effects: { evadeChance: 8, dodgeCd: 14 } },
+      major: { name: 'Tempest Acrobat', desc: '+36% Airborne Damage, +10% Move Speed, +14% Evade, +24% Dodge Rec', effects: { airPct: 36, move: 10, evadeChance: 14, dodgeCd: 24 } }
+    },
+    {
+      id: 'cl_quicksilver_bow',
+      anchor: 'sp_dex_4',
+      deg: 40,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'dex',
+      lesserA: { name: 'Rapid Release', desc: '+8% Bow Attack Speed, +8% Bow Damage', effects: { bowSpdPct: 8, bowDmgPct: 8 } },
+      lesserB: { name: 'Master Fletcher', desc: '+12% Bow Speed with Quiver, +4% Attack Speed', effects: { quiverBowSpd: 12, haste: 4 } },
+      lesserC: { name: 'Keen Feathering', desc: '+22% Increased Crit Chance, +15% Crit Damage', effects: { crit: 22, critDmg: 15 } },
+      major: { name: 'Galebow Grandmaster', desc: '+22% Bow Damage, +18% Bow Speed, +24% Quiver Speed, +35% Crit Damage', effects: { bowDmgPct: 22, bowSpdPct: 18, quiverBowSpd: 24, critDmg: 35 } }
+    },
+    {
+      id: 'cl_mercenary_rings',
+      anchor: 'ring_3_4',
+      deg: 60,
+      rBase: 815,
+      spreadDeg: 4.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Collector Pact', desc: '+20% Gold Find, +3% Total Damage per Ring', effects: { goldPct: 20, dmgPerRing: 3 } },
+      lesserB: { name: 'Band of Fortune', desc: '+15% Item Rarity Luck, +6 Max Life per Ring', effects: { rarityLuck: 15, lifePerRing: 6 } },
+      major: { name: 'Lord of Ten Rings', desc: '+6% Total Damage & +10 Max Life per Ring, +25% Rarity Luck', effects: { dmgPerRing: 6, lifePerRing: 10, rarityLuck: 25 } }
+    },
+    {
+      id: 'cl_savage_duelist',
+      anchor: 'sp_strdex_4',
+      deg: 80,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Whirling Blades', desc: '+10% 1H Sword Speed, +12% 1H Sword Damage', effects: { oneHandSwordSpd: 10, oneHandSwordDmg: 12 } },
+      lesserB: { name: 'Vicious Edge', desc: '+0.25% Base Weapon Crit, +20% Crit Damage', effects: { flatBaseCrit: 0.25, critDmg: 20 } },
+      major: { name: 'Blade Tempest', desc: '+24% 1H Sword Damage, +20% 1H Sword Speed, 12% Double-Hit Chance', effects: { oneHandSwordDmg: 24, oneHandSwordSpd: 20, doubleHitChance: 12 } }
+    },
+    {
+      id: 'cl_reaver_blood',
+      anchor: 'sp_strdex_4',
+      deg: 100,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Drink the Red', desc: '+1.4% Life Leech, +10 Life on Kill', effects: { leech: 1.4, onKill: 10 } },
+      lesserB: { name: 'Slayer Momentum', desc: '+5% Attack Speed, +12% Melee Damage', effects: { haste: 5, meleeDmgPct: 12 } },
+      major: { name: 'Bloodreaver Sovereign', desc: '+3% Life Leech, +20 Life on Kill, +22% Melee Damage, +10% Attack Speed', effects: { leech: 3, onKill: 20, meleeDmgPct: 22, haste: 10 } }
+    },
+    // ================= 8 NEW ASTRAL OVERFLOW CLUSTERS (rBase = 1150) =================
+    {
+      id: 'cl_cistern_res',
+      anchor: 'ring_5_0',
+      deg: 180,
+      rBase: 1170,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Salt-Tempered', desc: '+8% All Elemental Res, +20 Max Life', effects: { resAll: 8, maxLife: 20 } },
+      lesserB: { name: 'Lead-Lined Ward', desc: '+5% Chaos Resistance, +12 Armor', effects: { resChaos: 5, armor: 12 } },
+      lesserC: { name: 'Rain-Hardened', desc: '+6% All Elemental Res, +4% Damage Reduction', effects: { resAll: 6, dmgReduce: 4 } },
+      major: { name: 'Cistern Aegis', desc: '+15% All Elemental Res, +10% Chaos Resistance, +6% Damage Reduction', effects: { resAll: 15, resChaos: 10, dmgReduce: 6 } }
+    },
+    {
+      id: 'cl_flask_artisan',
+      anchor: 'ring_5_2',
+      deg: 300,
+      rBase: 1170,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Alchemical Reserve', desc: '+20% Flask Fill Gained, +14% Flask Healing', effects: { flaskFillPct: 20, flaskPct: 14 } },
+      lesserB: { name: 'Distilled Potency', desc: '+10% Skill CDR, +12% Total Damage', effects: { cdr: 10, dmgPct: 12 } },
+      major: { name: 'Master Brewer', desc: '+45% Flask Healing, +45% Flask Fill, Drinking Flasks grants Overdrive (+35% Dmg & +15% Speed)', effects: { flaskPct: 45, flaskFillPct: 45, flaskOverdrive: 1 } }
+    },
+    {
+      id: 'cl_void_breaker',
+      anchor: 'ring_5_1',
+      deg: 240,
+      rBase: 1170,
+      spreadDeg: 3.5,
+      attr: 'int',
+      lesserA: { name: 'Entropy Spark', desc: '+16% Elemental Damage, +5% Chaos Res', effects: { elem: 16, resChaos: 5 } },
+      lesserB: { name: 'Rift Resonance', desc: '+18% Skill Damage, +14% AoE Radius', effects: { skillDmgPct: 18, aoePct: 14 } },
+      major: { name: 'Architect of Ruin', desc: '+36% Active Skill Damage, +28% Elemental Damage, +22% AoE Radius, +10% Chaos Res', effects: { skillDmgPct: 36, elem: 28, aoePct: 22, resChaos: 10 } }
+    },
+    {
+      id: 'cl_gale_marksman',
+      anchor: 'ring_5_3',
+      deg: 0,
+      rBase: 1170,
+      spreadDeg: 3.5,
+      attr: 'dex',
+      lesserA: { name: 'Split Wind', desc: '+14% Projectile Damage, +1 Pierce', effects: { projPct: 14, bonusPierce: 1 } },
+      lesserB: { name: 'Featherstep', desc: '+6% Move Speed, +8% Evade Chance', effects: { move: 6, evadeChance: 8 } },
+      major: { name: 'Tempest Bowmaster', desc: '+28% Projectile Damage, +16% Attack Speed, +10% Move Speed, +1 Pierce', effects: { projPct: 28, haste: 16, move: 10, bonusPierce: 1 } }
+    },
+    {
+      id: 'cl_apex_crit',
+      anchor: 'ring_5_4',
+      deg: 60,
+      rBase: 1170,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Surgical Edge', desc: '+0.35% Base Weapon Crit, +20% Crit Damage', effects: { flatBaseCrit: 0.35, critDmg: 20 } },
+      lesserB: { name: 'Heartpiercer', desc: '+28% Increased Crit Chance, +25% Crit Damage', effects: { crit: 28, critDmg: 25 } },
+      major: { name: 'Sovereign Precision', desc: '+0.75% Base Weapon Crit, +55% Crit Damage, +35% Increased Crit Chance', effects: { flatBaseCrit: 0.75, critDmg: 55, crit: 35 } }
+    },
+    {
+      id: 'cl_war_titan',
+      anchor: 'ring_5_5',
+      deg: 120,
+      rBase: 1170,
+      spreadDeg: 3.5,
+      attr: 'str',
+      lesserA: { name: 'Worldshaker', desc: '+16% Melee Damage, +14% Two-Handed Damage', effects: { meleeDmgPct: 16, twoHandDmgPct: 14 } },
+      lesserB: { name: 'Undying Might', desc: '+10% Max Life, +22 Armor', effects: { maxLifePct: 10, armor: 22 } },
+      major: { name: 'Apex Juggernaut', desc: '+32% Melee Damage, +22% Max Life, +40 Armor, +6% Damage Reduction', effects: { meleeDmgPct: 32, maxLifePct: 22, armor: 40, dmgReduce: 6 } }
+    },
+    {
+      id: 'cl_cartographer',
+      anchor: 'sp_dexint_5',
+      deg: 330,
+      rBase: 1225,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Astrolabe Sight', desc: '+18% Bonus XP, +25% Gold Find', effects: { xpPct: 18, goldPct: 25 } },
+      lesserB: { name: 'Gleaner Fortune', desc: '+22% Item Rarity Luck, +10% Total Damage', effects: { rarityLuck: 22, dmgPct: 10 } },
+      major: { name: 'Grand Cartographer', desc: '+35% Bonus XP, +55% Gold Find, +40% Item Rarity Luck, +18% Total Damage', effects: { xpPct: 35, goldPct: 55, rarityLuck: 40, dmgPct: 18 } }
+    },
+    {
+      id: 'cl_blood_conduit',
+      anchor: 'sp_str_5',
+      deg: 150,
+      rBase: 1225,
+      spreadDeg: 3.5,
+      attr: 'str',
+      lesserA: { name: 'Crimson Surge', desc: '+1.8% Life Leech, +12% Max Life', effects: { leech: 1.8, maxLifePct: 12 } },
+      lesserB: { name: 'Execution Vow', desc: '+25% Low-Life Execution, +15% Physical Damage', effects: { wExec: 25, physDmgPct: 15 } },
+      major: { name: 'Overlord of Blood', desc: '+3.5% Life Leech, +24% Max Life, +35% Physical Damage, DoTs Leech Life', effects: { leech: 3.5, maxLifePct: 24, physDmgPct: 35, dotLeech: 1 } }
+    }
+  ];
+
+  clusters.forEach(addCluster);
+
+  // 4. 15 Build-Defining Keystones spread across the mid and outer spider web
+  const keystones: {
+    id: string;
+    name: string;
+    deg: number;
+    r: number;
+    attr: AttrKind;
+    anchors: string[];
+    desc: string;
+    effects: Record<string, number>;
+  }[] = [
+    {
+      id: 'ks_blood_magic',
+      name: 'KEYSTONE: Blood Pact',
+      deg: 150,
+      r: 820,
+      attr: 'str',
+      anchors: ['sp_str_3'],
+      desc: '+40% Max Life, +25% Skill Cooldown Recovery & +4% Life Leech, but Flask Healing is 50% weaker.',
+      effects: { maxLifePct: 40, cdr: 25, leech: 4, flaskPct: -50 }
+    },
+    {
+      id: 'ks_titans_grip',
+      name: "KEYSTONE: Titan's Might",
+      deg: 178,
+      r: 790,
+      attr: 'str',
+      anchors: ['sp_str_3', 'sp_strint_3'],
+      desc: 'Two-Handed weapons deal +35% Damage & +25% Melee Reach/AoE, but attack 15% slower.',
+      effects: { twoHandDmgPct: 35, aoePct: 25, twoHandReachPct: 25, twoHandSpdPct: -15 }
+    },
+    {
+      id: 'ks_avatar_fire',
+      name: 'KEYSTONE: Avatar of Ember',
+      deg: 210,
+      r: 820,
+      attr: 'hybrid',
+      anchors: ['sp_strint_3'],
+      desc: 'Converts 50% of Physical Damage into Elemental Damage. +35% Burn Damage & +20% Elemental Damage, -15% Armor.',
+      effects: { physToElem50: 1, burnPct: 35, elem: 20, armorPct: -15 }
+    },
+    {
+      id: 'ks_alch_mastery',
+      name: 'KEYSTONE: Alchemical Surge',
+      deg: 240,
+      r: 790,
+      attr: 'hybrid',
+      anchors: ['sp_strint_3', 'sp_int_3'],
+      desc: 'Flasks gain +80% Fill & +35% Healing and grant +30% Total Damage for 5s on drink, but -20% Max Life.',
+      effects: { flaskFillPct: 80, flaskPct: 35, flaskOverdrive: 1, maxLifePct: -20 }
+    },
+    {
+      id: 'ks_elem_overload',
+      name: 'KEYSTONE: Elemental Overload',
+      deg: 270,
+      r: 820,
+      attr: 'int',
+      anchors: ['sp_int_3'],
+      desc: 'Critical strikes deal no extra Crit Damage, but gain +45% Elemental Damage & +20% Spell AoE Radius.',
+      effects: { noCritMult: 1, elem: 45, aoePct: 20 }
+    },
+    {
+      id: 'ks_archmage_echo',
+      name: 'KEYSTONE: Arcane Echo',
+      deg: 300,
+      r: 790,
+      attr: 'int',
+      anchors: ['sp_int_3', 'sp_dexint_3'],
+      desc: 'Active Skills deal +50% Damage & cooldown 20% faster, but -22% Max Life.',
+      effects: { skillDmgPct: 50, cdr: 20, maxLifePct: -22 }
+    },
+    {
+      id: 'ks_plague_conduit',
+      name: 'KEYSTONE: Toxic Acceleration',
+      deg: 330,
+      r: 820,
+      attr: 'hybrid',
+      anchors: ['sp_dexint_3'],
+      desc: '+60% Poison & Burn Damage and Poison spreads on kill, but direct Hit Damage is reduced by 20%.',
+      effects: { poisonPct: 60, burnPct: 60, spreadPoison: 1, dmgPct: -20 }
+    },
+    {
+      id: 'ks_glass_cannon',
+      name: 'KEYSTONE: Glass Cannon',
+      deg: 0,
+      r: 790,
+      attr: 'hybrid',
+      anchors: ['sp_dexint_3', 'sp_dex_3'],
+      desc: '+55% Total Damage & +18% Attack Speed, but -35% Max Life.',
+      effects: { dmgPct: 55, haste: 18, maxLifePct: -35 }
+    },
+    {
+      id: 'ks_acrobatics',
+      name: 'KEYSTONE: Acrobatics',
+      deg: 30,
+      r: 820,
+      attr: 'dex',
+      anchors: ['sp_dex_3'],
+      desc: '25% chance to evade enemy hits & +15% Move Speed, but Armor is halved.',
+      effects: { evadeChance: 25, move: 15, halfArmor: 1 }
+    },
+    {
+      id: 'ks_point_blank',
+      name: 'KEYSTONE: Point Blank',
+      deg: 60,
+      r: 790,
+      attr: 'dex',
+      anchors: ['sp_dex_3', 'sp_strdex_3'],
+      desc: 'Projectiles deal up to +45% Damage to close foes, but -25% Damage from afar.',
+      effects: { pointBlank: 1 }
+    },
+    {
+      id: 'ks_dual_gambit',
+      name: "KEYSTONE: Duelist's Gambit",
+      deg: 90,
+      r: 820,
+      attr: 'hybrid',
+      anchors: ['sp_strdex_3'],
+      desc: 'While wielding a 1H weapon, gain +25% Attack Speed & +45% Increased Crit Chance; 2H weapons deal 25% less Damage.',
+      effects: { duelistGambit: 1 }
+    },
+    {
+      id: 'ks_resolute',
+      name: 'KEYSTONE: Resolute Technique',
+      deg: 118,
+      r: 790,
+      attr: 'str',
+      anchors: ['sp_strdex_3', 'sp_str_3'],
+      desc: 'You can never Crit, but gain +38% Total Damage & +18% Attack Speed.',
+      effects: { noCrit: 1, dmgPct: 38, haste: 18 }
+    },
+    {
+      id: 'ks_iron_reflexes',
+      name: 'KEYSTONE: Iron Reflexes',
+      deg: 120,
+      r: 500,
+      attr: 'hybrid',
+      anchors: ['sp_str_1', 'sp_strdex_1'],
+      desc: 'Converts Move Speed bonuses into +6 Armor per 1% Move Speed & +30% Armor, but Dodge Recovery is 35% slower.',
+      effects: { ironReflexes: 1, armorPct: 30, dodgeCd: -35 }
+    },
+    {
+      id: 'ks_iron_will',
+      name: 'KEYSTONE: Iron Will',
+      deg: 240,
+      r: 500,
+      attr: 'hybrid',
+      anchors: ['sp_strint_1', 'sp_int_1', 'ring_1_1'],
+      desc: 'Gain +1% Elemental Damage per 8 Strength, +20 Max Life, but -10% Attack Speed.',
+      effects: { elemPer8Str: 1, maxLife: 20, haste: -10 }
+    },
+    {
+      id: 'ks_nimble_flux',
+      name: 'KEYSTONE: Alchemical Conversion',
+      deg: 0,
+      r: 500,
+      attr: 'hybrid',
+      anchors: ['sp_dexint_1', 'sp_dex_1', 'ring_1_3'],
+      desc: 'Gain +3% Elemental & Poison Damage per 1% Move Speed & +6% Move Speed, but -20% Armor.',
+      effects: { dmgPerMove3: 1, move: 6, armorPct: -20 }
+    },
+
+    // ================= 11 NEW OUTER RIM KEYSTONES =================
+    {
+      id: 'ks_colossus_heart',
+      name: 'KEYSTONE: Colossus Heart',
+      deg: 150,
+      r: 1185,
+      attr: 'str',
+      anchors: ['sp_str_5'],
+      desc: '+70 Max Life, +32% Max Life, +3% Max Life Regen/s, but -12% Move Speed.',
+      effects: { maxLife: 70, maxLifePct: 32, regenPct: 3, move: -12 }
+    },
+    {
+      id: 'ks_unwavering',
+      name: 'KEYSTONE: Unwavering Stance',
+      deg: 180,
+      r: 1165,
+      attr: 'str',
+      anchors: ['sp_str_5', 'sp_strint_5'],
+      desc: 'Immune to Freeze, +35 Armor, +8% Damage Reduction, but Evade Chance becomes 0%.',
+      effects: { freezeImmune: 1, armor: 35, dmgReduce: 8, zeroEvade: 1 }
+    },
+    {
+      id: 'ks_mind_over_matter',
+      name: 'KEYSTONE: Bastion of Mind',
+      deg: 210,
+      r: 1185,
+      attr: 'hybrid',
+      anchors: ['sp_strint_5'],
+      desc: '+10% Damage Reduction, +30 Max Life, +1% Elemental Damage per 18 Max Life, but -18% Physical Damage.',
+      effects: { dmgReduce: 10, maxLife: 30, elemPer18Life: 1, physDmgPct: -18 }
+    },
+    {
+      id: 'ks_arcane_battery',
+      name: 'KEYSTONE: Arcane Reservoir',
+      deg: 240,
+      r: 1165,
+      attr: 'int',
+      anchors: ['sp_strint_5', 'sp_int_5'],
+      desc: 'Active Skills deal +55% Damage & cooldown 24% faster, +20% Elemental Damage, but -16% Attack Speed.',
+      effects: { skillDmgPct: 55, cdr: 24, elem: 20, haste: -16 }
+    },
+    {
+      id: 'ks_storm_caller',
+      name: 'KEYSTONE: Tempest Avatar',
+      deg: 270,
+      r: 1185,
+      attr: 'int',
+      anchors: ['sp_int_5'],
+      desc: '+50% Chain Lightning Damage, 35% Overload Lightning Proc, +15% Attack Speed, but -28% Physical Damage.',
+      effects: { chainPct: 50, overloadProc: 35, haste: 15, physDmgPct: -28 }
+    },
+    {
+      id: 'ks_frostbite_aura',
+      name: 'KEYSTONE: Eternal Winter',
+      deg: 300,
+      r: 1165,
+      attr: 'int',
+      anchors: ['sp_int_5', 'sp_dexint_5'],
+      desc: '+35% Chill Chance & +50% Damage to Chilled/Frozen foes, +25% AoE, but -35% Burn Damage.',
+      effects: { chillBonus: 35, dmgVsChilled: 50, aoePct: 25, burnPct: -35 }
+    },
+    {
+      id: 'ks_chaos_alchemist',
+      name: 'KEYSTONE: Plague & Alchemy',
+      deg: 330,
+      r: 1185,
+      attr: 'hybrid',
+      anchors: ['sp_dexint_5'],
+      desc: '+25% Poison Chance, +55% Poison Damage, +40% Flask Healing & Fill, but -25% Armor.',
+      effects: { poisonChance: 25, poisonPct: 55, flaskPct: 40, flaskFillPct: 40, armorPct: -25 }
+    },
+    {
+      id: 'ks_wind_dancer',
+      name: 'KEYSTONE: Gale Phantom',
+      deg: 0,
+      r: 1165,
+      attr: 'dex',
+      anchors: ['sp_dexint_5', 'sp_dex_5'],
+      desc: '+16% Evade Chance, +30% Dodge Recovery, +12% Move Speed, +25% Airborne Damage, but -18% Max Life.',
+      effects: { evadeChance: 16, dodgeCd: 30, move: 12, airPct: 25, maxLifePct: -18 }
+    },
+    {
+      id: 'ks_deadeye_focus',
+      name: 'KEYSTONE: Grand Sniper',
+      deg: 30,
+      r: 1185,
+      attr: 'dex',
+      anchors: ['sp_dex_5'],
+      desc: '+2 Arrow Pierce, +50% Far-Shot Damage, +0.6% Base Weapon Crit, but -14% Attack Speed.',
+      effects: { bonusPierce: 2, farPct: 50, flatBaseCrit: 0.6, haste: -14 }
+    },
+    {
+      id: 'ks_double_echo',
+      name: 'KEYSTONE: Phantom Blade Echo',
+      deg: 60,
+      r: 1165,
+      attr: 'hybrid',
+      anchors: ['sp_dex_5', 'sp_strdex_5'],
+      desc: '18% Chance for hits to strike twice, +25% Crit Damage, +10% Attack Speed, but -15% Armor.',
+      effects: { doubleHitChance: 18, critDmg: 25, haste: 10, armorPct: -15 }
+    },
+    {
+      id: 'ks_crimson_reaper',
+      name: 'KEYSTONE: Crimson Harvester',
+      deg: 90,
+      r: 1185,
+      attr: 'hybrid',
+      anchors: ['sp_strdex_5'],
+      desc: '+4.5% Life Leech, +20 Life on Kill, Burn & Poison also Leech Life, but -35% Flask Healing.',
+      effects: { leech: 4.5, onKill: 20, dotLeech: 1, flaskPct: -35 }
+    },
+    {
+      id: 'ks_warlord_banner',
+      name: 'KEYSTONE: Dread Warlord',
+      deg: 120,
+      r: 1165,
+      attr: 'str',
+      anchors: ['sp_strdex_5', 'sp_str_5'],
+      desc: 'Casting an Active Skill heals 10% Max Life & grants +20% Haste, +30% Melee Damage, but -10% Move Speed.',
+      effects: { skillHealPct: 10, skillHasteBuff: 1, meleeDmgPct: 30, move: -10 }
+    },
+    // ================= 6 NEW ZENITH OVERFLOW KEYSTONES =================
+    {
+      id: 'ks_cistern_sovereign',
+      name: 'KEYSTONE: Cistern Sovereign',
+      deg: 180,
+      r: 1335,
+      attr: 'hybrid',
+      anchors: ['cl_cistern_res_m'],
+      desc: '+20% All Elemental Res, +15% Chaos Res, +12% Damage Reduction, but -18% Attack Speed.',
+      effects: { resAll: 20, resChaos: 15, dmgReduce: 12, haste: -18 }
+    },
+    {
+      id: 'ks_prism_overload',
+      name: 'KEYSTONE: Prismatic Overload',
+      deg: 240,
+      r: 1335,
+      attr: 'int',
+      anchors: ['cl_void_breaker_m'],
+      desc: '+60% Active Skill Damage, +35% Elemental Damage, +30% Rune Proc, but -25% Armor.',
+      effects: { skillDmgPct: 60, elem: 35, proc: 30, armorPct: -25 }
+    },
+    {
+      id: 'ks_alch_immortal',
+      name: 'KEYSTONE: Eternal Distiller',
+      deg: 300,
+      r: 1335,
+      attr: 'hybrid',
+      anchors: ['cl_flask_artisan_m'],
+      desc: '+100% Flask Fill Gained, +60% Flask Healing, +20% Skill CDR, but -15% Direct Damage.',
+      effects: { flaskFillPct: 100, flaskPct: 60, cdr: 20, dmgPct: -15 }
+    },
+    {
+      id: 'ks_phantom_volley',
+      name: 'KEYSTONE: Starfall Volley',
+      deg: 0,
+      r: 1335,
+      attr: 'dex',
+      anchors: ['cl_gale_marksman_m'],
+      desc: '+45% Projectile Damage, +22% Attack Speed, +2 Pierce, but -22% Max Life.',
+      effects: { projPct: 45, haste: 22, bonusPierce: 2, maxLifePct: -22 }
+    },
+    {
+      id: 'ks_apex_assassin',
+      name: 'KEYSTONE: Sovereign Executioner',
+      deg: 60,
+      r: 1335,
+      attr: 'hybrid',
+      anchors: ['cl_apex_crit_m'],
+      desc: '+1.2% Base Weapon Crit, +95% Crit Damage, +20% Double-Hit Chance, but -30% Armor.',
+      effects: { flatBaseCrit: 1.2, critDmg: 95, doubleHitChance: 20, armorPct: -30 }
+    },
+    {
+      id: 'ks_titan_unbroken',
+      name: 'KEYSTONE: Unbroken Colossus',
+      deg: 120,
+      r: 1335,
+      attr: 'str',
+      anchors: ['cl_war_titan_m'],
+      desc: '+45% Max Life, +60 Armor, +1% Total Damage per 12 Armor, but -15% Move Speed & Evade becomes 0%.',
+      effects: { maxLifePct: 45, armor: 60, dmgPer12Armor: 1, move: -15, zeroEvade: 1 }
+    },
+    // ================= 6 NEW SOVEREIGN APEX KEYSTONES (+118 NODE EXPANSION) =================
+    {
+      id: 'ks_corrupted_ascension',
+      name: 'KEYSTONE: Corrupted Ascension',
+      deg: 150,
+      r: 1565,
+      attr: 'str',
+      anchors: ['sp_str_7'],
+      desc: '+45% Global Damage, +30% Crit Damage & +25% Armor, but -12% All Elemental Resistance.',
+      effects: { dmgPct: 45, critDmg: 30, armorPct: 25, resAll: -12 }
+    },
+    {
+      id: 'ks_void_singularity',
+      name: 'KEYSTONE: Void Singularity',
+      deg: 210,
+      r: 1565,
+      attr: 'hybrid',
+      anchors: ['sp_strint_7'],
+      desc: '+40% Spell AoE, +35% Elemental Damage & +20% Chaos Res, but -15% Attack Speed.',
+      effects: { aoePct: 40, elem: 35, resChaos: 20, haste: -15 }
+    },
+    {
+      id: 'ks_omniscient_arcanist',
+      name: 'KEYSTONE: Omniscient Arcanist',
+      deg: 270,
+      r: 1565,
+      attr: 'int',
+      anchors: ['sp_int_7'],
+      desc: '+65% Active Skill Damage, +28% Skill CDR & +25% Rune Proc, but -25% Max Life.',
+      effects: { skillDmgPct: 65, cdr: 28, proc: 25, maxLifePct: -25 }
+    },
+    {
+      id: 'ks_grand_alchemist',
+      name: 'KEYSTONE: Grand Alchemist',
+      deg: 330,
+      r: 1565,
+      attr: 'hybrid',
+      anchors: ['sp_dexint_7'],
+      desc: '+80% Poison & Burn Damage, +65% Flask Healing & Fill, but -20% Armor.',
+      effects: { poisonPct: 80, burnPct: 80, flaskPct: 65, flaskFillPct: 65, armorPct: -20 }
+    },
+    {
+      id: 'ks_tempest_barrage',
+      name: 'KEYSTONE: Tempest Barrage',
+      deg: 30,
+      r: 1565,
+      attr: 'dex',
+      anchors: ['sp_dex_7'],
+      desc: '+30% Attack Speed, +2 Arrow Pierce & +45% Projectile Damage, but -20% Damage Reduction.',
+      effects: { haste: 30, bonusPierce: 2, projPct: 45, dmgReduce: -10 }
+    },
+    {
+      id: 'ks_immortal_juggernaut',
+      name: 'KEYSTONE: Immortal Juggernaut',
+      deg: 90,
+      r: 1565,
+      attr: 'hybrid',
+      anchors: ['sp_strdex_7'],
+      desc: '+55% Max Life, +12% Damage Reduction & +4% Max Life Regen/s, but -18% Move Speed.',
+      effects: { maxLifePct: 55, dmgReduce: 12, regenPct: 4, move: -18 }
+    }
+  ];
+
+  // ================= 22 NEW SOVEREIGN & ASCENDANT CLUSTERS (+88 NODES) =================
+  const extraOuterClusters: ClusterDef[] = [
+    {
+      id: 'cl_sov_corrupt',
+      anchor: 'sp_str_6',
+      deg: 138,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'str',
+      lesserA: { name: 'Rift Temper', desc: '+14% Global Damage, +10% Armor', effects: { dmgPct: 14, armorPct: 10 } },
+      lesserB: { name: 'Scoured Flesh', desc: '+12% Max Life, +12% Physical Damage', effects: { maxLifePct: 12, physDmgPct: 12 } },
+      lesserC: { name: 'Fractured Will', desc: '+10% Melee Damage, +15% Crit Damage', effects: { meleeDmgPct: 10, critDmg: 15 } },
+      major: { name: 'Sovereign of Ruin', desc: '+28% Global Damage, +22% Max Life, +25% Crit Damage', effects: { dmgPct: 28, maxLifePct: 22, critDmg: 25 } }
+    },
+    {
+      id: 'cl_sov_2h',
+      anchor: 'sp_str_6',
+      deg: 162,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'str',
+      lesserA: { name: 'Worldcleaver Heft', desc: '+16% 2H Weapon Damage', effects: { twoHandDmgPct: 16 } },
+      lesserB: { name: 'Earthshaker Tempo', desc: '+8% 2H Attack Speed, +12% AoE', effects: { twoHandSpdPct: 8, aoePct: 12 } },
+      lesserC: { name: 'Shattering Momentum', desc: '+15% Melee Damage, +18% Crit Damage', effects: { meleeDmgPct: 15, critDmg: 18 } },
+      major: { name: 'Cataclysmic Titan', desc: '+34% 2H Damage, +16% 2H Speed, +26% AoE', effects: { twoHandDmgPct: 34, twoHandSpdPct: 16, aoePct: 26 } }
+    },
+    {
+      id: 'cl_sov_bastion',
+      anchor: 'ring_6_0',
+      deg: 180,
+      rBase: 1355,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Cistern Plating', desc: '+18% Armor, +5% All Elemental Res', effects: { armorPct: 18, resAll: 5 } },
+      lesserB: { name: 'Sanctified Ward', desc: '+4% Damage Reduction, +6% Chaos Res', effects: { dmgReduce: 4, resChaos: 6 } },
+      lesserC: { name: 'Unbroken Hull', desc: '+28 Max Life, +1.5% Life Regen/s', effects: { maxLife: 28, regenPct: 1.5 } },
+      major: { name: 'Citadel Eternal', desc: '+40% Armor, +12% All Res, +10% Chaos Res, +7% DR', effects: { armorPct: 40, resAll: 12, resChaos: 10, dmgReduce: 7 } }
+    },
+    {
+      id: 'cl_sov_pyre',
+      anchor: 'sp_strint_6',
+      deg: 198,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Cinder Core', desc: '+22% Burn Damage, +10% Elemental Damage', effects: { burnPct: 22, elem: 10 } },
+      lesserB: { name: 'Molten Wake', desc: '+14% AoE Radius, +8% Fire Res', effects: { aoePct: 14, resFire: 8 } },
+      lesserC: { name: 'Pyre Zealotry', desc: '+14% Skill Damage, +6% CDR', effects: { skillDmgPct: 14, cdr: 6 } },
+      major: { name: 'Wick-King’s Furnace', desc: '+55% Burn Damage, +28% Elemental Damage, +22% AoE', effects: { burnPct: 55, elem: 28, aoePct: 22 } }
+    },
+    {
+      id: 'cl_sov_spellblade',
+      anchor: 'sp_strint_6',
+      deg: 222,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Runic Edge', desc: '+12% Elemental Damage, +12% Physical Damage', effects: { elem: 12, physDmgPct: 12 } },
+      lesserB: { name: 'Battlemage Cadence', desc: '+6% Attack Speed, +8% Skill CDR', effects: { haste: 6, cdr: 8 } },
+      lesserC: { name: 'Aegis Counter', desc: '+25% Shield Armor, +12% Skill Damage', effects: { shieldArmorPct: 25, skillDmgPct: 12 } },
+      major: { name: 'Sovereign Spellblade', desc: '+28% Elem & Phys Damage, +12% Haste, +16% CDR', effects: { elem: 28, physDmgPct: 28, haste: 12, cdr: 16 } }
+    },
+    {
+      id: 'cl_sov_elem_pen',
+      anchor: 'ring_6_1',
+      deg: 240,
+      rBase: 1355,
+      spreadDeg: 3.5,
+      attr: 'int',
+      lesserA: { name: 'Prism Fracture', desc: '+16% Elemental Damage, +15% Crit Chance', effects: { elem: 16, crit: 15 } },
+      lesserB: { name: 'Refracted Beam', desc: '+20% Crit Damage, +12% Skill Damage', effects: { critDmg: 20, skillDmgPct: 12 } },
+      lesserC: { name: 'Shattered Guard', desc: '+10% Rune Proc, +14% Elemental Damage', effects: { proc: 10, elem: 14 } },
+      major: { name: 'Lensmaker’s Focus', desc: '+38% Elemental Damage, +42% Crit Damage, +18% Proc', effects: { elem: 38, critDmg: 42, proc: 18 } }
+    },
+    {
+      id: 'cl_sov_storm',
+      anchor: 'sp_int_6',
+      deg: 258,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'int',
+      lesserA: { name: 'Arc Conductor', desc: '+26% Chain Lightning Damage', effects: { chainPct: 26 } },
+      lesserB: { name: 'Voltaic Surge', desc: '+14% Overload Proc, +6% Attack Speed', effects: { overloadProc: 14, haste: 6 } },
+      lesserC: { name: 'Thunderhead', desc: '+12% Skill CDR, +14% Wand & Staff Damage', effects: { cdr: 12, magicWepDmgPct: 14 } },
+      major: { name: 'Archon of Lightning', desc: '+60% Chain Damage, +28% Overload Proc, +16% Haste', effects: { chainPct: 60, overloadProc: 28, haste: 16 } }
+    },
+    {
+      id: 'cl_sov_frost',
+      anchor: 'sp_int_6',
+      deg: 282,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'int',
+      lesserA: { name: 'Rime Lattice', desc: '+16% Chill Chance, +18% Dmg vs Chilled', effects: { chillBonus: 16, dmgVsChilled: 18 } },
+      lesserB: { name: 'Glacial Shell', desc: '+12% Cold Res, +18% Armor', effects: { resCold: 12, armorPct: 18 } },
+      lesserC: { name: 'Hoarfrost Nova', desc: '+18% Spell AoE, +12% Elemental Damage', effects: { aoePct: 18, elem: 12 } },
+      major: { name: 'Winter Sovereign', desc: '+32% Chill Chance, +48% Dmg vs Chilled, +24% AoE', effects: { chillBonus: 32, dmgVsChilled: 48, aoePct: 24 } }
+    },
+    {
+      id: 'cl_sov_chaos',
+      anchor: 'ring_6_2',
+      deg: 300,
+      rBase: 1355,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Archive Ink', desc: '+18% Skill Damage, +6% Chaos Res', effects: { skillDmgPct: 18, resChaos: 6 } },
+      lesserB: { name: 'Entropy Whisper', desc: '+18% Poison & Burn Damage, +8% CDR', effects: { poisonPct: 18, burnPct: 18, cdr: 8 } },
+      lesserC: { name: 'Rune Resonance', desc: '+8% Elemental Dmg & +3% Proc per Rune', effects: { elemPerRune: 8, procPerRune: 3 } },
+      major: { name: 'Scrivener of Abyss', desc: '+35% Skill Dmg, +14% Chaos Res, +14% Elem per Rune', effects: { skillDmgPct: 35, resChaos: 14, elemPerRune: 14 } }
+    },
+    {
+      id: 'cl_sov_venom',
+      anchor: 'sp_dexint_6',
+      deg: 318,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Serpent Gland', desc: '+24% Poison Damage, +12% Poison Chance', effects: { poisonPct: 24, poisonChance: 12 } },
+      lesserB: { name: 'Neurotoxin', desc: '+20% Hit Damage vs Poisoned foes', effects: { dmgVsPoisoned: 20 } },
+      lesserC: { name: 'Alchemical Flask', desc: '+20% Flask Fill & +18% Flask Healing', effects: { flaskFillPct: 20, flaskPct: 18 } },
+      major: { name: 'Plague Monarch', desc: '+58% Poison Dmg, +25% Poison Chance, +36% vs Poisoned', effects: { poisonPct: 58, poisonChance: 25, dmgVsPoisoned: 36 } }
+    },
+    {
+      id: 'cl_sov_crit',
+      anchor: 'sp_dexint_6',
+      deg: 342,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Razor Precision', desc: '+0.35% Base Weapon Crit, +18% Crit Chance', effects: { flatBaseCrit: 0.35, crit: 18 } },
+      lesserB: { name: 'Heartbreaker', desc: '+26% Crit Damage, +5% Move Speed', effects: { critDmg: 26, move: 5 } },
+      lesserC: { name: 'Phantom Reflex', desc: '+8% Evade Chance, +14% Dodge Recovery', effects: { evadeChance: 8, dodgeCd: 14 } },
+      major: { name: 'Apex Nightblade', desc: '+0.75% Base Crit, +65% Crit Damage, +12% Evade', effects: { flatBaseCrit: 0.75, critDmg: 65, evadeChance: 12 } }
+    },
+    {
+      id: 'cl_sov_fortune',
+      anchor: 'ring_6_3',
+      deg: 0,
+      rBase: 1355,
+      spreadDeg: 3.5,
+      attr: 'dex',
+      lesserA: { name: 'Gleaner’s Eye', desc: '+28% Gold Find, +15% Rarity Luck', effects: { goldPct: 28, rarityLuck: 15 } },
+      lesserB: { name: 'Scholar’s Boon', desc: '+18% Bonus XP, +6% Move Speed', effects: { xpPct: 18, move: 6 } },
+      lesserC: { name: 'Ten-Ring Band', desc: '+4% Damage & +8 Max Life per Ring', effects: { dmgPerRing: 4, lifePerRing: 8 } },
+      major: { name: 'Sovereign Gleaner', desc: '+55% Gold, +35% Rarity, +25% XP, +7% Dmg per Ring', effects: { goldPct: 55, rarityLuck: 35, xpPct: 25, dmgPerRing: 7 } }
+    },
+    {
+      id: 'cl_sov_bow',
+      anchor: 'sp_dex_6',
+      deg: 18,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'dex',
+      lesserA: { name: 'Gale Draw', desc: '+14% Bow Attack Speed, +12% Bow Damage', effects: { bowSpdPct: 14, bowDmgPct: 12 } },
+      lesserB: { name: 'Horizon Fletch', desc: '+22% Far-Shot Damage, +1 Pierce', effects: { farPct: 22, bonusPierce: 1 } },
+      lesserC: { name: 'Quiver Mastery', desc: '+18% Bow Speed with Quiver, +16% Proj Dmg', effects: { quiverBowSpd: 18, projPct: 16 } },
+      major: { name: 'Deadeye Sovereign', desc: '+32% Bow Dmg, +22% Bow Speed, +45% Far-Shot, +2 Pierce', effects: { bowDmgPct: 32, bowSpdPct: 22, farPct: 45, bonusPierce: 2 } }
+    },
+    {
+      id: 'cl_sov_sky',
+      anchor: 'sp_dex_6',
+      deg: 42,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'dex',
+      lesserA: { name: 'Cloudstrider', desc: '+22% Airborne Damage, +5% Move Speed', effects: { airPct: 22, move: 5 } },
+      lesserB: { name: 'Featherstep', desc: '+10% Evade Chance, +16% Boots Move Speed', effects: { evadeChance: 10, bootsMovePct: 16 } },
+      lesserC: { name: 'Zephyr Tempo', desc: '+8% Attack Speed, +16% Dodge Recovery', effects: { haste: 8, dodgeCd: 16 } },
+      major: { name: 'Lord of the Gale', desc: '+48% Airborne Dmg, +14% Move, +16% Evade, +14% Haste', effects: { airPct: 48, move: 14, evadeChance: 16, haste: 14 } }
+    },
+    {
+      id: 'cl_sov_duelist',
+      anchor: 'ring_6_4',
+      deg: 60,
+      rBase: 1355,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Twin Steel', desc: '+14% 1H Sword Damage, +10% 1H Sword Speed', effects: { oneHandSwordDmg: 14, oneHandSwordSpd: 10 } },
+      lesserB: { name: 'Echo Strike', desc: '+10% Double-Hit Chance, +18% Crit Chance', effects: { doubleHitChance: 10, crit: 18 } },
+      lesserC: { name: 'Parry Flow', desc: '+8% Evade, +12% Physical Damage', effects: { evadeChance: 8, physDmgPct: 12 } },
+      major: { name: 'Grandmaster Blades', desc: '+32% 1H Sword Dmg, +22% Speed, +20% Double-Hit', effects: { oneHandSwordDmg: 32, oneHandSwordSpd: 22, doubleHitChance: 20 } }
+    },
+    {
+      id: 'cl_sov_blood',
+      anchor: 'sp_strdex_6',
+      deg: 78,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Crimson Vein', desc: '+1.8% Life Leech, +16 Life on Kill', effects: { leech: 1.8, onKill: 16 } },
+      lesserB: { name: 'Slayer Drive', desc: '+14% Physical Damage, +8% Attack Speed', effects: { physDmgPct: 14, haste: 8 } },
+      lesserC: { name: 'Vital Surge', desc: '+14% Max Life, +18% Low-Life Exec', effects: { maxLifePct: 14, wExec: 18 } },
+      major: { name: 'Sanguine Sovereign', desc: '+4% Leech, +35 Life on Kill, +26% Phys Dmg, +35% Exec', effects: { leech: 4, onKill: 35, physDmgPct: 26, wExec: 35 } }
+    },
+    {
+      id: 'cl_sov_warlord',
+      anchor: 'sp_strdex_6',
+      deg: 102,
+      rBase: 1335,
+      spreadDeg: 3.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Arena Cry', desc: '+14% Skill Damage, +10% Skill CDR', effects: { skillDmgPct: 14, cdr: 10 } },
+      lesserB: { name: 'Iron Sinew', desc: '+16% Max Life, +18 Armor', effects: { maxLifePct: 16, armor: 18 } },
+      lesserC: { name: 'Spiked Plate', desc: '+60% Thorns Blast, +4% Damage Reduction', effects: { thornsPct: 60, dmgReduce: 4 } },
+      major: { name: 'Dread Sovereign', desc: '+30% Melee & Skill Dmg, +24% Max Life, +120% Thorns', effects: { meleeDmgPct: 30, skillDmgPct: 30, maxLifePct: 24, thornsPct: 120 } }
+    },
+    {
+      id: 'cl_sov_colossus',
+      anchor: 'ring_6_5',
+      deg: 120,
+      rBase: 1355,
+      spreadDeg: 3.5,
+      attr: 'str',
+      lesserA: { name: 'Living Plate', desc: '+25% Armor from Chest & Helm, +16 Armor', effects: { helmChestArmorPct: 25, armor: 16 } },
+      lesserB: { name: 'Stone Heart', desc: '+45 Max Life, +1.5% Life Regen/s', effects: { maxLife: 45, regenPct: 1.5 } },
+      lesserC: { name: 'Crushing Might', desc: '+16% Physical Damage, +20% Crit Damage', effects: { physDmgPct: 16, critDmg: 20 } },
+      major: { name: 'Titan of the Cistern', desc: '+50% Chest/Helm Armor, +90 Max Life, +32% Phys Dmg', effects: { helmChestArmorPct: 50, maxLife: 90, physDmgPct: 32 } }
+    },
+    // 4 High-Ring Ascendant Bridges (r = 1485)
+    {
+      id: 'cl_asc_iron',
+      anchor: 'ring_7_0',
+      deg: 180,
+      rBase: 1495,
+      spreadDeg: 3.2,
+      attr: 'hybrid',
+      lesserA: { name: 'Ascendant Ward', desc: '+8% All Res, +18% Armor', effects: { resAll: 8, armorPct: 18 } },
+      lesserB: { name: 'Ascendant Vigor', desc: '+18% Max Life, +4% Damage Reduction', effects: { maxLifePct: 18, dmgReduce: 4 } },
+      major: { name: 'Pillar of Dry Harbor', desc: '+15% All Res, +10% Chaos Res, +30% Max Life, +8% DR', effects: { resAll: 15, resChaos: 10, maxLifePct: 30, dmgReduce: 8 } }
+    },
+    {
+      id: 'cl_asc_arcana',
+      anchor: 'ring_7_1',
+      deg: 240,
+      rBase: 1495,
+      spreadDeg: 3.2,
+      attr: 'int',
+      lesserA: { name: 'Ascendant Spark', desc: '+22% Elemental Damage, +10% CDR', effects: { elem: 22, cdr: 10 } },
+      lesserB: { name: 'Ascendant Echo', desc: '+22% Skill Damage, +18% AoE', effects: { skillDmgPct: 22, aoePct: 18 } },
+      major: { name: 'Heart of the Seven Rains', desc: '+45% Elemental & Skill Dmg, +20% CDR, +28% AoE', effects: { elem: 45, skillDmgPct: 45, cdr: 20, aoePct: 28 } }
+    },
+    {
+      id: 'cl_asc_gale',
+      anchor: 'ring_7_3',
+      deg: 0,
+      rBase: 1495,
+      spreadDeg: 3.2,
+      attr: 'dex',
+      lesserA: { name: 'Ascendant Volley', desc: '+22% Projectile Dmg, +10% Haste', effects: { projPct: 22, haste: 10 } },
+      lesserB: { name: 'Ascendant Precision', desc: '+0.4% Base Crit, +32% Crit Damage', effects: { flatBaseCrit: 0.4, critDmg: 32 } },
+      major: { name: 'Horizon Tempest', desc: '+42% Proj Dmg, +18% Haste, +0.8% Base Crit, +60% Crit Dmg', effects: { projPct: 42, haste: 18, flatBaseCrit: 0.8, critDmg: 60 } }
+    },
+    {
+      id: 'cl_asc_blade',
+      anchor: 'ring_7_4',
+      deg: 60,
+      rBase: 1495,
+      spreadDeg: 3.2,
+      attr: 'hybrid',
+      lesserA: { name: 'Ascendant Edge', desc: '+20% Melee & Physical Damage', effects: { meleeDmgPct: 20, physDmgPct: 20 } },
+      lesserB: { name: 'Ascendant Flurry', desc: '+12% Double-Hit Chance, +10% Haste', effects: { doubleHitChance: 12, haste: 10 } },
+      major: { name: 'Sovereign Bladeworks', desc: '+38% Melee/Phys Dmg, +24% Double-Hit, +16% Haste', effects: { meleeDmgPct: 38, physDmgPct: 38, doubleHitChance: 24, haste: 16 } }
+    }
+  ];
+  extraOuterClusters.forEach(addCluster);
+
+  // ================= +104 NEW EXPANSION NODES (SUMMONER, ES, EVASION, ESSENCE, SOUL) =================
+  const expansionClusters: ClusterDef[] = [
+    // Inner-Mid Summoner & Energy Shield / Evasion clusters (accessible early!)
+    {
+      id: 'cl_minion_core',
+      anchor: 'hub_str_int',
+      deg: 210,
+      rBase: 260,
+      spreadDeg: 6.5,
+      attr: 'int',
+      lesserA: { name: 'Bound Bones', desc: '+14% Minion Damage, +12% Minion Life', effects: { minionDmgPct: 14, minionLifePct: 12 } },
+      lesserB: { name: 'Hollow Tether', desc: '+12 Max Essence, +8% Minion Speed', effects: { essenceFlat: 12, minionSpdPct: 8 } },
+      lesserC: { name: 'Spirit Stitch', desc: '+25 Flat Energy Shield, +10% Minion Damage', effects: { maxES: 25, minionDmgPct: 10 } },
+      major: { name: 'Shepherd of Echoes', desc: '+1 Max Minion, +28% Minion Damage, +18 Max Essence', effects: { maxMinions: 1, minionDmgPct: 28, essenceFlat: 18 } }
+    },
+    {
+      id: 'cl_essence_well',
+      anchor: 'hub_dex_int',
+      deg: 330,
+      rBase: 260,
+      spreadDeg: 6.5,
+      attr: 'int',
+      lesserA: { name: 'Cistern Siphon', desc: '+15 Max Essence, +8% Aura Effect', effects: { essenceFlat: 15, auraEffPct: 8 } },
+      lesserB: { name: 'Resonant Choir', desc: '+10% Aura Effect, +8% Skill CDR', effects: { auraEffPct: 10, cdr: 8 } },
+      lesserC: { name: 'Soul Conduit', desc: '+15% Essence Capacity, +20 Flat ES', effects: { essencePct: 15, maxES: 20 } },
+      major: { name: 'Deep Cistern Well', desc: '+30 Max Essence, +18% Aura Effect, +20% Essence', effects: { essenceFlat: 30, auraEffPct: 18, essencePct: 20 } }
+    },
+    {
+      id: 'cl_es_ward',
+      anchor: 'sp_int_2',
+      deg: 285,
+      rBase: 440,
+      spreadDeg: 5.5,
+      attr: 'int',
+      lesserA: { name: 'Aether Weave', desc: '+35 Flat Energy Shield, +10% Max ES', effects: { maxES: 35, esPct: 10 } },
+      lesserB: { name: 'Shimmering Shell', desc: '+14% Max ES, +18% ES Recharge Rate', effects: { esPct: 14, esRechargePct: 18 } },
+      lesserC: { name: 'Arcane Bastion', desc: '+40 Flat ES, +5% All Elemental Res', effects: { maxES: 40, resAll: 5 } },
+      major: { name: 'Sanctum of Aether', desc: '+85 Flat Energy Shield, +26% Max ES, +30% ES Recharge', effects: { maxES: 85, esPct: 26, esRechargePct: 30 } }
+    },
+    {
+      id: 'cl_evasion_core',
+      anchor: 'sp_dex_2',
+      deg: 15,
+      rBase: 440,
+      spreadDeg: 5.5,
+      attr: 'dex',
+      lesserA: { name: 'Silken Reflex', desc: '+80 Evasion Rating, +12% Evasion', effects: { evasion: 80, evasionPct: 12 } },
+      lesserB: { name: 'Wind Feint', desc: '+100 Evasion Rating, +5% Move Speed', effects: { evasion: 100, move: 5 } },
+      lesserC: { name: 'Mirage Footwork', desc: '+15% Increased Evasion, +14% Dodge Recovery', effects: { evasionPct: 15, dodgeCd: 14 } },
+      major: { name: 'Phantom Evasion', desc: '+220 Evasion Rating, +28% Increased Evasion, +8% Move', effects: { evasion: 220, evasionPct: 28, move: 8 } }
+    },
+    {
+      id: 'cl_minion_haste',
+      anchor: 'sp_int_3',
+      deg: 255,
+      rBase: 640,
+      spreadDeg: 5,
+      attr: 'int',
+      lesserA: { name: 'Ravenous Swarm', desc: '+12% Minion Speed, +14% Minion Damage', effects: { minionSpdPct: 12, minionDmgPct: 14 } },
+      lesserB: { name: 'Keen Claws', desc: '+18% Minion Crit, +15% Minion Damage', effects: { minionCrit: 18, minionDmgPct: 15 } },
+      lesserC: { name: 'Relentless Call', desc: '+10% Skill CDR, +14% Minion Speed', effects: { cdr: 10, minionSpdPct: 14 } },
+      major: { name: 'Pack Alpha', desc: '+24% Minion Attack Speed, +32% Minion Dmg, +25% Minion Crit', effects: { minionSpdPct: 24, minionDmgPct: 32, minionCrit: 25 } }
+    },
+    {
+      id: 'cl_aura_sovereign',
+      anchor: 'sp_strint_3',
+      deg: 225,
+      rBase: 640,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Banner of Rains', desc: '+10% Aura Effect, +12 Max Essence', effects: { auraEffPct: 10, essenceFlat: 12 } },
+      lesserB: { name: 'Templar Ward', desc: '+18 Armor, +35 Flat Energy Shield', effects: { armor: 18, maxES: 35 } },
+      lesserC: { name: 'Harmonious Vessel', desc: '+12% Aura Effect, +6% All Elemental Res', effects: { auraEffPct: 12, resAll: 6 } },
+      major: { name: 'Sovereign Aura-Bearer', desc: '+26% Aura Effect, +25 Max Essence, +10% All Res', effects: { auraEffPct: 26, essenceFlat: 25, resAll: 10 } }
+    },
+    {
+      id: 'cl_hy_ar_ev',
+      anchor: 'sp_strdex_3',
+      deg: 75,
+      rBase: 640,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Brigandine Fit', desc: '+18% Armor, +18% Evasion Rating', effects: { armorPct: 18, evasionPct: 18 } },
+      lesserB: { name: 'Agile Bulwark', desc: '+24 Armor, +95 Evasion Rating', effects: { armor: 24, evasion: 95 } },
+      lesserC: { name: 'Skirmisher Grit', desc: '+10% Max Life, +5% Move Speed', effects: { maxLifePct: 10, move: 5 } },
+      major: { name: 'Ironwind Master', desc: '+34% Armor & Evasion, +180 Evasion, +35 Armor', effects: { armorPct: 34, evasionPct: 34, evasion: 180, armor: 35 } }
+    },
+    {
+      id: 'cl_hy_ev_es',
+      anchor: 'sp_dexint_3',
+      deg: 345,
+      rBase: 640,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Shadowsilk Stitch', desc: '+16% Evasion, +16% Energy Shield', effects: { evasionPct: 16, esPct: 16 } },
+      lesserB: { name: 'Veil Reflex', desc: '+95 Evasion, +45 Flat Energy Shield', effects: { evasion: 95, maxES: 45 } },
+      lesserC: { name: 'Trickster Flow', desc: '+18% ES Recharge, +14% Dodge Recovery', effects: { esRechargePct: 18, dodgeCd: 14 } },
+      major: { name: 'Mirage Trickster', desc: '+32% Evasion & ES, +160 Evasion, +80 Flat ES', effects: { evasionPct: 32, esPct: 32, evasion: 160, maxES: 80 } }
+    },
+    {
+      id: 'cl_es_recharge',
+      anchor: 'sp_int_4',
+      deg: 285,
+      rBase: 860,
+      spreadDeg: 4.5,
+      attr: 'int',
+      lesserA: { name: 'Rapid Restoration', desc: '+25% ES Recharge Rate, +40 Flat ES', effects: { esRechargePct: 25, maxES: 40 } },
+      lesserB: { name: 'Prismatic Shroud', desc: '+15% Max ES, +6% Chaos Resistance', effects: { esPct: 15, resChaos: 6 } },
+      lesserC: { name: 'Mind Barrier', desc: '+18% Elemental Damage, +45 Flat ES', effects: { elem: 18, maxES: 45 } },
+      major: { name: 'Unbroken Aether', desc: '+45% ES Recharge, +28% Max ES, +110 Flat ES', effects: { esRechargePct: 45, esPct: 28, maxES: 110 } }
+    },
+    {
+      id: 'cl_minion_titan',
+      anchor: 'sp_strint_4',
+      deg: 195,
+      rBase: 860,
+      spreadDeg: 4.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Iron Golems', desc: '+24% Minion Max Life, +14% Minion Damage', effects: { minionLifePct: 24, minionDmgPct: 14 } },
+      lesserB: { name: 'Armored Horde', desc: '+22 Armor, +20% Minion Max Life', effects: { armor: 22, minionLifePct: 20 } },
+      lesserC: { name: 'Golem Core', desc: '+15 Max Essence, +16% Minion Damage', effects: { essenceFlat: 15, minionDmgPct: 16 } },
+      major: { name: 'Titan Shepherd', desc: '+1 Max Minion, +50% Minion Life, +35% Minion Dmg', effects: { maxMinions: 1, minionLifePct: 50, minionDmgPct: 35 } }
+    },
+    {
+      id: 'cl_spirit_pact',
+      anchor: 'sp_dexint_4',
+      deg: 315,
+      rBase: 860,
+      spreadDeg: 4.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Spectral Tether', desc: '+15% Spectral Form Duration, +10% Soul Buff', effects: { soulDurPct: 15, soulBuffPct: 10 } },
+      lesserB: { name: 'Ghost Step', desc: '+12% Spectral Glide Speed, -12% Spectral Lockout', effects: { soulSpeedPct: 12, soulLockoutRed: 12 } },
+      lesserC: { name: 'Quiet Resonance', desc: '+8% Chaos Res, +16% Skill Damage', effects: { resChaos: 8, skillDmgPct: 16 } },
+      major: { name: 'Medium of the Veil', desc: '+35% Spectral Duration, -25% Lockout, +28% Skill Dmg', effects: { soulDurPct: 35, soulLockoutRed: 25, skillDmgPct: 28 } }
+    },
+    {
+      id: 'cl_evasion_apex',
+      anchor: 'sp_dex_4',
+      deg: 45,
+      rBase: 860,
+      spreadDeg: 4.5,
+      attr: 'dex',
+      lesserA: { name: 'Blur Stride', desc: '+140 Evasion Rating, +14% Increased Evasion', effects: { evasion: 140, evasionPct: 14 } },
+      lesserB: { name: 'Gale Reflex', desc: '+10% Attack Speed, +120 Evasion Rating', effects: { haste: 10, evasion: 120 } },
+      lesserC: { name: 'Untouchable', desc: '+8% Evade Chance, +6% Move Speed', effects: { evadeChance: 8, move: 6 } },
+      major: { name: 'Lord of Mirage', desc: '+320 Evasion Rating, +32% Evasion, +10% Evade', effects: { evasion: 320, evasionPct: 32, evadeChance: 10 } }
+    },
+    {
+      id: 'cl_hy_ar_es',
+      anchor: 'sp_str_4',
+      deg: 165,
+      rBase: 860,
+      spreadDeg: 4.5,
+      attr: 'str',
+      lesserA: { name: 'Saintplate Forge', desc: '+20% Armor, +20% Energy Shield', effects: { armorPct: 20, esPct: 20 } },
+      lesserB: { name: 'Sanctified Plate', desc: '+28 Armor, +55 Flat Energy Shield', effects: { armor: 28, maxES: 55 } },
+      lesserC: { name: 'Templar Resolve', desc: '+5% Damage Reduction, +6% All Res', effects: { dmgReduce: 5, resAll: 6 } },
+      major: { name: 'Aegis Sovereign', desc: '+40% Armor & ES, +55 Armor, +110 Flat ES', effects: { armorPct: 40, esPct: 40, armor: 55, maxES: 110 } }
+    },
+    // Outer Zenith Ring (r = 1650..1760) — +52 high-tier nodes!
+    {
+      id: 'cl_zen_summon',
+      anchor: 'sp_int_7',
+      deg: 270,
+      rBase: 1660,
+      spreadDeg: 3.2,
+      attr: 'int',
+      lesserA: { name: 'Apex Legion', desc: '+24% Minion Damage, +20 Max Essence', effects: { minionDmgPct: 24, essenceFlat: 20 } },
+      lesserB: { name: 'Eternal Choir', desc: '+16% Minion Speed, +24% Minion Crit', effects: { minionSpdPct: 16, minionCrit: 24 } },
+      lesserC: { name: 'Hollow Crown', desc: '+20% Essence Capacity, +14% Aura Effect', effects: { essencePct: 20, auraEffPct: 14 } },
+      major: { name: 'Emperor of the Hollow', desc: '+2 Max Minions, +55% Minion Damage, +40 Max Essence', effects: { maxMinions: 2, minionDmgPct: 55, essenceFlat: 40 } }
+    },
+    {
+      id: 'cl_zen_es',
+      anchor: 'sp_strint_7',
+      deg: 210,
+      rBase: 1660,
+      spreadDeg: 3.2,
+      attr: 'hybrid',
+      lesserA: { name: 'Citadel Shroud', desc: '+45 Flat ES, +15% Max Energy Shield', effects: { maxES: 45, esPct: 15 } },
+      lesserB: { name: 'Cistern Barrier', desc: '-12% ES Recharge Delay, +20% ES Recharge, +8% Chaos Res', effects: { esRechargeDelayPct: 12, esRechargePct: 20, resChaos: 8 } },
+      lesserC: { name: 'Astral Fortitude', desc: '+22% Elemental Dmg, +45 Flat ES', effects: { elem: 22, maxES: 45 } },
+      major: { name: 'Zenith Aegis', desc: '+110 Flat ES, +32% Max ES, -14% ES Recharge Delay', effects: { maxES: 110, esPct: 32, esRechargeDelayPct: 14, esRechargePct: 28 } }
+    },
+    {
+      id: 'cl_zen_evasion',
+      anchor: 'sp_dex_7',
+      deg: 30,
+      rBase: 1660,
+      spreadDeg: 3.2,
+      attr: 'dex',
+      lesserA: { name: 'Cyclone Reflex', desc: '+155 Evasion Rating, +15% Evasion', effects: { evasion: 155, evasionPct: 15 } },
+      lesserB: { name: 'Zephyr Edge', desc: '+12% Attack Speed, +26% Crit Damage', effects: { haste: 12, critDmg: 26 } },
+      lesserC: { name: 'Ghost Gale', desc: '+10% Move Speed, +150 Evasion Rating', effects: { move: 10, evasion: 150 } },
+      major: { name: 'Zenith Phantom', desc: '+320 Evasion Rating, +34% Evasion, +14% Haste', effects: { evasion: 320, evasionPct: 34, haste: 14 } }
+    },
+    {
+      id: 'cl_zen_soul',
+      anchor: 'sp_dexint_7',
+      deg: 330,
+      rBase: 1660,
+      spreadDeg: 3.2,
+      attr: 'hybrid',
+      lesserA: { name: 'Soul Anchor', desc: '+22% Spectral Duration, +20% Soul Buff Power', effects: { soulDurPct: 22, soulBuffPct: 20 } },
+      lesserB: { name: 'Phantasm Echo', desc: '+24% Skill Damage, +14% Skill CDR', effects: { skillDmgPct: 24, cdr: 14 } },
+      lesserC: { name: 'Veil Mastery', desc: '+15% Aura Effect, +20 Max Essence', effects: { auraEffPct: 15, essenceFlat: 20 } },
+      major: { name: 'Sovereign of Souls', desc: '+50% Spectral Duration, +35% Aura Effect, +40% Skill Dmg', effects: { soulDurPct: 50, auraEffPct: 35, skillDmgPct: 40 } }
+    },
+    {
+      id: 'cl_zen_warlord',
+      anchor: 'sp_str_7',
+      deg: 150,
+      rBase: 1660,
+      spreadDeg: 3.2,
+      attr: 'str',
+      lesserA: { name: 'Titan Pulse', desc: '+20% Max Life, +35 Armor', effects: { maxLifePct: 20, armor: 35 } },
+      lesserB: { name: 'Shatter Blow', desc: '+26% Physical Damage, +24% Crit Damage', effects: { physDmgPct: 26, critDmg: 24 } },
+      lesserC: { name: 'Unbroken Might', desc: '+6% Damage Reduction, +10% All Res', effects: { dmgReduce: 6, resAll: 10 } },
+      major: { name: 'Zenith Colossus', desc: '+42% Max Life, +85 Armor, +45% Physical Damage', effects: { maxLifePct: 42, armor: 85, physDmgPct: 45 } }
+    },
+    {
+      id: 'cl_zen_slayer',
+      anchor: 'sp_strdex_7',
+      deg: 90,
+      rBase: 1660,
+      spreadDeg: 3.2,
+      attr: 'hybrid',
+      lesserA: { name: 'Blood Razor', desc: '+2.5% Life Leech, +24% Global Damage', effects: { leech: 2.5, dmgPct: 24 } },
+      lesserB: { name: 'Tempo Overdrive', desc: '+14% Attack Speed, +14% Double-Hit Chance', effects: { haste: 14, doubleHitChance: 14 } },
+      lesserC: { name: 'Lethal Precision', desc: '+0.45% Base Crit, +35% Crit Damage', effects: { flatBaseCrit: 0.45, critDmg: 35 } },
+      major: { name: 'Zenith Executioner', desc: '+45% Global Dmg, +26% Double-Hit, +65% Crit Dmg', effects: { dmgPct: 45, doubleHitChance: 26, critDmg: 65 } }
+    },
+    // 6 additional mid-outer hybrid bridges
+    {
+      id: 'cl_br_essence_1',
+      anchor: 'ring_6_0',
+      deg: 170,
+      rBase: 1525,
+      spreadDeg: 3,
+      attr: 'hybrid',
+      lesserA: { name: 'Iron Essence', desc: '+18 Max Essence, +30 Armor', effects: { essenceFlat: 18, armor: 30 } },
+      lesserB: { name: 'Aura Fortification', desc: '+14% Aura Effect, +4% DR', effects: { auraEffPct: 14, dmgReduce: 4 } },
+      major: { name: 'Bastion Conduit', desc: '+32 Max Essence, +24% Aura Effect, +12% Max Life', effects: { essenceFlat: 32, auraEffPct: 24, maxLifePct: 12 } }
+    },
+    {
+      id: 'cl_br_essence_2',
+      anchor: 'ring_6_1',
+      deg: 250,
+      rBase: 1525,
+      spreadDeg: 3,
+      attr: 'int',
+      lesserA: { name: 'Archivist Orb', desc: '+20% Essence Capacity, +40 Flat ES', effects: { essencePct: 20, maxES: 40 } },
+      lesserB: { name: 'Minion Arcana', desc: '+24% Minion Damage, +16% Elemental Dmg', effects: { minionDmgPct: 24, elem: 16 } },
+      major: { name: 'Cistern Archivist', desc: '+35% Essence, +80 Flat ES, +40% Minion Dmg', effects: { essencePct: 35, maxES: 80, minionDmgPct: 40 } }
+    },
+    {
+      id: 'cl_br_ev_1',
+      anchor: 'ring_6_3',
+      deg: 10,
+      rBase: 1525,
+      spreadDeg: 3,
+      attr: 'dex',
+      lesserA: { name: 'Slipstream Stride', desc: '+140 Evasion, +8% Move Speed', effects: { evasion: 140, move: 8 } },
+      lesserB: { name: 'Deadeye Gale', desc: '+22% Projectile Dmg, +16% Evasion', effects: { projPct: 22, evasionPct: 16 } },
+      major: { name: 'Gale Sovereign', desc: '+260 Evasion, +28% Evasion, +14% Haste', effects: { evasion: 260, evasionPct: 28, haste: 14 } }
+    },
+    {
+      id: 'cl_br_hyb_1',
+      anchor: 'ring_6_4',
+      deg: 70,
+      rBase: 1525,
+      spreadDeg: 3,
+      attr: 'hybrid',
+      lesserA: { name: 'Duelist Reflex', desc: '+130 Evasion, +25 Armor', effects: { evasion: 130, armor: 25 } },
+      lesserB: { name: 'Quick Riposte', desc: '+14% Double-Hit, +16% Phys Dmg', effects: { doubleHitChance: 14, physDmgPct: 16 } },
+      major: { name: 'Iron Gale Duelist', desc: '+220 Evasion, +50 Armor, +24% Double-Hit', effects: { evasion: 220, armor: 50, doubleHitChance: 24 } }
+    },
+    {
+      id: 'cl_br_soul_1',
+      anchor: 'ring_6_2',
+      deg: 290,
+      rBase: 1525,
+      spreadDeg: 3,
+      attr: 'int',
+      lesserA: { name: 'Whisper Seal', desc: '+20% Spectral Duration, +40 Flat ES', effects: { soulDurPct: 20, maxES: 40 } },
+      lesserB: { name: 'Chaos Tether', desc: '+10% Chaos Res, +22% Minion Dmg', effects: { resChaos: 10, minionDmgPct: 22 } },
+      major: { name: 'Quiet Shepherd', desc: '+38% Spectral Dur, +14% Chaos Res, +1 Max Minion', effects: { soulDurPct: 38, resChaos: 14, maxMinions: 1 } }
+    },
+    {
+      id: 'cl_br_titan_1',
+      anchor: 'ring_6_5',
+      deg: 130,
+      rBase: 1525,
+      spreadDeg: 3,
+      attr: 'str',
+      lesserA: { name: 'Thorn Aura Core', desc: '+90% Thorns Blast, +20 Max Essence', effects: { thornsPct: 90, essenceFlat: 20 } },
+      lesserB: { name: 'Colossus Ward', desc: '+22% Max Life, +35 Flat ES', effects: { maxLifePct: 22, maxES: 35 } },
+      major: { name: 'Immortal Bulwark', desc: '+180% Thorns, +35% Max Life, +12% All Res', effects: { thornsPct: 180, maxLifePct: 35, resAll: 12 } }
+    },
+    // === SKILL-EXPRESSION EXPANSION CLUSTERS (ES RECHARGE DELAY, PHANTOM SHROUD, SCEPTRE MARKING, TEMPO) ===
+    {
+      id: 'cl_es_cadence',
+      anchor: 'sp_int_3',
+      deg: 256,
+      rBase: 640,
+      spreadDeg: 4.5,
+      attr: 'int',
+      lesserA: { name: 'Rapid Ward', desc: '-10% ES Recharge Delay, +10% ES Recharge Rate', effects: { esRechargeDelayPct: 10, esRechargePct: 10 } },
+      lesserB: { name: 'Calm Conduit', desc: '-12% ES Recharge Delay, +20 Flat ES', effects: { esRechargeDelayPct: 12, maxES: 20 } },
+      lesserC: { name: 'Veil Mend', desc: '+15% ES Recharge Rate, +10% Max ES', effects: { esRechargePct: 15, esPct: 10 } },
+      major: { name: 'Aether Cadence', desc: '-18% ES Recharge Delay, +24% ES Recharge Rate, +38 Flat ES', effects: { esRechargeDelayPct: 18, esRechargePct: 24, maxES: 38 } }
+    },
+    {
+      id: 'cl_ghost_shroud',
+      anchor: 'sp_dexint_3',
+      deg: 318,
+      rBase: 660,
+      spreadDeg: 4.5,
+      attr: 'hybrid',
+      lesserA: { name: 'Mirage Timing', desc: '+95 Evasion Rating, -10% ES Recharge Delay', effects: { evasion: 95, esRechargeDelayPct: 10 } },
+      lesserB: { name: 'Shroud Step', desc: '+12% Evasion, +12% Max ES, +6% Move Speed', effects: { evasionPct: 12, esPct: 12, move: 6 } },
+      lesserC: { name: 'Phantom Grace', desc: '+12% Dodge Recovery, +16% ES Recharge Rate', effects: { dodgeCd: 12, esRechargePct: 16 } },
+      major: { name: 'Twilight Weaver', desc: '+175 Evasion, +42 Flat ES, -15% ES Recharge Delay, +14% Dodge Rec', effects: { evasion: 175, maxES: 42, esRechargeDelayPct: 15, dodgeCd: 14 } }
+    },
+    {
+      id: 'cl_sceptre_command',
+      anchor: 'sp_int_4',
+      deg: 284,
+      rBase: 860,
+      spreadDeg: 4.2,
+      attr: 'int',
+      lesserA: { name: "Shepherd's Sigil", desc: '+18% Minion Dmg vs Marked, +10% Minion Speed', effects: { minionMarkedDmgPct: 18, minionSpdPct: 10 } },
+      lesserB: { name: 'Focused Volley', desc: '+1 Sceptre Mark Pierce, +16% Minion Crit Chance', effects: { sceptreMarkChain: 1, minionCrit: 16 } },
+      lesserC: { name: 'Tethered Swarm', desc: '+18% Minion Dmg vs Marked, +14 Max Essence', effects: { minionMarkedDmgPct: 18, essenceFlat: 14 } },
+      major: { name: 'Command Sovereign', desc: '+32% Minion Dmg vs Marked, +1 Sceptre Mark Pierce, +1 Max Minion', effects: { minionMarkedDmgPct: 32, sceptreMarkChain: 1, maxMinions: 1 } }
+    },
+    {
+      id: 'cl_tactical_guard',
+      anchor: 'sp_strdex_4',
+      deg: 76,
+      rBase: 860,
+      spreadDeg: 4.2,
+      attr: 'hybrid',
+      lesserA: { name: 'Feint & Weave', desc: '+14% Dodge Recovery, +10% Attack Speed', effects: { dodgeCd: 14, haste: 10 } },
+      lesserB: { name: 'Steady Footing', desc: '+18 Armor, +95 Evasion, +4% DR', effects: { armor: 18, evasion: 95, dmgReduce: 4 } },
+      lesserC: { name: 'Punish Window', desc: '+18% Crit Damage, +12% Double-Hit Chance', effects: { critDmg: 18, doubleHitChance: 12 } },
+      major: { name: 'Master Duelist', desc: '+20% Dodge Recovery, +18% Double-Hit, +10% Evade Chance', effects: { dodgeCd: 20, doubleHitChance: 18, evadeChance: 10 } }
+    },
+    {
+      id: 'cl_es_surge_outer',
+      anchor: 'sp_strint_5',
+      deg: 224,
+      rBase: 1120,
+      spreadDeg: 3.8,
+      attr: 'hybrid',
+      lesserA: { name: 'Ward Recovery', desc: '-12% ES Recharge Delay, +30 Flat ES', effects: { esRechargeDelayPct: 12, maxES: 30 } },
+      lesserB: { name: 'Sanctum Focus', desc: '-14% ES Recharge Delay, +18% ES Recharge Rate', effects: { esRechargeDelayPct: 14, esRechargePct: 18 } },
+      lesserC: { name: 'Unbroken Barrier', desc: '+16% Max ES, +6% Chaos Res', effects: { esPct: 16, resChaos: 6 } },
+      major: { name: 'Eternal Barrier', desc: '-20% ES Recharge Delay, +28% ES Recharge Rate, +60 Flat ES', effects: { esRechargeDelayPct: 20, esRechargePct: 28, maxES: 60 } }
+    },
+    {
+      id: 'cl_mark_execution',
+      anchor: 'sp_int_6',
+      deg: 282,
+      rBase: 1350,
+      spreadDeg: 3.5,
+      attr: 'int',
+      lesserA: { name: 'Hunt Command', desc: '+22% Minion Dmg vs Marked, +12% Minion Speed', effects: { minionMarkedDmgPct: 22, minionSpdPct: 12 } },
+      lesserB: { name: 'Pack Frenzy', desc: '+22% Minion Crit, +15% Aura Effect', effects: { minionCrit: 22, auraEffPct: 15 } },
+      lesserC: { name: 'Relentless Pack', desc: '+18% Minion Life, +20% Minion Dmg vs Marked', effects: { minionLifePct: 18, minionMarkedDmgPct: 20 } },
+      major: { name: 'Apex Commander', desc: '+40% Minion Dmg vs Marked, +26% Minion Crit, +18% Minion Speed', effects: { minionMarkedDmgPct: 40, minionCrit: 26, minionSpdPct: 18 } }
+    },
+    {
+      id: 'cl_apex_tempo',
+      anchor: 'sp_dex_5',
+      deg: 44,
+      rBase: 1120,
+      spreadDeg: 3.8,
+      attr: 'dex',
+      lesserA: { name: 'Clean Dodge', desc: '+18% Dodge Recovery, +120 Evasion', effects: { dodgeCd: 18, evasion: 120 } },
+      lesserB: { name: 'Deadly Cadence', desc: '+12% Skill CDR, +16% Skill Damage', effects: { cdr: 12, skillDmgPct: 16 } },
+      lesserC: { name: 'Razor Reflex', desc: '+0.35% Base Crit, +16% Evasion', effects: { flatBaseCrit: 0.35, evasionPct: 16 } },
+      major: { name: 'Flow State', desc: '+24% Dodge Recovery, +18% Skill CDR, +24% Skill Damage, +165 Evasion', effects: { dodgeCd: 24, cdr: 18, skillDmgPct: 24, evasion: 165 } }
+    }
+  ];
+  expansionClusters.forEach(addCluster);
+
+  // 8 Specialized Keystones (Summoner, ES, ES Recharge Expression, Evasion/Ghost Dance, Sceptre Mark, Soul)
+  const extraKeystones: {
+    id: string;
+    name: string;
+    deg: number;
+    r: number;
+    attr: AttrKind;
+    anchors: string[];
+    desc: string;
+    effects: Record<string, number>;
+  }[] = [
+    {
+      id: 'ks_hollow_shepherd',
+      name: 'KEYSTONE: Hollow Legionnaire',
+      deg: 270,
+      r: 1790,
+      attr: 'int',
+      anchors: ['cl_zen_summon_m'],
+      desc: '+2 Max Minions, +65% Minion Damage & +50 Max Essence, but your direct attacks deal -35% Damage.',
+      effects: { maxMinions: 2, minionDmgPct: 65, essenceFlat: 50, dmgPct: -35 }
+    },
+    {
+      id: 'ks_aether_aegis',
+      name: 'KEYSTONE: Chaos Inoculation Veil',
+      deg: 210,
+      r: 1790,
+      attr: 'hybrid',
+      anchors: ['cl_zen_es_m'],
+      desc: '+140 Flat Energy Shield, +38% Max Energy Shield & +30% Chaos Resistance, but -25% Max Life.',
+      effects: { maxES: 140, esPct: 38, resChaos: 30, maxLifePct: -25 }
+    },
+    {
+      id: 'ks_gale_evasion',
+      name: 'KEYSTONE: Windborne Acrobat',
+      deg: 30,
+      r: 1790,
+      attr: 'dex',
+      anchors: ['cl_zen_evasion_m'],
+      desc: '+420 Evasion Rating, +40% Increased Evasion & +20% Move Speed, but -45% Armor.',
+      effects: { evasion: 420, evasionPct: 40, move: 20, armorPct: -45 }
+    },
+    {
+      id: 'ks_spirit_sovereign',
+      name: 'KEYSTONE: Sovereign Medium',
+      deg: 330,
+      r: 1790,
+      attr: 'hybrid',
+      anchors: ['cl_zen_soul_m'],
+      desc: '+65% Spectral Form Duration, +45% Aura Effect & +30% Skill CDR, but -18% Armor.',
+      effects: { soulDurPct: 65, auraEffPct: 45, cdr: 30, armorPct: -18 }
+    },
+    {
+      id: 'ks_wicked_ward',
+      name: 'KEYSTONE: Wicked Ward',
+      deg: 226,
+      r: 1310,
+      attr: 'hybrid',
+      anchors: ['cl_es_surge_outer_m'],
+      desc: 'Once ES Recharge starts, hits do not interrupt ES Recharge for 1.5s & -18% ES Recharge Delay, but -25% ES Recharge Rate.',
+      effects: { wickedWard: 1, esRechargeDelayPct: 18, esRechargePct: -25 }
+    },
+    {
+      id: 'ks_phase_conduit',
+      name: 'KEYSTONE: Phase Conduit',
+      deg: 254,
+      r: 830,
+      attr: 'int',
+      anchors: ['cl_es_cadence_m'],
+      desc: '-35% ES Recharge Delay & +25% ES Recharge Rate for nimble skirmishing, but -20% Max Energy Shield.',
+      effects: { esRechargeDelayPct: 35, esRechargePct: 25, esPct: -20 }
+    },
+    {
+      id: 'ks_ghost_dance',
+      name: 'KEYSTONE: Phantom Shroud',
+      deg: 316,
+      r: 850,
+      attr: 'hybrid',
+      anchors: ['cl_ghost_shroud_m'],
+      desc: 'Evading a hit restores 4% of your Evasion Rating as Energy Shield, +16% Evasion & +16% Max ES, but -30% Armor.',
+      effects: { ghostDance: 1, evasionPct: 16, esPct: 16, armorPct: -30 }
+    },
+    {
+      id: 'ks_sovereign_brand',
+      name: "KEYSTONE: Sovereign's Brand",
+      deg: 284,
+      r: 1540,
+      attr: 'int',
+      anchors: ['cl_mark_execution_m'],
+      desc: 'Sceptre Command Bolts deal -50% personal damage, but Marked foes take +35% more Minion Damage, +20% Minion Crit & +1 Bolt Pierce.',
+      effects: { sovereignBrand: 1, minionMarkedDmgPct: 35, minionCrit: 20, sceptreMarkChain: 1 }
+    }
+  ];
+
+  // === EXPANSION WAVE: CAST-ON TRIGGER MASTERY, ESSENCE EFFICIENCY & ARMOR ARCHETYPE CLUSTERS (+24 NODES, +4 KEYSTONES) ===
+  const metaAndArmorClusters: {
+    id: string;
+    deg: number;
+    r: number;
+    attr: AttrKind;
+    anchor: string;
+    small: { name: string; desc: string; effects: Record<string, number> }[];
+    major: { name: string; desc: string; effects: Record<string, number> };
+  }[] = [
+    {
+      id: 'cl_trigger_engine',
+      deg: 312,
+      r: 1120,
+      attr: 'hybrid',
+      anchor: 'sp_dexint_5',
+      small: [
+        { name: 'Kinetic Spark', desc: '+14% Cast-On Trigger Energy Gain & +8% Skill Damage', effects: { triggerEnergyPct: 14, skillDmgPct: 8 } },
+        { name: 'Reflex Conduit', desc: '+14% Cast-On Trigger Energy Gain & +10% Crit Chance', effects: { triggerEnergyPct: 14, crit: 10 } },
+        { name: 'Meta Resonance', desc: '+16% Cast-On Trigger Damage & +6% Skill CDR', effects: { triggerDmgPct: 16, cdr: 6 } }
+      ],
+      major: {
+        name: 'Perpetual Catalyst',
+        desc: '+28% Cast-On Trigger Energy Gain, +24% Cast-On Trigger Damage & +10% Skill CDR',
+        effects: { triggerEnergyPct: 28, triggerDmgPct: 24, cdr: 10 }
+      }
+    },
+    {
+      id: 'cl_essence_efficiency',
+      deg: 256,
+      r: 1120,
+      attr: 'int',
+      anchor: 'sp_int_5',
+      small: [
+        { name: 'Cistern Discipline', desc: '-6% Essence Reservation Cost & +8 Max Essence', effects: { essenceResEffPct: 6, essenceFlat: 8 } },
+        { name: 'Aetheric Reservoir', desc: '+12 Max Essence & +8% Aura Effect', effects: { essenceFlat: 12, auraEffPct: 8 } },
+        { name: 'Bound Siphon', desc: '-6% Essence Reservation Cost & +10% Minion Damage', effects: { essenceResEffPct: 6, minionDmgPct: 10 } }
+      ],
+      major: {
+        name: 'Cistern Sovereignty',
+        desc: '-14% Essence Reservation Cost, +20 Max Essence & +14% Aura Effect',
+        effects: { essenceResEffPct: 14, essenceFlat: 20, auraEffPct: 14 }
+      }
+    },
+    {
+      id: 'cl_robe_scholar',
+      deg: 228,
+      r: 1090,
+      attr: 'int',
+      anchor: 'sp_strint_5',
+      small: [
+        { name: 'Starweave Hem', desc: '+14% Max Energy Shield & -6% ES Recharge Delay', effects: { esPct: 14, esRechargeDelayPct: 6 } },
+        { name: 'Velvet Binding', desc: '+14% Elemental Damage & +18 Flat Energy Shield', effects: { elem: 14, maxES: 18 } },
+        { name: 'Silk Alacrity', desc: '+12% Skill Damage & +15% ES Recharge Rate', effects: { skillDmgPct: 12, esRechargePct: 15 } }
+      ],
+      major: {
+        name: 'Archivist Robe Mastery',
+        desc: '+28% Max Energy Shield, -14% ES Recharge Delay & +20% Active Skill Damage',
+        effects: { esPct: 28, esRechargeDelayPct: 14, skillDmgPct: 20 }
+      }
+    },
+    {
+      id: 'cl_cloak_runner',
+      deg: 46,
+      r: 1110,
+      attr: 'dex',
+      anchor: 'sp_dex_5',
+      small: [
+        { name: 'Shadowcloak Weave', desc: '+18% Evasion Rating & +5% Move Speed', effects: { evasionPct: 18, move: 5 } },
+        { name: 'Buckled Reflex', desc: '+12% Cast-On Trigger Energy Gain & +14% Evasion Rating', effects: { triggerEnergyPct: 12, evasionPct: 14 } },
+        { name: 'Windstep Leather', desc: '+6% Flat Evade Chance & +10% Dodge Recovery', effects: { evadeChance: 6, dodgeCd: 10 } }
+      ],
+      major: {
+        name: 'Cloak & Jerkin Mastery',
+        desc: '+34% Evasion Rating, +12% Move Speed & +22% Cast-On Trigger Energy Gain',
+        effects: { evasionPct: 34, move: 12, triggerEnergyPct: 22 }
+      }
+    },
+    {
+      id: 'cl_plate_bastion',
+      deg: 162,
+      r: 1110,
+      attr: 'str',
+      anchor: 'sp_str_5',
+      small: [
+        { name: 'Riveted Plate', desc: '+20% Armor & +6% Max Life', effects: { armorPct: 20, maxLifePct: 6 } },
+        { name: 'Greathelm Resolve', desc: '+35 Flat Armor & +8% All Elemental Resistances', effects: { armor: 35, resAll: 8 } },
+        { name: 'Citadel Stance', desc: '+4% Damage Reduction & +12% Melee Damage', effects: { dmgReduce: 4, dmgPct: 12 } }
+      ],
+      major: {
+        name: 'Heavy Plate Mastery',
+        desc: '+42% Armor, +12% Max Life & +8% Damage Reduction',
+        effects: { armorPct: 42, maxLifePct: 12, dmgReduce: 8 }
+      }
+    },
+    {
+      id: 'cl_ailment_catalyst',
+      deg: 344,
+      r: 1130,
+      attr: 'hybrid',
+      anchor: 'sp_dexint_5',
+      small: [
+        { name: 'Lingering Blight', desc: '+18% Poison & Burn Damage & +10% Cast-On Energy Gain', effects: { poisonPct: 18, burnPct: 18, triggerEnergyPct: 10 } },
+        { name: 'Toxic Feedback', desc: '+14% Poison Chance & +14% Cast-On Trigger Damage', effects: { poisonChance: 14, triggerDmgPct: 14 } },
+        { name: 'Seeping Wither', desc: '+16% Elemental Damage & +12% Cast-On Energy Gain', effects: { elem: 16, triggerEnergyPct: 12 } }
+      ],
+      major: {
+        name: 'Plague Catalyst',
+        desc: '+32% Burn & Poison Damage, +24% Cast-On Trigger Energy Gain & +18% Trigger Damage',
+        effects: { burnPct: 32, poisonPct: 32, triggerEnergyPct: 24, triggerDmgPct: 18 }
+      }
+    }
+  ];
+
+  metaAndArmorClusters.forEach((cl) => {
+    const offsets = [
+      { da: -6, dr: -40 },
+      { da: 0, dr: -15 },
+      { da: 6, dr: -40 }
+    ];
+    const sIds: string[] = [];
+    cl.small.forEach((sm, idx) => {
+      const sid = `${cl.id}_s${idx + 1}`;
+      sIds.push(sid);
+      const pt = polar(cl.deg + offsets[idx].da, cl.r + offsets[idx].dr);
+      add({
+        id: sid,
+        name: sm.name,
+        kind: 'lesser',
+        attr: cl.attr,
+        x: pt.x,
+        y: pt.y,
+        desc: sm.desc,
+        effects: sm.effects
+      });
+    });
+    const mId = `${cl.id}_m`;
+    const mPt = polar(cl.deg, cl.r + 36);
+    add({
+      id: mId,
+      name: cl.major.name,
+      kind: 'major',
+      attr: cl.attr,
+      x: mPt.x,
+      y: mPt.y,
+      desc: cl.major.desc,
+      effects: cl.major.effects
+    });
+    link(cl.anchor, sIds[1]);
+    link(sIds[1], sIds[0]);
+    link(sIds[1], sIds[2]);
+    link(sIds[0], mId);
+    link(sIds[2], mId);
+  });
+
+  extraKeystones.push(
+    {
+      id: 'ks_meta_engine',
+      name: 'KEYSTONE: Kinetic Catalyst',
+      deg: 314,
+      r: 1275,
+      attr: 'hybrid',
+      anchors: ['cl_trigger_engine_m'],
+      desc: '+45% Cast-On Trigger Energy Gain & +30% Cast-On Trigger Damage, but -15% Basic Attack Damage.',
+      effects: { triggerEnergyPct: 45, triggerDmgPct: 30, dmgPct: -15 }
+    },
+    {
+      id: 'ks_sovereign_cistern',
+      name: 'KEYSTONE: Sovereign Cistern',
+      deg: 256,
+      r: 1275,
+      attr: 'int',
+      anchors: ['cl_essence_efficiency_m'],
+      desc: '-22% Essence Reservation Cost & +28 Max Essence (easily run multiple Cast-On Gems or Auras!), but -12% Max Life.',
+      effects: { essenceResEffPct: 22, essenceFlat: 28, maxLifePct: -12 }
+    },
+    {
+      id: 'ks_silk_ascetic',
+      name: 'KEYSTONE: Silk Ascetic',
+      deg: 226,
+      r: 1245,
+      attr: 'int',
+      anchors: ['cl_robe_scholar_m'],
+      desc: '+38% Max Energy Shield, -20% ES Recharge Delay & +22% Spell/Skill Damage, but -40% Armor.',
+      effects: { esPct: 38, esRechargeDelayPct: 20, skillDmgPct: 22, armorPct: -40 }
+    },
+    {
+      id: 'ks_iron_colossus',
+      name: 'KEYSTONE: Iron Colossus',
+      deg: 164,
+      r: 1270,
+      attr: 'str',
+      anchors: ['cl_plate_bastion_m'],
+      desc: '+55% Armor, +16% Max Life & +10% Damage Reduction, but -10% Move Speed & -35% Evasion.',
+      effects: { armorPct: 55, maxLifePct: 16, dmgReduce: 10, move: -10, evasionPct: -35 }
+    }
+  );
+
+  extraKeystones.forEach((ks) => {
+    const pt = polar(ks.deg, ks.r);
+    add({
+      id: ks.id,
+      name: ks.name,
+      kind: 'keystone',
+      attr: ks.attr,
+      x: pt.x,
+      y: pt.y,
+      desc: ks.desc,
+      effects: ks.effects
+    });
+    ks.anchors.forEach((a) => link(a, ks.id));
+  });
+
+  // ================= 25 SKILL TREE JEWEL SOCKETS =================
+  // Evenly placed across Inner (6), Mid (6), Outer (6), Sovereign (6), and Apex Center-North (1) = 25 sockets!
+  const jewelSpecs: { id: string; name: string; deg: number; r: number; anchors: string[] }[] = [
+    // Inner Ring (6 sockets)
+    { id: 'jewel_1', name: 'Jewel Socket · West Inner', deg: 180, r: 345, anchors: ['sp_str_2', 'sp_strint_2'] },
+    { id: 'jewel_2', name: 'Jewel Socket · NW Inner', deg: 240, r: 345, anchors: ['sp_strint_2', 'sp_int_2'] },
+    { id: 'jewel_3', name: 'Jewel Socket · NE Inner', deg: 300, r: 345, anchors: ['sp_int_2', 'sp_dexint_2'] },
+    { id: 'jewel_4', name: 'Jewel Socket · East Inner', deg: 0, r: 345, anchors: ['sp_dexint_2', 'sp_dex_2'] },
+    { id: 'jewel_5', name: 'Jewel Socket · SE Inner', deg: 60, r: 345, anchors: ['sp_dex_2', 'sp_strdex_2'] },
+    { id: 'jewel_6', name: 'Jewel Socket · SW Inner', deg: 120, r: 345, anchors: ['sp_strdex_2', 'sp_str_2'] },
+    // Mid Ring (6 sockets)
+    { id: 'jewel_7', name: 'Jewel Socket · Titan Mid', deg: 150, r: 660, anchors: ['sp_str_3'] },
+    { id: 'jewel_8', name: 'Jewel Socket · Templar Mid', deg: 210, r: 660, anchors: ['sp_strint_3'] },
+    { id: 'jewel_9', name: 'Jewel Socket · Arcanist Mid', deg: 270, r: 660, anchors: ['sp_int_3'] },
+    { id: 'jewel_10', name: 'Jewel Socket · Shadow Mid', deg: 330, r: 660, anchors: ['sp_dexint_3'] },
+    { id: 'jewel_11', name: 'Jewel Socket · Deadeye Mid', deg: 30, r: 660, anchors: ['sp_dex_3'] },
+    { id: 'jewel_12', name: 'Jewel Socket · Duelist Mid', deg: 90, r: 660, anchors: ['sp_strdex_3'] },
+    // Outer Ring (6 sockets)
+    { id: 'jewel_13', name: 'Jewel Socket · West Outer', deg: 180, r: 1030, anchors: ['sp_str_5', 'sp_strint_5'] },
+    { id: 'jewel_14', name: 'Jewel Socket · NW Outer', deg: 240, r: 1030, anchors: ['sp_strint_5', 'sp_int_5'] },
+    { id: 'jewel_15', name: 'Jewel Socket · NE Outer', deg: 300, r: 1030, anchors: ['sp_int_5', 'sp_dexint_5'] },
+    { id: 'jewel_16', name: 'Jewel Socket · East Outer', deg: 0, r: 1030, anchors: ['sp_dexint_5', 'sp_dex_5'] },
+    { id: 'jewel_17', name: 'Jewel Socket · SE Outer', deg: 60, r: 1030, anchors: ['sp_dex_5', 'sp_strdex_5'] },
+    { id: 'jewel_18', name: 'Jewel Socket · SW Outer', deg: 120, r: 1030, anchors: ['sp_strdex_5', 'sp_str_5'] },
+    // Sovereign Ring (6 sockets — right near Keystones for Astral Unbinding & Radius Jewels!)
+    { id: 'jewel_19', name: 'Jewel Socket · Sovereign Might', deg: 150, r: 1410, anchors: ['sp_str_6', 'sp_str_7'] },
+    { id: 'jewel_20', name: 'Jewel Socket · Sovereign Void', deg: 210, r: 1410, anchors: ['sp_strint_6', 'sp_strint_7'] },
+    { id: 'jewel_21', name: 'Jewel Socket · Sovereign Arcana', deg: 270, r: 1410, anchors: ['sp_int_6', 'sp_int_7'] },
+    { id: 'jewel_22', name: 'Jewel Socket · Sovereign Soul', deg: 330, r: 1410, anchors: ['sp_dexint_6', 'sp_dexint_7'] },
+    { id: 'jewel_23', name: 'Jewel Socket · Sovereign Gale', deg: 30, r: 1410, anchors: ['sp_dex_6', 'sp_dex_7'] },
+    { id: 'jewel_24', name: 'Jewel Socket · Sovereign Blade', deg: 90, r: 1410, anchors: ['sp_strdex_6', 'sp_strdex_7'] },
+    // 25th Center-Sanctum Jewel Socket
+    { id: 'jewel_25', name: 'Jewel Socket · Heart of the Web', deg: 270, r: 225, anchors: ['start_summoner', 'start_mage'] }
+  ];
+
+  jewelSpecs.forEach((js) => {
+    const pt = polar(js.deg, js.r);
+    add({
+      id: js.id,
+      name: js.name,
+      kind: 'jewel',
+      attr: 'hybrid',
+      x: pt.x,
+      y: pt.y,
+      desc: 'Jewel Socket · Allocate to slot any Normal, Magic, Rare, or Unique Radius Jewel here!',
+      effects: {}
+    });
+    js.anchors.forEach((a) => link(a, js.id));
+  });
+
+  keystones.forEach((ks) => {
+    const pt = polar(ks.deg, ks.r);
+    add({
+      id: ks.id,
+      name: ks.name,
+      kind: 'keystone',
+      attr: ks.attr,
+      x: pt.x,
+      y: pt.y,
+      desc: ks.desc,
+      effects: ks.effects
+    });
+    ks.anchors.forEach((a) => link(a, ks.id));
+  });
+
+  // Connect outer rim spokes around the web perimeter for cross-class travel
+  for (let i = 0; i < spokes.length; i++) {
+    const a = spokes[i];
+    const b = spokes[(i + 1) % spokes.length];
+    link(`sp_${a.key}_3`, `sp_${b.key}_3`);
+    link(`sp_${a.key}_4`, `sp_${b.key}_4`);
+    link(`sp_${a.key}_5`, `sp_${b.key}_5`);
+    link(`sp_${a.key}_6`, `sp_${b.key}_6`);
+    link(`sp_${a.key}_7`, `sp_${b.key}_7`);
+  }
+
+  return { nodes, byId, edges, adj };
+}
+
+export const SKILL_WEB: SkillWebData = buildWeb();
+
+export function startNodeForClass(cls: string): string {
+  if (cls === 'ranger') return 'start_ranger';
+  if (cls === 'mage') return 'start_mage';
+  if (cls === 'summoner') return 'start_summoner';
+  return 'start_melee';
+}
+
+export function canAllocateNode(
+  tree: Record<string, number>,
+  nodeId: string,
+  cls: string,
+  extraUnlockIds?: Set<string>
+): boolean {
+  if (tree[nodeId]) return false;
+  const start = startNodeForClass(cls);
+  if (nodeId === start) return true;
+  if (extraUnlockIds && extraUnlockIds.has(nodeId)) return true;
+  const neighbors = SKILL_WEB.adj[nodeId] || [];
+  return neighbors.some((nb) => !!tree[nb]);
+}
+
+export function canRefundNode(
+  tree: Record<string, number>,
+  nodeId: string,
+  cls: string,
+  extraUnlockIds?: Set<string>
+): boolean {
+  const start = startNodeForClass(cls);
+  if (nodeId === start || !tree[nodeId]) return false;
+  const allocated = Object.keys(tree).filter((k) => tree[k] > 0 && k !== nodeId && SKILL_WEB.byId[k]);
+  if (!allocated.length) return true;
+  const seen: Record<string, boolean> = {};
+  const queue: string[] = [];
+  if (tree[start]) {
+    seen[start] = true;
+    queue.push(start);
+  }
+  if (extraUnlockIds) {
+    allocated.forEach((k) => {
+      if (extraUnlockIds.has(k) && !seen[k]) {
+        seen[k] = true;
+        queue.push(k);
+      }
+    });
+  }
+  while (queue.length) {
+    const cur = queue.shift()!;
+    const nbs = SKILL_WEB.adj[cur] || [];
+    for (let i = 0; i < nbs.length; i++) {
+      const nb = nbs[i];
+      if (!seen[nb] && nb !== nodeId && tree[nb] > 0) {
+        seen[nb] = true;
+        queue.push(nb);
+      }
+    }
+  }
+  return allocated.every((k) => !!seen[k]);
+}
+
+export function shortestPathToNode(tree: Record<string, number>, targetId: string, cls: string): string[] | null {
+  if (!SKILL_WEB.byId[targetId] || tree[targetId]) return null;
+  const start = startNodeForClass(cls);
+  const roots = Object.keys(tree).filter((k) => tree[k] > 0 && SKILL_WEB.byId[k]);
+  if (!roots.length) roots.push(start);
+
+  const visited: Record<string, boolean> = {};
+  const parent: Record<string, string | null> = {};
+  const queue: string[] = [];
+
+  roots.forEach((r) => {
+    visited[r] = true;
+    parent[r] = null;
+    queue.push(r);
+  });
+
+  while (queue.length) {
+    const cur = queue.shift()!;
+    if (cur === targetId) {
+      const path: string[] = [];
+      let p: string | null = targetId;
+      while (p && !tree[p]) {
+        path.unshift(p);
+        p = parent[p] || null;
+      }
+      return path;
+    }
+    const nbs = SKILL_WEB.adj[cur] || [];
+    for (let i = 0; i < nbs.length; i++) {
+      const nb = nbs[i];
+      if (!visited[nb]) {
+        visited[nb] = true;
+        parent[nb] = cur;
+        queue.push(nb);
+      }
+    }
+  }
+  return null;
+}

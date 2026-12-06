@@ -1,0 +1,6 @@
+{
+  "name": "Gear and Grave",
+  "description": "A 2D action roguelike dungeon crawler with grid inventory, tiered affixes, runes, skill trees, and permanent death.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
