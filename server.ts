@@ -20,7 +20,7 @@ async function startServer() {
   // Allow cross-origin API access so static frontends (e.g. GitHub Pages) can connect to a hosted server
   app.use('/api', (_req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (_req.method === 'OPTIONS') {
       res.status(204).end();
@@ -36,6 +36,55 @@ async function startServer() {
       rooms: hub.listPublicRooms().length,
       uptime: Math.round(process.uptime())
     });
+  });
+
+  // Server-side Tester / Sandbox access verification (configured via TESTER_ACCESS_CODE env var)
+  // Supports one code or comma-separated codes (e.g. "ALPHA-KEY,BETA-KEY") so individual testers can be revoked anytime.
+  const testerAttempts = new Map<string, { count: number; resetAt: number }>();
+  const sha256 = (val: string) => crypto.createHash('sha256').update(val, 'utf8').digest();
+
+  app.post('/api/tester/verify', (req, res) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const now = Date.now();
+    const rec = testerAttempts.get(ip);
+    if (rec && rec.resetAt > now && rec.count >= 12) {
+      res.status(429).json({ ok: false, configured: true, message: 'Too many attempts. Wait a few minutes and try again.' });
+      return;
+    }
+
+    const rawCodes = String(process.env.TESTER_ACCESS_CODE || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!rawCodes.length) {
+      res.status(403).json({
+        ok: false,
+        configured: false,
+        message: 'Tester access is locked. Add TESTER_ACCESS_CODE in Render → Environment to enable authorized testers.'
+      });
+      return;
+    }
+
+    const submitted = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!submitted || submitted.length > 128) {
+      res.status(400).json({ ok: false, configured: true, message: 'Enter an access code.' });
+      return;
+    }
+
+    const subHash = sha256(submitted);
+    const matched = rawCodes.some((valid) => crypto.timingSafeEqual(subHash, sha256(valid)));
+    if (matched) {
+      testerAttempts.delete(ip);
+      res.json({ ok: true });
+      return;
+    }
+
+    if (!rec || rec.resetAt <= now) {
+      testerAttempts.set(ip, { count: 1, resetAt: now + 5 * 60_000 });
+    } else {
+      rec.count += 1;
+    }
+    res.status(401).json({ ok: false, configured: true, message: 'Invalid tester access code.' });
   });
 
   // Public multiplayer room directory endpoint

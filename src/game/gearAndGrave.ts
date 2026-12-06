@@ -13802,13 +13802,108 @@ export function mountGearAndGrave(elements: {
     noticeMsg = '';
   }
 
-  function downloadHtmlFile() {
-    const a = document.createElement('a');
-    a.href = '/gear-and-grave.html';
-    a.download = 'gear-and-grave.html';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  const TESTER_CODE_STORAGE_KEY = 'gg_tester_code';
+  let testerAuthorized = false;
+
+  async function verifyTesterCode(code: string): Promise<{ ok: boolean; message?: string }> {
+    const clean = (code || '').trim();
+    if (!clean) return { ok: false, message: 'Enter your tester access code.' };
+    const httpBase = mpClient.getResolvedHttpBase();
+    if (!httpBase) {
+      return { ok: false, message: 'Tester verification requires the online server.' };
+    }
+    try {
+      const r = await fetch(`${httpBase}/api/tester/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: clean })
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && data?.ok) {
+        testerAuthorized = true;
+        try {
+          window.localStorage.setItem(TESTER_CODE_STORAGE_KEY, clean);
+        } catch {
+          /* ignore storage restrictions */
+        }
+        return { ok: true };
+      }
+      return { ok: false, message: data?.message || 'Invalid tester access code.' };
+    } catch {
+      return { ok: false, message: 'Could not reach server to verify tester code.' };
+    }
+  }
+
+  function lockTesterAccess() {
+    testerAuthorized = false;
+    try {
+      window.localStorage.removeItem(TESTER_CODE_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (sandboxActive) {
+      exitSandbox();
+    } else {
+      title();
+    }
+  }
+
+  function openTesterUnlockModal() {
+    if (testerAuthorized) {
+      enterSandbox();
+      return;
+    }
+    S = { mode: 'title' };
+    show(
+      `<h2>Authorized Tester Access</h2>` +
+        `<p class="dim">Enter your server tester access code to unlock the Sandbox Lab &amp; Class Quick Testers.</p>`,
+      [['Back', () => title()]]
+    );
+    const boxDiv = el('div', 'item');
+    boxDiv.style.maxWidth = '420px';
+
+    const inp = document.createElement('input');
+    inp.type = 'password';
+    inp.placeholder = 'Tester Access Code';
+    inp.maxLength = 128;
+    inp.style.width = '100%';
+    inp.style.marginBottom = '8px';
+    boxDiv.appendChild(inp);
+
+    const statusLine = document.createElement('small');
+    statusLine.className = 'dim';
+    statusLine.style.display = 'block';
+    statusLine.style.marginTop = '8px';
+
+    const doVerify = async () => {
+      submitBtn.disabled = true;
+      statusLine.style.color = '#7fe0ff';
+      statusLine.textContent = 'Verifying code with server...';
+      const res = await verifyTesterCode(inp.value);
+      submitBtn.disabled = false;
+      if (res.ok) {
+        noticeMsg = 'Tester access unlocked.';
+        title();
+      } else {
+        statusLine.style.color = '#ff7b89';
+        statusLine.textContent = res.message || 'Access denied.';
+        inp.focus();
+      }
+    };
+
+    inp.onkeydown = (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        doVerify();
+      }
+    };
+
+    const submitBtn = btn('Unlock Tester Mode', doVerify);
+    submitBtn.className = 'primary-btn';
+    boxDiv.appendChild(submitBtn);
+    boxDiv.appendChild(statusLine);
+    menu.appendChild(boxDiv);
+    setTimeout(() => inp.focus(), 20);
   }
 
   function equipScaledRareKit(target: any, lvl: number) {
@@ -14067,6 +14162,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function enterSandbox(preset?: { cls?: string; lvl?: number }) {
+    if (!testerAuthorized) return;
     sandboxActive = true;
     save = sandboxSave;
     normalizeSave(save);
@@ -14136,7 +14232,7 @@ export function mountGearAndGrave(elements: {
   };
 
   function sandboxMenu() {
-    if (!sandboxActive || !hero) return;
+    if (!testerAuthorized || !sandboxActive || !hero) return;
     S.closable = true;
     ensureCharShape(hero);
     const s = stats();
@@ -14952,8 +15048,10 @@ export function mountGearAndGrave(elements: {
     topAct.appendChild(btn(`Altar of Spite (${save.spite || 0} Spite)`, () => spiteMenu(title)));
     topAct.appendChild(btn('Settings', () => settingsMenu(() => title())));
     if (!sandboxActive) {
-      topAct.appendChild(btn('Sandbox Lab (Testing)', () => enterSandbox()));
-      topAct.appendChild(btn('Download gear-and-grave.html', downloadHtmlFile));
+      if (testerAuthorized) {
+        topAct.appendChild(btn('Sandbox Lab (Testing)', () => enterSandbox()));
+        topAct.appendChild(btn('Lock Tester Mode', lockTesterAccess));
+      }
     } else {
       topAct.appendChild(btn('Back to Campaign Save', exitSandbox));
       if (liveSave.chars && liveSave.chars.length) {
@@ -14969,6 +15067,23 @@ export function mountGearAndGrave(elements: {
       }
     }
     menu.appendChild(topAct);
+
+    // Hidden trigger for authorized testers: tap/click the title heading 5 times rapidly
+    const titleHeading = menu.querySelector('h1');
+    if (titleHeading && !testerAuthorized) {
+      let secretTaps = 0;
+      let lastTapAt = 0;
+      titleHeading.addEventListener('click', () => {
+        const now = Date.now();
+        if (now - lastTapAt > 1400) secretTaps = 0;
+        lastTapAt = now;
+        secretTaps += 1;
+        if (secretTaps >= 5) {
+          secretTaps = 0;
+          openTesterUnlockModal();
+        }
+      });
+    }
 
     // Quick Class Testers Panel (one complete pre-built character per class!)
     if (sandboxActive) {
@@ -21721,6 +21836,40 @@ export function mountGearAndGrave(elements: {
   applyScreenSettings();
   title();
   rafId = requestAnimationFrame(frame);
+
+  // Silently re-verify saved tester code against server (revoking on Render immediately locks out old sessions)
+  (() => {
+    let wantsPrompt = false;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      wantsPrompt = sp.get('tester') === '1' || sp.get('tester') === 'true';
+    } catch {
+      /* ignore */
+    }
+    let savedCode = '';
+    try {
+      savedCode = window.localStorage.getItem(TESTER_CODE_STORAGE_KEY) || '';
+    } catch {
+      /* ignore */
+    }
+    if (savedCode) {
+      verifyTesterCode(savedCode).then((res) => {
+        if (destroyed) return;
+        if (res.ok) {
+          if (S.mode === 'title') title();
+        } else {
+          try {
+            window.localStorage.removeItem(TESTER_CODE_STORAGE_KEY);
+          } catch {
+            /* ignore */
+          }
+          if (wantsPrompt && S.mode === 'title') openTesterUnlockModal();
+        }
+      });
+    } else if (wantsPrompt) {
+      openTesterUnlockModal();
+    }
+  })();
 
   return () => {
     destroyed = true;
