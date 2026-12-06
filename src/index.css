@@ -369,6 +369,22 @@ canvas#c {
   background: rgba(56, 20, 28, 0.26);
 }
 
+#pad .pad-btn.pad-lock {
+  border-color: rgba(242, 193, 78, 0.62);
+  color: #f7de9a;
+  background: rgba(26, 24, 16, 0.24);
+  font-size: 10px;
+  min-width: 56px;
+  height: 34px;
+}
+
+#pad .pad-btn.pad-lock.locked {
+  border-color: #ffe066;
+  color: #ffffff;
+  background: rgba(242, 193, 78, 0.42);
+  box-shadow: 0 0 12px rgba(255, 224, 102, 0.65);
+}
+
 #hint {
   position: fixed;
   left: 50%;

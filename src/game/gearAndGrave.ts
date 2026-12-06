@@ -2473,6 +2473,11 @@ export function mountGearAndGrave(elements: {
   let mpTradeDraftGold = 0;
   let enemyNetSeq = 0;
 
+  // Explicit Mobile/Touch Enemy Lock-On state (toggled ONLY via Lock button, respects walls/LOS)
+  let lockOnActive = false;
+  let lockedFoe: any = null;
+  let lockLostLosT = 0;
+
   function currentZoneId(): string {
     if (!S || S.mode !== 'run') return 'hub';
     return `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
@@ -2486,6 +2491,182 @@ export function mountGearAndGrave(elements: {
   function isNetEnemyHost(): boolean {
     if (!mpClient.inRoom || !S || S.mode !== 'run') return false;
     return mpClient.isZoneHost(currentZoneId());
+  }
+
+  function hasLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {
+    if (!SOLIDS.length) return true;
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const steps = Math.max(8, Math.min(28, Math.ceil(dist / 16)));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const px = x1 + (x2 - x1) * t;
+      const py = y1 + (y2 - y1) * t;
+      for (let bi = 0; bi < SOLIDS.length; bi++) {
+        const b = SOLIDS[bi];
+        if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return false;
+      }
+    }
+    return true;
+  }
+
+  interface CombatTarget {
+    id: string;
+    x: number;
+    y: number;
+    face: number;
+    isLocal: boolean;
+    spectral?: boolean;
+  }
+
+  function getZoneCombatTargets(): CombatTarget[] {
+    const out: CombatTarget[] = [];
+    if (P) {
+      out.push({
+        id: mpClient.localPlayerId || 'local',
+        x: P.x,
+        y: P.y,
+        face: P.face >= 0 ? 1 : -1,
+        isLocal: true,
+        spectral: !!P.spectral
+      });
+    }
+    if (isNetEnemyHost()) {
+      const curZ = currentZoneId();
+      const peers = Object.values(mpClient.remotePlayers);
+      for (let i = 0; i < peers.length; i++) {
+        const rp = peers[i];
+        if (!rp || rp.zoneId !== curZ || rp.hp <= 0 || rp.spectral) continue;
+        out.push({
+          id: rp.playerId,
+          x: rp.x,
+          y: rp.y,
+          face: rp.face >= 0 ? 1 : -1,
+          isLocal: false,
+          spectral: false
+        });
+      }
+    }
+    const nonSpectral = out.filter((t) => !t.spectral);
+    return nonSpectral.length ? nonSpectral : out;
+  }
+
+  function pickEnemyTarget(e: any, targets: CombatTarget[], dt: number): CombatTarget {
+    if (targets.length <= 1) return targets[0] || { id: 'local', x: P.x, y: P.y, face: P.face || 1, isLocal: true };
+    if (e.aggroLockT > 0) e.aggroLockT = Math.max(0, e.aggroLockT - dt);
+    const isBoss = e.type === 'boss';
+    let best = targets[0];
+    let bestScore = Infinity;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const d = Math.hypot(t.x - e.x, t.y - 9 - (e.y - e.h / 2));
+      const los = isBoss ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, t.x, t.y - 10);
+      let score = d + (los ? 0 : 280);
+      if (e.aggroTargetId === t.id) {
+        score -= e.aggroLockT > 0 ? 160 : 38;
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+    e.aggroTargetId = best.id;
+    return best;
+  }
+
+  function emitNetEnemyShot(x: number, y: number, vx: number, vy: number, dmg: number, col: string, elem: ElementType, elemRatio: number, t: number): void {
+    if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
+      mpClient.emitEnemyAttack({
+        zoneId: currentZoneId(),
+        kind: 'shot',
+        x: Math.round(x),
+        y: Math.round(y),
+        vx: Math.round(vx),
+        vy: Math.round(vy),
+        dmg: Math.round(dmg),
+        col,
+        elem,
+        elemRatio,
+        t
+      });
+    }
+  }
+
+  function pushEnemyHazard(h: { x: number; y?: number; t: number; dmg: number; chill?: boolean; elem?: ElementType; elemRatio?: number; src?: any }): void {
+    hazards.push(h);
+    if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
+      mpClient.emitEnemyAttack({
+        zoneId: currentZoneId(),
+        kind: 'hazard',
+        x: Math.round(h.x),
+        y: Math.round(h.y !== undefined ? h.y : curFloor),
+        dmg: Math.round(h.dmg),
+        elem: h.elem || 'light',
+        elemRatio: h.elemRatio ?? 0.85,
+        t: h.t
+      });
+    }
+  }
+
+  function hydrateZoneSharedDrops(): void {
+    if (!mpClient.inRoom || !S || (S.mode !== 'run' && S.mode !== 'hub')) return;
+    const curZ = currentZoneId();
+    const list = Object.values(mpClient.sharedDrops);
+    for (let i = 0; i < list.length; i++) {
+      const sd = list[i];
+      if (!sd || sd.zoneId !== curZ || !sd.item) continue;
+      if (drops.some((d) => d.dropId === sd.dropId)) continue;
+      const fRes = hero ? evaluateLootFilter(sd.item, save.lootFilter, hero) : { show: true, highlight: sd.item.rar >= 4, reason: 'Party' };
+      if (!fRes.show && sd.item.rar < 3) continue;
+      drops.push({
+        x: clamp(sd.x, 24, WW - 24),
+        y: clamp(sd.y, 40, curFloor),
+        item: sd.item,
+        dropId: sd.dropId,
+        highlight: fRes.highlight,
+        reason: fRes.reason
+      });
+    }
+  }
+
+  function findNearestHittableFoe(maxRange = 360): any {
+    if (!P) return null;
+    let best: any = null;
+    let bestDist = maxRange;
+    const allowDummy = S && S.mode === 'hub';
+    for (let i = 0; i < foes.length; i++) {
+      const f = foes[i];
+      if (!f || f.dead || f.born > 0) continue;
+      if (f.type === 'dummy' && !allowDummy) continue;
+      const tx = f.x;
+      const ty = f.y - f.h * 0.5;
+      const d = Math.hypot(tx - P.x, ty - (P.y - 10));
+      if (d > bestDist) continue;
+      if (!hasLineOfSight(P.x, P.y - 10, tx, ty)) continue;
+      bestDist = d;
+      best = f;
+    }
+    return best;
+  }
+
+  function toggleMobileLockOn(): void {
+    if (!P || !S || (S.mode !== 'run' && S.mode !== 'hub')) return;
+    if (lockOnActive) {
+      lockOnActive = false;
+      lockedFoe = null;
+      lockLostLosT = 0;
+      sfx('click');
+      return;
+    }
+    const found = findNearestHittableFoe(360);
+    if (found) {
+      lockedFoe = found;
+      lockOnActive = true;
+      lockLostLosT = 0;
+      sfx('click');
+      fx.push({ ring: [found.x, found.y - found.h * 0.5, Math.max(18, found.w * 0.85)], c: '#ffe066', t: 0.22, maxT: 0.22 });
+    } else {
+      say(P.x, P.y - 30, 'No Clear Target', '#98a1bd');
+    }
   }
 
   function createSeededRng(seedStr: string): () => number {
@@ -2623,6 +2804,7 @@ export function mountGearAndGrave(elements: {
     P.inv = 1.2;
     say(P.x, P.y - 40, `Joined ${rp.name} in ${formatZoneLabel(rp.zoneId)}`, '#7fe0ff');
     fx.push({ ring: [P.x, P.y - 10, 38], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
+    hydrateZoneSharedDrops();
     forceEmitLocalMovement();
     mpClient.requestEnemiesSync(currentZoneId());
   }
@@ -2707,38 +2889,270 @@ export function mountGearAndGrave(elements: {
         });
       }
     } else if (action.kind === 'skill') {
-      const sk = action.skillId ? SKILLS[action.skillId] : null;
+      const skId = action.skillId || '';
+      const sk = skId ? SKILLS[skId] : null;
       const skCol = sk?.color || col;
-      const aoe = action.aoe || 1;
-      const rad = Math.round(42 * aoe);
-      fx.push({ ring: [ox, oy, rad], c: skCol, t: 0.28, maxT: 0.28 });
-      spawnSlash(ox, oy, Math.max(26, Math.round(32 * aoe)), ang, skCol, 5, 0.22);
-      burstParticles(ox, oy, 12, skCol, 45, 165, { ang, spread: 2.2, grav: 65, altCol: '#ffffff', size: 2.4, life: 0.32 });
-      const projTotal = clamp(count, 1, 7);
-      const wr = sk?.weaponReq;
-      const isMagicReq = wr === 'magic' || wr === 'staff' || wr === 'sceptre' || wr === 'magic_or_blade' || wr === 'magic_or_sceptre';
-      const isRangedReq = wr === 'bow' || wr === 'bow_or_shortsword' || wr === 'blade_or_bow' || isMagicReq;
-      if (isRangedReq || projTotal > 1) {
-        const pCount = Math.max(1, Math.min(5, projTotal));
-        for (let i = 0; i < pCount; i++) {
-          const off = (i - (pCount - 1) / 2) * (spread || 0.16);
-          const sa = ang + off;
-          shots.push({
-            x: ox + Math.cos(sa) * 10,
-            y: oy + Math.sin(sa) * 10,
-            vx: Math.cos(sa) * spd,
-            vy: Math.sin(sa) * spd,
-            ang: sa,
-            mine: true,
-            remoteVisual: true,
-            magic: isMagicReq,
-            wave: !isRangedReq,
-            t: 1.15,
-            hits: [],
-            pierce: 2,
-            col: skCol
+      // Guard against legacy server clamping aoe multiplier up to >=10
+      const aoe = clamp(action.aoe && action.aoe <= 4 ? action.aoe : 1, 0.45, 2.5);
+      const extra = Math.max(0, clamp(Math.round((action.count || 1) - 1), 0, 6));
+      const dir = Math.cos(ang) >= 0 ? 1 : -1;
+
+      const pushVisShot = (
+        sx: number,
+        sy: number,
+        sa: number,
+        speed: number,
+        sCol: string,
+        opts: { magic?: boolean; smallMagic?: boolean; wave?: boolean; pierce?: number; t?: number; grav?: number; orbPulse?: boolean; orbRad?: number } = {}
+      ) => {
+        if (shots.length >= MAX_SHOTS) return;
+        shots.push({
+          x: sx,
+          y: sy,
+          vx: Math.cos(sa) * speed,
+          vy: Math.sin(sa) * speed,
+          ang: sa,
+          mine: true,
+          remoteVisual: true,
+          magic: !!opts.magic,
+          smallMagic: !!opts.smallMagic,
+          wave: !!opts.wave,
+          grav: opts.grav || 0,
+          remoteOrbPulse: !!opts.orbPulse,
+          orbTick: 0.08,
+          orbRad: opts.orbRad || 38,
+          t: opts.t ?? 1.25,
+          hits: [],
+          pierce: opts.pierce ?? 1,
+          col: sCol
+        });
+      };
+
+      if (skId === 'cleave' || skId === 'reaper_scythe' || skId === 'judgment_cleave') {
+        const rad = Math.round((skId === 'judgment_cleave' ? 88 : skId === 'reaper_scythe' ? 74 : 56) * aoe);
+        const c1 = skId === 'reaper_scythe' ? '#e056fd' : skId === 'judgment_cleave' ? '#ffe066' : '#f2c14e';
+        const c2 = skId === 'reaper_scythe' ? '#ff5d6c' : skId === 'judgment_cleave' ? '#ff7a3d' : '#ffffff';
+        spawnSlash(ox, oy, rad, ang, c1, 7, 0.26);
+        spawnSlash(ox, oy, Math.max(16, rad - 10), ang + 0.25, c2, 4, 0.2);
+        fx.push({ ring: [ox + Math.cos(ang) * 20, oy, Math.round(rad * 0.85)], c: c1, t: 0.26, maxT: 0.26 });
+        burstParticles(ox + Math.cos(ang) * 22, oy + Math.sin(ang) * 22, 16, c1, 60, 185, { altCol: c2, size: 2.8 });
+      } else if (skId === 'volley' || skId === 'venom_barrage' || skId === 'shrapnel_barrage' || skId === 'eclipse_volley') {
+        const baseCnt = skId === 'eclipse_volley' ? 8 : skId === 'venom_barrage' || skId === 'shrapnel_barrage' ? 7 : 5;
+        const cnt = Math.min(11, baseCnt + extra);
+        const step = skId === 'shrapnel_barrage' || skId === 'eclipse_volley' ? 0.1 : 0.135;
+        const pSpd = skId === 'shrapnel_barrage' ? 420 : skId === 'venom_barrage' ? 395 : 375;
+        const pCol = skId === 'venom_barrage' ? '#8ee05a' : skId === 'eclipse_volley' ? '#c98aff' : skId === 'shrapnel_barrage' ? '#f2c14e' : skCol;
+        burstParticles(ox + Math.cos(ang) * 8, oy, 10, pCol, 55, 145, { ang, spread: 0.8, grav: 40 });
+        for (let i = 0; i < cnt; i++) {
+          const sa = ang + (i - (cnt - 1) / 2) * step;
+          pushVisShot(ox + Math.cos(sa) * 6, oy + Math.sin(sa) * 6, sa, pSpd, pCol, { pierce: 3, t: 1.3 });
+        }
+      } else if (skId === 'nova' || skId === 'hexblast' || skId === 'siphon' || skId === 'warcry' || skId === 'aegis_bastion' || skId === 'riposte_aegis' || skId === 'supernova' || skId === 'soul_offering' || skId === 'wraith_nova' || skId === 'convocation' || skId === 'bone_offering' || skId === 'sovereign_apotheosis' || skId === 'convocation_surge') {
+        const baseRad = skId === 'supernova' || skId === 'sovereign_apotheosis' ? 105 : skId === 'hexblast' ? 92 : skId === 'siphon' || skId === 'riposte_aegis' ? 84 : 70;
+        const rad = Math.round(baseRad * aoe);
+        fx.push({ ring: [ox, oy, rad], c: skCol, t: 0.34, maxT: 0.34 });
+        fx.push({ ring: [ox, oy, Math.round(rad * 0.58)], c: '#ffffff', t: 0.22, maxT: 0.22 });
+        if (skId === 'supernova') fx.push({ ring: [ox, oy, Math.round(rad * 0.74)], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
+        burstParticles(ox, oy, 22, skCol, 70, 210, { grav: 45, altCol: '#ffffff', size: 2.8 });
+      } else if (skId === 'shield_bash' || skId === 'titan_leap' || skId === 'cataclysm') {
+        const rad = Math.round((skId === 'cataclysm' ? 84 : skId === 'titan_leap' ? 76 : 62) * aoe);
+        const destX = clamp(ox + dir * (skId === 'titan_leap' ? 110 : skId === 'cataclysm' ? 70 : 44), 20, WW - 20);
+        fx.push({ ring: [destX, oy, rad], c: skCol, t: 0.32, maxT: 0.32 });
+        if (skId === 'cataclysm') {
+          spawnSlash(destX, oy, rad, ang, '#ff6b3d', 8, 0.28);
+          pushVisShot(destX + 14, oy, 0, 240, '#ff7a3d', { wave: true, pierce: 99, t: 0.8 });
+          pushVisShot(destX - 14, oy, Math.PI, 240, '#ff7a3d', { wave: true, pierce: 99, t: 0.8 });
+        }
+        burstParticles(destX, oy, 24, skCol, 70, 220, { grav: 160, altCol: '#ffe066', size: 3 });
+      } else if (skId === 'frost_lance' || skId === 'puncture' || skId === 'ricochet' || skId === 'searing_lance' || skId === 'frost_shot' || skId === 'chain_frost' || skId === 'piercing_snipe' || skId === 'splitting_steel' || skId === 'bone_lance' || skId === 'summon_swarm' || skId === 'abyssal_choir') {
+        const baseCnt = skId === 'chain_frost' || skId === 'summon_swarm' ? 3 : 1;
+        const cnt = Math.min(7, baseCnt + extra);
+        const isMagic = skId === 'searing_lance' || skId === 'frost_shot' || skId === 'chain_frost' || skId === 'summon_swarm' || skId === 'abyssal_choir';
+        const pSpd = skId === 'searing_lance' ? 500 : skId === 'piercing_snipe' ? 470 : skId === 'puncture' ? 460 : skId === 'frost_lance' ? 425 : 360;
+        const step = cnt > 1 ? 0.14 : 0;
+        for (let i = 0; i < cnt; i++) {
+          const sa = ang + (i - (cnt - 1) / 2) * step;
+          pushVisShot(ox + Math.cos(sa) * 8, oy + Math.sin(sa) * 8, sa, pSpd, skCol, { magic: isMagic, pierce: 3, t: 1.35 });
+        }
+        if (skId === 'searing_lance') {
+          fx.push({ line: [ox, oy, ox + Math.cos(ang) * 140, oy + Math.sin(ang) * 140], c: '#ffe066', t: 0.16 });
+        }
+        burstParticles(ox + Math.cos(ang) * 8, oy, 10, skCol, 55, 165, { ang, spread: 0.55, altCol: '#ffffff' });
+      } else if (skId === 'dash' || skId === 'frostblink_nova') {
+        const dx2 = clamp(ox + Math.cos(ang) * 110, 18, WW - 18);
+        const dy2 = skId === 'dash' ? clamp(oy + Math.sin(ang) * 70, 32, curFloor - 10) : oy;
+        const rad = Math.round(56 * aoe);
+        fx.push({ line: [ox, oy, dx2, dy2], c: skCol, t: 0.24 });
+        fx.push({ ring: [ox, oy, rad], c: skCol, t: 0.26, maxT: 0.26 });
+        fx.push({ ring: [dx2, dy2, rad], c: skCol, t: 0.28, maxT: 0.28 });
+        burstParticles(dx2, dy2, 16, skCol, 55, 175, { grav: 35, altCol: '#ffffff' });
+      } else if (skId === 'trap' || skId === 'venom_snare') {
+        const tx = clamp(ox + Math.cos(ang) * (skId === 'venom_snare' ? 92 : 48), 24, WW - 24);
+        const rad = Math.round(54 * aoe);
+        fx.push({ ring: [tx, oy, rad], c: '#8ee05a', t: 0.36, maxT: 0.36 });
+        burstParticles(tx, oy, 18, '#8ee05a', 30, 125, { grav: -15, altCol: '#e056fd' });
+        if (skId === 'venom_snare') {
+          for (let i = 0; i < 6; i++) pushVisShot(tx, oy, (Math.PI * 2 * i) / 6, 310, '#54d17a', { pierce: 2, t: 1.0 });
+        }
+      } else if (skId === 'meteor' || skId === 'frost_comet' || skId === 'arcane_comet') {
+        const aimX = clamp(ox + Math.cos(ang) * 120, 30, WW - 30);
+        const aimY = clamp(oy + Math.sin(ang) * 85, 44, curFloor - 8);
+        const rad = Math.round((skId === 'arcane_comet' ? 100 : skId === 'frost_comet' ? 76 : 68) * aoe);
+        const c1 = skId === 'frost_comet' || skId === 'arcane_comet' ? '#7fe0ff' : '#ff7a3d';
+        const c2 = skId === 'frost_comet' ? '#ffffff' : skId === 'arcane_comet' ? '#ff7a3d' : '#ffe066';
+        fx.push({ line: [aimX - 24, Math.max(4, aimY - 180), aimX, aimY], c: c1, t: 0.28 });
+        fx.push({ ring: [aimX, aimY, rad], c: c1, t: 0.36, maxT: 0.36 });
+        fx.push({ ring: [aimX, aimY, Math.round(rad * 0.58)], c: c2, t: 0.26, maxT: 0.26 });
+        burstParticles(aimX, aimY, 26, c1, 75, 230, { grav: 170, altCol: c2, size: 3.1 });
+        if (skId === 'frost_comet') {
+          for (let i = 0; i < 6; i++) pushVisShot(aimX, aimY, (i * Math.PI * 2) / 6, 310, '#bdefff', { magic: true, smallMagic: true, t: 0.85 });
+        }
+      } else if (skId === 'earthshatter' || skId === 'seismic_slam' || skId === 'sunder_wave' || skId === 'plague_surge') {
+        const steps = skId === 'plague_surge' ? 4 : 3;
+        const rad = Math.round(50 * aoe);
+        const pCol = skId === 'plague_surge' ? '#a3e635' : skId === 'sunder_wave' ? '#ff7a3d' : '#ff9a47';
+        if (skId === 'earthshatter') spawnSlash(ox, oy, 54, ang, pCol, 6, 0.22);
+        for (let si = 0; si < steps; si++) {
+          const sx = clamp(ox + dir * (40 + si * 48), 24, WW - 24);
+          delayedActions.push({
+            t: si * 0.12,
+            fn: () => {
+              fx.push({ ring: [sx, oy + 2, rad], c: pCol, t: 0.26, maxT: 0.26 });
+              burstParticles(sx, oy + 2, 12, pCol, 50, 175, { grav: 210, altCol: '#ffe066', size: 2.6 });
+            }
           });
         }
+      } else if (skId === 'blight_orb') {
+        const cnt = Math.min(4, 1 + extra);
+        const rad = Math.round(42 * aoe);
+        for (let i = 0; i < cnt; i++) {
+          const sa = ang + (i - (cnt - 1) / 2) * 0.2;
+          pushVisShot(ox + Math.cos(sa) * 10, oy + Math.sin(sa) * 10, sa, 112, '#e056fd', { wave: true, pierce: 99, t: 2.6, orbPulse: true, orbRad: rad });
+        }
+        burstParticles(ox + Math.cos(ang) * 10, oy, 12, '#e056fd', 40, 130, { altCol: '#c98aff', grav: 10 });
+      } else if (skId === 'tempest' || skId === 'spirit_chains' || skId === 'stormbrand' || skId === 'spirit_link') {
+        const c1 = skId === 'spirit_chains' ? '#e056fd' : '#ffe066';
+        const originX = skId === 'stormbrand' ? clamp(ox + Math.cos(ang) * 85, 24, WW - 24) : ox;
+        const originY = skId === 'stormbrand' ? oy - 6 : oy;
+        fx.push({ ring: [originX, originY, Math.round(48 * aoe)], c: c1, t: 0.28, maxT: 0.28 });
+        const nearFoes = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - originX, f.y - originY) < 240).slice(0, 5);
+        nearFoes.forEach((f) => {
+          fx.push({ line: [originX, originY, f.x, f.y - f.h / 2], c: c1, t: 0.22 });
+          fx.push({ ring: [f.x, f.y - f.h / 2, 22], c: c1, t: 0.18, maxT: 0.18 });
+        });
+      } else if (skId === 'blade_flurry' || skId === 'cyclone_slash' || skId === 'blade_vortex' || skId === 'crimson_bladestorm') {
+        const rad = Math.round(56 * aoe);
+        const hits = skId === 'blade_vortex' ? 5 : skId === 'blade_flurry' ? 4 : 3;
+        const c1 = skId === 'blade_flurry' || skId === 'crimson_bladestorm' ? '#ff5d6c' : skId === 'blade_vortex' ? '#eef0f7' : '#ff9a47';
+        for (let fi = 0; fi < hits; fi++) {
+          delayedActions.push({
+            t: fi * 0.1,
+            fn: () => {
+              const sx = skId === 'crimson_bladestorm' ? clamp(ox + dir * (22 + fi * 30), 20, WW - 20) : ox;
+              const sa = skId === 'blade_flurry' ? ang + (fi - 1.5) * 0.16 : fi * 1.6;
+              spawnSlash(sx, oy, rad, sa, c1, 5, 0.16);
+              if (skId === 'cyclone_slash') spawnSlash(sx, oy, Math.max(16, rad - 8), sa + Math.PI, '#ffe066', 3, 0.14);
+            }
+          });
+        }
+      } else if (skId === 'rain_of_arrows' || skId === 'starfall_rain') {
+        const aimX = clamp(ox + Math.cos(ang) * 115, 36, WW - 36);
+        const aimY = clamp(oy + Math.sin(ang) * 75, 56, curFloor - 4);
+        const spreadR = Math.round(64 * aoe);
+        const c1 = skId === 'starfall_rain' ? '#ffe066' : '#7fe0ff';
+        const c2 = skId === 'starfall_rain' ? '#ff9a47' : '#7fe0ff';
+        fx.push({ ring: [aimX, aimY, spreadR], c: c1, t: 0.42, maxT: 0.42 });
+        for (let ai = 0; ai < 8; ai++) {
+          delayedActions.push({
+            t: ai * 0.05,
+            fn: () => {
+              const rx = clamp(aimX + rnd(-spreadR, spreadR), 18, WW - 18);
+              fx.push({ line: [rx + 10, Math.max(4, aimY - 150), rx, aimY], c: c1, t: 0.18 });
+              fx.push({ ring: [rx, aimY, Math.round(28 * aoe)], c: c2, t: 0.22, maxT: 0.22 });
+            }
+          });
+        }
+      } else if (skId === 'astral_barrage' || skId === 'phantom_volley' || skId === 'spectral_legion') {
+        const cnt = Math.min(8, 6 + extra);
+        const c1 = skId === 'astral_barrage' ? '#f368e0' : '#7fe0ff';
+        const isMagic = skId === 'spectral_legion';
+        for (let i = 0; i < cnt; i++) {
+          delayedActions.push({
+            t: skId === 'astral_barrage' ? i * 0.045 : 0,
+            fn: () => {
+              const sa = ang + (i - (cnt - 1) / 2) * 0.08;
+              pushVisShot(ox + Math.cos(sa) * 6, oy + Math.sin(sa) * 6, sa, 415, c1, { magic: isMagic, pierce: 2, t: 1.3 });
+            }
+          });
+        }
+      } else if (skId === 'void_singularity' || skId === 'cistern_command' || skId === 'grave_detonation' || skId === 'minion_detonate') {
+        const sx = clamp(ox + Math.cos(ang) * 105, 34, WW - 34);
+        const sy = clamp(oy + Math.sin(ang) * 70, 52, curFloor - 12);
+        const rad = Math.round(86 * aoe);
+        const pulses = skId === 'void_singularity' ? 3 : 1;
+        for (let pi = 0; pi < pulses; pi++) {
+          delayedActions.push({
+            t: pi * 0.34,
+            fn: () => {
+              fx.push({ ring: [sx, sy, Math.round(rad * (1 - pi * 0.1))], c: skCol, t: 0.34, maxT: 0.34 });
+              burstParticles(sx, sy, 18, skCol, 50, 180, { altCol: '#ffffff', grav: 0, size: 2.8 });
+            }
+          });
+        }
+      } else if (skId === 'solar_beam' || skId === 'prismatic_beam') {
+        const len = Math.round((skId === 'prismatic_beam' ? 270 : 235) * aoe);
+        const ex = clamp(ox + Math.cos(ang) * len, 10, WW - 10);
+        const ey = clamp(oy + Math.sin(ang) * len, 14, curFloor);
+        if (skId === 'prismatic_beam') {
+          fx.push({ line: [ox, oy, ex, ey], c: '#ff7a3d', t: 0.28 });
+          fx.push({ line: [ox, oy + 2, ex, ey + 2], c: '#7fe0ff', t: 0.28 });
+          fx.push({ line: [ox, oy - 2, ex, ey - 2], c: '#ffe066', t: 0.28 });
+        } else {
+          fx.push({ line: [ox, oy, ex, ey], c: '#ffe066', t: 0.34 });
+          fx.push({ ring: [ex, ey, Math.round(36 * aoe)], c: '#ff9a47', t: 0.28, maxT: 0.28 });
+          delayedActions.push({ t: 0.14, fn: () => fx.push({ line: [ox, oy, ex, ey], c: '#ffffff', t: 0.18 }) });
+        }
+      } else if (skId === 'molten_slam') {
+        const rad = Math.round(56 * aoe);
+        spawnSlash(ox, oy, rad, ang, '#ff7a3d', 6, 0.24);
+        fx.push({ ring: [ox + Math.cos(ang) * 18, oy, rad], c: '#ff7a3d', t: 0.26, maxT: 0.26 });
+        for (let i = 0; i < 5; i++) {
+          const oa = -Math.PI / 2 + (i - 2) * 0.28;
+          if (shots.length < MAX_SHOTS) {
+            shots.push({
+              x: ox + Math.cos(ang) * 14,
+              y: oy - 4,
+              vx: Math.cos(oa) * 180 + Math.cos(ang) * 70,
+              vy: Math.sin(oa) * 185 - 40,
+              ang: oa,
+              grav: 420,
+              mine: true,
+              remoteVisual: true,
+              magic: true,
+              smallMagic: true,
+              t: 1.05,
+              hits: [],
+              pierce: 0,
+              col: '#ff7a3d'
+            });
+          }
+        }
+      } else if (skId === 'arc_nova') {
+        for (let pulse = 0; pulse < 5; pulse++) {
+          delayedActions.push({
+            t: pulse * 0.22,
+            fn: () => {
+              const bx = ox + Math.cos(ang) * (12 + pulse * 38);
+              const by = oy + Math.sin(ang) * (12 + pulse * 38);
+              fx.push({ ring: [bx, by, Math.round(46 * aoe)], c: '#ffe066', t: 0.22, maxT: 0.22 });
+            }
+          });
+        }
+      } else {
+        // Clean compact fallback for any other skill
+        const rad = Math.round(46 * aoe);
+        fx.push({ ring: [ox, oy, rad], c: skCol, t: 0.26, maxT: 0.26 });
+        burstParticles(ox, oy, 12, skCol, 45, 155, { ang, spread: 1.8, grav: 55, altCol: '#ffffff', size: 2.3, life: 0.28 });
       }
     }
   }
@@ -2926,12 +3340,37 @@ export function mountGearAndGrave(elements: {
       if (ev.xp > 0) gainXp(ev.xp);
       gainFlaskFill(ev.boss ? 45 : 8);
       if (ST.onKill > 0 && P) P.hp = Math.min(ST.maxLife, P.hp + ST.onKill);
+      if (ev.rarity === 3) {
+        hero.rareKills = (hero.rareKills || 0) + 1;
+        hero.shards = (hero.shards || 0) + ri(2, 4);
+        hero.craft.aug = (hero.craft.aug || 0) + 1;
+        say(ev.x, ev.y - 38, '+1 Augment & Shards', '#ffe066');
+      }
     }
     if (ev.boss) {
       S.door = true;
       S.done = true;
       S.bossExit = { x: clamp(WW - 90, 80, WW - 60), y: curFloor };
-      if (P) say(P.x, P.y - 44, 'Boss Defeated with Party!', '#54d17a');
+      hazards = [];
+      bossArenaObjs = [];
+      refillFlasks();
+      if (hero) {
+        hero.bossKills = (hero.bossKills || 0) + 1;
+        hero.shards = (hero.shards || 0) + ri(4, 7);
+        hero.craft.aug = (hero.craft.aug || 0) + 1;
+        const dNow = S.depth || 1;
+        const dropOriginX = clamp(ev.x, 70, WW - 110);
+        // Personal instanced boss loot for co-op guests so every party member gets boss rewards
+        for (let j = 0; j < 2; j++) {
+          dropOnFloor(makeItem(dNow, { boss: true, minRarity: 2 }), dropOriginX + (j - 0.5) * 26, curFloor, true, true);
+        }
+        if (Math.random() < 0.65) {
+          dropOnFloor(makeFlask(dNow, 2), dropOriginX + 34, curFloor, true, true);
+        }
+        persist();
+        queueDraft('Boss Cleared with Party · Draft Milestone Upgrade', 3);
+      }
+      if (P) say(P.x, P.y - 44, 'Boss Defeated with Party! Personal Loot Dropped!', '#54d17a');
     }
   }
 
@@ -2940,7 +3379,17 @@ export function mountGearAndGrave(elements: {
     if (msg.type === 'drop:spawned' && msg.drop && S && (S.mode === 'run' || S.mode === 'hub')) {
       const curZone = currentZoneId();
       if (msg.drop.zoneId === curZone && !drops.some((d) => d.dropId === msg.drop.dropId)) {
-        drops.push({ x: clamp(msg.drop.x, 24, WW - 24), y: clamp(msg.drop.y, 40, curFloor), item: msg.drop.item, dropId: msg.drop.dropId });
+        const fRes = hero ? evaluateLootFilter(msg.drop.item, save.lootFilter, hero) : { show: true, highlight: msg.drop.item?.rar >= 4, reason: 'Party' };
+        if (fRes.show || (msg.drop.item && msg.drop.item.rar >= 3)) {
+          drops.push({
+            x: clamp(msg.drop.x, 24, WW - 24),
+            y: clamp(msg.drop.y, 40, curFloor),
+            item: msg.drop.item,
+            dropId: msg.drop.dropId,
+            highlight: fRes.highlight,
+            reason: fRes.reason
+          });
+        }
       }
     } else if (msg.type === 'drop:claimed') {
       drops = drops.filter((d) => d.dropId !== msg.dropId);
@@ -2950,6 +3399,9 @@ export function mountGearAndGrave(elements: {
       if (isNetEnemyHost() && msg.zoneId === currentZoneId()) {
         const target = foes.find((f) => !f.dead && f.netId === msg.enemyId);
         if (target) {
+          target.aggro = true;
+          target.aggroTargetId = msg.playerId;
+          target.aggroLockT = 3.5;
           hurt(target, msg.dmg, msg.color || (msg.crit ? '#ffd23f' : '#7fe0ff'), true);
           if (target.hp <= 0) {
             kill(target);
@@ -3012,6 +3464,7 @@ export function mountGearAndGrave(elements: {
       msg.type === 'error'
     ) {
       if (msg.type === 'room:init' || msg.type === 'user:joined') {
+        if (msg.type === 'room:init') hydrateZoneSharedDrops();
         if (S && S.mode === 'run') {
           if (isNetEnemyHost()) {
             emitZoneEnemiesSync(true);
@@ -4209,6 +4662,9 @@ export function mountGearAndGrave(elements: {
     minions = [];
     deathAnims = [];
     delayedActions = [];
+    lockOnActive = false;
+    lockedFoe = null;
+    lockLostLosT = 0;
   }
 
   // Deferred (Non-Interrupting) Draft Queue — never forces a mid-combat popup!
@@ -4625,6 +5081,7 @@ export function mountGearAndGrave(elements: {
     clearAll();
     resetPlayer(HUB.spawn, FLOOR);
     foes = [dummy(HUB.solo), dummy(HUB.group - 18, 1), dummy(HUB.group, 1), dummy(HUB.group + 18, 1)];
+    hydrateZoneSharedDrops();
     closeMenu();
     persist();
   }
@@ -5009,6 +5466,7 @@ export function mountGearAndGrave(elements: {
       if (isNetEnemyGuest()) {
         // Guest waits for authoritative boss/trial enemy snapshot from zone host
         const curZ = currentZoneId();
+        hydrateZoneSharedDrops();
         mpClient.requestEnemiesSync(curZ);
         setTimeout(() => {
           if (!destroyed && isNetEnemyGuest() && currentZoneId() === curZ && !foes.length) {
@@ -5426,6 +5884,7 @@ export function mountGearAndGrave(elements: {
     if (isNetEnemyGuest()) {
       // Guest receives authoritative enemy population from the zone host
       const curZ = currentZoneId();
+      hydrateZoneSharedDrops();
       mpClient.requestEnemiesSync(curZ);
       setTimeout(() => {
         if (!destroyed && isNetEnemyGuest() && currentZoneId() === curZ && !foes.length) {
@@ -8033,17 +8492,25 @@ export function mountGearAndGrave(elements: {
     });
   }
 
-  function dropOnFloor(it: any, x: number, y?: number, bypassFilter = false) {
+  function dropOnFloor(it: any, x: number, y?: number, bypassFilter = false, localOnly = false) {
     if (!it) return;
+    const dropX = clamp(x, 22, WW - 22);
+    const dropY = y !== undefined && y <= curFloor ? y : curFloor;
+    let dropId: string | undefined;
+    if (mpClient.inRoom && !localOnly) {
+      dropId = `dr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      mpClient.emitGroundDrop(dropId, dropX, dropY, currentZoneId(), it);
+    }
     const fRes = bypassFilter ? { show: true, highlight: it.rar >= 4, reason: 'Boss' } : evaluateLootFilter(it, save.lootFilter, hero);
     if (!fRes.show) {
       S.filteredCount = (S.filteredCount || 0) + 1;
       return;
     }
     drops.push({
-      x: clamp(x, 22, WW - 22),
-      y: y !== undefined && y <= curFloor ? y : curFloor,
+      x: dropX,
+      y: dropY,
       item: it,
+      dropId,
       highlight: fRes.highlight,
       reason: fRes.reason
     });
@@ -9178,9 +9645,16 @@ export function mountGearAndGrave(elements: {
         const want = P.spectral ? specLbl : normLbl;
         if (b && b.textContent !== want) b.textContent = want;
       });
+      const lockBtn = document.getElementById('pad-lock-btn');
+      if (lockBtn) {
+        const isLocked = !!(lockOnActive && lockedFoe && !lockedFoe.dead);
+        lockBtn.classList.toggle('locked', isLocked);
+        const wantLock = isLocked ? '◎ LOCK' : '◎ Lock';
+        if (lockBtn.textContent !== wantLock) lockBtn.textContent = wantLock;
+      }
       const aimLbl = touchPad.querySelector('#joy-aim .joy-lbl');
       if (aimLbl) {
-        const wantAim = P.spectral ? 'SOUL (NO ATK)' : 'AIM · ATK';
+        const wantAim = P.spectral ? 'SOUL (NO ATK)' : lockOnActive && lockedFoe ? 'LOCK · ATK' : 'AIM · ATK';
         if (aimLbl.textContent !== wantAim) aimLbl.textContent = wantAim;
       }
     }
@@ -9297,7 +9771,7 @@ export function mountGearAndGrave(elements: {
           aimInput.joyActive = true;
           aimInput.joyMag = mag;
           if (d > 6) aimInput.joyAngle = Math.atan2(dy, dx);
-          if (mag > 0.25) now.attack = true;
+          if (mag > 0.25 || (lockOnActive && lockedFoe)) now.attack = true;
           updateJoystickVisual('joy-aim', dx, dy, true);
           break;
         }
@@ -9316,7 +9790,7 @@ export function mountGearAndGrave(elements: {
       if (on) x.classList.add('on');
       else x.classList.remove('on');
     });
-    ['left', 'right', 'down', 'jump', 'dodge', 'attack', 'use', 'flask', 's1', 's2', 's3', 'bag', 'spectral'].forEach((k) => {
+    ['left', 'right', 'down', 'jump', 'dodge', 'attack', 'use', 'flask', 's1', 's2', 's3', 'bag', 'spectral', 'lockon'].forEach((k) => {
       const on = !!now[k];
       if (on !== !!held[k]) {
         keys[k] = on;
@@ -10372,6 +10846,42 @@ export function mountGearAndGrave(elements: {
     if (pressed.f4) useFlask(3);
     if (pressed.f5) useFlask(4);
     if (pressed.s1) useSkill(0);
+    if (pressed.lockon) toggleMobileLockOn();
+
+    // Maintain explicit enemy Lock-On (never stays locked through solid walls or out of range)
+    if (lockOnActive) {
+      if (!lockedFoe || lockedFoe.dead || lockedFoe.born > 0 || !foes.includes(lockedFoe)) {
+        const nextFoe = findNearestHittableFoe(360);
+        if (nextFoe) {
+          lockedFoe = nextFoe;
+          lockLostLosT = 0;
+        } else {
+          lockOnActive = false;
+          lockedFoe = null;
+          lockLostLosT = 0;
+        }
+      } else {
+        const lDist = Math.hypot(lockedFoe.x - P.x, lockedFoe.y - lockedFoe.h * 0.5 - (P.y - 10));
+        const hasLockLOS = lDist <= 400 && hasLineOfSight(P.x, P.y - 10, lockedFoe.x, lockedFoe.y - lockedFoe.h * 0.5);
+        if (!hasLockLOS) {
+          lockLostLosT += dt;
+          if (lockLostLosT > 0.28) {
+            const nextFoe = findNearestHittableFoe(360);
+            if (nextFoe) {
+              lockedFoe = nextFoe;
+              lockLostLosT = 0;
+            } else {
+              lockOnActive = false;
+              lockedFoe = null;
+              lockLostLosT = 0;
+            }
+          }
+        } else {
+          lockLostLosT = 0;
+        }
+      }
+    }
+
     if (pressed.s2) useSkill(1);
     if (pressed.s3) useSkill(2);
 
@@ -10424,7 +10934,13 @@ export function mountGearAndGrave(elements: {
       P.y += 2;
     }
 
-    if (aimInput.joyActive && aimInput.joyMag > 0.14) {
+    if (lockOnActive && lockedFoe && !lockedFoe.dead && !(aimInput.joyActive && aimInput.joyMag > 0.35)) {
+      P.aimAngle = Math.atan2(lockedFoe.y - lockedFoe.h * 0.5 - (P.y - 10), lockedFoe.x - P.x);
+      if (keys.attack || pressed.attack || pressed.s1 || pressed.s2 || pressed.s3) {
+        P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
+      }
+      P.aimActive = true;
+    } else if (aimInput.joyActive && aimInput.joyMag > 0.14) {
       P.aimAngle = aimInput.joyAngle;
       P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
       P.aimActive = true;
@@ -10980,20 +11496,7 @@ export function mountGearAndGrave(elements: {
       });
     }
 
-    function hasLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {
-      if (!SOLIDS.length) return true;
-      const steps = 10;
-      for (let i = 1; i < steps; i++) {
-        const t = i / steps;
-        const px = x1 + (x2 - x1) * t;
-        const py = y1 + (y2 - y1) * t;
-        for (let bi = 0; bi < SOLIDS.length; bi++) {
-          const b = SOLIDS[bi];
-          if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return false;
-        }
-      }
-      return true;
-    }
+    const zoneTargets = getZoneCombatTargets();
 
     foes.forEach((e) => {
       if (e.dead) return;
@@ -11068,14 +11571,15 @@ export function mountGearAndGrave(elements: {
       }
       const swiftMult = hasAffix(e, 'swift') ? 1.38 : 1;
       const frenzyMult = (hasAffix(e, 'frenzied') || hasEnemyMod(e, 'em_curse_berserk')) && e.hp < e.max * 0.55 ? 1.55 : 1;
+      const tgt = pickEnemyTarget(e, zoneTargets, dt);
       const slow = (has(e, 'chill') ? 0.55 : 1) * swiftMult * frenzyMult * (e.spdMult || 1),
-        dx = P.x - e.x,
-        dy = P.y - 9 - (e.y - e.h / 2),
+        dx = tgt.x - e.x,
+        dy = tgt.y - 9 - (e.y - e.h / 2),
         dist = Math.hypot(dx, dy) || 1;
       e.cd -= dt * slow;
 
-      // Non-boss aggro & line-of-sight awareness (eliminates cross-map sniping!)
-      const hasLOS = e.type === 'boss' ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, P.x, P.y - 10);
+      // Non-boss aggro & line-of-sight awareness across all party members in zone!
+      const hasLOS = e.type === 'boss' ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, tgt.x, tgt.y - 10);
       if (e.type !== 'boss') {
         if (!e.aggro) {
           const canSpot = Math.abs(dx) < 245 && Math.abs(dy) < 140 && hasLOS;
@@ -11103,7 +11607,7 @@ export function mountGearAndGrave(elements: {
         e.stormCd = (e.stormCd ?? 3.4) - dt * slow;
         if (e.stormCd <= 0) {
           e.stormCd = 4.2;
-          hazards.push({ x: clamp(P.x + rnd(-16, 16), 24, WW - 24), y: P.y, t: 0.85, dmg: e.dmg * 0.95, elem: 'light', elemRatio: 0.9, src: e });
+          pushEnemyHazard({ x: clamp(tgt.x + rnd(-16, 16), 24, WW - 24), y: tgt.y, t: 0.85, dmg: e.dmg * 0.95, elem: 'light', elemRatio: 0.9, src: e });
         }
       }
       if (hasEnemyMod(e, 'em_curse_entropy') && dist < 245 && hasLOS) {
@@ -11124,6 +11628,7 @@ export function mountGearAndGrave(elements: {
               elemRatio: 0.9,
               src: e
             });
+            emitNetEnemyShot(e.x, e.y - e.h / 2, Math.cos(ea) * 145, Math.sin(ea) * 145, e.dmg * 0.85, '#c98aff', 'void', 0.9, 2.1);
           }
         }
       }
@@ -11133,7 +11638,7 @@ export function mountGearAndGrave(elements: {
         if (e.teleCd <= 0 && dist > 135 && dist < 260) {
           e.teleCd = 3.8;
           fx.push({ ring: [e.x, e.y - e.h / 2, 14], c: '#d9a8ff', t: 0.2 });
-          const tpPos = nudgeClearOfSolids(P.x + (dx > 0 ? -70 : 70), P.y, e.w / 2, e.h);
+          const tpPos = nudgeClearOfSolids(tgt.x + (dx > 0 ? -70 : 70), tgt.y, e.w / 2, e.h);
           e.x = tpPos.x;
           e.y = tpPos.y;
           e.vy = 0;
@@ -11215,10 +11720,10 @@ export function mountGearAndGrave(elements: {
           }
         } else if (!e.slam) {
           e.vx = (dx > 0 ? 1 : -1) * (30 + Math.min(20, S.depth * 1.4)) * slow;
-          if (e.cd <= 0 && dist < 145 && Math.abs(P.y - e.y) < 55) {
+          if (e.cd <= 0 && dist < 145 && Math.abs(tgt.y - e.y) < 55) {
             e.wind = 0.52;
             e.vx = 0;
-          } else if (e.cd <= 0 && P.y < e.y - 34 && e.onGround) {
+          } else if (e.cd <= 0 && tgt.y < e.y - 34 && e.onGround) {
             e.vy = -290;
             e.cd = 2.1;
           }
@@ -11241,6 +11746,7 @@ export function mountGearAndGrave(elements: {
               elemRatio: e.elemRatio || 0.4,
               src: e
             });
+            emitNetEnemyShot(e.x, e.y - 6, svx, 0, e.dmg * 0.9, ringCol, e.elem || 'phys', e.elemRatio || 0.4, 1.9);
           });
         }
       } else if (e.type === 'walker' || e.type === 'leaper' || e.type === 'charger') {
@@ -11258,10 +11764,10 @@ export function mountGearAndGrave(elements: {
         else {
           e.vx = (dx > 0 ? 1 : -1) * (moveBase + Math.min(40, S.depth * 3)) * slow;
           const aggroRange = e.type === 'charger' ? 95 : 62;
-          if (e.cd <= 0 && Math.abs(dx) < aggroRange && Math.abs(P.y - e.y) < 34) {
+          if (e.cd <= 0 && Math.abs(dx) < aggroRange && Math.abs(tgt.y - e.y) < 34) {
             e.wind = 0.42;
             e.vx = 0;
-          } else if (e.cd <= 0 && P.y < e.y - 28 && e.vy === 0) {
+          } else if (e.cd <= 0 && tgt.y < e.y - 28 && e.vy === 0) {
             e.vy = e.type === 'leaper' ? -335 : -305;
             e.cd = 1.85;
           }
@@ -11287,14 +11793,14 @@ export function mountGearAndGrave(elements: {
           e.vx = (dx > 0 ? 1 : -1) * (72 + Math.min(45, S.depth * 2.5)) * slow;
           if (e.cd <= 0 && dist < 245) {
             fx.push({ ring: [e.x, e.y - e.h / 2, 13], c: '#b99cff', t: 0.18 });
-            const amb = nudgeClearOfSolids(P.x - P.face * 44, P.y, e.w / 2, e.h);
+            const amb = nudgeClearOfSolids(tgt.x - tgt.face * 44, tgt.y, e.w / 2, e.h);
             e.x = amb.x;
             e.y = amb.y;
             e.vy = 0;
             fx.push({ ring: [e.x, e.y - e.h / 2, 13], c: '#b99cff', t: 0.18 });
             e.wind = 0.26;
             e.vx = 0;
-          } else if (e.cd <= 0 && P.y < e.y - 24 && e.vy === 0) {
+          } else if (e.cd <= 0 && tgt.y < e.y - 24 && e.vy === 0) {
             e.vy = -315;
             e.cd = 1.4;
           }
@@ -11312,10 +11818,10 @@ export function mountGearAndGrave(elements: {
           }
         } else if (!e.slam) {
           e.vx = (dx > 0 ? 1 : -1) * (36 + Math.min(26, S.depth * 1.8)) * slow;
-          if (e.cd <= 0 && dist < 160 && Math.abs(P.y - e.y) < 55) {
+          if (e.cd <= 0 && dist < 160 && Math.abs(tgt.y - e.y) < 55) {
             e.wind = 0.55;
             e.vx = 0;
-          } else if (e.cd <= 0 && P.y < e.y - 32 && e.vy === 0) {
+          } else if (e.cd <= 0 && tgt.y < e.y - 32 && e.vy === 0) {
             e.vy = -295;
             e.cd = 2.0;
           }
@@ -11338,6 +11844,7 @@ export function mountGearAndGrave(elements: {
               elemRatio: e.elemRatio || 0.6,
               src: e
             });
+            emitNetEnemyShot(e.x, e.y - 6, svx, 0, e.dmg * 0.85, rCol, e.elem || 'fire', e.elemRatio || 0.6, 1.8);
           });
         }
       } else if (e.type === 'flyer' || e.type === 'frostmatron' || e.type === 'valkyrie') {
@@ -11431,7 +11938,7 @@ export function mountGearAndGrave(elements: {
             e.vx = (dx > 0 ? -1 : 1) * 120;
             e.cd = 2.05;
           } else if (e.type === 'arcchanneler') {
-            hazards.push({ x: clamp(P.x, 24, WW - 24), y: P.y, t: 0.8, dmg: e.dmg * 1.15, elem: 'light', elemRatio: 0.95, src: e });
+            pushEnemyHazard({ x: clamp(tgt.x, 24, WW - 24), y: tgt.y, t: 0.8, dmg: e.dmg * 1.15, elem: 'light', elemRatio: 0.95, src: e });
             [-0.26, 0, 0.26].forEach((off) => fireFoeShot(baseA + off, 162, '#ffe066', false, 'light', 0.9));
             e.cd = 2.3;
           } else if (e.type === 'sentinel') {
@@ -11439,13 +11946,13 @@ export function mountGearAndGrave(elements: {
             e.cd = 2.45;
           } else if (e.type === 'weaver') {
             [-0.18, 0, 0.18].forEach((off) => fireFoeShot(baseA + off, 138, '#8ee05a', false, 'void', 0.75));
-            hazards.push({ x: clamp(P.x + rnd(-18, 18), 24, WW - 24), y: P.y, t: 0.85, dmg: e.dmg * 0.95, elem: 'void', elemRatio: 0.8, src: e });
+            pushEnemyHazard({ x: clamp(tgt.x + rnd(-18, 18), 24, WW - 24), y: tgt.y, t: 0.85, dmg: e.dmg * 0.95, elem: 'void', elemRatio: 0.8, src: e });
             e.cd = 2.35;
           } else if (e.type === 'necromancer') {
             [-0.25, 0, 0.25].forEach((off) => fireFoeShot(baseA + off, 142, '#c98aff', false, 'void', 0.9));
             e.cd = 2.35;
           } else if (e.type === 'stormcaller') {
-            hazards.push({ x: clamp(P.x, 24, WW - 24), y: P.y, t: 0.82, dmg: e.dmg * 1.18, elem: 'light', elemRatio: 0.9, src: e });
+            pushEnemyHazard({ x: clamp(tgt.x, 24, WW - 24), y: tgt.y, t: 0.82, dmg: e.dmg * 1.18, elem: 'light', elemRatio: 0.9, src: e });
             fireFoeShot(baseA, 165, '#ffe066', false, 'light', 0.9);
             if (hasAffix(e, 'multishot')) {
               fireFoeShot(baseA - 0.2, 160, '#ffe066', false, 'light', 0.9);
@@ -11461,7 +11968,7 @@ export function mountGearAndGrave(elements: {
             e.cd = 2.25;
           }
         }
-      } else boss(e, dt, slow, dx);
+      } else boss(e, dt, slow, dx, tgt);
       if (touching(P, e))
         damagePlayer(
           e.type === 'boss' && !(e.dash > 0) && !e.slam ? e.dmg * 0.6 : e.dash > 0 ? e.dmg * 1.3 : e.dmg,
@@ -11478,6 +11985,7 @@ export function mountGearAndGrave(elements: {
 
     shots.forEach((s) => {
       s.t -= dt;
+      if (s.grav) s.vy += s.grav * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       if (s.x < 0 || s.x > WW || s.y > curFloor || s.y < -20) s.t = 0;
@@ -11493,6 +12001,15 @@ export function mountGearAndGrave(elements: {
       }
       if (s.t <= 0) return;
       if (s.remoteVisual) {
+        if (s.remoteOrbPulse) {
+          s.orbTick = (s.orbTick ?? 0.2) - dt;
+          if (s.orbTick <= 0) {
+            s.orbTick = 0.28;
+            fx.push({ ring: [s.x, s.y, s.orbRad || 40], c: s.col || '#e056fd', t: 0.2, maxT: 0.2 });
+            burstParticles(s.x, s.y, 5, s.col || '#e056fd', 22, 85, { grav: 0, altCol: '#c98aff', size: 2 });
+          }
+          return;
+        }
         // Purely visual projectile fired by a remote party member: pops impact sparks on enemies without duplicating damage
         for (let i = 0; i < foes.length; i++) {
           const e = foes[i];
@@ -11672,12 +12189,13 @@ export function mountGearAndGrave(elements: {
     burstParticles(x, y - 11, 10, meta.col, 30, 110, { grav: 20, altCol: '#ffffff', size: 2.3 });
   }
 
-  function makeBossCtx(): BossHostContext {
+  function makeBossCtx(targetOverride?: CombatTarget): BossHostContext {
+    const useTarget = targetOverride && !targetOverride.isLocal ? targetOverride : P;
     return {
       WW,
       curFloor,
       S,
-      P,
+      P: useTarget,
       foes,
       shots,
       hazards,
@@ -11687,7 +12205,12 @@ export function mountGearAndGrave(elements: {
       bolt,
       spawnSlash,
       burstParticles,
-      damagePlayer,
+      damagePlayer: (amt, src, chill, elem, elemRatio) => {
+        // Only damage local player P when local player is actually the target or within melee range
+        if (!targetOverride || targetOverride.isLocal || (src && Math.hypot(P.x - src.x, P.y - 10 - (src.y - (src.h || 40) / 2)) < 90)) {
+          damagePlayer(amt, src, chill, elem, elemRatio);
+        }
+      },
       say,
       addShake,
       sfx,
@@ -11698,12 +12221,13 @@ export function mountGearAndGrave(elements: {
     };
   }
 
-  function boss(e: any, dt: number, slow: number, dx: number) {
+  function boss(e: any, dt: number, slow: number, dx: number, targetOverride?: CombatTarget) {
     if (S.cinematic && S.cinematic.t > 0) return;
+    const tgt = targetOverride || { id: 'local', x: P.x, y: P.y, face: P.face || 1, isLocal: true };
     const bDef = e.bossDef || BOSSES[e.kind] || BOSSES.gate;
     const isPinnacle = !!e.pinnacleBossId;
     e.phase = e.phase || 1;
-    const bCtx = makeBossCtx();
+    const bCtx = makeBossCtx(tgt);
     const bp = getBossBlueprint(e);
 
     // Universal Multi-Phase Transition Check (all Pinnacle, Secret, Campaign & Trial bosses!)
@@ -11740,8 +12264,24 @@ export function mountGearAndGrave(elements: {
     if (e.wind > 0) {
       e.wind -= dt * slow * Math.min(1.3, mad);
       if (e.wind <= 0) {
-        const toP = Math.atan2(P.y - 9 - (e.y - e.h / 2), dx);
+        const toP = Math.atan2(tgt.y - 9 - (e.y - e.h / 2), dx);
+        const hazBefore = hazards.length;
         const handled = executeBossMove(e, e.act, bCtx);
+        if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
+          for (let hi = hazBefore; hi < hazards.length; hi++) {
+            const h = hazards[hi];
+            mpClient.emitEnemyAttack({
+              zoneId: currentZoneId(),
+              kind: 'hazard',
+              x: Math.round(h.x),
+              y: Math.round(h.y !== undefined ? h.y : curFloor),
+              dmg: Math.round(h.dmg),
+              elem: h.elem || 'light',
+              elemRatio: h.elemRatio ?? 0.85,
+              t: h.t
+            });
+          }
+        }
         if (!handled) {
           if (e.act === 'swipe') {
             fx.push({ ring: [e.x, e.y - e.h / 2, e.w / 2 + 34], c: e.projColor || '#ff6b6b', t: 0.22 });
@@ -11771,13 +12311,13 @@ export function mountGearAndGrave(elements: {
             }
           if (e.act === 'spray') for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, toP + i * 0.26, 158, 0.78);
           if (e.act === 'pillars') {
-            [P.x, P.x - rnd(55, 105), P.x + rnd(55, 105)].forEach((x) => {
-              hazards.push({ x: clamp(x, 24, WW - 24), t: 0.8, dmg: e.dmg * 1.2, elem: e.elem || 'light', elemRatio: 0.85, src: e });
+            [tgt.x, tgt.x - rnd(55, 105), tgt.x + rnd(55, 105)].forEach((x) => {
+              pushEnemyHazard({ x: clamp(x, 24, WW - 24), t: 0.8, dmg: e.dmg * 1.2, elem: e.elem || 'light', elemRatio: 0.85, src: e });
             });
           }
           if (e.act === 'ring') for (let i = 0; i < 10; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / 10 + rnd(0, 0.3), 108, 0.78);
           if (e.act === 'blink') {
-            e.x = clamp(P.x + (Math.random() < 0.5 ? -1 : 1) * rnd(65, 150), 34, WW - 34);
+            e.x = clamp(tgt.x + (Math.random() < 0.5 ? -1 : 1) * rnd(65, 150), 34, WW - 34);
             e.act = 'swipe';
             e.actLabel = MOVE_TELEGRAPH_LABELS.swipe?.label || 'SWIPE';
             e.actColor = e.color || '#ff6b6b';
@@ -11891,7 +12431,7 @@ export function mountGearAndGrave(elements: {
     }
 
     if (e.cd <= 0 && !e.slam && !(e.dash > 0) && !(e.rest > 0) && !(e.pullT > 0)) {
-      const close = Math.abs(dx) < e.w / 2 + 38 && Math.abs(P.y - e.y) < 54;
+      const close = Math.abs(dx) < e.w / 2 + 38 && Math.abs(tgt.y - e.y) < 54;
       let nextAct: string;
       if (bp.cataclysmMove && e.phase >= bp.phases.length && e.cataclysmCd <= 0) {
         nextAct = bp.cataclysmMove;
@@ -13421,11 +13961,37 @@ export function mountGearAndGrave(elements: {
 
     if (!(P.inv > 0 && Math.floor(S.t * 20) % 2)) drawHero();
 
-    if (!P.spectral && menu.hidden && (P.aimActive || aimInput.joyActive || device === 'touch')) {
+    if (lockOnActive && lockedFoe && !lockedFoe.dead && menu.hidden) {
+      const lx = lockedFoe.x;
+      const ly = lockedFoe.y - lockedFoe.h * 0.5;
+      const lr = Math.max(12, Math.max(lockedFoe.w, lockedFoe.h) * 0.62) + Math.sin(S.t * 10) * 2;
+      g.save();
+      g.strokeStyle = '#ffe066';
+      g.lineWidth = 1.6;
+      const bl = 5;
+      // 4 crisp tactical corner brackets around locked target
+      g.beginPath();
+      g.moveTo(lx - lr, ly - lr + bl); g.lineTo(lx - lr, ly - lr); g.lineTo(lx - lr + bl, ly - lr);
+      g.moveTo(lx + lr - bl, ly - lr); g.lineTo(lx + lr, ly - lr); g.lineTo(lx + lr, ly - lr + bl);
+      g.moveTo(lx - lr, ly + lr - bl); g.lineTo(lx - lr, ly + lr); g.lineTo(lx - lr + bl, ly + lr);
+      g.moveTo(lx + lr - bl, ly + lr); g.lineTo(lx + lr, ly + lr); g.lineTo(lx + lr, ly + lr - bl);
+      g.stroke();
+      // Subtle dashed sightline from hero to locked enemy
+      g.globalAlpha = 0.28;
+      g.setLineDash([4, 4]);
+      g.beginPath();
+      g.moveTo(P.x, P.y - 10);
+      g.lineTo(lx, ly);
+      g.stroke();
+      g.setLineDash([]);
+      g.restore();
+    }
+
+    if (!P.spectral && menu.hidden && (P.aimActive || aimInput.joyActive || device === 'touch' || lockOnActive)) {
       const a = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
       const rx = P.x + Math.cos(a) * 34;
       const ry = P.y - 10 + Math.sin(a) * 34;
-      g.strokeStyle = aimInput.joyActive ? '#ff9a47' : 'rgba(242,193,78,0.8)';
+      g.strokeStyle = lockOnActive && lockedFoe ? '#ffe066' : aimInput.joyActive ? '#ff9a47' : 'rgba(242,193,78,0.8)';
       g.lineWidth = 1.5;
       g.beginPath();
       g.arc(rx, ry, 4, 0, Math.PI * 2);

@@ -256,7 +256,7 @@ export class AuthoritativePartyHub {
             count: Math.floor(clampNum(a.count, 1, 12, 1)),
             spread: clampNum(a.spread, 0, 2, 0.14),
             spd: clampNum(a.spd, 60, 750, 320),
-            aoe: clampNum(a.aoe, 10, 260, 48)
+            aoe: clampNum(a.aoe, 0.35, 3.5, 1)
           }
         },
         sender.playerId
