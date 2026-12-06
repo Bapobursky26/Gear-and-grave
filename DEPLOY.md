@@ -11,7 +11,7 @@ Both the game AND the multiplayer server run on the same URL automatically.
 3. Select your GitHub repository.
    - If using **Blueprint**, Render reads `render.yaml` automatically!
    - If setting up manually as a **Web Service**:
-     - **Build Command:** `npm install --include=dev && npm run build`
+     - **Build Command:** `npm install --include=dev --legacy-peer-deps && npm run build`
      - **Start Command:** `NODE_ENV=production npx tsx server.ts`
      - **Health Check Path:** `/api/health`
 4. Open your Render URL (e.g. `https://gear-and-grave.onrender.com`) — click **CO-OP** and host/join immediately.
