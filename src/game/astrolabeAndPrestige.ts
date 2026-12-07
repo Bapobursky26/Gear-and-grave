@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { RegionId } from './campaignRegions';
+import { getPixelFlaskSVG, getPixelAstrolabeSVG } from './pixelItemIcons';
 
 /* ============================================================================
    1. PINNACLE MULTI-TIER SCALING (TIER 1 -> TIER 10+)
@@ -874,7 +875,7 @@ export function astrolabeSVG(a: AstrolabeItem, px = 26): string {
         : a.rar === 2
           ? '#7fa8ff'
           : '#cfd6eb';
-  return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="display:block;pointer-events:none"><circle cx="12" cy="12" r="8.5" fill="#141826" stroke="${col}" stroke-width="1.8"/><circle cx="12" cy="12" r="5" fill="none" stroke="${col}" stroke-width="1.2" stroke-dasharray="2.2 1.5"/><path d="M12 2V22M2 12H22M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5" stroke="${col}" stroke-width="0.9" opacity="0.65"/><circle cx="12" cy="12" r="2.1" fill="${a.rar === 4 ? '#ffffff' : col}"/><rect x="13" y="14.5" width="10.5" height="8.5" rx="2" fill="#0d101a" stroke="${ts.color}" stroke-width="1"/><text x="18.2" y="20.8" font-size="6.4" font-weight="bold" text-anchor="middle" fill="${ts.color}" font-family="monospace">${t}</text></svg>`;
+  return getPixelAstrolabeSVG(col, t, ts.color, a.rar === 4, px);
 }
 
 /* ============================================================================
@@ -1047,8 +1048,7 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
 export const FLASK_KIND_LIST: FlaskKind[] = Object.keys(FLASK_TYPES) as FlaskKind[];
 
 export function flaskTypeSVG(kind: FlaskKind, px = 22): string {
-  const def = FLASK_TYPES[kind] || FLASK_TYPES.life;
-  return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="pointer-events:none;display:block;position:relative;z-index:1"><rect x="9" y="3" width="6" height="3" fill="#c48a54"/><path d="M10 6H14V9L18 14V20H6V14L10 9Z" fill="#1d2336" stroke="${def.color}" stroke-width="1.4"/><path d="M7.5 14.5L10.2 11.2H13.8L16.5 14.5V18.8H7.5Z" fill="${def.liquid}"/><rect x="8.5" y="14.5" width="7" height="2" fill="${def.color}" opacity="0.8"/></svg>`;
+  return getPixelFlaskSVG(kind || 'life', px);
 }
 
 /* ============================================================================

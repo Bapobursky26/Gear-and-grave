@@ -90,7 +90,19 @@ import {
   ENEMY_MODIFIERS,
   rollEnemyModifiers
 } from './draftSystem';
-import { drawDetailedHero, drawDetailedEnemy, drawPinnacleBoss, drawHeroPreviewCanvas, drawNamedNpc, drawMinion } from './pixelArt';
+import { drawDetailedHero, drawDetailedEnemy, drawPinnacleBoss, drawPinnacleBossPreview, drawHeroPreviewCanvas, drawNamedNpc, drawMinion } from './pixelArt';
+import { getPixelBaseSVGs, getPixelUniqueSVGs, drawGroundDropPixelIcon, drawHudFlaskPixelIcon } from './pixelItemIcons';
+import {
+  drawPixelTiledBlock,
+  drawPixelBiomeParallax,
+  drawBiomeFloorShrubbery,
+  drawPixelChest,
+  drawPixelShrine,
+  drawPixelTrialObelisk,
+  drawPixelGateway,
+  drawHubSpiteAltar,
+  drawHubVanityMirror
+} from './pixelWorldTiles';
 import {
   ESSENCE_BOSSES,
   ESSENCE_AURAS,
@@ -299,6 +311,7 @@ import {
   isItemUpgradeForHero,
   type AstrolabeItem,
   type ComputedAstrolabeStats,
+  type CraftCurrencyId,
   type FlaskKind,
   type LootFilterConfig
 } from './astrolabeAndPrestige';
@@ -1150,212 +1163,9 @@ export function mountGearAndGrave(elements: {
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30
   ];
 
-  // Terraria-inspired high-detail pixel-crisp item silhouettes with dark outlines, multi-tone shading & class flourishes
-  const BASE_SVG: Record<string, string> = {
-    // === WARRIOR / MELEE WEAPONS ===
-    shortsword:
-      '<path d="M19 4L21.5 6.5L11.5 16.5L9 14Z" fill="#a8b5d4" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M19.2 4.8L20.4 6L11.2 15.2L10 14Z" fill="#eef4ff"/><path d="M17.5 6.5L11.5 12.5" stroke="#5a6585" stroke-width="0.9"/><path d="M6.5 12.5L11.5 17.5L9.8 19.2L4.8 14.2Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M6.5 17.5L3.5 20.5" stroke="#5e3b24" stroke-width="2.6" stroke-linecap="round"/><circle cx="3.2" cy="20.8" r="1.4" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
-    sword:
-      '<path d="M20.5 2.5L22.5 4.5L10.5 16.5L8 14Z" fill="#9fb0d6" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.5 3.3L21.6 4.4L10.2 15.8L9.1 14.7Z" fill="#f4f8ff"/><path d="M18.5 5.5L10.8 13.2" stroke="#4f5c82" stroke-width="1"/><path d="M5.5 12L12 18.5L10.5 20L4 13.5Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><circle cx="8.2" cy="15.8" r="1.2" fill="#ff5d6c"/><path d="M6.2 17.8L2.8 21.2" stroke="#6b4228" stroke-width="2.6" stroke-linecap="round"/><circle cx="2.6" cy="21.4" r="1.5" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/>',
-    longsword:
-      '<path d="M21.5 1.5L23 3L9.5 16.5L7.5 14.5Z" fill="#8b9cc4" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M21.4 2.2L22.3 3.1L9.2 16.2L8.3 15.3Z" fill="#ffffff"/><path d="M19.5 4.5L10 14" stroke="#3c476b" stroke-width="1"/><path d="M4.5 11.5L12.5 19.5L11 21L3 13Z" fill="#d9a432" stroke="#0b0d16" stroke-width="1"/><circle cx="8" cy="16" r="1.3" fill="#7fe0ff"/><path d="M6 18L2.2 21.8" stroke="#5e3a22" stroke-width="2.8" stroke-linecap="round"/><polygon points="1,22 3,20 4,21 2,23" fill="#ffe066"/>',
-    greatsword:
-      '<path d="M20 1L23.5 4.5L10.5 17.5L6.5 13.5Z" fill="#7c8db5" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M20.2 2L22.2 4L10 16.2L8 14.2Z" fill="#dce6ff"/><path d="M19.5 3.5L9.5 13.5" stroke="#303957" stroke-width="1.4"/><path d="M15.5 6.5L17.5 8.5M12.5 9.5L14.5 11.5" stroke="#ffe066" stroke-width="1"/><path d="M3.5 10.5L13.5 20.5L11.8 22L2 12.2Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="8.2" cy="15.8" r="1.6" fill="#ff5d6c" stroke="#0b0d16" stroke-width="0.7"/><path d="M6.2 17.8L2 22" stroke="#54331e" stroke-width="3.2" stroke-linecap="round"/><circle cx="1.9" cy="22.1" r="1.6" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
-    hammer:
-      '<line x1="15" y1="9" x2="2.8" y2="21.2" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="15" y1="9" x2="2.8" y2="21.2" stroke="#7d5333" stroke-width="2.4" stroke-linecap="round"/><g transform="rotate(45 16.5 7.5)"><rect x="10.5" y="3.5" width="12" height="8" rx="1" fill="#707ea6" stroke="#0b0d16" stroke-width="1.3"/><rect x="11.5" y="4.5" width="10" height="2.6" fill="#cfd9f2"/><rect x="14.5" y="3.5" width="4" height="8" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/><circle cx="16.5" cy="7.5" r="1.3" fill="#ff7a3d"/></g><circle cx="2.6" cy="21.4" r="1.5" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/>',
-    // === THIEF WEAPONS (DAGGERS, SCIMITARS & CROSSBOWS) ===
-    dagger:
-      '<path d="M18.5 5.5L20 7L12 15L10.5 13.5Z" fill="#b8c4e0" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M18.6 6.2L19.4 7L12 14.4L11.2 13.6Z" fill="#ffffff"/><path d="M8.5 11.5L13.5 16.5L12 18L7 13Z" fill="#525b78" stroke="#0b0d16" stroke-width="1"/><path d="M8.8 15.2L5 19" stroke="#2d2638" stroke-width="2.4" stroke-linecap="round"/><circle cx="4.8" cy="19.2" r="1.3" fill="#34d399" stroke="#0b0d16" stroke-width="0.8"/>',
-    stiletto:
-      '<path d="M21 2.5L21.8 3.3L10.8 15.5L9.5 14.2Z" fill="#dce6ff" stroke="#0b0d16" stroke-width="1.1" stroke-linejoin="round"/><line x1="20.6" y1="3.4" x2="10.8" y2="14.2" stroke="#ffffff" stroke-width="1"/><path d="M6.5 12L12.5 18L11.3 19.2L5.3 13.2Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.9"/><path d="M8 16L3.8 20.2" stroke="#1e2436" stroke-width="2.2" stroke-linecap="round"/><circle cx="3.5" cy="20.5" r="1.3" fill="#7fe0ff" stroke="#0b0d16" stroke-width="0.8"/>',
-    kris:
-      '<path d="M20.5 3.5C19 5 20.5 7 18 9C15.5 11 17 12.5 14.5 14.5L11.5 15.5L10 14C12 12 11 10 13.5 8C16 6 15 4.5 18 3Z" fill="#5eead4" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M19 4.5C17.5 6.5 15 8 12.5 12.5" fill="none" stroke="#ffffff" stroke-width="0.9"/><path d="M8 12.5L13 17.5L11.4 19L6.4 14Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M8 16L4 20" stroke="#3b1f30" stroke-width="2.4" stroke-linecap="round"/><circle cx="3.8" cy="20.2" r="1.4" fill="#f472b6" stroke="#0b0d16" stroke-width="0.8"/>',
-    kukri:
-      '<path d="M19 3.5C22 6 21 10.5 17 13L11.5 16L9.5 14L14 10.5C16.5 8.5 17 5.5 19 3.5Z" fill="#9fb0d6" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M19 4.8C20.5 7 19.5 10 16 12" fill="none" stroke="#ffffff" stroke-width="1.1"/><path d="M8 13.5L12 17.5" stroke="#f2c14e" stroke-width="2.2" stroke-linecap="round"/><path d="M9 15.5L4.2 20.2" stroke="#5e3a22" stroke-width="2.6" stroke-linecap="round"/><circle cx="4" cy="20.5" r="1.3" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/>',
-    scimitar:
-      '<path d="M20.5 2C23 6 21.5 12.5 15 16.5L10 18.5L8.5 16.5L13 14C17.5 11.2 19 6.5 19 3Z" fill="#b8c8e8" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.2 3.8C21.6 7.4 19.5 12 14.5 15.2" fill="none" stroke="#ffffff" stroke-width="1.2"/><path d="M6.5 14.5L11.8 19.8" stroke="#f2c14e" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 17.5L3.5 21.5" stroke="#4a2c24" stroke-width="2.6" stroke-linecap="round"/><circle cx="3.3" cy="21.7" r="1.4" fill="#f472b6" stroke="#0b0d16" stroke-width="0.8"/>',
-    cutlass:
-      '<path d="M21 2.5C23 7 20.5 13 13.5 16.5L9.5 18L8 15.5L12 13.5C17 11 19 6.5 19.2 3.2Z" fill="#cbd5e1" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.5 4.2C21.5 8 19 12 13.5 14.8" fill="none" stroke="#ffffff" stroke-width="1.2"/><path d="M7.5 14.5C11 15 11.5 20 6 21.5L3.5 21" fill="none" stroke="#f2c14e" stroke-width="2" stroke-linecap="round"/><path d="M7.5 17.2L3.8 20.8" stroke="#5e3824" stroke-width="2.5" stroke-linecap="round"/>',
-    hand_crossbow:
-      '<path d="M6 17L16 7" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><path d="M6 17L16 7" stroke="#7d4f2f" stroke-width="2.4" stroke-linecap="round"/><path d="M10 4.5C13 6.5 17.5 11 19.5 14" fill="none" stroke="#0b0d16" stroke-width="3.6" stroke-linecap="round"/><path d="M10 4.5C13 6.5 17.5 11 19.5 14" fill="none" stroke="#9aa8c7" stroke-width="1.8" stroke-linecap="round"/><line x1="10" y1="4.5" x2="19.5" y2="14" stroke="#e2e8f0" stroke-width="0.9"/><line x1="10" y1="13" x2="20" y2="3" stroke="#ffe066" stroke-width="1.6"/><polygon points="18.5,2.2 21.5,1.5 20.8,4.5" fill="#ffffff"/>',
-    heavy_crossbow:
-      '<path d="M4 20L17 7" stroke="#0b0d16" stroke-width="5" stroke-linecap="round"/><path d="M4 20L17 7" stroke="#664028" stroke-width="3" stroke-linecap="round"/><path d="M8.5 3C13 5.5 18.5 11 21 15.5" fill="none" stroke="#0b0d16" stroke-width="4.2" stroke-linecap="round"/><path d="M8.5 3C13 5.5 18.5 11 21 15.5" fill="none" stroke="#707ea6" stroke-width="2.4" stroke-linecap="round"/><path d="M9.5 4.2C13 6.2 17.8 11 19.8 14.5" fill="none" stroke="#f2c14e" stroke-width="0.9"/><line x1="8.5" y1="3" x2="21" y2="15.5" stroke="#ffffff" stroke-width="1"/><line x1="9" y1="15" x2="21.5" y2="2.5" stroke="#ff9a47" stroke-width="2"/><polygon points="19,2 22.5,1.5 22,5" fill="#ffe066"/>',
-    repeater_crossbow:
-      '<path d="M4.5 19.5L17 7" stroke="#0b0d16" stroke-width="4.8" stroke-linecap="round"/><path d="M4.5 19.5L17 7" stroke="#475569" stroke-width="2.8" stroke-linecap="round"/><rect x="8.5" y="8.5" width="6" height="4.5" transform="rotate(-45 11.5 10.7)" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M10 3.5C14 6 18 10 20.5 14" fill="none" stroke="#0b0d16" stroke-width="3.8" stroke-linecap="round"/><path d="M10 3.5C14 6 18 10 20.5 14" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/><line x1="10" y1="3.5" x2="20.5" y2="14" stroke="#e2e8f0" stroke-width="0.9"/><line x1="11" y1="13" x2="21.5" y2="2.5" stroke="#ffe066" stroke-width="1.8"/><circle cx="11.5" cy="11" r="1.2" fill="#7fe0ff"/>',
-    // === RANGER BOWS & QUIVER ===
-    shortbow:
-      '<path d="M15.5 3.5C8 6.5 8 17.5 15.5 20.5" fill="none" stroke="#0b0d16" stroke-width="4.2" stroke-linecap="round"/><path d="M15.5 3.5C8 6.5 8 17.5 15.5 20.5" fill="none" stroke="#c48a54" stroke-width="2.3" stroke-linecap="round"/><path d="M13 6C10.2 8.5 10.2 15.5 13 18" fill="none" stroke="#f2c14e" stroke-width="0.9"/><line x1="15.5" y1="3.5" x2="15.5" y2="20.5" stroke="#eef0f7" stroke-width="1"/><line x1="5.5" y1="12" x2="20" y2="12" stroke="#f2c14e" stroke-width="1.6"/><polygon points="18.5,10 22,12 18.5,14" fill="#eef4ff" stroke="#0b0d16" stroke-width="0.7"/>',
-    bow:
-      '<path d="M16.5 2C6.5 5.5 6.5 18.5 16.5 22" fill="none" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><path d="M16.5 2C6.5 5.5 6.5 18.5 16.5 22" fill="none" stroke="#8f5b32" stroke-width="2.5" stroke-linecap="round"/><path d="M15 3.5C9.5 7 9.5 17 15 20.5" fill="none" stroke="#54d17a" stroke-width="1"/><line x1="16.5" y1="2" x2="16.5" y2="22" stroke="#e2e8f0" stroke-width="1.1"/><line x1="4.5" y1="12" x2="21" y2="12" stroke="#f2c14e" stroke-width="1.7"/><polygon points="19,9.6 22.8,12 19,14.4" fill="#a8f288" stroke="#0b0d16" stroke-width="0.7"/>',
-    heavybow:
-      '<path d="M17.5 1.8C5.5 5 5.5 19 17.5 22.2" fill="none" stroke="#0b0d16" stroke-width="5.2" stroke-linecap="round"/><path d="M17.5 1.8C5.5 5 5.5 19 17.5 22.2" fill="none" stroke="#6d7aa0" stroke-width="3.2" stroke-linecap="round"/><path d="M17.5 2.4C10 6 10 18 17.5 21.6" fill="none" stroke="#f2c14e" stroke-width="1.2"/><line x1="17.5" y1="2" x2="17.5" y2="22" stroke="#ffffff" stroke-width="1.1"/><line x1="4" y1="12" x2="21.5" y2="12" stroke="#ff9a47" stroke-width="2.1"/><polygon points="19,9.2 23.2,12 19,14.8" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
-    quiver:
-      '<path d="M8.5 7L16.5 5L14.5 20.5L7.5 19.5Z" fill="#7d4f2f" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.5 10.5L15.8 9" stroke="#f2c14e" stroke-width="1.5"/><path d="M8 15.5L15 14.5" stroke="#c48a54" stroke-width="1.4"/><line x1="10" y1="7" x2="9.5" y2="2.5" stroke="#ffffff" stroke-width="1.5"/><line x1="12.8" y1="6" x2="13.5" y2="1.8" stroke="#ff5d6c" stroke-width="1.6"/><line x1="15.2" y1="5.6" x2="17.2" y2="2.5" stroke="#54d17a" stroke-width="1.5"/>',
-    // === MAGE WAND, STAFF & GRIMOIRE ===
-    wand:
-      '<line x1="4.2" y1="19.8" x2="16.5" y2="7.5" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.2" y1="19.8" x2="16.5" y2="7.5" stroke="#9e673d" stroke-width="2.4" stroke-linecap="round"/><path d="M13 8L16 11" stroke="#f2c14e" stroke-width="1.6"/><polygon points="18.2,2.2 21.8,5.8 18.2,9.4 14.6,5.8" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1"/><circle cx="18.2" cy="5.8" r="1.4" fill="#ffffff"/>',
-    staff:
-      '<line x1="3.5" y1="21" x2="16.2" y2="8.3" stroke="#0b0d16" stroke-width="4.5" stroke-linecap="round"/><line x1="3.5" y1="21" x2="16.2" y2="8.3" stroke="#7d4f2f" stroke-width="2.5" stroke-linecap="round"/><path d="M14.5 9.5C13 6 15.5 2.5 19.5 2.5C21.5 5 20.5 9.5 17 10.5Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="17.8" cy="6.2" r="2.7" fill="#a855f7" stroke="#0b0d16" stroke-width="0.9"/><circle cx="17.2" cy="5.5" r="1.1" fill="#ffffff"/>',
-    focus:
-      '<rect x="5" y="3.5" width="14" height="17" rx="1.5" fill="#4c307d" stroke="#0b0d16" stroke-width="1.3"/><rect x="7" y="4.5" width="11" height="15" fill="#5e3e99"/><line x1="7.5" y1="3.8" x2="7.5" y2="20.2" stroke="#f2c14e" stroke-width="2"/><polygon points="13,7.5 16,12 13,16.5 10,12" fill="#7fe0ff" stroke="#0b0d16" stroke-width="0.9"/><circle cx="13" cy="12" r="1.2" fill="#ffffff"/>',
-    // === WARRIOR SHIELD & PLATE ARMOR ===
-    shield:
-      '<path d="M4.5 3.5H19.5V12C19.5 17.2 12 21.5 12 21.5C12 21.5 4.5 17.2 4.5 12Z" fill="#5d6991" stroke="#0b0d16" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.2 5H17.8V11.8C17.8 15.8 12 19.2 12 19.2C12 19.2 6.2 15.8 6.2 11.8Z" fill="#7b8ab8"/><path d="M12 5.5V19M6.5 10.5H17.5" stroke="#f2c14e" stroke-width="2"/><circle cx="12" cy="10.5" r="1.8" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
-    helm:
-      '<path d="M5.5 14C5.5 6.8 8.5 4.2 12 4.2C15.5 4.2 18.5 6.8 18.5 14V19.5H14.5V14.5H9.5V19.5H5.5Z" fill="#7b89b0" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7 13C7 8 9.2 5.8 12 5.8C14.8 5.8 17 8 17 13" fill="#aebce0"/><path d="M11 2.2H13V6.5H11Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/><rect x="7.5" y="10.2" width="9" height="2.2" fill="#0b0d16"/><rect x="9" y="10.7" width="6" height="1" fill="#ff5d6c"/>',
-    armor:
-      '<path d="M5.5 4.5L10 3.5L12 6L14 3.5L18.5 4.5L21 9.5L17.5 11.5V20.5H6.5V11.5L3 9.5Z" fill="#637199" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7.5 6.5H16.5V12.5H7.5Z" fill="#8b9bc7"/><path d="M12 6.5V19.5" stroke="#f2c14e" stroke-width="1.8"/><path d="M4.5 9L7 6.5M19.5 9L17 6.5" stroke="#dce6ff" stroke-width="1.4"/><rect x="8.5" y="15.5" width="7" height="2" fill="#3a4361"/>',
-    gloves:
-      '<path d="M5.5 10H9.5V5.5H14.5V10H18.5V19H5.5Z" fill="#6c799e" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><rect x="7" y="10.5" width="10" height="3" fill="#9fb0d6"/><rect x="6.5" y="15.5" width="11" height="2.2" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.7"/>',
-    greaves:
-      '<path d="M5.5 3.5H18.5V12.5L16.5 20.5H12.8V11.5H11.2V20.5H7.5L5.5 12.5Z" fill="#637199" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><rect x="6.8" y="4.8" width="10.4" height="3" fill="#9fb0d6"/><rect x="7" y="11" width="3.5" height="3" fill="#f2c14e"/><rect x="13.5" y="11" width="3.5" height="3" fill="#f2c14e"/>',
-    boots:
-      '<path d="M6.5 4.5H13.5V13.5H19.5V19.5H6.5Z" fill="#6b4a33" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><rect x="7.5" y="5.5" width="5" height="3" fill="#9fb0d6"/><rect x="7.5" y="15.5" width="11" height="2.8" fill="#4a3121"/><rect x="13.5" y="13.5" width="4.5" height="2" fill="#f2c14e"/>',
-    // === CLASSIC BELT + 5 CLASS-SPECIFIC BELT VARIANTS ===
-    belt:
-      '<rect x="2.5" y="8" width="19" height="8" rx="1.2" fill="#7a4c2d" stroke="#0b0d16" stroke-width="1.3"/><rect x="3.5" y="9.2" width="17" height="2.2" fill="#a86d43"/><rect x="8.5" y="6.8" width="7" height="10.4" rx="1" fill="#202536" stroke="#f2c14e" stroke-width="1.8"/><rect x="11" y="9.5" width="2" height="5" fill="#ffe066"/>',
-    belt_vanguard:
-      '<rect x="2" y="7.5" width="20" height="9" rx="1" fill="#5a678f" stroke="#0b0d16" stroke-width="1.3"/><rect x="3.2" y="8.6" width="17.6" height="2.5" fill="#9fb0d6"/><polygon points="12,5.5 16.5,12 12,18.5 7.5,12" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="12" cy="12" r="2" fill="#ff5d6c"/>',
-    belt_stalker:
-      '<rect x="2" y="8" width="20" height="8" rx="1.2" fill="#294a38" stroke="#0b0d16" stroke-width="1.3"/><rect x="4" y="9" width="3.5" height="6" fill="#7d4f2f" stroke="#c48a54" stroke-width="0.9"/><rect x="16.5" y="9" width="3.5" height="6" fill="#7d4f2f" stroke="#c48a54" stroke-width="0.9"/><polygon points="12,6.5 15.5,12 12,17.5 8.5,12" fill="#54d17a" stroke="#0b0d16" stroke-width="1"/><circle cx="12" cy="12" r="1.5" fill="#ffe066"/>',
-    belt_arcanist:
-      '<path d="M2 8.5H22V15.5H15L12 20L9 15.5H2Z" fill="#3b2b70" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><line x1="3" y1="10.2" x2="21" y2="10.2" stroke="#f2c14e" stroke-width="1.3"/><polygon points="12,6.8 15,12 12,17.2 9,12" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1"/><circle cx="12" cy="12" r="1.3" fill="#ffffff"/>',
-    belt_shepherd:
-      '<rect x="2" y="8" width="20" height="8" rx="1" fill="#2c2440" stroke="#0b0d16" stroke-width="1.3"/><circle cx="6.5" cy="12" r="2.2" fill="#e2e8f0" stroke="#0b0d16" stroke-width="0.9"/><circle cx="17.5" cy="12" r="2.2" fill="#e2e8f0" stroke="#0b0d16" stroke-width="0.9"/><circle cx="12" cy="12" r="4" fill="#18324a" stroke="#9bf2ea" stroke-width="1.4"/><circle cx="12" cy="12" r="1.8" fill="#c98aff"/>',
-    belt_cutthroat:
-      '<rect x="2" y="8.2" width="20" height="7.6" rx="1" fill="#1f2030" stroke="#0b0d16" stroke-width="1.3"/><rect x="4.2" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><rect x="17.4" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><path d="M8.5 7.5L12 16.5L15.5 7.5L12 10.5Z" fill="#f472b6" stroke="#0b0d16" stroke-width="1"/><circle cx="12" cy="12" r="1.3" fill="#ffffff"/>',
-    // === JEWELRY & FLASKS ===
-    amulet:
-      '<path d="M6.5 4.5C6.5 10 17.5 10 17.5 4.5" fill="none" stroke="#0b0d16" stroke-width="3.2"/><path d="M6.5 4.5C6.5 10 17.5 10 17.5 4.5" fill="none" stroke="#f2c14e" stroke-width="1.6"/><polygon points="12,8.5 17,14.5 12,20.5 7,14.5" fill="#a855f7" stroke="#0b0d16" stroke-width="1.3"/><polygon points="12,10.5 15,14.5 12,18.5 9,14.5" fill="#d9a8ff"/><circle cx="11.2" cy="13.2" r="1.2" fill="#ffffff"/>',
-    ring:
-      '<circle cx="12" cy="13.5" r="6" fill="none" stroke="#0b0d16" stroke-width="4.2"/><circle cx="12" cy="13.5" r="6" fill="none" stroke="#f2c14e" stroke-width="2.4"/><polygon points="12,3.5 15.2,7 12,10 8.8,7" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1"/><circle cx="11.5" cy="6.2" r="1" fill="#ffffff"/>',
-    flask:
-      '<rect x="8.8" y="2.5" width="6.4" height="3.2" fill="#c48a54" stroke="#0b0d16" stroke-width="1"/><path d="M9.5 5.8H14.5V9L18.5 14V20.5H5.5V14L9.5 9Z" fill="#8f1e2e" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7 14.2H17V19H7Z" fill="#ff5d6c"/><rect x="8.2" y="14.5" width="2.2" height="3.5" fill="#ffb3be"/>',
-    // === PURE ES ARMOR (ROBES, CIRCLET, SILK GLOVES, SLIPPERS) ===
-    es_circlet:
-      '<path d="M3.5 15.5C4.5 9.8 8 7.5 12 7.5C16 7.5 19.5 9.8 20.5 15.5" fill="none" stroke="#0b0d16" stroke-width="3.8" stroke-linecap="round"/><path d="M3.5 15.5C4.5 9.8 8 7.5 12 7.5C16 7.5 19.5 9.8 20.5 15.5" fill="none" stroke="#c98aff" stroke-width="2.1" stroke-linecap="round"/><path d="M6 15.5C8 12.2 16 12.2 18 15.5" fill="none" stroke="#f2c14e" stroke-width="1.3"/><polygon points="12,3 15.2,9 12,14 8.8,9" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1.1"/><circle cx="11.5" cy="7.8" r="1.2" fill="#ffffff"/>',
-    es_vestment:
-      '<path d="M7.5 3.5L12 7L16.5 3.5L20 8L16.5 11.5L19.5 21.5H4.5L7.5 11.5L4 8Z" fill="#2c2463" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 6.8L12 10L14.5 6.8V21H9.5Z" fill="#523d9e"/><path d="M12 10V20.5" stroke="#7fe0ff" stroke-width="1.6"/><path d="M5.5 19H18.5" stroke="#f2c14e" stroke-width="1.5"/><circle cx="12" cy="12" r="1.4" fill="#ffffff"/>',
-    es_silk:
-      '<path d="M6.5 11C6.5 6.8 8.8 5.5 11 5.5H14C16.2 5.5 17.5 7.5 17.5 11V19.5H6.5Z" fill="#3a2d70" stroke="#0b0d16" stroke-width="1.3"/><path d="M7.5 16H16.5" stroke="#f2c14e" stroke-width="1.8"/><polygon points="12,9.5 14.2,12 12,14.5 9.8,12" fill="#7fe0ff"/>',
-    es_slippers:
-      '<path d="M6.5 8.5H12.5V13.8C15.5 13.8 19.5 12.8 20.5 16C20.5 18.8 18 19.5 14.5 19.5H6.5Z" fill="#3a2d70" stroke="#0b0d16" stroke-width="1.3"/><path d="M7.5 17.5H19" stroke="#f2c14e" stroke-width="1.2"/><circle cx="14" cy="15.8" r="1.5" fill="#7fe0ff"/>',
-    // === PURE EVASION ARMOR (HOOD, GARB, WRAPS, STRIDERS) ===
-    ev_hood:
-      '<path d="M4.5 18.5L6.8 7.5C7.8 4.2 10 3.2 12 3.2C15 3.2 17.2 5.2 18.2 9.5L19.5 18.5L15 16.2L12 18.5L9 16.2Z" fill="#234534" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M8.5 10C9.5 7.8 14.5 7.8 15.5 10C15.5 13.2 13.8 15.2 12 15.2C10.2 15.2 8.5 13.2 8.5 10Z" fill="#0d111c"/><circle cx="10.5" cy="11.5" r="0.9" fill="#54d17a"/><circle cx="13.5" cy="11.5" r="0.9" fill="#54d17a"/>',
-    ev_garb:
-      '<path d="M3.5 7L9 3.8L12 6.2L15 3.8L20.5 7L18.2 19.5L15 17.2V20.5H9V17.2L5.8 19.5Z" fill="#244233" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7.8 5.8L16.2 17.2" stroke="#c48a54" stroke-width="2.4"/><rect x="10.5" y="10.2" width="3.2" height="3.2" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/><path d="M5.5 7.5H18.5" stroke="#54d17a" stroke-width="1"/>',
-    ev_wraps:
-      '<path d="M6.5 7.5H17.5V18.5H6.5Z" fill="#5e3e28" stroke="#0b0d16" stroke-width="1.3"/><line x1="7" y1="11" x2="17" y2="11" stroke="#c48a54" stroke-width="1.8"/><line x1="7" y1="15" x2="17" y2="15" stroke="#c48a54" stroke-width="1.8"/><rect x="10.2" y="9.8" width="3.6" height="2.4" fill="#54d17a" stroke="#0b0d16" stroke-width="0.7"/>',
-    ev_striders:
-      '<path d="M6.5 5.5H13.5V13.8H19.5V19.5H6.5Z" fill="#2d4f3d" stroke="#0b0d16" stroke-width="1.3"/><rect x="7" y="6" width="6" height="3.2" fill="#8a5a3c"/><path d="M3.5 12.5L7 11.5V15L3 14.5Z" fill="#a8f288" stroke="#0b0d16" stroke-width="0.8"/>',
-    // === HYBRID ARMORS (BRIGANDINE, SAINTPLATE, SHADOWSILK) ===
-    hy_ar_ev_helm:
-      '<path d="M5.5 14C5.5 6.8 8.5 4.5 12 4.5C15.5 4.5 18.5 6.8 18.5 14V18.5H5.5Z" fill="#576378" stroke="#0b0d16" stroke-width="1.3"/><path d="M6.5 11H17.5" stroke="#0b0d16" stroke-width="2.4"/><path d="M7.5 11H16.5" stroke="#54d17a" stroke-width="1"/><circle cx="9" cy="8" r="1.1" fill="#f2c14e"/><circle cx="15" cy="8" r="1.1" fill="#f2c14e"/>',
-    hy_ar_ev_chest:
-      '<path d="M5.5 4.5L12 6L18.5 4.5L19.5 10L16.5 12V20.5H7.5V12L4.5 10Z" fill="#5c4d3e" stroke="#0b0d16" stroke-width="1.3"/><line x1="7.8" y1="9.8" x2="16.2" y2="9.8" stroke="#aebcd6" stroke-width="1.8"/><line x1="7.8" y1="14.2" x2="16.2" y2="14.2" stroke="#aebcd6" stroke-width="1.8"/><circle cx="9.8" cy="12" r="1.1" fill="#54d17a"/><circle cx="14.2" cy="12" r="1.1" fill="#54d17a"/>',
-    hy_ar_ev_gloves:
-      '<path d="M5.5 9.5H9.5V6.5H14.5V9.5H18.5V18.5H5.5Z" fill="#5c5042" stroke="#0b0d16" stroke-width="1.3"/><rect x="7.5" y="11.5" width="9" height="2.6" fill="#9fb0d6"/><rect x="8.5" y="15.5" width="7" height="1.8" fill="#54d17a"/>',
-    hy_ar_ev_boots:
-      '<path d="M6.5 5H13.5V14H19.5V19.5H6.5Z" fill="#5c5042" stroke="#0b0d16" stroke-width="1.3"/><rect x="7" y="10.5" width="6" height="3" fill="#9fb0d6"/><line x1="7" y1="16.5" x2="18.5" y2="16.5" stroke="#54d17a" stroke-width="1.3"/>',
-    hy_ar_es_helm:
-      '<path d="M4.5 17.5V8.5L8 11.8L12 4.2L16 11.8L19.5 8.5V17.5Z" fill="#7383ab" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 15.8H18" stroke="#f2c14e" stroke-width="1.6"/><polygon points="12,8 14.5,12 12,15.5 9.5,12" fill="#7fe0ff" stroke="#0b0d16" stroke-width="0.8"/>',
-    hy_ar_es_chest:
-      '<path d="M5.5 4.5L10 3.5L12 6L14 3.5L18.5 4.5L20.5 9L17.5 11.5V20.5H6.5V11.5L3.5 9Z" fill="#6b7aa3" stroke="#0b0d16" stroke-width="1.3"/><path d="M9.5 7.8H14.5V20.5L12 18.2L9.5 20.5Z" fill="#273a78" stroke="#f2c14e" stroke-width="1.1"/><circle cx="12" cy="12" r="1.6" fill="#7fe0ff"/>',
-    hy_ar_es_gloves:
-      '<path d="M5.5 10H9.5V6H14.5V10H18.5V18.5H5.5Z" fill="#6b7aa3" stroke="#0b0d16" stroke-width="1.3"/><polygon points="12,11.5 14.5,14 12,16.5 9.5,14" fill="#7fe0ff"/>',
-    hy_ar_es_boots:
-      '<path d="M6.5 5H13.5V14H19.5V19.5H6.5Z" fill="#6b7aa3" stroke="#0b0d16" stroke-width="1.3"/><path d="M7.5 9H12.5" stroke="#f2c14e" stroke-width="1.6"/><circle cx="15" cy="16.5" r="1.4" fill="#7fe0ff"/>',
-    hy_ev_es_helm:
-      '<path d="M4.5 18.5L6.8 7.5C7.8 4.2 10 3.5 12 3.5C15 3.5 17.2 5.5 18.2 9.8L19.5 18.5L12 16.2Z" fill="#201b3b" stroke="#0b0d16" stroke-width="1.3"/><path d="M8 12H16V15.2L12 16.4L8 15.2Z" fill="#3a2f6b"/><line x1="9" y1="10.8" x2="15" y2="10.8" stroke="#7fe0ff" stroke-width="1.6"/>',
-    hy_ev_es_chest:
-      '<path d="M4.5 5.8L10 3.8L12 6.8L14 3.8L19.5 5.8L17.5 20.5L14 18.2V21H10V18.2L6.5 20.5Z" fill="#1e223d" stroke="#0b0d16" stroke-width="1.3"/><path d="M10.8 7H13.2V19.2H10.8Z" fill="#7fe0ff"/><path d="M6 6.8L18 6.8" stroke="#c98aff" stroke-width="1.2"/>',
-    hy_ev_es_gloves:
-      '<path d="M6.5 8.5H17.5V18.5H6.5Z" fill="#231f40" stroke="#0b0d16" stroke-width="1.3"/><polygon points="12,10.2 15,13.2 12,16.2 9,13.2" fill="#7fe0ff" stroke="#c98aff" stroke-width="0.9"/>',
-    hy_ev_es_boots:
-      '<path d="M6.5 5.5H13.5V14H19.5V19.5H6.5Z" fill="#231f40" stroke="#0b0d16" stroke-width="1.3"/><line x1="7" y1="15.2" x2="18.5" y2="15.2" stroke="#7fe0ff" stroke-width="1.5"/>',
-    // === SUMMONER SCEPTRES & ESSENCE ORBS ===
-    sceptre_bone:
-      '<line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#cfc5ad" stroke-width="2.4" stroke-linecap="round"/><path d="M12.5 6C12.5 2.8 19 2.8 20 6.8C21 10.5 16 12.8 13.5 10.2Z" fill="#eef4ff" stroke="#0b0d16" stroke-width="1.2"/><circle cx="16.5" cy="7.2" r="2" fill="#7fe0ff"/><circle cx="16" cy="6.6" r="0.8" fill="#ffffff"/>',
-    sceptre_prism:
-      '<line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#788eb8" stroke-width="2.4" stroke-linecap="round"/><polygon points="17.2,2.2 21.8,7.2 17.2,12.2 12.6,7.2" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1.2"/><circle cx="17.2" cy="7.2" r="1.8" fill="#d9a8ff"/><circle cx="16.8" cy="6.6" r="0.8" fill="#ffffff"/>',
-    sceptre_storm:
-      '<line x1="4.5" y1="20.5" x2="14" y2="11" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="14" y2="11" stroke="#4f5f8c" stroke-width="2.4" stroke-linecap="round"/><path d="M12.5 8L18.5 2L16.2 7.8L21.5 6.8L14.8 13.5Z" fill="#ffe066" stroke="#0b0d16" stroke-width="1.1"/>',
-    sceptre_tallow:
-      '<line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#8a5a3c" stroke-width="2.4" stroke-linecap="round"/><circle cx="17.2" cy="6.8" r="4.4" fill="#d99a4e" stroke="#0b0d16" stroke-width="1.2"/><circle cx="17.2" cy="6.8" r="2.2" fill="#ff7a3d"/><circle cx="16.6" cy="6.2" r="0.9" fill="#ffe066"/>',
-    sceptre_hollow:
-      '<line x1="3.8" y1="20.5" x2="15" y2="9.2" stroke="#0b0d16" stroke-width="4.6" stroke-linecap="round"/><line x1="3.8" y1="20.5" x2="15" y2="9.2" stroke="#3b2654" stroke-width="2.6" stroke-linecap="round"/><circle cx="17.2" cy="6.8" r="4.8" fill="#181028" stroke="#e056fd" stroke-width="1.6"/><circle cx="17.2" cy="6.8" r="2.2" fill="#9bf2ea"/><circle cx="16.6" cy="6.2" r="0.9" fill="#ffffff"/>',
-    ball_glass:
-      '<circle cx="12" cy="12" r="8" fill="#132a40" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#9bf2ea" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="#38bdf8"/><circle cx="10" cy="9.5" r="1.8" fill="#ffffff"/>',
-    ball_ink:
-      '<circle cx="12" cy="12" r="8" fill="#1a1230" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#c98aff" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="#7c4dff"/><circle cx="10" cy="9.5" r="1.8" fill="#f3e8ff"/>',
-    ball_tallow:
-      '<circle cx="12" cy="12" r="8" fill="#331d10" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#ffe066" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="#ff7a3d"/><circle cx="10" cy="9.5" r="1.8" fill="#fff7cc"/>',
-    ball_abyss:
-      '<circle cx="12" cy="12" r="8" fill="#0f081c" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#e056fd" stroke-width="1.5"/><circle cx="12" cy="12" r="4.2" fill="#9bf2ea"/><circle cx="12" cy="12" r="2" fill="#160a26"/>'
-  };
-
-  const UNIQUE_SVG: Record<string, string> = {
-    split: '<path d="M15 2C7 6 7 18 15 22" fill="none" stroke="#c48a54" stroke-width="2.6"/><line x1="15" y1="2" x2="15" y2="22" stroke="#eef0f7" stroke-width="1.1"/><line x1="6" y1="12" x2="21" y2="7" stroke="#ffe066" stroke-width="1.5"/><line x1="5" y1="12" x2="22" y2="12" stroke="#54d17a" stroke-width="1.7"/><line x1="6" y1="12" x2="21" y2="17" stroke="#ffe066" stroke-width="1.5"/><circle cx="21" cy="7" r="1.2" fill="#fff"/><circle cx="22" cy="12" r="1.2" fill="#fff"/><circle cx="21" cy="17" r="1.2" fill="#fff"/>',
-    viper: '<path d="M19 4C21 4 21 7 19 9L11 17L9 15L17 7C17 5 18 4 19 4Z" fill="#8ee05a" stroke="#54d17a" stroke-width="0.9"/><path d="M7 13L11 17L9 19L5 15Z" fill="#3a415c"/><path d="M6 18L3.5 20.5" stroke="#8a5a3c" stroke-width="2.4"/><circle cx="19" cy="13" r="1.3" fill="#8ee05a"/><circle cx="16" cy="17" r="1" fill="#54d17a"/>',
-    spark: '<line x1="4" y1="20" x2="14" y2="10" stroke="#7c5c3e" stroke-width="2.6" stroke-linecap="round"/><path d="M14 10L16 5L21 4M14 10L19 9L21 14" fill="none" stroke="#f2c14e" stroke-width="1.8"/><path d="M17 6L22 2M18 11L22 15" stroke="#7fe0ff" stroke-width="1.6" stroke-linecap="round"/><circle cx="14" cy="10" r="2.2" fill="#7fe0ff"/>',
-    cinder: '<path d="M6 6H12V14H19V19H6Z" fill="#4f2326" stroke="#ff7a3d" stroke-width="1.3"/><path d="M4 17C3 14 5 12 6 14C7 11 9 12 8 15" fill="#ff9a47"/><path d="M12 19H19V17H12Z" fill="#f2c14e"/><path d="M7 9H11V11H7Z" fill="#ff5d6c"/>',
-    miser: '<circle cx="12" cy="14" r="6" fill="none" stroke="#f2c14e" stroke-width="2.8"/><circle cx="12" cy="6.5" r="3" fill="#ffe066" stroke="#b88635" stroke-width="1"/><circle cx="7" cy="9" r="2" fill="#f2c14e"/><circle cx="17" cy="9" r="2" fill="#f2c14e"/><text x="12" y="8" font-size="4.5" text-anchor="middle" fill="#5c3d0c" font-weight="bold">$</text>',
-    pierce: '<path d="M8 8L17 6L15 21H9Z" fill="#352a4f" stroke="#b99cff" stroke-width="1.4"/><line x1="10" y1="8" x2="9" y2="2" stroke="#7fe0ff" stroke-width="1.6"/><line x1="12.5" y1="7" x2="12.5" y2="1.5" stroke="#fff" stroke-width="1.7"/><line x1="15" y1="7" x2="17" y2="2" stroke="#7fe0ff" stroke-width="1.6"/><path d="M10 14L12.5 11L15 14L12.5 17Z" fill="#7fe0ff"/>',
-    codex: '<rect x="5" y="4" width="14" height="16" rx="1.5" fill="#292459" stroke="#7fe0ff" stroke-width="1.5"/><circle cx="12" cy="12" r="3.5" fill="none" stroke="#f2c14e" stroke-width="1.2"/><path d="M12 7V17M7 12H17" stroke="#d9a8ff" stroke-width="1.3"/><circle cx="19" cy="5" r="1.4" fill="#ffe066"/><circle cx="4" cy="18" r="1.4" fill="#7fe0ff"/>',
-    shatter: '<path d="M20 2L22 5L14 13L11 13L10 16L8 14L16 6Z" fill="#bdefff" stroke="#7fe0ff" stroke-width="1.2"/><path d="M16 5L19 3M13 8L15 11" stroke="#fff" stroke-width="1.1"/><path d="M6 13L11 18L9 19L5 15Z" fill="#7fa8ff"/><path d="M6 18L3 21" stroke="#3a4570" stroke-width="2.5"/>',
-    alch: '<rect x="2" y="8" width="20" height="7" rx="1" fill="#5e3e28" stroke="#c48a54" stroke-width="1.2"/><rect x="4" y="10" width="2.5" height="6" fill="#ff5d6c"/><rect x="7.5" y="10" width="2.5" height="6" fill="#54d17a"/><rect x="11" y="9.5" width="2.5" height="7" fill="#7fe0ff"/><rect x="14.5" y="10" width="2.5" height="6" fill="#f2c14e"/><rect x="18" y="10" width="2.5" height="6" fill="#d9a8ff"/>',
-    mirror: '<path d="M5 4H19V12C19 17 12 21 12 21C12 21 5 17 5 12Z" fill="#46658c" stroke="#bdefff" stroke-width="1.6"/><polygon points="12,6 16,11 12,17 8,11" fill="#7fe0ff" stroke="#fff" stroke-width="1"/><line x1="7" y1="8" x2="10" y2="11" stroke="#fff" stroke-width="1"/>',
-    last: '<path d="M5 15C5 8 8 5 12 5C16 5 19 8 19 15V20H15V14H9V20H5Z" fill="#b83244" stroke="#f2c14e" stroke-width="1.3"/><path d="M6 5L8 2L11 5L12 1.5L13 5L16 2L18 5" fill="#ffe066"/><rect x="8" y="10" width="8" height="2" fill="#161925"/>',
-    dull: '<path d="M5 10H10V6H14V10H19V19H5Z" fill="#59627d" stroke="#cfd6eb" stroke-width="1.4"/><path d="M6 9L7 6M10 6L12 4L14 6M17 9L18 6" stroke="#f2c14e" stroke-width="1.6"/><rect x="7" y="13" width="10" height="3" fill="#3a415c"/>',
-    rolls: '<path d="M7 4C7 9 17 9 17 4" fill="none" stroke="#7fe0ff" stroke-width="1.5"/><path d="M9 10H15L12 14L15 18H9L12 14Z" fill="#d9a8ff" stroke="#f2c14e" stroke-width="1.4"/><circle cx="12" cy="14" r="1.4" fill="#fff"/>',
-    echo: '<circle cx="9.5" cy="13" r="5" fill="none" stroke="#7fe0ff" stroke-width="2.2"/><circle cx="14.5" cy="11" r="5" fill="none" stroke="#d9a8ff" stroke-width="2.2"/><circle cx="12" cy="6" r="1.6" fill="#fff"/>',
-    wave: '<path d="M21 2L22.5 3.5L9 17L7.5 15.5Z" fill="#eef0f7"/><path d="M11 4C16 4 20 8 20 14" fill="none" stroke="#7fe0ff" stroke-width="2" stroke-linecap="round"/><path d="M13 7C16 7 18 9 18 12" fill="none" stroke="#bdefff" stroke-width="1.2"/><path d="M5 13L11 19" stroke="#f2c14e" stroke-width="2.2"/><path d="M6 18L2.5 21.5" stroke="#8a6a4a" stroke-width="2.5"/>',
-    plague: '<path d="M16 2C7 6 7 18 16 22" fill="none" stroke="#4f8f5b" stroke-width="3"/><circle cx="12" cy="6" r="1.8" fill="#8ee05a"/><circle cx="10" cy="12" r="2" fill="#95f279"/><circle cx="12" cy="18" r="1.8" fill="#8ee05a"/><line x1="16" y1="2" x2="16" y2="22" stroke="#8ee05a" stroke-width="1.1"/><line x1="5" y1="12" x2="21" y2="12" stroke="#d9ff8f" stroke-width="1.6"/>',
-    pyre: '<line x1="4" y1="21" x2="16" y2="9" stroke="#5e3328" stroke-width="2.8" stroke-linecap="round"/><path d="M14 8L20 10L18 4Z" fill="#f2c14e"/><path d="M17 1C17 1 22 4 21 8C20 10 15 9 15 6C15 3.5 17 1 17 1Z" fill="#ff7a3d"/><circle cx="17.5" cy="6" r="1.5" fill="#ffe066"/>',
-    glass: '<path d="M6 5L10 4L12 6L14 4L18 5L20 9L17 11V20H7V11L4 9Z" fill="#9e2438" stroke="#ff9aa8" stroke-width="1.3"/><path d="M8 7L13 12L10 18M16 8L12 13L15 17" stroke="#ffcfd6" stroke-width="1.1"/><circle cx="12" cy="10" r="1.6" fill="#ff5d6c"/>',
-    sky: '<path d="M6 4H18V12L16 20H13V11H11V20H8L6 12Z" fill="#6ec4eb" stroke="#eef0f7" stroke-width="1.2"/><path d="M6 8L2 5L4 10L1 11L6 12M18 8L22 5L20 10L23 11L18 12" fill="#bdefff"/>',
-    hungry: '<rect x="3" y="8" width="18" height="7" rx="1" fill="#5e1b26" stroke="#ff5d6c" stroke-width="1.3"/><path d="M9 8L10.5 12L12 8L13.5 12L15 8" fill="#fff"/><path d="M9 15L10.5 11.5L12 15L13.5 11.5L15 15" fill="#ff9a47"/>',
-    spine: '<line x1="4" y1="21" x2="16" y2="9" stroke="#3c4570" stroke-width="2.8"/><circle cx="10" cy="15" r="1.6" fill="#d9a8ff"/><circle cx="13" cy="12" r="1.8" fill="#7fe0ff"/><path d="M17 3L14 8H19L16 13" fill="none" stroke="#d9a8ff" stroke-width="2" stroke-linecap="round"/>',
-    siege: '<path d="M17 2C6 5 6 19 17 22" fill="none" stroke="#59627d" stroke-width="3.8"/><path d="M17 2C11 7 11 17 17 22" fill="none" stroke="#f2c14e" stroke-width="1.4"/><rect x="4" y="10.5" width="18" height="3" fill="#8a6a4a"/><path d="M19 9L23 12L19 15Z" fill="#ff9a47"/>',
-    tomb: '<path d="M18 1L22 5L10 17L6 13Z" fill="#4f5670" stroke="#cfd6eb" stroke-width="1.2"/><path d="M16 4L10 10M13 6L16 9" stroke="#7fe0ff" stroke-width="1.2"/><path d="M4 12L12 20" stroke="#9aa3bf" stroke-width="2.8"/><path d="M6 18L2 22" stroke="#3a415c" stroke-width="3"/>',
-    world: '<rect x="10" y="2" width="12" height="9" rx="1" transform="rotate(45 16 6.5)" fill="#5c3d2e" stroke="#f2c14e" stroke-width="1.5"/><path d="M13 5L17 7L15 10" stroke="#ff7a3d" stroke-width="1.5" fill="none"/><line x1="15" y1="8" x2="3" y2="20" stroke="#8a6a4a" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="5" r="1.4" fill="#ffe066"/>',
-    sunreaver: '<path d="M21 1L23 3L10 17L7 14Z" fill="#ff7a3d" stroke="#ffe066" stroke-width="1.2"/><path d="M19 3L9 13" stroke="#fff" stroke-width="1.3"/><circle cx="18" cy="6" r="3" fill="#ffe066" opacity="0.65"/><path d="M4 12L12 20" stroke="#f2c14e" stroke-width="2.8"/><path d="M6 18L2 22" stroke="#6e2323" stroke-width="3"/>',
-    eclipsefeather: '<path d="M17 1.5C5 5 5 19 17 22.5" fill="none" stroke="#7fe0ff" stroke-width="3.2"/><path d="M17 2C11 6 11 18 17 22" fill="none" stroke="#c084fc" stroke-width="1.5"/><line x1="17" y1="2" x2="17" y2="22" stroke="#fff" stroke-width="1.2"/><line x1="4" y1="12" x2="22" y2="12" stroke="#7fe0ff" stroke-width="1.8"/><polygon points="20,9 23.5,12 20,15" fill="#ffe066"/>',
-    unmaking: '<line x1="4" y1="21" x2="15" y2="10" stroke="#3c2654" stroke-width="2.8" stroke-linecap="round"/><circle cx="17.5" cy="6.5" r="4.5" fill="#231238" stroke="#e056fd" stroke-width="1.8"/><circle cx="17.5" cy="6.5" r="2" fill="#7fe0ff"/><path d="M13 3L22 10M22 3L13 10" stroke="#ffe066" stroke-width="1" opacity="0.7"/>',
-    tempusfang: '<path d="M21 2L22.5 3.5L9.5 16.5L8 15Z" fill="#ffe066" stroke="#7fe0ff" stroke-width="1.1"/><circle cx="14" cy="9" r="3.2" fill="none" stroke="#fff" stroke-width="1.1"/><path d="M14 9V7M14 9L15.8 9.8" stroke="#fff" stroke-width="1"/><path d="M5.5 13L11.5 19" stroke="#f2c14e" stroke-width="2.4"/><path d="M6 18L2.5 21.5" stroke="#42588c" stroke-width="2.6"/>',
-    saltmask: '<path d="M6 13C6 6 9 4 12 4C15 4 18 6 18 13V19H6Z" fill="#e8eef6" stroke="#9be0ff" stroke-width="1.3"/><rect x="8" y="10" width="3" height="2" fill="#161925"/><rect x="13" y="10" width="3" height="2" fill="#161925"/><path d="M9 15H15" stroke="#7fe0ff" stroke-width="1.2"/>',
-    lensplate: '<path d="M6 5L12 3L18 5L20 10L17 12V20H7V12L4 10Z" fill="#2d4c7a" stroke="#7fe0ff" stroke-width="1.3"/><polygon points="12,7 16,12 12,17 8,12" fill="#d9a8ff" stroke="#ffffff" stroke-width="1"/>',
-    inkgrips: '<path d="M5 10H10V6H14V10H19V19H5Z" fill="#1f1b33" stroke="#c98aff" stroke-width="1.4"/><path d="M8 13L12 11L16 13L12 16Z" fill="#7fe0ff"/>',
-    tallowboots: '<path d="M7 5H13V14H19V19H7Z" fill="#e6be7a" stroke="#ff9a47" stroke-width="1.3"/><path d="M7 11H13M13 16H19" stroke="#ff6b3d" stroke-width="1.4"/>',
-    rustgreaves: '<path d="M6 4H18V12L16 20H13V11H11V20H8L6 12Z" fill="#7a442d" stroke="#d98c5f" stroke-width="1.3"/><circle cx="9" cy="8" r="1.2" fill="#ffe066"/><circle cx="15" cy="8" r="1.2" fill="#ffe066"/>',
-    hushshield: '<path d="M5 4H19V12C19 17 12 21 12 21C12 21 5 17 5 12Z" fill="#25293e" stroke="#9be0ff" stroke-width="1.5"/><path d="M9 14C9 9 15 9 15 14H9Z" fill="#ffe066"/><circle cx="12" cy="15.5" r="1.2" fill="#7fe0ff"/>',
-    rainquiver: '<path d="M8 7L16 5L14 20H8Z" fill="#264b6e" stroke="#7fe0ff" stroke-width="1.3"/><line x1="10" y1="7" x2="9" y2="2" stroke="#9be0ff" stroke-width="1.5"/><line x1="13" y1="6" x2="14" y2="1.5" stroke="#ffe066" stroke-width="1.5"/>',
-    cisterntome: '<rect x="5" y="4" width="14" height="16" rx="1.5" fill="#1a3456" stroke="#9be0ff" stroke-width="1.5"/><circle cx="12" cy="12" r="4" fill="none" stroke="#ffe066" stroke-width="1.4"/><circle cx="12" cy="12" r="1.6" fill="#7fe0ff"/>',
-    pipering: '<circle cx="12" cy="13" r="6" fill="none" stroke="#9be0ff" stroke-width="2.6"/><circle cx="12" cy="6.5" r="2.6" fill="#e056fd" stroke="#ffffff" stroke-width="0.9"/>',
-    voidsignet: '<circle cx="12" cy="13" r="6" fill="none" stroke="#e056fd" stroke-width="2.6"/><circle cx="12" cy="6.5" r="2.8" fill="#1a1030" stroke="#ffe066" stroke-width="1.2"/>',
-    sevenpendant: '<path d="M7 4C7 9 17 9 17 4" fill="none" stroke="#ffe066" stroke-width="1.5"/><polygon points="12,9 17,14 12,19 7,14" fill="#7fe0ff" stroke="#ff9a47" stroke-width="1.4"/><circle cx="12" cy="14" r="1.6" fill="#ffffff"/>',
-    cisternheart: '<path d="M7 4C7 9 17 9 17 4" fill="none" stroke="#9be0ff" stroke-width="1.5"/><path d="M12 19S6 15 6 11.5A3.2 3.2 0 0 1 12 10A3.2 3.2 0 0 1 18 11.5C18 15 12 19 12 19Z" fill="#ff5d7a" stroke="#ffe066" stroke-width="1.2"/>',
-    gleanersash: '<rect x="2" y="8" width="20" height="7" rx="1" fill="#2c3e5e" stroke="#ffe066" stroke-width="1.3"/><rect x="9" y="7" width="6" height="9" fill="#161925" stroke="#7fe0ff" stroke-width="1.6"/>',
-    harborneedle: '<path d="M21 3L22 4L10 16L9 15Z" fill="#ffffff" stroke="#7fe0ff" stroke-width="1"/><path d="M6 13L11 18" stroke="#ffe066" stroke-width="2"/><path d="M6 18L3 21" stroke="#5a6b8c" stroke-width="2.2"/>',
-    lensblade: '<path d="M21 2L23 4L10 17L8 15Z" fill="#7fe0ff" stroke="#ffffff" stroke-width="1.1"/><path d="M18 5L11 12" stroke="#e056fd" stroke-width="1.3"/><path d="M5 13L11 19" stroke="#ffe066" stroke-width="2.2"/>',
-    archivequill: '<path d="M5 20C7 13 13 6 20 3C18 9 14 15 7 19Z" fill="#e056fd" stroke="#ffffff" stroke-width="1"/><line x1="4" y1="21" x2="18" y2="5" stroke="#ffe066" stroke-width="1.2"/>',
-    wickbow: '<path d="M16 2C7 6 7 18 16 22" fill="none" stroke="#ff7a3d" stroke-width="3"/><line x1="16" y1="2" x2="16" y2="22" stroke="#ffe066" stroke-width="1.2"/><line x1="5" y1="12" x2="22" y2="12" stroke="#ff5d6c" stroke-width="1.8"/><circle cx="21" cy="12" r="2" fill="#ffe066"/>',
-    cisterncleaver: '<path d="M20 1L23 4L10 17L7 14Z" fill="#9be0ff" stroke="#ffe066" stroke-width="1.3"/><path d="M17 4L9 12" stroke="#ffffff" stroke-width="1.5"/><path d="M4 12L12 20" stroke="#ff9a47" stroke-width="3"/><path d="M6 18L2 22" stroke="#2c3e5e" stroke-width="3"/>',
-    // === THIEF & CROSSBOW BESPOKE UNIQUE ARTWORK ===
-    alleycat_fang: '<path d="M19 4.5L20.8 6.3L12 15L10.2 13.2Z" fill="#a8f288" stroke="#0b0d16" stroke-width="1.2"/><path d="M19 5.3L11.5 12.8" stroke="#ffffff" stroke-width="1"/><path d="M8 11.5L13.5 17L12 18.5L6.5 13Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M8.5 15.5L4.5 19.5" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.2" fill="#4ade80"/>',
-    whisperneedle: '<path d="M21.5 2L22.4 2.9L10.5 15.5L9.2 14.2Z" fill="#e0f2fe" stroke="#0b0d16" stroke-width="1.1"/><line x1="21" y1="3" x2="10.2" y2="14.2" stroke="#38bdf8" stroke-width="1.2"/><path d="M6.5 12L12.5 18L11.2 19.3L5.2 13.3Z" fill="#c084fc" stroke="#0b0d16" stroke-width="0.9"/><path d="M8 16L3.5 20.5" stroke="#1e1b4b" stroke-width="2.3" stroke-linecap="round"/><circle cx="3.2" cy="20.8" r="1.4" fill="#7fe0ff"/>',
-    nightshade_kris: '<path d="M20.5 3C19 5 20.8 7 18 9.2C15.2 11.4 17 13 14.2 15L11.2 15.8L9.8 14.2C11.8 12.2 10.6 10 13.2 7.8C15.8 5.6 14.8 4.2 18 2.5Z" fill="#4ade80" stroke="#0b0d16" stroke-width="1.2"/><path d="M18.8 4.2C16.8 6.5 14.8 8.2 12.2 12.6" fill="none" stroke="#d9f99d" stroke-width="1"/><path d="M7.5 12.5L13 18L11.4 19.4L6 14Z" fill="#a855f7" stroke="#0b0d16" stroke-width="1"/><path d="M8 16L4 20" stroke="#1f1630" stroke-width="2.4" stroke-linecap="round"/>',
-    gravecarver_kukri: '<path d="M19.5 3C22.5 6 21.5 11 17 13.5L11.5 16.5L9.2 14.2L14 10.5C16.8 8.2 17.2 5.2 19.5 3Z" fill="#fb7185" stroke="#0b0d16" stroke-width="1.2"/><path d="M19.2 4.5C20.8 7 19.5 10.2 15.8 12.4" fill="none" stroke="#ffe4e6" stroke-width="1.2"/><path d="M7.8 13.5L12.2 17.8" stroke="#f2c14e" stroke-width="2.3" stroke-linecap="round"/><path d="M9 15.5L4 20.5" stroke="#450a0a" stroke-width="2.6" stroke-linecap="round"/><circle cx="3.8" cy="20.7" r="1.4" fill="#ffe066"/>',
-    saltwind_scimitar: '<path d="M20.5 2C23.2 6.2 21.5 12.8 14.8 16.8L10 18.8L8.2 16.5L13 14C17.6 11 19 6.5 19 2.8Z" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1.2"/><path d="M20.2 3.8C21.6 7.5 19.5 12.2 14.5 15.4" fill="none" stroke="#ffffff" stroke-width="1.3"/><path d="M6.2 14.5L11.8 20" stroke="#f2c14e" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 17.5L3.4 21.6" stroke="#334155" stroke-width="2.6" stroke-linecap="round"/>',
-    blackwake_cutlass: '<path d="M21 2.2C23.2 7 20.5 13.2 13.5 16.8L9.5 18.2L7.8 15.6L12 13.5C17 10.8 19 6.5 19.2 3Z" fill="#f59e0b" stroke="#0b0d16" stroke-width="1.2"/><path d="M20.5 4.2C21.5 8 19 12 13.5 14.8" fill="none" stroke="#fef3c7" stroke-width="1.2"/><path d="M7.5 14.5C11.2 15 11.6 20.2 5.8 21.6L3.4 21" fill="none" stroke="#ffe066" stroke-width="2.1" stroke-linecap="round"/><path d="M7.5 17.2L3.6 21" stroke="#292524" stroke-width="2.5" stroke-linecap="round"/>',
-    tidebreaker_sabre: '<path d="M21 1.8C23.5 6.8 20.8 13.5 13.5 17L9.2 18.5L7.6 15.8L12 13.5C17.2 10.8 19.2 6.2 19.4 2.5Z" fill="#38bdf8" stroke="#0b0d16" stroke-width="1.2"/><path d="M12 4.5C16.5 4.8 20 8.5 19.5 13.8" fill="none" stroke="#e0f2fe" stroke-width="1.4"/><path d="M7.5 14.5C11.2 15 11.6 20.2 5.8 21.6" fill="none" stroke="#f2c14e" stroke-width="2.1"/><path d="M7.5 17.2L3.5 21.2" stroke="#1e3a5f" stroke-width="2.6" stroke-linecap="round"/>',
-    smuggler_xbow: '<path d="M5.5 17.5L16.5 6.5" stroke="#0b0d16" stroke-width="4.6" stroke-linecap="round"/><path d="M5.5 17.5L16.5 6.5" stroke="#b45309" stroke-width="2.6" stroke-linecap="round"/><path d="M9.5 4C13 6.2 17.8 11 20 14.5" fill="none" stroke="#0b0d16" stroke-width="3.8" stroke-linecap="round"/><path d="M9.5 4C13 6.2 17.8 11 20 14.5" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/><line x1="9.5" y1="4" x2="20" y2="14.5" stroke="#ffffff" stroke-width="0.9"/><line x1="9.5" y1="13.5" x2="20.5" y2="2.5" stroke="#ffe066" stroke-width="1.8"/><polygon points="18.5,2 22,1.2 21.2,4.7" fill="#ffffff"/>',
-    bastion_arbalest: '<path d="M3.5 20.5L17.5 6.5" stroke="#0b0d16" stroke-width="5.2" stroke-linecap="round"/><path d="M3.5 20.5L17.5 6.5" stroke="#94a3b8" stroke-width="3.2" stroke-linecap="round"/><path d="M8 2.5C13 5.2 18.8 11 21.5 16" fill="none" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><path d="M8 2.5C13 5.2 18.8 11 21.5 16" fill="none" stroke="#f2c14e" stroke-width="2.5" stroke-linecap="round"/><line x1="8" y1="2.5" x2="21.5" y2="16" stroke="#ffffff" stroke-width="1"/><line x1="8.5" y1="15.5" x2="22" y2="2" stroke="#ff5d6c" stroke-width="2.2"/><polygon points="19.2,1.6 22.8,1.2 22.4,4.8" fill="#ffe066"/>',
-    clockwork_barrage: '<path d="M4 20L17.5 6.5" stroke="#0b0d16" stroke-width="5" stroke-linecap="round"/><path d="M4 20L17.5 6.5" stroke="#334155" stroke-width="3" stroke-linecap="round"/><circle cx="11.2" cy="11.2" r="3.4" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="11.2" cy="11.2" r="1.4" fill="#38bdf8"/><path d="M9.5 3C13.8 5.8 18.2 10.2 21 14.5" fill="none" stroke="#0b0d16" stroke-width="4" stroke-linecap="round"/><path d="M9.5 3C13.8 5.8 18.2 10.2 21 14.5" fill="none" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/><line x1="10.5" y1="13.5" x2="22" y2="2" stroke="#7fe0ff" stroke-width="2"/>',
-    skycleaver_ballista: '<path d="M3.5 20.5L18 6" stroke="#0b0d16" stroke-width="5.4" stroke-linecap="round"/><path d="M3.5 20.5L18 6" stroke="#475569" stroke-width="3.2" stroke-linecap="round"/><path d="M7.5 2.2C13 5 19 11 21.8 16.5" fill="none" stroke="#0b0d16" stroke-width="4.6" stroke-linecap="round"/><path d="M7.5 2.2C13 5 19 11 21.8 16.5" fill="none" stroke="#ff7a3d" stroke-width="2.6" stroke-linecap="round"/><line x1="7.5" y1="2.2" x2="21.8" y2="16.5" stroke="#ffe066" stroke-width="1.1"/><line x1="8" y1="16" x2="22.2" y2="1.8" stroke="#ffe066" stroke-width="2.4"/><circle cx="20.5" cy="3.5" r="2.2" fill="#ff5d6c"/>',
-    smuggler_bandolier: '<rect x="2" y="8" width="20" height="8" rx="1.2" fill="#272038" stroke="#0b0d16" stroke-width="1.3"/><rect x="4" y="9" width="2.4" height="6" fill="#ffe066" stroke="#0b0d16" stroke-width="0.7"/><rect x="7.2" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><rect x="14.4" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><rect x="17.6" y="9" width="2.4" height="6" fill="#ffe066" stroke="#0b0d16" stroke-width="0.7"/><polygon points="12,6.5 15.2,12 12,17.5 8.8,12" fill="#f472b6" stroke="#0b0d16" stroke-width="1"/>'
-  };
+  // Terraria Beam-Blade / Sapphirun-inspired 24x24 pixel-art item icons (crispEdges stepped pixel art!)
+  const BASE_SVG: Record<string, string> = getPixelBaseSVGs();
+  const UNIQUE_SVG: Record<string, string> = getPixelUniqueSVGs();
 
   function itemSVG(it: any, px: number) {
     if (it && it.base === 'flask' && !it.u && it.flaskKind && FLASK_TYPES[it.flaskKind as FlaskKind]) {
@@ -1391,7 +1201,7 @@ export function mountGearAndGrave(elements: {
       }
     }
     if (!s) s = BASE_SVG.ring;
-    return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="pointer-events:none;display:block;position:relative;z-index:1">${s}</svg>`;
+    return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" shape-rendering="crispEdges" style="pointer-events:none;display:block;position:relative;z-index:1;image-rendering:pixelated">${s}</svg>`;
   }
   function socketsHTML(it: any) {
     if (!it || !it.sock) return '';
@@ -1403,6 +1213,184 @@ export function mountGearAndGrave(elements: {
       else h += '<span class="sock-pip"></span>';
     }
     return h + '</div>';
+  }
+
+  const FORGE_ORB_ORDER: CraftCurrencyId[] = [
+    'awake',
+    'regal',
+    'sovereign',
+    'aug',
+    'augGreater',
+    'augExalted',
+    'augMythic',
+    'reforge',
+    'annul',
+    'lock',
+    'corrupt',
+    'linker'
+  ];
+
+  // 12 bespoke 20x20 pixel-art Forge Orb designs — each with an unmistakable silhouette & palette
+  const FORGE_ORB_SVG: Record<string, string> = {
+    // Sprout Transmute Orb (Grey -> Green): emerald seed-sphere with twin sprouting lime leaves
+    awake:
+      `<rect x="6" y="2" width="3" height="2" fill="#090b14"/><rect x="11" y="2" width="3" height="2" fill="#090b14"/>` +
+      `<rect x="5" y="3" width="4" height="3" fill="#23884a"/><rect x="11" y="3" width="4" height="3" fill="#23884a"/>` +
+      `<rect x="6" y="3" width="2" height="2" fill="#86efac"/><rect x="12" y="3" width="2" height="2" fill="#54d17a"/>` +
+      `<rect x="9" y="5" width="2" height="2" fill="#156b38"/>` +
+      `<rect x="5" y="7" width="10" height="10" fill="#090b14"/><rect x="4" y="8" width="12" height="8" fill="#090b14"/>` +
+      `<rect x="6" y="8" width="8" height="8" fill="#2aa358"/><rect x="5" y="9" width="10" height="6" fill="#2aa358"/>` +
+      `<rect x="6" y="9" width="6" height="5" fill="#54d17a"/><rect x="7" y="10" width="3" height="3" fill="#b8f7ca"/>` +
+      `<rect x="7" y="10" width="1" height="1" fill="#ffffff"/><rect x="12" y="12" width="2" height="3" fill="#176134"/>`,
+
+    // Sapphire Ascension Orb (Green -> Blue): faceted hexagonal sapphire jewel with silver bezel
+    regal:
+      `<rect x="7" y="2" width="6" height="16" fill="#090b14"/><rect x="4" y="5" width="12" height="10" fill="#090b14"/><rect x="3" y="7" width="14" height="6" fill="#090b14"/>` +
+      `<rect x="8" y="3" width="4" height="14" fill="#cbd5e1"/><rect x="5" y="6" width="10" height="8" fill="#94a3b8"/>` +
+      `<rect x="7" y="4" width="6" height="12" fill="#1d4ed8"/><rect x="5" y="7" width="10" height="6" fill="#2563eb"/>` +
+      `<rect x="7" y="5" width="6" height="5" fill="#60a5fa"/><rect x="8" y="5" width="3" height="3" fill="#bfdbfe"/>` +
+      `<rect x="8" y="6" width="1" height="1" fill="#ffffff"/><rect x="10" y="11" width="4" height="3" fill="#1e3a8a"/>` +
+      `<rect x="9" y="8" width="2" height="4" fill="#93c5fd"/>`,
+
+    // Gilded Sovereign Orb (Blue -> Yellow): royal gold sun-orb wearing a 3-pointed jeweled crown
+    sovereign:
+      `<rect x="4" y="2" width="2" height="5" fill="#090b14"/><rect x="9" y="1" width="2" height="6" fill="#090b14"/><rect x="14" y="2" width="2" height="5" fill="#090b14"/>` +
+      `<rect x="4" y="4" width="12" height="4" fill="#090b14"/>` +
+      `<rect x="5" y="3" width="1" height="4" fill="#ffe066"/><rect x="9" y="2" width="2" height="5" fill="#ffe066"/><rect x="14" y="3" width="1" height="4" fill="#ffe066"/>` +
+      `<rect x="5" y="5" width="10" height="2" fill="#f59e0b"/><rect x="9" y="5" width="2" height="2" fill="#ef4444"/><rect x="6" y="5" width="1" height="1" fill="#38bdf8"/><rect x="13" y="5" width="1" height="1" fill="#38bdf8"/>` +
+      `<rect x="5" y="8" width="10" height="10" fill="#090b14"/><rect x="4" y="9" width="12" height="8" fill="#090b14"/>` +
+      `<rect x="6" y="9" width="8" height="8" fill="#d97706"/><rect x="5" y="10" width="10" height="6" fill="#f59e0b"/>` +
+      `<rect x="6" y="10" width="6" height="4" fill="#ffe066"/><rect x="7" y="10" width="2" height="2" fill="#fef9c3"/><rect x="7" y="10" width="1" height="1" fill="#ffffff"/>`,
+
+    // Verdant Augment Orb (Green T1-2): sharp chartreuse diamond shard with bright '+' spark
+    aug:
+      `<rect x="8" y="3" width="4" height="14" fill="#090b14"/><rect x="6" y="5" width="8" height="10" fill="#090b14"/><rect x="4" y="8" width="12" height="4" fill="#090b14"/>` +
+      `<rect x="9" y="4" width="2" height="12" fill="#4ade80"/><rect x="7" y="6" width="6" height="8" fill="#22c55e"/><rect x="5" y="9" width="10" height="2" fill="#16a34a"/>` +
+      `<rect x="7" y="6" width="3" height="4" fill="#a8f288"/><rect x="8" y="7" width="1" height="2" fill="#ffffff"/>` +
+      `<rect x="14" y="2" width="2" height="6" fill="#090b14"/><rect x="12" y="4" width="6" height="2" fill="#090b14"/>` +
+      `<rect x="14" y="3" width="2" height="4" fill="#ecfccb"/><rect x="13" y="4" width="4" height="2" fill="#bef264"/>`,
+
+    // Cobalt Augment Orb (Blue T2-4): electric cobalt twin-chevron prism orb
+    augGreater:
+      `<rect x="5" y="3" width="10" height="14" fill="#090b14"/><rect x="3" y="5" width="14" height="10" fill="#090b14"/>` +
+      `<rect x="6" y="4" width="8" height="12" fill="#1d4ed8"/><rect x="4" y="6" width="12" height="8" fill="#2563eb"/>` +
+      `<rect x="6" y="5" width="8" height="10" fill="#3b82f6"/><rect x="5" y="7" width="10" height="6" fill="#1e40af"/>` +
+      `<rect x="9" y="5" width="2" height="2" fill="#e0f2fe"/><rect x="7" y="7" width="2" height="2" fill="#7dd3fc"/><rect x="11" y="7" width="2" height="2" fill="#7dd3fc"/>` +
+      `<rect x="9" y="9" width="2" height="2" fill="#ffffff"/><rect x="7" y="11" width="2" height="2" fill="#93c5fd"/><rect x="11" y="11" width="2" height="2" fill="#93c5fd"/>` +
+      `<rect x="6" y="13" width="2" height="1" fill="#60a5fa"/><rect x="12" y="13" width="2" height="1" fill="#60a5fa"/>`,
+
+    // Exalted Augment Orb (Yellow T4-6): blazing amber-gold winged sunburst medallion
+    augExalted:
+      `<rect x="1" y="6" width="4" height="6" fill="#090b14"/><rect x="15" y="6" width="4" height="6" fill="#090b14"/>` +
+      `<rect x="2" y="7" width="3" height="2" fill="#fde047"/><rect x="3" y="9" width="2" height="2" fill="#f59e0b"/>` +
+      `<rect x="15" y="7" width="3" height="2" fill="#fde047"/><rect x="15" y="9" width="2" height="2" fill="#f59e0b"/>` +
+      `<rect x="6" y="3" width="8" height="14" fill="#090b14"/><rect x="4" y="5" width="12" height="10" fill="#090b14"/>` +
+      `<rect x="7" y="4" width="6" height="12" fill="#b45309"/><rect x="5" y="6" width="10" height="8" fill="#ea580c"/>` +
+      `<rect x="7" y="6" width="6" height="8" fill="#f59e0b"/><rect x="8" y="7" width="4" height="6" fill="#fde047"/>` +
+      `<rect x="9" y="8" width="2" height="3" fill="#ffffff"/><rect x="9" y="5" width="2" height="1" fill="#fef08a"/>`,
+
+    // Cistern Apex Augment (Yellow T6-10): radiant 4-point celestial star-relic with violet-gold halo
+    augMythic:
+      `<rect x="8" y="1" width="4" height="18" fill="#090b14"/><rect x="1" y="8" width="18" height="4" fill="#090b14"/>` +
+      `<rect x="4" y="4" width="12" height="12" fill="#090b14"/>` +
+      `<rect x="5" y="5" width="10" height="10" fill="#6d28d9"/><rect x="6" y="6" width="8" height="8" fill="#a855f7"/>` +
+      `<rect x="9" y="2" width="2" height="16" fill="#f59e0b"/><rect x="2" y="9" width="16" height="2" fill="#f59e0b"/>` +
+      `<rect x="9" y="4" width="2" height="12" fill="#ffe066"/><rect x="4" y="9" width="12" height="2" fill="#ffe066"/>` +
+      `<rect x="7" y="7" width="6" height="6" fill="#ff9a47"/><rect x="8" y="8" width="4" height="4" fill="#fef08a"/>` +
+      `<rect x="9" y="9" width="2" height="2" fill="#ffffff"/>`,
+
+    // Reforge Stone (Reroll): carved slate-obsidian rune slab with swirling lavender-cyan arcane vortex
+    reforge:
+      `<rect x="4" y="2" width="12" height="16" fill="#090b14"/><rect x="3" y="4" width="14" height="12" fill="#090b14"/>` +
+      `<rect x="5" y="3" width="10" height="14" fill="#334155"/><rect x="4" y="5" width="12" height="10" fill="#475569"/>` +
+      `<rect x="5" y="4" width="9" height="2" fill="#64748b"/><rect x="5" y="15" width="10" height="2" fill="#1e293b"/>` +
+      `<rect x="7" y="5" width="6" height="2" fill="#d9a8ff"/><rect x="12" y="6" width="2" height="4" fill="#c084fc"/>` +
+      `<rect x="6" y="10" width="2" height="4" fill="#7fe0ff"/><rect x="7" y="13" width="6" height="2" fill="#38bdf8"/>` +
+      `<rect x="8" y="8" width="4" height="4" fill="#e9d5ff"/><rect x="9" y="9" width="2" height="2" fill="#ffffff"/>`,
+
+    // Orb of Annulment (Remove Affix): hollow crimson void-eclipse ring pierced by white diagonal slash
+    annul:
+      `<rect x="5" y="3" width="10" height="14" fill="#090b14"/><rect x="3" y="5" width="14" height="10" fill="#090b14"/>` +
+      `<rect x="6" y="4" width="8" height="12" fill="#be123c"/><rect x="4" y="6" width="12" height="8" fill="#e11d48"/>` +
+      `<rect x="6" y="6" width="8" height="8" fill="#180a12"/><rect x="7" y="7" width="6" height="6" fill="#090b14"/>` +
+      `<rect x="3" y="15" width="3" height="2" fill="#090b14"/><rect x="14" y="3" width="3" height="2" fill="#090b14"/>` +
+      `<rect x="4" y="14" width="2" height="2" fill="#fda4af"/><rect x="6" y="12" width="2" height="2" fill="#ffe4e6"/>` +
+      `<rect x="8" y="10" width="2" height="2" fill="#ffffff"/><rect x="10" y="8" width="2" height="2" fill="#ffffff"/>` +
+      `<rect x="12" y="6" width="2" height="2" fill="#ffe4e6"/><rect x="14" y="4" width="2" height="2" fill="#fda4af"/>`,
+
+    // Fracturing Seal (Lock Affix): burnished-gold padlock & rune seal with keyhole
+    lock:
+      `<rect x="6" y="2" width="8" height="7" fill="#090b14"/><rect x="8" y="4" width="4" height="4" fill="#181c2c"/>` +
+      `<rect x="7" y="3" width="6" height="1" fill="#fde047"/><rect x="7" y="4" width="1" height="4" fill="#f59e0b"/><rect x="12" y="4" width="1" height="4" fill="#d97706"/>` +
+      `<rect x="4" y="8" width="12" height="10" fill="#090b14"/>` +
+      `<rect x="5" y="9" width="10" height="8" fill="#d97706"/><rect x="6" y="9" width="8" height="6" fill="#f2c14e"/>` +
+      `<rect x="6" y="9" width="7" height="2" fill="#fef08a"/><rect x="9" y="11" width="2" height="2" fill="#090b14"/>` +
+      `<rect x="9" y="13" width="2" height="3" fill="#451a03"/><rect x="5" y="15" width="10" height="2" fill="#92400e"/>`,
+
+    // Orb of Corruption (Risk Mutate): jagged blood-crimson cracked orb with glowing slit eye
+    corrupt:
+      `<rect x="5" y="2" width="10" height="16" fill="#090b14"/><rect x="3" y="4" width="14" height="12" fill="#090b14"/><rect x="2" y="7" width="16" height="6" fill="#090b14"/>` +
+      `<rect x="6" y="3" width="8" height="14" fill="#7f1d1d"/><rect x="4" y="5" width="12" height="10" fill="#b91c1c"/>` +
+      `<rect x="5" y="6" width="10" height="8" fill="#dc2626"/><rect x="3" y="8" width="2" height="4" fill="#ef4444"/><rect x="15" y="8" width="2" height="4" fill="#991b1b"/>` +
+      `<rect x="6" y="4" width="2" height="3" fill="#2a0810"/><rect x="13" y="12" width="2" height="3" fill="#2a0810"/>` +
+      `<rect x="6" y="8" width="8" height="4" fill="#1f050a"/><rect x="7" y="9" width="6" height="2" fill="#ff3b5c"/>` +
+      `<rect x="8" y="9" width="4" height="2" fill="#ffe066"/><rect x="9" y="8" width="2" height="4" fill="#090b14"/>`,
+
+    // Gleaner's Linker Prism (+1 Support Socket): emerald-cyan interlocking twin-ring chain prism
+    linker:
+      `<rect x="2" y="6" width="9" height="9" fill="#090b14"/><rect x="9" y="5" width="9" height="9" fill="#090b14"/>` +
+      `<rect x="3" y="7" width="7" height="7" fill="#0284c7"/><rect x="4" y="8" width="5" height="5" fill="#38bdf8"/>` +
+      `<rect x="5" y="9" width="3" height="3" fill="#0f172a"/>` +
+      `<rect x="10" y="6" width="7" height="7" fill="#059669"/><rect x="11" y="7" width="5" height="5" fill="#34d399"/>` +
+      `<rect x="12" y="8" width="3" height="3" fill="#0f172a"/>` +
+      `<rect x="8" y="9" width="4" height="2" fill="#e0f2fe"/><rect x="9" y="9" width="2" height="2" fill="#ffffff"/>`
+  };
+
+  function forgeOrbSVG(orbKey: string, px = 24) {
+    const body = FORGE_ORB_SVG[orbKey] || FORGE_ORB_SVG.awake;
+    return `<svg viewBox="0 0 20 20" width="${px}" height="${px}" shape-rendering="crispEdges" style="pointer-events:none;display:block;position:relative;z-index:1">${body}</svg>`;
+  }
+
+  function canApplyOrbToItem(orbKey: string, it: any): { ok: boolean; why?: string } {
+    if (!it) return { ok: false, why: 'No item in slot.' };
+    if (orbKey === 'linker') return { ok: false, why: 'Linker Prism is used on Active Skills in the Skills tab.' };
+    if (it.corrupted) return { ok: false, why: 'Corrupted — permanently locked.' };
+    if (orbKey === 'corrupt') return { ok: true };
+    if (it.rar === 4) return { ok: false, why: 'Uniques can only be modified by an Orb of Corruption.' };
+    const mods = it.mods || [];
+    const preCnt = mods.filter((m: any) => m[2] === 0).length;
+    const sufCnt = mods.filter((m: any) => m[2] === 1).length;
+    if (orbKey === 'awake') return it.rar === 0 ? { ok: true } : { ok: false, why: 'Requires Common (Grey) gear.' };
+    if (orbKey === 'regal') return it.rar === 1 ? { ok: true } : { ok: false, why: 'Requires Uncommon (Green) gear.' };
+    if (orbKey === 'sovereign') return it.rar === 2 ? { ok: true } : { ok: false, why: 'Requires Magic (Blue) gear.' };
+    if (orbKey === 'aug') {
+      if (it.rar !== 1) return { ok: false, why: 'Green items only.' };
+      return preCnt < 1 || sufCnt < 1 ? { ok: true } : { ok: false, why: 'Green gear already has max 2 affixes.' };
+    }
+    if (orbKey === 'augGreater') {
+      if (it.rar !== 2) return { ok: false, why: 'Blue items only.' };
+      return preCnt < 2 || sufCnt < 2 ? { ok: true } : { ok: false, why: 'Blue gear already has max 4 affixes.' };
+    }
+    if (orbKey === 'augExalted' || orbKey === 'augMythic') {
+      if (it.rar !== 3) return { ok: false, why: 'Yellow items only.' };
+      return preCnt < 3 || sufCnt < 3 ? { ok: true } : { ok: false, why: 'Yellow gear already has max 6 affixes.' };
+    }
+    if (orbKey === 'reforge') {
+      return it.rar === 1 || it.rar === 2 || it.rar === 3
+        ? { ok: true }
+        : { ok: false, why: 'Requires Green, Blue, or Yellow gear.' };
+    }
+    if (orbKey === 'annul') {
+      return mods.some((m: any) => !m[4]) ? { ok: true } : { ok: false, why: 'No unlocked affixes to remove.' };
+    }
+    if (orbKey === 'lock') {
+      if (!mods.length) return { ok: false, why: 'No affixes to lock.' };
+      const maxLocks = (it.ilvl || 1) >= 80 ? 2 : 1;
+      const curLocks = mods.filter((m: any) => !!m[4]).length;
+      if (curLocks >= maxLocks) return { ok: false, why: `Already at max locked affixes (${maxLocks}).` };
+      return mods.some((m: any) => !m[4]) ? { ok: true } : { ok: false, why: 'All affixes are already locked.' };
+    }
+    return { ok: false, why: 'Incompatible orb.' };
   }
 
   /* ---------- save, sandbox & migration ---------- */
@@ -6413,22 +6401,81 @@ export function mountGearAndGrave(elements: {
     const usedDestKeys = new Set<string>();
     const otherPois = regPois.filter((p: any) => p.id !== S.poiId);
     const farCandidates = [
-      ...PLATS.filter((pl) => Math.hypot(pl.x + pl.w / 2 - P.x, pl.y - P.y) >= 260).map((pl) => ({ x: pl.x + pl.w / 2, y: pl.y })),
-      { x: P.x < WW * 0.5 ? WW - 52 : 52, y: curFloor },
-      { x: P.x < WW * 0.5 ? WW - 96 : 96, y: Math.max(140, curFloor - 180) }
+      ...PLATS.filter((pl) => pl.w >= 54 && Math.hypot(pl.x + pl.w / 2 - P.x, pl.y - P.y) >= 260).map((pl) => ({ x: pl.x + pl.w / 2, y: pl.y })),
+      { x: P.x < WW * 0.5 ? WW - 56 : 56, y: curFloor }
     ];
     let fallbackCursor = 0;
 
+    // Guarantee every gateway sits solidly on the floor, a solid masonry ledge, or an immovable platform (NEVER floating!)
+    const groundExitPosition = (rawX: number, rawY: number): { x: number; y: number } => {
+      const cx = clamp(rawX, 42, WW - 42);
+      const cy = clamp(rawY, 64, curFloor);
+      if (cy >= curFloor - 22) {
+        return nudgeClearOfSolids(cx, curFloor, 12, 36, { keepY: true });
+      }
+      // 1. Prefer snapping cleanly onto a nearby static platform
+      let bestPlat: any = null;
+      let bestScore = Infinity;
+      for (let i = 0; i < PLATS.length; i++) {
+        const pl = PLATS[i];
+        if (pl.w < 48) continue;
+        const dy = Math.abs(pl.y - cy);
+        if (dy > 56) continue;
+        const dx = cx < pl.x ? pl.x - cx : cx > pl.x + pl.w ? cx - (pl.x + pl.w) : 0;
+        if (dx > 110) continue;
+        const sc = dy * 1.4 + dx;
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestPlat = pl;
+        }
+      }
+      if (bestPlat) {
+        const snapX = clamp(cx, bestPlat.x + 22, bestPlat.x + bestPlat.w - 22);
+        const pos = nudgeClearOfSolids(snapX, bestPlat.y, 12, 36, { keepY: true });
+        if (pos.x >= bestPlat.x + 12 && pos.x <= bestPlat.x + bestPlat.w - 12 && !overlapsAnySolid(pos.x, bestPlat.y, 12, 36, 1)) {
+          bestPlat.noMove = true; // Lock platform so world gen never slides it out from under the gateway!
+          return { x: pos.x, y: bestPlat.y };
+        }
+      }
+      // 2. Otherwise check if sitting cleanly on top of a solid masonry structure
+      for (let i = 0; i < SOLIDS.length; i++) {
+        const b = SOLIDS[i];
+        if (b.w < 48 || b.y < 60) continue;
+        if (Math.abs(b.y - cy) <= 44 && cx >= b.x - 40 && cx <= b.x + b.w + 40) {
+          const sx = clamp(cx, b.x + 22, b.x + b.w - 22);
+          if (!overlapsAnySolid(sx, b.y, 12, 36, 1)) {
+            return { x: sx, y: b.y };
+          }
+        }
+      }
+      // 3. Fallback: nudge clear of solids and place a dedicated immovable stone landing platform directly underneath!
+      const pos = nudgeClearOfSolids(cx, cy, 12, 36, { keepY: true });
+      if (pos.y >= curFloor - 24) {
+        return { x: pos.x, y: curFloor };
+      }
+      const pw = 88;
+      const px = clamp(Math.round(pos.x - pw / 2), 12, Math.max(12, WW - pw - 12));
+      PLATS.push({
+        x: px,
+        y: pos.y,
+        w: pw,
+        tier: pos.y < curFloor * 0.5 ? 'high' : 'mid',
+        discovered: false,
+        noMove: true
+      });
+      return pos;
+    };
+
     S.exits = lay.exits.map((ex, exIdx) => {
-      let rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 38, WW - 38);
+      let rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 42, WW - 42);
       let rawEy = ex.y;
       if (Math.hypot(rawEx - P.x, rawEy - P.y) < 240) {
-        const cand = farCandidates[fallbackCursor % farCandidates.length] || { x: P.x < WW * 0.5 ? WW - 52 : 52, y: curFloor };
+        const cand = farCandidates[fallbackCursor % farCandidates.length] || { x: P.x < WW * 0.5 ? WW - 56 : 56, y: curFloor };
         fallbackCursor++;
         rawEx = clamp(cand.x, 42, WW - 42);
         rawEy = cand.y;
       }
-      const exPos = nudgeClearOfSolids(rawEx, rawEy, 12, 36);
+      const exPos = groundExitPosition(rawEx, rawEy);
       let edgeSide = ex.edge;
       if (flip && edgeSide === 'left') edgeSide = 'right';
       else if (flip && edgeSide === 'right') edgeSide = 'left';
@@ -6528,7 +6575,7 @@ export function mountGearAndGrave(elements: {
         { x: clamp(P.x + 80, 60, WW - 260), y: curFloor - 72, w: 150, tier: 'mid', discovered: true },
         { x: clamp(WW * 0.42, 180, WW - 360), y: curFloor - 148, w: 170, tier: 'mid', discovered: false },
         { x: clamp(WW * 0.62, 220, WW - 320), y: curFloor - 224, w: 170, tier: 'high', discovered: false },
-        { x: climbX - 95, y: 122, w: 190, tier: 'high', discovered: false }
+        { x: climbX - 95, y: 122, w: 190, tier: 'high', discovered: false, noMove: true }
       );
       // Place elevated flood-escape exit on the summit platform
       S.exits = [
@@ -6574,10 +6621,14 @@ export function mountGearAndGrave(elements: {
       max: 3.1
     };
 
-    // Unique regional environmental hazards (deterministic seeded RNG so hazards match identically in co-op & never spawn inside walls)
+    // Unique regional environmental hazards (deterministic seeded RNG + automatic safety zones around ALL gateways & player spawn!)
     const trapMult = mMod.trapMult * (astS ? astS.trapMult : 1) * (efStats ? efStats.trapMult : 1);
     const envSeedStr = `${mpClient.inRoom && mpClient.snapshot ? mpClient.snapshot.seed : S.roomSeed || S.depth || 1}:${currentZoneId()}:env`;
-    S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult, createSeededRng(envSeedStr));
+    const envSafeZones: { x: number; y: number; r: number }[] = [
+      { x: P.x, y: P.y, r: 88 },
+      ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 84 }))
+    ];
+    S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult, createSeededRng(envSeedStr), envSafeZones);
 
     // Exploration Chests & Hidden Room Secrets scattered across the expansive chamber
     const secretKinds = ['reliquary', 'shrine', 'spite_echo', 'vault'];
@@ -11158,9 +11209,12 @@ export function mountGearAndGrave(elements: {
           if (recallBtn.textContent !== wantRec) recallBtn.textContent = wantRec;
         }
       }
+      const joyAimBase = touchPad.querySelector('#joy-aim');
+      const isLockedTarget = !P.spectral && lockOnActive && !!lockedFoe && !lockedFoe.dead;
+      if (joyAimBase) joyAimBase.classList.toggle('locked-fire', isLockedTarget);
       const aimLbl = touchPad.querySelector('#joy-aim .joy-lbl');
       if (aimLbl) {
-        const wantAim = P.spectral ? 'SOUL (NO ATK)' : lockOnActive && lockedFoe ? 'LOCK · ATK' : 'AIM · ATK';
+        const wantAim = P.spectral ? 'SOUL (NO ATK)' : isLockedTarget ? 'HOLD TO FIRE' : 'AIM · ATK';
         if (aimLbl.textContent !== wantAim) aimLbl.textContent = wantAim;
       }
     }
@@ -11275,11 +11329,18 @@ export function mountGearAndGrave(elements: {
             dy = (dy / d) * maxR;
           }
           const mag = clamp(d / maxR, 0, 1);
+          const lockedNow = lockOnActive && !!lockedFoe && !lockedFoe.dead;
           aimInput.joyActive = true;
           aimInput.joyMag = mag;
-          if (d > 6) aimInput.joyAngle = Math.atan2(dy, dx);
-          if (mag > 0.25 || (lockOnActive && lockedFoe)) now.attack = true;
-          updateJoystickVisual('joy-aim', dx, dy, true);
+          if (lockedNow) {
+            // While locked on, touching or holding anywhere on the right pad fires directly at the locked foe!
+            now.attack = true;
+            updateJoystickVisual('joy-aim', dx * 0.25, dy * 0.25, true);
+          } else {
+            if (d > 6) aimInput.joyAngle = Math.atan2(dy, dx);
+            if (mag > 0.25) now.attack = true;
+            updateJoystickVisual('joy-aim', dx, dy, true);
+          }
           break;
         }
       }
@@ -11559,6 +11620,7 @@ export function mountGearAndGrave(elements: {
     return d;
   }
   function physics(o: any, dt: number, usePlats: boolean) {
+    const ox = o.x;
     const oy = o.y;
     const hw = (o.w || 10) / 2;
     const oh = o.h || 18;
@@ -11567,8 +11629,9 @@ export function mountGearAndGrave(elements: {
     if (SOLIDS.length) {
       for (let i = 0; i < SOLIDS.length; i++) {
         const b = SOLIDS[i];
-        if (o.x + hw > b.x && o.x - hw < b.x + b.w && oy > b.y + 3 && oy - oh < b.y + b.h - 3) {
-          if (o.x < b.x + b.w / 2) {
+        // Full vertical span check (no bottom gap!) so wall-sliding to the bottom of a tall wall never clips inside
+        if (o.x + hw > b.x && o.x - hw < b.x + b.w && oy > b.y + 2 && oy - oh < b.y + b.h) {
+          if (ox + hw <= b.x + 2 || (ox - hw < b.x + b.w - 2 && o.x < b.x + b.w / 2)) {
             o.x = b.x - hw;
             wallDir = 1;
           } else {
@@ -11591,22 +11654,51 @@ export function mountGearAndGrave(elements: {
       for (let i = 0; i < SOLIDS.length; i++) {
         const b = SOLIDS[i];
         if (o.x + hw > b.x + 1 && o.x - hw < b.x + b.w - 1) {
-          if (o.vy >= 0 && oy <= b.y + 3 && o.y >= b.y) {
+          if (o.vy >= 0 && oy <= b.y + 4 && o.y >= b.y) {
             o.y = b.y;
             o.vy = 0;
             land = true;
-          } else if (o.vy < 0 && oy - oh >= b.y + b.h - 3 && o.y - oh < b.y + b.h) {
+          } else if (o.vy < 0 && oy - oh >= b.y + b.h - 4 && o.y - oh < b.y + b.h) {
             o.y = b.y + b.h + oh;
             o.vy = 0;
           }
         }
       }
-      // De-embed safety: if knockback or stepped terraces ever leave an entity deeply overlapping a solid, lift/push cleanly out
-      if (overlapsAnySolid(o.x, o.y, hw, oh, 0)) {
-        const esc = nudgeClearOfSolids(o.x, o.y, hw, oh);
-        o.x = esc.x;
-        o.y = esc.y;
-        if (o.vy > 0) o.vy = 0;
+      // Minimum-Translation-Vector (MTV) de-embed: ALWAYS resolve along the smallest penetration axis
+      // so touching the bottom or side of a tall wall pushes out 1-2px sideways/downward instead of teleporting to the top!
+      for (let iter = 0; iter < 3; iter++) {
+        let resolvedAny = false;
+        for (let i = 0; i < SOLIDS.length; i++) {
+          const b = SOLIDS[i];
+          if (o.x + hw > b.x && o.x - hw < b.x + b.w && o.y > b.y && o.y - oh < b.y + b.h) {
+            const penL = o.x + hw - b.x;
+            const penR = b.x + b.w - (o.x - hw);
+            const penU = o.y - b.y;
+            const penD = b.y + b.h - (o.y - oh);
+            const minHoriz = Math.min(penL, penR);
+            const minVert = Math.min(penU, penD);
+            if (minHoriz <= minVert) {
+              if (penL <= penR) {
+                o.x = b.x - hw;
+                wallDir = 1;
+                if (o.vx > 0) o.vx = 0;
+              } else {
+                o.x = b.x + b.w + hw;
+                wallDir = -1;
+                if (o.vx < 0) o.vx = 0;
+              }
+            } else if (penD < penU) {
+              o.y = b.y + b.h + oh;
+              if (o.vy < 0) o.vy = 0;
+            } else {
+              o.y = b.y;
+              if (o.vy > 0) o.vy = 0;
+              land = true;
+            }
+            resolvedAny = true;
+          }
+        }
+        if (!resolvedAny) break;
       }
     }
     let standPlat: any = null;
@@ -12728,9 +12820,9 @@ export function mountGearAndGrave(elements: {
       P.y += 2;
     }
 
-    if (lockOnActive && lockedFoe && !lockedFoe.dead && !(aimInput.joyActive && aimInput.joyMag > 0.35)) {
+    if (lockOnActive && lockedFoe && !lockedFoe.dead) {
       P.aimAngle = Math.atan2(lockedFoe.y - lockedFoe.h * 0.5 - (P.y - 10), lockedFoe.x - P.x);
-      if (keys.attack || pressed.attack || pressed.s1 || pressed.s2 || pressed.s3) {
+      if (aimInput.joyActive || keys.attack || pressed.attack || pressed.s1 || pressed.s2 || pressed.s3) {
         P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
       }
       P.aimActive = true;
@@ -12738,7 +12830,7 @@ export function mountGearAndGrave(elements: {
       P.aimAngle = aimInput.joyAngle;
       P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
       P.aimActive = true;
-    } else if (device === 'keys' && (mouse || Date.now() - aimInput.mouseAt < 3500)) {
+    } else if (device === 'keys' && (mouse || aimInput.mouseAt > 0)) {
       const wx = cam + aimInput.mouseX;
       const wy = camY + aimInput.mouseY;
       P.aimAngle = Math.atan2(wy - (P.y - 10), wx - P.x);
@@ -14384,169 +14476,7 @@ export function mountGearAndGrave(elements: {
     camY = P ? Math.round(clamp(focusY - H * 0.62, 0, Math.max(0, WH - H))) + shakeOy : 0;
 
     const rainDef = reg ? RAIN_BY_REGION[reg.id] : null;
-    if (reg && rainDef) {
-      // Bespoke architectural parallax & sky silhouettes for each of the Seven Rains
-      if (rainDef.id === 'salt') {
-        // Salt Rain — The Cured Orchard: chalk-white petrified trees & preserved canopy beams
-        g.fillStyle = 'rgba(244,248,255,0.05)';
-        for (let b = 0; b < 4; b++) {
-          const bx = ((b * 155 - cam * 0.16) % (W + 140) + W + 140) % (W + 140) - 70;
-          g.beginPath();
-          g.moveTo(bx, 0);
-          g.lineTo(bx + 32, 0);
-          g.lineTo(bx + 90, H);
-          g.lineTo(bx + 46, H);
-          g.closePath();
-          g.fill();
-        }
-        for (let i = 0; i < WW / 52 + 3; i++) {
-          const tx = i * 52 - cam * 0.24;
-          const topY = 44 + ((i * 31) % 42) - camY * 0.15;
-          box(tx + 10, topY + 26, 7, H, pal.farLayer);
-          box(tx, topY + 12, 26, 18, pal.farLayer);
-          box(tx + 4, topY, 18, 14, pal.farLayer);
-          box(tx + 3, topY + 10, 20, 2, 'rgba(232,240,248,0.22)');
-        }
-        for (let i = 0; i < WW / 74 + 3; i++) {
-          const tx = i * 74 - 12 - cam * 0.48;
-          const topY = 86 + ((i * 41) % 55) - camY * 0.34;
-          box(tx + 12, topY + 26, 9, H, pal.midLayer);
-          box(tx + 2, topY + 10, 30, 20, pal.midLayer);
-          box(tx + 6, topY - 4, 22, 16, pal.midLayer);
-          // Hanging white salt-crystals
-          box(tx + 4, topY + 30, 2, 10, '#e8f0f8');
-          box(tx + 26, topY + 30, 2, 7, '#d6e4f2');
-        }
-      } else if (rainDef.id === 'glass') {
-        // Glass Rain — The Shatterfields: towering prismatic spires & diagonal light shafts
-        for (let i = 0; i < WW / 62 + 3; i++) {
-          const sx = i * 62 - cam * 0.25;
-          const sy = 34 + ((i * 29) % 48) - camY * 0.18;
-          box(sx + 6, sy, 14, H, pal.farLayer);
-          box(sx + 10, sy - 16, 6, 16, pal.farLayer);
-          box(sx + 12, sy - 26, 2, 10, '#7fe0ff');
-        }
-        g.fillStyle = 'rgba(127,224,255,0.06)';
-        for (let b = 0; b < 5; b++) {
-          const bx = ((b * 130 - cam * 0.3) % (W + 120) + W + 120) % (W + 120) - 60;
-          g.beginPath();
-          g.moveTo(bx, 0);
-          g.lineTo(bx + 18, 0);
-          g.lineTo(bx + 76, H);
-          g.lineTo(bx + 46, H);
-          g.closePath();
-          g.fill();
-        }
-        for (let i = 0; i < WW / 82 + 3; i++) {
-          const px = i * 82 - cam * 0.52;
-          const py = 74 + ((i * 37) % 40) - camY * 0.35;
-          box(px, py, 16, H, pal.midLayer);
-          box(px + 2, py + 4, 2, H, 'rgba(180,242,255,0.32)');
-          box(px + 4, py - 12, 8, 12, pal.midLayer);
-        }
-      } else if (rainDef.id === 'ink') {
-        // Ink Rain — The Black Archive: drowned library bookshelves & drifting script columns
-        for (let i = 0; i < WW / 58 + 3; i++) {
-          const bx = i * 58 - cam * 0.32;
-          const by = 24 + ((i * 19) % 28) - camY * 0.2;
-          box(bx, by, 42, H, pal.farLayer);
-          for (let sh = 0; sh < 6; sh++) {
-            box(bx + 4, by + 18 + sh * 26, 34, 3, pal.skyTop);
-            box(bx + 6, by + 10 + sh * 26, 5, 8, '#38466a');
-            box(bx + 14, by + 9 + sh * 26, 6, 9, '#2c3554');
-            box(bx + 24, by + 11 + sh * 26, 7, 7, '#495a87');
-          }
-        }
-        for (let i = 0; i < WW / 96 + 3; i++) {
-          const cx = i * 96 - cam * 0.56;
-          box(cx + 12, 0, 2, 120, '#2a3352');
-          box(cx + 7, 118, 12, 14, '#1b2038');
-          box(cx + 10, 121, 6, 6, '#9cb4ff');
-        }
-      } else if (rainDef.id === 'wax') {
-        // Wax Rain — The Tallow Deep: melted candle-spires with warm glowing wicks
-        for (let i = 0; i < WW / 64 + 3; i++) {
-          const cx = i * 64 - cam * 0.28;
-          const cy = 54 + ((i * 33) % 52) - camY * 0.2;
-          box(cx, cy, 24, H, pal.farLayer);
-          box(cx - 2, cy + 6, 4, 18, pal.farLayer);
-          box(cx + 22, cy + 10, 4, 24, pal.farLayer);
-          const flk = Math.floor(S.t * 8 + i) % 2;
-          box(cx + 11, cy - 6, 2, 6, '#4a2e20');
-          box(cx + 9, cy - 12 - flk, 6, 7, '#ff7a3d');
-          box(cx + 10, cy - 10 - flk, 4, 4, '#ffe066');
-        }
-        for (let i = 0; i < WW / 88 + 3; i++) {
-          const cx = i * 88 - cam * 0.5;
-          const cy = 96 + ((i * 29) % 45) - camY * 0.36;
-          box(cx, cy, 30, H, pal.midLayer);
-          box(cx + 3, cy, 6, 22, '#69402e');
-          box(cx + 21, cy, 5, 32, '#5c3627');
-        }
-      } else if (rainDef.id === 'rust') {
-        // Rust Rain — The Iron Orchard: riveted Cistern pipes & giant corroded gears
-        for (let i = 0; i < WW / 76 + 3; i++) {
-          const px = i * 76 - cam * 0.26;
-          box(px + 10, 0, 16, H, pal.farLayer);
-          box(px + 6, 42 + (i % 3) * 28, 24, 8, pal.midLayer);
-          box(px + 6, 124 + (i % 2) * 20, 24, 8, pal.midLayer);
-        }
-        // Horizontal overhead Cistern conduit
-        box(0, 22 - camY * 0.15, W, 14, pal.midLayer);
-        for (let rx = 0; rx < W + 40; rx += 32) {
-          const rpx = ((rx - cam * 0.45) % (W + 32) + W + 32) % (W + 32) - 16;
-          box(rpx, 20 - camY * 0.15, 6, 18, '#663c2c');
-        }
-        for (let i = 0; i < WW / 92 + 3; i++) {
-          const bx = i * 92 - cam * 0.52;
-          const by = 82 + ((i * 31) % 36) - camY * 0.35;
-          box(bx, by, 14, H, pal.midLayer);
-          box(bx + 2, by + 6, 10, 3, '#d97a47');
-        }
-      } else if (rainDef.id === 'hush') {
-        // Hush Rain — The Quiet: soundless monochrome velvet arches & still pale pillars
-        for (let i = 0; i < WW / 68 + 3; i++) {
-          const ax = i * 68 - cam * 0.28;
-          const ay = 36 + ((i * 23) % 32) - camY * 0.18;
-          box(ax, ay, 44, H, pal.farLayer);
-          box(ax + 8, ay + 14, 28, H, pal.skyTop);
-          box(ax + 6, ay + 12, 32, 3, 'rgba(218,224,236,0.14)');
-        }
-        for (let i = 0; i < WW / 88 + 3; i++) {
-          const px = i * 88 - cam * 0.5;
-          box(px, 0, 12, H, pal.midLayer);
-          box(px + 12, 0, 2, H, 'rgba(218,224,236,0.12)');
-        }
-      } else {
-        // Clear Rain — The Floor: towering Cistern spillway columns & translucent waterfall sheets
-        for (let i = 0; i < WW / 70 + 3; i++) {
-          const cx = i * 70 - cam * 0.26;
-          box(cx, 0, 26, H, pal.farLayer);
-          box(cx + 6, 0, 14, H, pal.midLayer);
-          // Falling spillway water ribbons between columns
-          g.fillStyle = 'rgba(214,242,255,0.08)';
-          g.fillRect(Math.round(cx + 30), 0, 14, H);
-        }
-        for (let i = 0; i < WW / 96 + 3; i++) {
-          const px = i * 96 - cam * 0.5;
-          box(px, 32 - camY * 0.25, 16, H, pal.midLayer);
-          box(px + 16, 32 - camY * 0.25, 3, H, 'rgba(214,242,255,0.22)');
-        }
-      }
-    } else {
-      // Dry Harbor twilight harbor skyline behind awning
-      for (let i = 0; i < WW / 60 + 3; i++) {
-        const bx = i * 60 - 10 - cam * 0.3;
-        const by = 68 + ((i * 37) % 48);
-        box(bx, by, 38, H, pal.farLayer);
-        if (i % 2 === 0) box(bx + 10, by + 16, 6, 8, 'rgba(242,193,78,0.28)');
-      }
-      for (let i = 0; i < WW / 88 + 3; i++) {
-        const bx = i * 88 - cam * 0.48;
-        const by = 92 + ((i * 23) % 35);
-        box(bx, by, 14, H, pal.midLayer);
-      }
-    }
+    drawPixelBiomeParallax(g, rainDef ? rainDef.id : 'hub', pal, cam, camY, W, H, WW, S.t || 0, curFloor);
 
     // Active Rain Precipitation Streaks (region Rain + layered Forecast Rains!)
     const activeRainList: RainId[] =
@@ -14650,194 +14580,30 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Terraria-grade crisp dark-outlined masonry / terrain ground floor
-    const floorH = Math.max(44, WH - curFloor + 44);
-    const flGrad = g.createLinearGradient(0, curFloor, 0, curFloor + floorH);
-    flGrad.addColorStop(0, pal.platSide);
-    flGrad.addColorStop(0.24, pal.floorFill);
-    flGrad.addColorStop(1, '#090b12');
-    g.fillStyle = flGrad;
-    g.fillRect(0, curFloor, WW, floorH);
-    // Crisp dark ink top outline + beveled multi-tone cap flagstones
-    box(0, curFloor - 1, WW, 1, '#090b14');
-    box(0, curFloor, WW, 5, pal.floorTop);
-    box(0, curFloor, WW, 1, 'rgba(255,255,255,0.34)');
-    box(0, curFloor + 4, WW, 1, 'rgba(0,0,0,0.42)');
-    box(0, curFloor + 5, WW, 1, '#090b14');
-    // Cap flagstone joints & subtle biome overhang pixels
-    for (let cx0 = 0; cx0 < WW; cx0 += 16) {
-      box(cx0, curFloor, 1, 5, '#090b14');
-      box(cx0 + 1, curFloor + 1, 13, 1, 'rgba(255,255,255,0.14)');
-      if ((cx0 * 3 + (S.room || 1) * 7) % 32 === 0) {
-        box(cx0 + 3, curFloor + 5, 4, 2, pal.accent);
-        box(cx0 + 4, curFloor + 7, 2, 1, '#090b14');
-      }
-    }
-    // Staggered 16x10 beveled pixel brick courses with crisp dark mortar seams
-    for (let row = 0; row < 4; row++) {
-      const ry = curFloor + 6 + row * 10;
-      const off = (row % 2) * 8;
-      box(0, ry + 9, WW, 1, '#090b14');
-      for (let fx = off; fx < WW; fx += 16) {
-        box(fx, ry, 1, 9, '#090b14');
-        box(fx + 1, ry, 14, 1, 'rgba(255,255,255,0.09)');
-        box(fx + 1, ry + 1, 1, 7, 'rgba(255,255,255,0.05)');
-        box(fx + 1, ry + 8, 14, 1, 'rgba(0,0,0,0.28)');
-        const bHash = (fx * 13 + row * 37 + (S.room || 1) * 19) % 29;
-        if (bHash < 5) {
-          box(fx + 2, ry + 2, 12, 5, pal.midLayer);
-          box(fx + 3, ry + 2, 10, 1, 'rgba(255,255,255,0.09)');
-        } else if (bHash === 9) {
-          // Tiny pixel masonry crack
-          box(fx + 6, ry + 2, 1, 3, '#090b14');
-          box(fx + 7, ry + 4, 2, 2, '#090b14');
-        }
-      }
-    }
+    // Terraria-grade crisp cached pixel-art tiled masonry ground floor
+    const floorH = Math.max(48, WH - curFloor + 48);
+    drawPixelTiledBlock(g, biomeRain, pal, 0, curFloor, WW, floorH, true);
 
-    // Grounded Biome Surface Details & Props (deterministic, non-blocking depth art)
-    for (let gx = 28; gx < WW - 28; gx += 46) {
-      const hsh = (gx * 29 + (S.room || 1) * 73) % 97;
-      if (hsh < 28) continue;
-      if (biomeRain === 'salt') {
-        // Calcified salt crystal cluster & white petrified root
-        g.fillStyle = '#e8f0f8';
-        g.beginPath();
-        g.moveTo(gx, curFloor);
-        g.lineTo(gx + 3, curFloor - 7 - (hsh % 5));
-        g.lineTo(gx + 6, curFloor);
-        g.fill();
-        g.fillStyle = '#bfd2e6';
-        g.beginPath();
-        g.moveTo(gx + 5, curFloor);
-        g.lineTo(gx + 8, curFloor - 4 - (hsh % 3));
-        g.lineTo(gx + 10, curFloor);
-        g.fill();
-      } else if (biomeRain === 'glass') {
-        // Faceted glowing prism cluster on floor
-        g.fillStyle = 'rgba(127,224,255,0.55)';
-        g.beginPath();
-        g.moveTo(gx, curFloor);
-        g.lineTo(gx + 2, curFloor - 9);
-        g.lineTo(gx + 5, curFloor - 5);
-        g.lineTo(gx + 7, curFloor);
-        g.fill();
-        box(gx + 2, curFloor - 8, 1, 5, '#ffffff');
-      } else if (biomeRain === 'ink') {
-        // Soaked book stack & shimmering ink puddle
-        box(gx - 2, curFloor - 1, 16, 2, '#14192b');
-        box(gx + 1, curFloor - 3, 9, 3, '#3b4a73');
-        box(gx + 2, curFloor - 6, 7, 3, '#586999');
-        box(gx + 3, curFloor - 5, 5, 1, '#9cb4ff');
-      } else if (biomeRain === 'wax') {
-        // Melted candle cluster with warm tiny flickering flame
-        const fl = Math.sin(S.t * 10 + gx) > 0 ? 1 : 0;
-        box(gx, curFloor - 6, 4, 6, '#e0bc8d');
-        box(gx + 4, curFloor - 4, 3, 4, '#c49b6c');
-        box(gx + 1, curFloor - 9 - fl, 2, 3, '#ff7a3d');
-        box(gx + 1, curFloor - 8 - fl, 1, 2, '#ffe066');
-      } else if (biomeRain === 'rust') {
-        // Riveted floor grate & corroded cogwheel half-buried
-        box(gx, curFloor - 2, 14, 3, '#4a291e');
-        box(gx + 2, curFloor - 1, 2, 1, '#d97a47');
-        box(gx + 6, curFloor - 1, 2, 1, '#d97a47');
-        box(gx + 10, curFloor - 1, 2, 1, '#d97a47');
-        if (hsh > 62) {
-          g.strokeStyle = '#8a4a31';
-          g.lineWidth = 1.5;
-          g.beginPath();
-          g.arc(gx + 7, curFloor, 5, Math.PI, 0);
-          g.stroke();
-        }
-      } else if (biomeRain === 'hush') {
-        // Pale silent stone lantern post
-        box(gx + 3, curFloor - 12, 2, 12, '#43495c');
-        box(gx + 1, curFloor - 16, 6, 5, '#2b3040');
-        box(gx + 2, curFloor - 15, 4, 3, 'rgba(218,224,236,0.7)');
-      } else if (biomeRain === 'clear') {
-        // Rippling clear cistern puddle & reeds
-        box(gx - 3, curFloor - 1, 18, 2, 'rgba(155,224,255,0.45)');
-        box(gx + 1, curFloor - 1, 6, 1, 'rgba(255,255,255,0.55)');
-        box(gx + 12, curFloor - 7, 1, 7, '#4c8f7b');
-        box(gx + 14, curFloor - 5, 1, 5, '#66b59d');
-      } else {
-        // Dry Harbor wooden dock bollards & warm lantern tufts
-        box(gx, curFloor - 5, 4, 5, '#594230');
-        box(gx - 1, curFloor - 6, 6, 2, '#7d5d43');
-      }
-    }
+    // Grounded Pixel-Art Biome Shrubbery, Flora & Props (seated flush into curFloor)
+    drawBiomeFloorShrubbery(g, biomeRain, pal, WW, curFloor, S.room || 1, S.t || 0);
 
-    // Solid architectural structures (walls, terraces, pillars, retaining cliffs) with crisp Terraria-style ink outlines & beveled pixel stonework
+    // Solid architectural structures (walls, terraces, pillars, retaining cliffs) using Terraria cached pixel masonry tiles
     SOLIDS.forEach((b) => {
       const bx = Math.round(b.x);
       const by = Math.round(b.y);
       const bw = Math.round(b.w);
       const bh = Math.round(b.h);
       if (b.kind === 'earth') {
-        box(bx - 1, by - 1, bw + 2, bh + 2, '#090b14');
-        const eg = g.createLinearGradient(0, by, 0, by + bh);
-        eg.addColorStop(0, pal.platSide);
-        eg.addColorStop(0.25, pal.floorFill);
-        eg.addColorStop(1, '#0b0e17');
-        g.fillStyle = eg;
-        g.fillRect(bx, by, bw, bh);
-        // Beveled overhanging top flagstones
-        box(bx - 1, by - 1, bw + 2, 7, '#090b14');
-        box(bx, by, bw, 5, pal.floorTop);
-        box(bx, by, bw, 1, 'rgba(255,255,255,0.34)');
-        box(bx, by + 4, bw, 1, 'rgba(0,0,0,0.38)');
-        for (let tx = bx + 14; tx < bx + bw - 4; tx += 16) {
-          box(tx, by, 1, 5, '#090b14');
-        }
-        // Staggered beveled retaining stone courses
-        for (let sy = by + 10; sy < by + bh - 4; sy += 10) {
-          box(bx, sy, bw, 1, '#090b14');
-          const off = (Math.floor((sy - by) / 10) % 2) * 8;
-          for (let sx = bx + off + 8; sx < bx + bw - 4; sx += 16) {
-            box(sx, sy - 9, 1, 9, '#090b14');
-            box(sx + 1, sy - 9, Math.min(14, bx + bw - sx - 1), 1, 'rgba(255,255,255,0.09)');
-            box(sx + 1, sy - 2, Math.min(14, bx + bw - sx - 1), 1, 'rgba(0,0,0,0.26)');
-          }
-        }
+        drawPixelTiledBlock(g, biomeRain, pal, bx, by, bw, bh, true);
       } else if (b.kind === 'pillar') {
-        // Ink-outlined fluted architectural column
-        box(bx - 1, by - 1, bw + 2, bh + 2, '#090b14');
-        box(bx, by, bw, bh, pal.platSide);
-        box(bx + 2, by + 6, Math.max(2, bw - 4), Math.max(2, bh - 12), pal.midLayer);
-        box(bx + 2, by + 6, 2, Math.max(2, bh - 12), 'rgba(255,255,255,0.22)');
-        if (bw >= 12) {
-          box(bx + Math.floor(bw / 2), by + 6, 1, Math.max(2, bh - 12), '#090b14');
-          box(bx + bw - 4, by + 6, 2, Math.max(2, bh - 12), 'rgba(0,0,0,0.34)');
-        }
-        for (let py = by + 18; py < by + bh - 12; py += 16) {
-          box(bx, py, bw, 1, '#090b14');
-          box(bx + 1, py + 1, Math.max(2, bw - 2), 1, 'rgba(255,255,255,0.12)');
-        }
-        // Stepped beveled capital & plinth base with dark ink outlines
+        drawPixelTiledBlock(g, biomeRain, pal, bx, by, bw, bh, false);
         box(bx - 4, by - 1, bw + 8, 7, '#090b14');
         box(bx - 3, by, bw + 6, 5, pal.platTop);
         box(bx - 3, by, bw + 6, 1, 'rgba(255,255,255,0.38)');
-        box(bx - 2, by + 5, bw + 4, 2, pal.platSide);
         box(bx - 4, by + bh - 6, bw + 8, 7, '#090b14');
         box(bx - 3, by + bh - 5, bw + 6, 5, pal.platTop);
-        box(bx - 3, by + bh - 5, bw + 6, 1, 'rgba(255,255,255,0.24)');
-        box(bx - 2, by + bh - 7, bw + 4, 2, pal.platSide);
       } else {
-        box(bx - 1, by - 1, bw + 2, bh + 2, '#090b14');
-        box(bx, by, bw, bh, pal.platSide);
-        box(bx, by, bw, 4, pal.platTop);
-        box(bx, by, bw, 1, 'rgba(255,255,255,0.34)');
-        box(bx, by + 4, bw, 1, '#090b14');
-        box(bx, by, 2, bh, 'rgba(255,255,255,0.14)');
-        box(bx + bw - 2, by, 2, bh, 'rgba(0,0,0,0.38)');
-        for (let sy = by + 12; sy < by + bh - 4; sy += 12) {
-          box(bx, sy, bw, 1, '#090b14');
-          box(bx + 1, sy + 1, Math.max(2, bw - 2), 1, 'rgba(255,255,255,0.09)');
-          const off = (Math.floor((sy - by) / 12) % 2) * 8;
-          for (let sx = bx + off + 8; sx < bx + bw - 4; sx += 16) {
-            box(sx, sy - 11, 1, 11, '#090b14');
-          }
-        }
+        drawPixelTiledBlock(g, biomeRain, pal, bx, by, bw, bh, true);
       }
     });
 
@@ -15280,31 +15046,9 @@ export function mountGearAndGrave(elements: {
       S.chests.forEach((ch: any) => {
         const cx = Math.round(ch.x);
         const cy = Math.round(ch.y);
-        if (ch.opened) {
-          // Dark-outlined opened pixel treasure chest with recessed dark interior
-          box(cx - 9, cy - 11, 18, 11, '#090b14');
-          box(cx - 8, cy - 10, 16, 4, '#593d24');
-          box(cx - 8, cy - 7, 16, 7, '#6e4726');
-          box(cx - 6, cy - 6, 12, 4, '#140f0b');
-          box(cx - 8, cy - 7, 2, 7, '#b88b3a');
-          box(cx + 6, cy - 7, 2, 7, '#b88b3a');
-        } else {
-          // Terraria-grade dark-outlined gilded treasure chest
-          box(cx - 10, cy - 13, 20, 13, '#090b14');
-          box(cx - 9, cy - 12, 18, 5, '#b37b46');
-          box(cx - 9, cy - 12, 18, 1, '#e6b87c');
-          box(cx - 9, cy - 7, 18, 6, '#7a4b25');
-          box(cx - 9, cy - 2, 18, 1, '#4f2e15');
-          // Gilded iron corner straps & central clasp
-          box(cx - 9, cy - 12, 2, 11, '#d9a438');
-          box(cx + 7, cy - 12, 2, 11, '#d9a438');
-          box(cx - 9, cy - 8, 18, 2, '#f2c14e');
-          box(cx - 3, cy - 10, 6, 6, '#090b14');
-          box(cx - 2, cy - 9, 4, 4, '#ffe066');
-          box(cx - 1, cy - 8, 2, 1, '#ffffff');
-          if (Math.hypot(P.x - ch.x, P.y - ch.y) < 34) {
-            text(`[${label('use')}] Open Chest`, ch.x, ch.y - 17, '#ffe066', 'center');
-          }
+        drawPixelChest(g, cx, cy, !!ch.opened);
+        if (!ch.opened && Math.hypot(P.x - ch.x, P.y - ch.y) < 34) {
+          text(`[${label('use')}] Open Chest`, ch.x, ch.y - 18, '#ffe066', 'center');
         }
       });
     }
@@ -15313,12 +15057,6 @@ export function mountGearAndGrave(elements: {
       S.secrets.forEach((sc: any) => {
         const sx = Math.round(sc.x);
         const sy = Math.round(sc.y);
-        if (sc.opened) {
-          box(sx - 8, sy - 7, 16, 7, '#090b14');
-          box(sx - 7, sy - 6, 14, 5, '#2b3247');
-          box(sx - 5, sy - 5, 10, 1, '#495370');
-          return;
-        }
         const col =
           sc.kind === 'reliquary'
             ? '#7fa8ff'
@@ -15327,30 +15065,17 @@ export function mountGearAndGrave(elements: {
               : sc.kind === 'spite_echo'
                 ? '#d9a8ff'
                 : '#ffe066';
-        const lbl =
-          sc.kind === 'reliquary'
-            ? 'Secret Reliquary'
-            : sc.kind === 'shrine'
-              ? 'Ancient Shrine'
-              : sc.kind === 'spite_echo'
-                ? 'Spite Echo'
-                : 'Hidden Vault';
-        const bob = Math.floor(S.t * 4) % 2;
-        // Dark-outlined carved pedestal + glowing crystal core
-        box(sx - 9, sy - 4, 18, 4, '#090b14');
-        box(sx - 8, sy - 3, 16, 2, '#47526e');
-        box(sx - 8, sy - 22, 16, 19, '#090b14');
-        box(sx - 7, sy - 21, 14, 17, '#2d344c');
-        box(sx - 7, sy - 21, 14, 2, '#5a668a');
-        box(sx - 5, sy - 18, 10, 12, '#131826');
-        box(sx - 4, sy - 17, 8, 10, col);
-        box(sx - 2, sy - 16, 2, 6, '#ffffff');
-        // Floating glowing rune diamond above shrine
-        box(sx - 3, sy - 27 - bob, 6, 5, '#090b14');
-        box(sx - 2, sy - 26 - bob, 4, 3, col);
-        box(sx - 1, sy - 26 - bob, 1, 1, '#ffffff');
-        if (Math.hypot(P.x - sc.x, P.y - sc.y) < 36) {
-          text(`[${label('use')}] ${lbl}`, sc.x, sc.y - 31, col, 'center');
+        drawPixelShrine(g, sx, sy, col, !!sc.opened, S.t || 0);
+        if (!sc.opened && Math.hypot(P.x - sc.x, P.y - sc.y) < 36) {
+          const lbl =
+            sc.kind === 'reliquary'
+              ? 'Secret Reliquary'
+              : sc.kind === 'shrine'
+                ? 'Ancient Shrine'
+                : sc.kind === 'spite_echo'
+                  ? 'Spite Echo'
+                  : 'Hidden Vault';
+          text(`[${label('use')}] ${lbl}`, sc.x, sc.y - 36, col, 'center');
         }
       });
     }
@@ -15359,42 +15084,29 @@ export function mountGearAndGrave(elements: {
       const alt = S.trialAltar;
       const ax = Math.round(alt.x);
       const ay = Math.round(alt.y);
-      const pulse = Math.floor(S.t * 5) % 2;
       g.fillStyle = 'rgba(255,154,71,0.14)';
       g.fillRect(ax - 10, ay - 64, 20, 40);
-      // Dark-outlined obsidian trial obelisk
-      box(ax - 10, ay - 5, 20, 5, '#090b14');
-      box(ax - 9, ay - 4, 18, 3, '#3c3152');
-      box(ax - 8, ay - 28, 16, 24, '#090b14');
-      box(ax - 7, ay - 27, 14, 22, '#2d2340');
-      box(ax - 7, ay - 27, 14, 2, '#624d85');
-      box(ax - 5, ay - 23, 10, 16, alt.discovered ? (pulse ? '#ff9a47' : '#d66835') : '#4d3b66');
-      box(ax - 2, ay - 20, 4, 10, alt.discovered ? '#ffe066' : '#7f62a6');
-      box(ax - 1, ay - 19, 1, 6, '#ffffff');
-      box(ax - 4, ay - 38 - pulse * 2, 8, 8, '#090b14');
-      box(ax - 3, ay - 37 - pulse * 2, 6, 6, '#ffe066');
-      box(ax - 2, ay - 36 - pulse * 2, 2, 2, '#ffffff');
+      drawPixelTrialObelisk(g, ax, ay, !!alt.discovered, S.t || 0);
       if (Math.hypot(P.x - alt.x, P.y - alt.y) < 38) {
         const rTxt =
           hero.lvl < alt.reqLvl
             ? `Sealed Trial Rift (Needs Lv ${alt.reqLvl})`
             : `[${label('use')}] Trial ${alt.tier}: ${alt.name}`;
-        text(rTxt, alt.x, alt.y - 45, hero.lvl < alt.reqLvl ? '#98a1bd' : '#ff9a47', 'center');
+        text(rTxt, alt.x, alt.y - 47, hero.lvl < alt.reqLvl ? '#98a1bd' : '#ff9a47', 'center');
       } else if (alt.discovered) {
-        text('TRIAL -> ASCENDANCY', alt.x, alt.y - 45, '#ff9a47', 'center');
+        text('TRIAL -> ASCENDANCY', alt.x, alt.y - 47, '#ff9a47', 'center');
       }
     }
 
     const drawZoneGateway = (gx: number, gy: number, open: boolean, eCol: string, edge?: string) => {
       const gKind = rainDef ? rainDef.gatewayKind : 'salt_arch';
-      // Atmospheric light leak for open gateways
       if (open) {
         const glowPulse = 0.13 + Math.sin(S.t * 3.5 + gx * 0.02) * 0.04;
-        const lGrad = g.createRadialGradient(gx, gy - 20, 4, gx, gy - 20, 44);
+        const lGrad = g.createRadialGradient(gx, gy - 22, 4, gx, gy - 22, 46);
         lGrad.addColorStop(0, eCol + '55');
         lGrad.addColorStop(1, eCol + '00');
         g.fillStyle = lGrad;
-        g.fillRect(gx - 44, gy - 62, 88, 66);
+        g.fillRect(gx - 46, gy - 64, 92, 68);
         if (edge === 'right' || edge === 'left') {
           const beamDir = edge === 'right' ? -1 : 1;
           g.fillStyle = `rgba(255,250,235,${glowPulse.toFixed(3)})`;
@@ -15407,77 +15119,7 @@ export function mountGearAndGrave(elements: {
           g.fill();
         }
       }
-      if (gKind === 'archive_ladder' || gKind === 'rust_ladder') {
-        // Tall iron / corroded Cistern shaft ladder climbing into an open hatch!
-        const railCol = gKind === 'rust_ladder' ? '#b86239' : '#7f93c4';
-        const frameCol = gKind === 'rust_ladder' ? '#4a261c' : '#1b2038';
-        box(gx - 12, gy - 54, 24, 10, frameCol);
-        box(gx - 9, gy - 52, 18, 6, open ? eCol : '#111420');
-        if (gKind === 'rust_ladder') {
-          // Valve wheel on hatch
-          box(gx - 14, gy - 44, 4, 4, '#d97a47');
-        }
-        box(gx - 8, gy - 46, 3, 46, railCol);
-        box(gx + 5, gy - 46, 3, 46, railCol);
-        for (let ry = gy - 42; ry <= gy - 6; ry += 7) {
-          box(gx - 6, ry, 12, 2, open ? '#e8eef7' : '#586280');
-        }
-      } else if (gKind === 'salt_arch') {
-        // Petrified chalk-white orchard trellis archway with hanging salt crystals
-        box(gx - 16, gy - 44, 5, 44, '#cfdbe8');
-        box(gx + 11, gy - 44, 5, 44, '#cfdbe8');
-        box(gx - 18, gy - 46, 36, 7, '#e8f0f8');
-        box(gx - 11, gy - 39, 22, 39, open ? '#1a2736' : '#141a24');
-        if (open) {
-          box(gx - 8, gy - 36, 16, 36, eCol);
-          box(gx - 4, gy - 32, 8, 30, '#f4f9ff');
-        }
-        box(gx - 14, gy - 39, 2, 7, '#ffffff');
-        box(gx + 12, gy - 39, 2, 6, '#ffffff');
-      } else if (gKind === 'prism_mirror') {
-        // Fractured tall prismatic mirror doorway
-        box(gx - 14, gy - 44, 28, 44, '#182b40');
-        box(gx - 12, gy - 42, 24, 42, '#7fe0ff');
-        box(gx - 10, gy - 40, 20, 40, open ? '#1e4266' : '#101b29');
-        if (open) {
-          box(gx - 7, gy - 36, 14, 34, eCol);
-          const glint = Math.round(((S.t * 16 + gx) % 26) - 4);
-          box(gx - 6, clamp(gy - 34 + glint, gy - 36, gy - 8), 12, 3, '#ffffff');
-        }
-        box(gx - 4, gy - 48, 8, 5, '#bdefff');
-      } else if (gKind === 'tallow_arch') {
-        // Twin melted candle pillars with burning golden wicks
-        box(gx - 16, gy - 38, 8, 38, '#d9b589');
-        box(gx + 8, gy - 38, 8, 38, '#d9b589');
-        box(gx - 18, gy - 32, 3, 14, '#b88f63');
-        box(gx + 15, gy - 30, 3, 16, '#b88f63');
-        box(gx - 14, gy - 43, 4, 5, '#ff7a3d');
-        box(gx + 10, gy - 43, 4, 5, '#ff7a3d');
-        box(gx - 13, gy - 42, 2, 3, '#ffe066');
-        box(gx + 11, gy - 42, 2, 3, '#ffe066');
-        box(gx - 8, gy - 36, 16, 36, open ? eCol : '#1f1512');
-        if (open) box(gx - 4, gy - 32, 8, 30, '#fff2cc');
-      } else if (gKind === 'hush_door') {
-        // Soundless draped monochrome velvet threshold
-        box(gx - 15, gy - 44, 30, 44, '#1c1f29');
-        box(gx - 13, gy - 42, 26, 42, '#3c4254');
-        box(gx - 9, gy - 38, 18, 38, open ? '#cfd6e6' : '#12141c');
-        if (open) box(gx - 5, gy - 34, 10, 32, '#f2f5fa');
-        // Draped quiet curtains
-        box(gx - 12, gy - 40, 4, 24, '#242836');
-        box(gx + 8, gy - 40, 4, 24, '#242836');
-      } else {
-        // Clear Rain — Stone Cistern Spillway Weir with flowing clear water
-        box(gx - 16, gy - 44, 32, 44, '#1c3042');
-        box(gx - 14, gy - 42, 28, 42, '#476f91');
-        box(gx - 10, gy - 36, 20, 36, open ? '#9be0ff' : '#12202e');
-        if (open) {
-          box(gx - 6, gy - 34, 12, 34, '#e6f8ff');
-          const ripple = Math.floor(S.t * 14) % 8;
-          box(gx - 8, gy - 34 + ripple, 16, 2, '#ffffff');
-          box(gx - 8, gy - 18 + ripple, 16, 2, '#ffffff');
-        }
-      }
+      drawPixelGateway(g, gKind, gx, gy, open, eCol, S.t || 0);
       if (open) {
         const moteY = gy - 6 - ((S.t * 18 + gx) % 30);
         box(gx + Math.sin(S.t * 4 + gx) * 7, moteY, 2, 2, eCol);
@@ -15531,11 +15173,10 @@ export function mountGearAndGrave(elements: {
         g.fillRect(Math.round(d.x - 1), Math.round(d.y - beamH), 2, beamH);
         g.restore();
       }
-      box(d.x - 4, d.y - 8, 8, 8, rc);
-      box(d.x - 2, d.y - 6, 4, 4, '#161925');
+      drawGroundDropPixelIcon(g, d.item, d.x, d.y, S.t || 0);
       if (Math.hypot(P.x - d.x, P.y - d.y) < 38) {
         const tag = d.reason === 'Upgrade' ? ' ★UPG' : d.reason === 'Matched Affix' ? ' ★MATCH' : '';
-        text(`[${label('use')}] ${d.item.name}${tag}`, d.x, d.y - 14, rc, 'center');
+        text(`[${label('use')}] ${d.item.name}${tag}`, d.x, d.y - 16, rc, 'center');
       }
     });
     hazards.forEach((h) => {
@@ -15973,7 +15614,13 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
-    if (!P.spectral && menu.hidden && (P.aimActive || aimInput.joyActive || device === 'touch' || lockOnActive)) {
+    // World-space orbiting reticle for mobile/controller or active lock-on (PC uses free mouse-tracking crosshair below!)
+    if (
+      !P.spectral &&
+      menu.hidden &&
+      !(device === 'keys' && !(lockOnActive && lockedFoe)) &&
+      (P.aimActive || aimInput.joyActive || device === 'touch' || lockOnActive)
+    ) {
       const a = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
       const rx = P.x + Math.cos(a) * 34;
       const ry = P.y - 10 + Math.sin(a) * 34;
@@ -16386,7 +16033,7 @@ export function mountGearAndGrave(elements: {
     );
     const lvLives = hero.lives ?? 3;
     const lvMax = hero.maxLives ?? 3;
-    const infoY = barY + 15;
+    const infoY = barY + 13;
     const baseLvTxt = `${hero.name}  Lv ${hero.lvl}`;
     text(baseLvTxt, 8, infoY, hudPal.canvasText);
     const baseLvW = g.measureText(baseLvTxt).width;
@@ -16402,20 +16049,6 @@ export function mountGearAndGrave(elements: {
       infoY,
       ST.maxES > 0 ? hudPal.canvasEs : hudPal.canvasText
     );
-    // Explicit text status badges right beneath hero info line for crisp non-hue-only readability
-    if (activeStatuses.length > 0) {
-      let sx = 8;
-      const sy = infoY + 11;
-      activeStatuses.slice(0, 4).forEach((stItem) => {
-        const wLbl = Math.max(44, Math.ceil(g.measureText(stItem.label).width) + 8);
-        box(sx, sy - 8, wLbl, 10, 'rgba(11,13,22,0.86)');
-        g.strokeStyle = stItem.col;
-        g.lineWidth = 1;
-        g.strokeRect(sx + 0.5, sy - 7.5, wLbl - 1, 9);
-        text(stItem.label, sx + 4, sy, stItem.col);
-        sx += wLbl + 4;
-      });
-    }
     text(`Lives ${'♥'.repeat(lvLives)}${'♡'.repeat(Math.max(0, lvMax - lvLives))}`, 118, 16, hudPal.canvasHp);
     box(118, 20, 46, 13, hudPal.canvasBg);
     g.strokeStyle = hudPal.canvasAccent;
@@ -16477,8 +16110,9 @@ export function mountGearAndGrave(elements: {
       hudBtnX += 67;
     }
 
-    // Dry Harbor Quick-Travel Strip (top-right second row in Hub so it never overlaps CO-OP / Gold / Best Depth!)
+    // ===== HUB (SPAWN) HUD vs DIVING (RUN) HUD =====
     if (S.mode === 'hub') {
+      // Dry Harbor Quick-Travel Strip (top-right second row in Hub)
       const wpW = 42;
       const wpGap = 3;
       const totalWpW = HUB_WAYPOINTS.length * wpW + (HUB_WAYPOINTS.length - 1) * wpGap;
@@ -16493,150 +16127,160 @@ export function mountGearAndGrave(elements: {
         g.strokeRect(bx + 0.5, 35.5, wpW - 1, 12);
         text(wp.label, bx + wpW / 2, 45, near ? wp.col : hudPal.canvasText, 'center');
       });
-    }
-
-    const maxF = maxFlaskSlots();
-    for (let i = 0; i < 5; i++) {
-      const fx0 = 8 + i * 20,
-        fy0 = 40,
-        locked = i >= maxF,
-        fl = hero.flasks[i];
-      box(fx0, fy0, 17, 17, locked ? hudPal.canvasBg : hudPal.panel2);
-      if (locked) {
-        g.strokeStyle = '#2c334a';
-        g.lineWidth = 1;
-        g.strokeRect(fx0 + 0.5, fy0 + 0.5, 16, 16);
-        text('X', fx0 + 8.5, fy0 + 12, '#444d6b', 'center');
-      } else if (fl) {
-        ensureFlaskShape(fl);
-        const uses = flaskUses(fl),
-          hFill = Math.round(15 * (fl.fill / fl.maxFill));
-        if (hFill > 0) box(fx0 + 1, fy0 + 16 - hFill, 15, hFill, uses > 0 ? '#d9384a' : '#782431');
-        g.strokeStyle = uses > 0 ? hudPal.canvasHp : hudPal.canvasBorder;
-        g.lineWidth = 1;
-        g.strokeRect(fx0 + 0.5, fy0 + 0.5, 16, 16);
-        text(String(uses), fx0 + 8.5, fy0 + 12, uses > 0 ? '#fff' : '#98a1bd', 'center');
-      } else {
-        g.strokeStyle = hudPal.canvasBorder;
-        g.lineWidth = 1;
-        g.strokeRect(fx0 + 0.5, fy0 + 0.5, 16, 16);
-        text(String(i + 1), fx0 + 8.5, fy0 + 12, '#555f7d', 'center');
+      if (mpClient.inRoom) {
+        text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 8, infoY + 13, '#7fe0ff');
       }
-    }
-
-    const kbHud = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
-    const skKeys = [fmtKeyLabel(kbHud.s1), fmtKeyLabel(kbHud.s2), fmtKeyLabel(kbHud.s3)];
-    const specLabels = ['Veil', 'Ward', 'Banish'];
-    for (let i = 0; i < 3; i++) {
-      const sx0 = 8 + i * 22,
-        sy0 = ST.maxES > 0 ? 67 : 61,
-        sid = hero.eqSkills && hero.eqSkills[i],
-        cd = P.spectral ? (P.spectralCds && P.spectralCds[i]) || 0 : P.skillCds[i] || 0;
-      const slotMaxHudSocks = unlockedSupportSocketsForLevel(hero.lvl || 1, sandboxActive, (hero.skillBonusSockets && hero.skillBonusSockets[i]) || 0);
-      box(sx0, sy0, 20, 16, P.spectral ? '#132a36' : hudPal.panel2);
-      if (P.spectral) {
-        g.strokeStyle = cd > 0 ? '#475569' : '#9bf2ea';
-        g.lineWidth = 1;
-        g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
-        text(cd > 0 ? String(Math.ceil(cd)) : specLabels[i], sx0 + 10, sy0 + 11, cd > 0 ? '#94a3b8' : '#9bf2ea', 'center');
-      } else if (sid && SKILLS[sid]) {
-        const sk = SKILLS[sid];
-        const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok && (hero.lvl || 1) >= sk.req;
-        g.strokeStyle = !wOk ? '#ff5d6c' : cd > 0 ? hudPal.canvasBorder : sk.color || '#d9a8ff';
-        g.lineWidth = 1;
-        g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
-        text(
-          !wOk ? '×' : cd > 0 ? String(Math.ceil(cd)) : skKeys[i],
-          sx0 + 10,
-          sy0 + 11,
-          !wOk ? '#ff5d6c' : cd > 0 ? '#98a1bd' : '#fff',
-          'center'
-        );
-        // Tiny colored dots along bottom showing up to 6 linked Support Gems
-        const linked = ((hero.eqSupports && hero.eqSupports[i]) || []).slice(0, slotMaxHudSocks);
-        linked.forEach((supId: string | null, sIdx: number) => {
-          if (supId && SUPPORT_GEMS[supId] && isSupportCompatible(sid, supId)) {
-            box(sx0 + 2 + sIdx * 3, sy0 + 13, 2, 2, SUPPORT_GEMS[supId].color);
-          }
-        });
-      } else {
-        g.strokeStyle = '#2c334a';
-        g.lineWidth = 1;
-        g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
-        text('-', sx0 + 10, sy0 + 11, '#444d6b', 'center');
-      }
-    }
-    let essLineY = ST.maxES > 0 ? 79 : 73;
-    if ((ST.maxEssence || 0) > 0) {
-      text(`ESS ${ST.freeEssence}/${ST.maxEssence}`, 76, essLineY, '#b99cff');
-      essLineY += 10;
-    }
-    if (isCrossbow(ST.weapon) && (ST.crossbowMag || 0) > 0) {
-      const mag = P.maxAmmo || ST.crossbowMag || 6;
-      const curA = P.ammo ?? mag;
-      const pipY = essLineY - 7;
-      if (P.reloadT > 0 && P.reloadMax > 0) {
-        const rp = clamp(1 - P.reloadT / P.reloadMax, 0, 1);
-        box(76, pipY, 64, 8, '#090b14');
-        box(77, pipY + 1, Math.round(62 * rp), 6, '#f59e0b');
-        g.strokeStyle = '#ffe066';
-        g.lineWidth = 1;
-        g.strokeRect(76.5, pipY + 0.5, 63, 7);
-        text(`RELOAD ${P.reloadT.toFixed(1)}s`, 144, pipY + 7, '#ffe066');
-      } else {
-        const showPips = Math.min(mag, 14);
-        for (let bi = 0; bi < showPips; bi++) {
-          const filled = bi < curA;
-          box(76 + bi * 5, pipY + 1, 3, 6, filled ? '#ffe066' : '#262d42');
-          if (filled) box(76 + bi * 5, pipY + 1, 3, 2, '#fff7cc');
+      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 8, 14, '#f2c14e', 'right');
+      text(`Best depth ${save.best}`, W - 8, 26, '#fff', 'right');
+    } else if (S.mode === 'run') {
+      // Diving / Run Combat HUD: crisp non-overlapping flasks, skills, combat meters, status effects, zone title & minimap (no currency/boon/skill-pt clutter!)
+      const flaskY = ST.maxES > 0 ? 44 : 38;
+      const maxF = maxFlaskSlots();
+      for (let i = 0; i < 5; i++) {
+        const fx0 = 8 + i * 20,
+          fy0 = flaskY,
+          locked = i >= maxF,
+          fl = hero.flasks[i];
+        box(fx0, fy0, 18, 18, locked ? hudPal.canvasBg : '#0e1322');
+        if (locked) {
+          g.strokeStyle = '#2c334a';
+          g.lineWidth = 1;
+          g.strokeRect(fx0 + 0.5, fy0 + 0.5, 17, 17);
+          text('X', fx0 + 9, fy0 + 12, '#444d6b', 'center');
+        } else if (fl) {
+          ensureFlaskShape(fl);
+          const fk = (fl.flaskKind || 'life') as FlaskKind;
+          const ft = FLASK_TYPES[fk] || FLASK_TYPES.life;
+          const uses = flaskUses(fl);
+          const frac = clamp(fl.fill / Math.max(1, fl.maxFill), 0, 1);
+          if (uses > 0) box(fx0 + 1, fy0 + 1, 16, 16, ft.color + '1f');
+          drawHudFlaskPixelIcon(g, fk, frac, fx0 + 0.5, fy0 + 0.5, uses > 0);
+          g.strokeStyle = uses > 0 ? ft.color : '#3a425e';
+          g.lineWidth = 1;
+          g.strokeRect(fx0 + 0.5, fy0 + 0.5, 17, 17);
+          box(fx0 + 10, fy0 + 10, 8, 8, 'rgba(9,11,20,0.88)');
+          text(String(uses), fx0 + 14, fy0 + 17, uses > 0 ? '#ffffff' : '#7882a0', 'center');
+        } else {
+          g.strokeStyle = hudPal.canvasBorder;
+          g.lineWidth = 1;
+          g.strokeRect(fx0 + 0.5, fy0 + 0.5, 17, 17);
+          text(String(i + 1), fx0 + 9, fy0 + 12, '#555f7d', 'center');
         }
-        const relKey = fmtKeyLabel(kbHud.reload);
-        text(
-          `${curA}/${mag}${curA < mag ? ` [${relKey}]` : ''}`,
-          76 + showPips * 5 + 4,
-          pipY + 7,
-          curA <= 1 ? '#ff7a3d' : '#ffe066'
-        );
       }
-      essLineY += 11;
-    }
-    // Compact Cast-On Trigger Meter HUD bars when any Cast-On Meta Gem is active
-    const activeCastOns = CAST_ON_GEMS.filter((cg) => hero.castOn && hero.castOn[cg.id]?.active && hero.castOn[cg.id]?.skillId);
-    if (activeCastOns.length > 0) {
-      let mx = 76;
-      const my = essLineY - 7;
-      activeCastOns.forEach((cg) => {
-        const pct = clamp(Math.round((P.metaMeters && P.metaMeters[cg.id]) || 0), 0, 100);
-        box(mx, my, 42, 8, hudPal.canvasBg);
-        box(mx + 1, my + 1, Math.round((40 * pct) / 100), 6, cg.color);
-        g.strokeStyle = cg.color;
-        g.lineWidth = 1;
-        g.strokeRect(mx + 0.5, my + 0.5, 41, 7);
-        text(`${cg.shortName} ${pct}%`, mx + 21, my + 7, pct >= 60 ? '#0c0e14' : '#ffffff', 'center');
-        mx += 45;
-      });
-      essLineY += 11;
-    }
-    if (mpClient.inRoom) {
-      text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 76, essLineY, '#7fe0ff');
-    }
-    if (hero.treePts || hero.ascPts) text(`Skill Pts [${label('bag')}]`, 8, ST.maxES > 0 ? 95 : 89, hudPal.canvasAccent);
-    const totalBoonRks = Object.values(hero.boons || {}).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
-    if (P.momentum > 0 || totalBoonRks > 0) {
-      text(
-        (P.momentum > 0 ? `MOM x${P.momentum}  ` : '') + (totalBoonRks > 0 ? `BOONS:${totalBoonRks}` : ''),
-        8,
-        (hero.treePts || hero.ascPts ? 100 : 89) + (ST.maxES > 0 ? 6 : 0),
-        P.momentum >= 4 ? '#7fe0ff' : '#d9a8ff'
-      );
-    }
 
-    if (S.mode === 'run') {
+      const kbHud = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
+      const skKeys = [fmtKeyLabel(kbHud.s1), fmtKeyLabel(kbHud.s2), fmtKeyLabel(kbHud.s3)];
+      const specLabels = ['Veil', 'Ward', 'Banish'];
+      const skillY = flaskY + 22;
+      for (let i = 0; i < 3; i++) {
+        const sx0 = 8 + i * 22,
+          sy0 = skillY,
+          sid = hero.eqSkills && hero.eqSkills[i],
+          cd = P.spectral ? (P.spectralCds && P.spectralCds[i]) || 0 : P.skillCds[i] || 0;
+        const slotMaxHudSocks = unlockedSupportSocketsForLevel(hero.lvl || 1, sandboxActive, (hero.skillBonusSockets && hero.skillBonusSockets[i]) || 0);
+        box(sx0, sy0, 20, 16, P.spectral ? '#132a36' : hudPal.panel2);
+        if (P.spectral) {
+          g.strokeStyle = cd > 0 ? '#475569' : '#9bf2ea';
+          g.lineWidth = 1;
+          g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
+          text(cd > 0 ? String(Math.ceil(cd)) : specLabels[i], sx0 + 10, sy0 + 11, cd > 0 ? '#94a3b8' : '#9bf2ea', 'center');
+        } else if (sid && SKILLS[sid]) {
+          const sk = SKILLS[sid];
+          const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok && (hero.lvl || 1) >= sk.req;
+          g.strokeStyle = !wOk ? '#ff5d6c' : cd > 0 ? hudPal.canvasBorder : sk.color || '#d9a8ff';
+          g.lineWidth = 1;
+          g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
+          text(
+            !wOk ? '×' : cd > 0 ? String(Math.ceil(cd)) : skKeys[i],
+            sx0 + 10,
+            sy0 + 11,
+            !wOk ? '#ff5d6c' : cd > 0 ? '#98a1bd' : '#fff',
+            'center'
+          );
+          const linked = ((hero.eqSupports && hero.eqSupports[i]) || []).slice(0, slotMaxHudSocks);
+          linked.forEach((supId: string | null, sIdx: number) => {
+            if (supId && SUPPORT_GEMS[supId] && isSupportCompatible(sid, supId)) {
+              box(sx0 + 2 + sIdx * 3, sy0 + 13, 2, 2, SUPPORT_GEMS[supId].color);
+            }
+          });
+        } else {
+          g.strokeStyle = '#2c334a';
+          g.lineWidth = 1;
+          g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
+          text('-', sx0 + 10, sy0 + 11, '#444d6b', 'center');
+        }
+      }
+
+      let essLineY = skillY + 11;
+      if ((ST.maxEssence || 0) > 0) {
+        text(`ESS ${ST.freeEssence}/${ST.maxEssence}`, 76, essLineY, '#b99cff');
+        essLineY += 10;
+      }
+      if (isCrossbow(ST.weapon) && (ST.crossbowMag || 0) > 0) {
+        const mag = P.maxAmmo || ST.crossbowMag || 6;
+        const curA = P.ammo ?? mag;
+        const pipY = essLineY - 7;
+        if (P.reloadT > 0 && P.reloadMax > 0) {
+          const rp = clamp(1 - P.reloadT / P.reloadMax, 0, 1);
+          box(76, pipY, 64, 8, '#090b14');
+          box(77, pipY + 1, Math.round(62 * rp), 6, '#f59e0b');
+          g.strokeStyle = '#ffe066';
+          g.lineWidth = 1;
+          g.strokeRect(76.5, pipY + 0.5, 63, 7);
+          text(`RELOAD ${P.reloadT.toFixed(1)}s`, 144, pipY + 7, '#ffe066');
+        } else {
+          const showPips = Math.min(mag, 14);
+          for (let bi = 0; bi < showPips; bi++) {
+            const filled = bi < curA;
+            box(76 + bi * 5, pipY + 1, 3, 6, filled ? '#ffe066' : '#262d42');
+            if (filled) box(76 + bi * 5, pipY + 1, 3, 2, '#fff7cc');
+          }
+          const relKey = fmtKeyLabel(kbHud.reload);
+          text(
+            `${curA}/${mag}${curA < mag ? ` [${relKey}]` : ''}`,
+            76 + showPips * 5 + 4,
+            pipY + 7,
+            curA <= 1 ? '#ff7a3d' : '#ffe066'
+          );
+        }
+        essLineY += 11;
+      }
+      const activeCastOns = CAST_ON_GEMS.filter((cg) => hero.castOn && hero.castOn[cg.id]?.active && hero.castOn[cg.id]?.skillId);
+      if (activeCastOns.length > 0) {
+        let mx = 76;
+        const my = essLineY - 7;
+        activeCastOns.forEach((cg) => {
+          const pct = clamp(Math.round((P.metaMeters && P.metaMeters[cg.id]) || 0), 0, 100);
+          box(mx, my, 42, 8, hudPal.canvasBg);
+          box(mx + 1, my + 1, Math.round((40 * pct) / 100), 6, cg.color);
+          g.strokeStyle = cg.color;
+          g.lineWidth = 1;
+          g.strokeRect(mx + 0.5, my + 0.5, 41, 7);
+          text(`${cg.shortName} ${pct}%`, mx + 21, my + 7, pct >= 60 ? '#0c0e14' : '#ffffff', 'center');
+          mx += 45;
+        });
+        essLineY += 11;
+      }
+      if (mpClient.inRoom) {
+        text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 76, essLineY, '#7fe0ff');
+      }
+      // Explicit status badges cleanly beneath the skill slots when afflicted
+      if (activeStatuses.length > 0) {
+        let sx = 8;
+        const sy = skillY + 26;
+        activeStatuses.slice(0, 4).forEach((stItem) => {
+          const wLbl = Math.max(44, Math.ceil(g.measureText(stItem.label).width) + 8);
+          box(sx, sy - 8, wLbl, 10, 'rgba(11,13,22,0.86)');
+          g.strokeStyle = stItem.col;
+          g.lineWidth = 1;
+          g.strokeRect(sx + 0.5, sy - 7.5, wLbl - 1, 9);
+          text(stItem.label, sx + 4, sy, stItem.col);
+          sx += wLbl + 4;
+        });
+      }
+
       const regName = reg ? reg.name : '';
       const al = areaLevel(S.depth);
-      const spikeTier = ascendancySpikeMults(al).tier;
-      const resPen = campaignResPenalty(al, areaLevel(hero.deep || 1));
-      const chPen = campaignChaosPenalty(al, areaLevel(hero.deep || 1));
       text(
         S.pinnacleBoss
           ? `PINNACLE · ${PINNACLE_BOSS_BY_ID[S.pinnacleBoss]?.name || ''}`
@@ -16646,37 +16290,27 @@ export function mountGearAndGrave(elements: {
               ? `Trial ${S.trial} · Guardian`
               : S.secretBoss
                 ? `Secret Boss · ${SECRET_BOSS_BY_ID[S.secretBoss]?.name || ''}`
-                : `${regName} · Lv${al} D${S.depth}${S.boss ? ' Boss' : ` R${S.room}/${ROOMS}${S.roomCleared ? ' · Bonus!' : ` (${Math.min(S.kills, S.need)}/${S.need})`}`}`,
+                : `${regName} · Lv${al} D${S.depth}${S.boss ? ' Boss' : ` R${S.room}/${ROOMS}${S.roomCleared ? ' · Bonus!' : ` (${Math.min(S.kills, S.need)}/${S.need})`}`}` +
+                  (S.mapMods && S.mapMods.length ? ` [+${S.mapMods.length}]` : ''),
         W - 8,
         14,
         S.endlessFloor > 0 ? '#e056fd' : '#fff',
         'right'
       );
-      text(
-        `Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}` +
-          (S.mapMods && S.mapMods.length ? `  [+${S.mapMods.length} Mods]` : ''),
-        W - 8,
-        26,
-        '#f2c14e',
-        'right'
-      );
-      if (spikeTier > 0 || resPen > 0 || chPen > 0) {
-        const unasc = (hero.trials || 0) < spikeTier;
-        const warnParts: string[] = [];
-        if (spikeTier > 0) warnParts.push(`SURGE T${spikeTier}${unasc ? '!' : ''}`);
-        if (resPen > 0) warnParts.push(`Elem -${resPen}%`);
-        if (chPen > 0) warnParts.push(`Chaos -${chPen}%`);
-        text(warnParts.join(' · '), W - 8, 37, unasc ? '#ff5d6c' : '#ff9a47', 'right');
-      }
 
-      // Fog-of-War Vertical Exploration Minimap (only explored areas, solids, chests, secrets, exits appear)
+      // Pixel-Art Cartographer's Fog-of-War Minimap (tucked cleanly under the zone title)
       if (!S.boss && !S.trial) {
-        const mw = 92,
-          mh = Math.round((mw * WH) / Math.max(1, WW)),
-          mx = W - mw - 8,
-          my = 34;
-        g.fillStyle = 'rgba(9,11,18,0.88)';
-        g.fillRect(mx, my, mw, mh);
+        const mw = 98,
+          mh = Math.max(44, Math.round((mw * WH) / Math.max(1, WW))),
+          mx = W - mw - 9,
+          my = 22;
+        // Double beveled pixel frame with brass corner rivets
+        box(mx - 2, my - 2, mw + 4, mh + 4, '#080a12');
+        box(mx - 1, my - 1, mw + 2, mh + 2, '#5c6a94');
+        box(mx, my, mw, mh, '#0b101d');
+        // Subtle cartographic gridlines
+        for (let gx = 16; gx < mw; gx += 16) box(mx + gx, my, 1, mh, 'rgba(84,104,150,0.14)');
+        for (let gy = 14; gy < mh; gy += 14) box(mx, my + gy, mw, 1, 'rgba(84,104,150,0.14)');
 
         if (S.fog && S.fog.length === FOG_COLS * FOG_ROWS) {
           const cw = mw / FOG_COLS;
@@ -16684,55 +16318,112 @@ export function mountGearAndGrave(elements: {
           for (let r = 0; r < FOG_ROWS; r++) {
             for (let c = 0; c < FOG_COLS; c++) {
               if (S.fog[r * FOG_COLS + c]) {
-                box(mx + c * cw, my + r * ch, Math.ceil(cw), Math.ceil(ch), 'rgba(42,50,76,0.58)');
+                box(mx + Math.floor(c * cw), my + Math.floor(r * ch), Math.ceil(cw), Math.ceil(ch), 'rgba(48,62,96,0.68)');
               }
             }
           }
         }
 
-        g.strokeStyle = '#4b5575';
-        g.lineWidth = 1;
-        g.strokeRect(mx + 0.5, my + 0.5, mw - 1, mh - 1);
         const sx = mw / WW,
           sy = mh / WH;
+        // Ground strip
+        box(mx, Math.min(my + mh - 2, Math.round(my + curFloor * sy)), mw, 2, pal.platTop || '#6b7aa3');
         SOLIDS.forEach((b) => {
-          if (b.discovered) box(mx + b.x * sx, my + b.y * sy, Math.max(2, b.w * sx), Math.max(2, b.h * sy), '#566287');
-        });
-        PLATS.forEach((p) => {
-          if (p.discovered) box(mx + p.x * sx, my + p.y * sy, Math.max(2, p.w * sx), 1.5, '#7e8ab5');
-        });
-        (S.chests || []).forEach((ch: any) => {
-          if (ch.discovered && !ch.opened) box(mx + ch.x * sx - 1, my + ch.y * sy - 2, 2.5, 2.5, '#7fe0ff');
-        });
-        (S.secrets || []).forEach((sc: any) => {
-          if (sc.discovered && !sc.opened) box(mx + sc.x * sx - 1, my + sc.y * sy - 2, 2.5, 2.5, '#d9a8ff');
-        });
-        if (S.trialAltar && S.trialAltar.discovered) {
-          box(mx + S.trialAltar.x * sx - 1.5, my + S.trialAltar.y * sy - 2.5, 3, 3, '#ff9a47');
-        }
-        (S.exits || []).forEach((ex: any) => {
-          if (ex.discovered) box(mx + ex.x * sx - 1.5, my + ex.y * sy - 3, 3, 3, S.door ? ex.color || '#b99cff' : '#5a6485');
-        });
-        foes.forEach((e) => {
-          if (!e.dead && Math.hypot(e.x - P.x, e.y - P.y) < 185) {
-            box(mx + e.x * sx - 1, my + e.y * sy - 2, 2, 2, e.rarity === 3 ? '#ffe066' : '#ff5d6c');
+          if (b.discovered) {
+            const rx = Math.round(mx + b.x * sx);
+            const ry = Math.round(my + b.y * sy);
+            const rw = Math.max(2, Math.round(b.w * sx));
+            const rh = Math.max(2, Math.round(b.h * sy));
+            box(rx, ry, rw, rh, '#5a688f');
+            box(rx, ry, rw, 1, '#94a4cc');
           }
         });
-        // Draw Co-op Party Members on Minimap in distinct distinguishable party colors!
+        PLATS.forEach((p) => {
+          if (p.discovered) box(Math.round(mx + p.x * sx), Math.round(my + p.y * sy), Math.max(3, Math.round(p.w * sx)), 1, '#95a5cf');
+        });
+        (S.chests || []).forEach((ch: any) => {
+          if (ch.discovered && !ch.opened) {
+            const cx0 = Math.round(mx + ch.x * sx);
+            const cy0 = Math.round(my + ch.y * sy);
+            box(cx0 - 2, cy0 - 3, 4, 4, '#090b14');
+            box(cx0 - 1, cy0 - 2, 2, 2, '#7fe0ff');
+          }
+        });
+        (S.secrets || []).forEach((sc: any) => {
+          if (sc.discovered && !sc.opened) {
+            const cx0 = Math.round(mx + sc.x * sx);
+            const cy0 = Math.round(my + sc.y * sy);
+            box(cx0 - 2, cy0 - 3, 4, 4, '#090b14');
+            box(cx0 - 1, cy0 - 2, 2, 2, '#d9a8ff');
+          }
+        });
+        if (S.trialAltar && S.trialAltar.discovered) {
+          const ax0 = Math.round(mx + S.trialAltar.x * sx);
+          const ay0 = Math.round(my + S.trialAltar.y * sy);
+          box(ax0 - 2, ay0 - 3, 4, 4, '#090b14');
+          box(ax0 - 1, ay0 - 2, 2, 2, '#ff9a47');
+        }
+        (S.exits || []).forEach((ex: any) => {
+          if (ex.discovered) {
+            const ex0 = Math.round(mx + ex.x * sx);
+            const ey0 = Math.round(my + ex.y * sy);
+            box(ex0 - 2, ey0 - 4, 4, 5, '#090b14');
+            box(ex0 - 1, ey0 - 3, 2, 3, S.door ? ex.color || '#ffe066' : '#657299');
+          }
+        });
+        foes.forEach((e) => {
+          if (!e.dead && Math.hypot(e.x - P.x, e.y - P.y) < 195) {
+            const fx1 = Math.round(mx + e.x * sx);
+            const fy1 = Math.round(my + e.y * sy);
+            box(fx1 - 1, fy1 - 2, 2, 2, e.rarity === 3 ? '#ffe066' : '#ff5d6c');
+          }
+        });
+        // Co-op Party Members on Minimap in distinct party colors
         if (mpClient.inRoom) {
           const curZ = currentZoneId();
           Object.values(mpClient.remotePlayers).forEach((rp) => {
             if (rp.zoneId !== curZ) return;
             const rCol = rp.downed ? (Math.floor(S.t * 8) % 2 ? '#ff5d6c' : '#ffffff') : rp.partyColor || '#38bdf8';
-            box(mx + rp.x * sx - 2, my + rp.y * sy - 3, 4, 4, '#090b12');
-            box(mx + rp.x * sx - 1.5, my + rp.y * sy - 2.5, 3, 3, rCol);
+            const rx0 = Math.round(mx + rp.x * sx);
+            const ry0 = Math.round(my + rp.y * sy);
+            box(rx0 - 2, ry0 - 3, 4, 4, '#090b14');
+            box(rx0 - 1, ry0 - 2, 2, 2, rCol);
           });
         }
-        box(mx + P.x * sx - 1.5, my + P.y * sy - 2.5, 3, 3, '#54d17a');
+        // Pulsing local hero pixel diamond marker
+        const px0 = Math.round(mx + P.x * sx);
+        const py0 = Math.round(my + P.y * sy);
+        box(px0 - 2, py0 - 3, 5, 5, '#090b14');
+        box(px0 - 1, py0 - 2, 3, 3, '#54d17a');
+        if (Math.floor(S.t * 4) % 2 === 0) box(px0, py0 - 1, 1, 1, '#ffffff');
+        // Brass corner rivets
+        box(mx - 1, my - 1, 2, 2, '#f2c14e');
+        box(mx + mw - 1, my - 1, 2, 2, '#f2c14e');
+        box(mx - 1, my + mh - 1, 2, 2, '#f2c14e');
+        box(mx + mw - 1, my + mh - 1, 2, 2, '#f2c14e');
       }
-    } else {
-      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 8, 14, '#f2c14e', 'right');
-      text(`Best depth ${save.best}`, W - 8, 26, '#fff', 'right');
+    }
+
+    // PC-exclusive free-tracking pixel crosshair directly following the mouse cursor!
+    const usePcCursor = device === 'keys' && menu.hidden && P && !P.spectral && aimInput.mouseAt > 0 && !(lockOnActive && lockedFoe);
+    const wantCursor = usePcCursor ? 'none' : '';
+    if (cv.style.cursor !== wantCursor) cv.style.cursor = wantCursor;
+    if (usePcCursor) {
+      const mx = Math.round(aimInput.mouseX);
+      const my = Math.round(aimInput.mouseY);
+      // Dark outline cross arms
+      box(mx - 8, my - 1, 5, 3, '#090b14');
+      box(mx + 4, my - 1, 5, 3, '#090b14');
+      box(mx - 1, my - 8, 3, 5, '#090b14');
+      box(mx - 1, my + 4, 3, 5, '#090b14');
+      // Crisp gilded pixel reticle arms + bright center dot
+      const retCol = mouse ? '#ffe066' : '#f2c14e';
+      box(mx - 7, my, 4, 1, retCol);
+      box(mx + 4, my, 4, 1, retCol);
+      box(mx, my - 7, 1, 4, retCol);
+      box(mx, my + 4, 1, 4, retCol);
+      box(mx - 1, my - 1, 3, 3, '#090b14');
+      box(mx, my, 1, 1, '#ffffff');
     }
 
     // Hollow Knight-style atmospheric Chamber & Region Title Banner
@@ -17071,48 +16762,38 @@ export function mountGearAndGrave(elements: {
     box(HUB.stash - 1, curFloor - 12, 2, 1, '#ffffff');
     hubSign('STASH', HUB.stash, curFloor - 27, '#f2c14e', 'Shared Vault');
 
-    // Spite Altar (dark-outlined obsidian monolith + glowing violet core)
-    box(HUB.spite - 16, curFloor - 5, 32, 5, '#090b14');
-    box(HUB.spite - 15, curFloor - 4, 30, 3, '#3b254d');
-    box(HUB.spite - 13, curFloor - 30, 26, 26, '#090b14');
-    box(HUB.spite - 12, curFloor - 29, 24, 24, '#3a244a');
-    box(HUB.spite - 12, curFloor - 29, 24, 2, '#694487');
-    box(HUB.spite - 8, curFloor - 25, 16, 16, '#090b14');
-    box(HUB.spite - 7, curFloor - 24, 14, 14, '#7d4ea6');
-    box(HUB.spite - 3, curFloor - 21, 6, 8, '#d9a8ff');
-    box(HUB.spite - 2, curFloor - 20, 2, 4, '#ffffff');
-    hubSign('SPITE ALTAR', HUB.spite, curFloor - 36, '#d9a8ff', 'Account Boons');
+    // Spite Altar (Terraria-grade pixel obsidian monolith + glowing violet core)
+    drawHubSpiteAltar(g, HUB.spite, curFloor, S.t || 0);
+    hubSign('SPITE ALTAR', HUB.spite, curFloor - 38, '#d9a8ff', 'Account Boons');
 
-    // Sister Vessa — Shelter Keeper (outlined canopy tent + lantern)
-    box(HUB.vessa - 24, curFloor - 42, 48, 8, '#090b14');
-    box(HUB.vessa - 23, curFloor - 41, 46, 6, '#3c6e59');
-    box(HUB.vessa - 23, curFloor - 41, 46, 1, '#6eb898');
-    box(HUB.vessa - 21, curFloor - 35, 4, 35, '#090b14');
-    box(HUB.vessa - 20, curFloor - 34, 2, 34, '#7a5b44');
-    box(HUB.vessa + 17, curFloor - 35, 4, 35, '#090b14');
-    box(HUB.vessa + 18, curFloor - 34, 2, 34, '#7a5b44');
-    sprite('shooterA', HUB.vessa, curFloor, 1.85, false, '#7ad1a4');
-    box(HUB.vessa + 10, curFloor - 16, 6, 9, '#090b14');
-    box(HUB.vessa + 11, curFloor - 15, 4, 7, '#ffe066');
-    hubSign('VESSA', HUB.vessa, curFloor - 47, '#7ad1a4', 'Shelter Keeper');
+    // Sister Vessa — Shelter Keeper (outlined canopy tent + bespoke Terraria NPC sprite)
+    box(HUB.vessa - 24, curFloor - 44, 48, 8, '#090b14');
+    box(HUB.vessa - 23, curFloor - 43, 46, 6, '#3c6e59');
+    box(HUB.vessa - 23, curFloor - 43, 46, 1, '#6eb898');
+    box(HUB.vessa - 21, curFloor - 37, 4, 37, '#090b14');
+    box(HUB.vessa - 20, curFloor - 36, 2, 36, '#7a5b44');
+    box(HUB.vessa + 17, curFloor - 37, 4, 37, '#090b14');
+    box(HUB.vessa + 18, curFloor - 36, 2, 36, '#7a5b44');
+    drawNamedNpc(g, 'vessa', HUB.vessa, curFloor, S.t || 0);
+    hubSign('VESSA', HUB.vessa, curFloor - 50, '#7ad1a4', 'Shelter Keeper');
 
-    // Pell — Basic Dry Harbor Provisioner (outlined striped stall + timber counter)
-    box(HUB.shop - 26, curFloor - 46, 52, 8, '#090b14');
-    box(HUB.shop - 25, curFloor - 45, 50, 6, '#c4546a');
-    box(HUB.shop - 25, curFloor - 45, 50, 1, '#f08a9e');
+    // Pell — Basic Dry Harbor Provisioner (outlined striped stall + bespoke Terraria NPC sprite)
+    box(HUB.shop - 26, curFloor - 48, 52, 8, '#090b14');
+    box(HUB.shop - 25, curFloor - 47, 50, 6, '#c4546a');
+    box(HUB.shop - 25, curFloor - 47, 50, 1, '#f08a9e');
     for (let sx = HUB.shop - 21; sx < HUB.shop + 22; sx += 10) {
-      box(sx, curFloor - 44, 4, 5, '#e8d8c5');
+      box(sx, curFloor - 46, 4, 5, '#e8d8c5');
     }
-    box(HUB.shop - 23, curFloor - 39, 4, 39, '#090b14');
-    box(HUB.shop - 22, curFloor - 38, 2, 38, '#8a6a4a');
-    box(HUB.shop + 19, curFloor - 39, 4, 39, '#090b14');
-    box(HUB.shop + 20, curFloor - 38, 2, 38, '#8a6a4a');
-    sprite('shooterA', HUB.shop, curFloor - 6, 1.9, false, '#c4546a');
+    box(HUB.shop - 23, curFloor - 41, 4, 41, '#090b14');
+    box(HUB.shop - 22, curFloor - 40, 2, 40, '#8a6a4a');
+    box(HUB.shop + 19, curFloor - 41, 4, 41, '#090b14');
+    box(HUB.shop + 20, curFloor - 40, 2, 40, '#8a6a4a');
+    drawNamedNpc(g, 'pell', HUB.shop, curFloor - 4, S.t || 0);
     box(HUB.shop - 24, curFloor - 16, 48, 16, '#090b14');
     box(HUB.shop - 23, curFloor - 15, 46, 14, '#7d5b3e');
     box(HUB.shop - 23, curFloor - 15, 46, 3, '#c49566');
     box(HUB.shop - 23, curFloor - 15, 46, 1, '#e8c296');
-    hubSign('PELL · SHOP', HUB.shop, curFloor - 52, '#ff9a9a', 'Provisioner');
+    hubSign('PELL · SHOP', HUB.shop, curFloor - 54, '#ff9a9a', 'Provisioner');
 
     // ===== DISTRICT 2: ARTISAN & CRAFT ROW + DISTRICT 3 NPCs =====
     const rescued = (id: HubNpcId) => !!(sandboxActive || (hero && hero.rescuedNpcs && hero.rescuedNpcs[id]));
@@ -17121,7 +16802,6 @@ export function mountGearAndGrave(elements: {
       const nx = (HUB as any)[npc.id];
       if (!nx) return;
       if (rescued(npc.id)) {
-        // Warm hearth glow for Blacksmith Torvald
         if (npc.id === 'blacksmith') {
           g.save();
           const fg = g.createRadialGradient(nx - 14, curFloor - 12, 2, nx - 14, curFloor - 12, 28);
@@ -17141,20 +16821,9 @@ export function mountGearAndGrave(elements: {
       }
     });
 
-    // Ornate Hub Vanity Mirror (outlined gilded frame + shimmering glass)
+    // Ornate Hub Vanity Mirror (Terraria-grade gilded pixel frame + animated diagonal mirror sheen)
     const mx = HUB.mirror;
-    box(mx - 13, curFloor - 5, 26, 5, '#090b14');
-    box(mx - 12, curFloor - 4, 24, 3, '#6b7799');
-    box(mx - 11, curFloor - 43, 22, 39, '#090b14');
-    box(mx - 10, curFloor - 42, 20, 37, '#c7d2ed');
-    box(mx - 10, curFloor - 42, 20, 2, '#f4f8ff');
-    box(mx - 8, curFloor - 40, 16, 33, '#090b14');
-    box(mx - 7, curFloor - 39, 14, 31, '#3d5c85');
-    box(mx - 6, curFloor - 38, 12, 29, '#6ba4db');
-    const glint = Math.round(((S.t * 14) % 24) - 6);
-    box(mx - 5, clamp(curFloor - 36 + glint, curFloor - 38, curFloor - 12), 10, 3, '#d6f4ff');
-    box(mx - 3, curFloor - 47, 6, 5, '#090b14');
-    box(mx - 2, curFloor - 46, 4, 3, '#f2c14e');
+    drawHubVanityMirror(g, mx, curFloor, S.t || 0);
     hubSign('MIRROR', mx, curFloor - 52, '#7fe0ff', 'Appearance');
 
     // Center Harbor Spawn Welcome Stone & Co-op Party Notice Board (dark-outlined timber)
@@ -17470,6 +17139,10 @@ export function mountGearAndGrave(elements: {
       pending = null;
       return;
     }
+    if (drag.kind === 'orb') {
+      clearGhost();
+      return;
+    }
     const it = drag.item,
       fr = drag.from;
     clearGhost();
@@ -17488,8 +17161,30 @@ export function mountGearAndGrave(elements: {
     document.body.appendChild(gEl);
     return gEl;
   }
+  function makeOrbGhost(orbKey: string, x: number, y: number) {
+    const gEl = document.createElement('div');
+    gEl.id = 'drag-ghost';
+    gEl.className = 'orb-ghost';
+    const def = CRAFT_CURRENCIES[orbKey as CraftCurrencyId];
+    const sz = 34;
+    const cnt = (hero && hero.craft && hero.craft[orbKey]) || 0;
+    gEl.style.width = sz + 'px';
+    gEl.style.height = sz + 'px';
+    if (def) gEl.style.borderColor = def.color;
+    gEl.innerHTML = forgeOrbSVG(orbKey, 24) + `<span class="orb-ghost-cnt">${cnt}</span>`;
+    gEl.style.left = x - sz / 2 + 'px';
+    gEl.style.top = y - sz / 2 + 'px';
+    document.body.appendChild(gEl);
+    return gEl;
+  }
   function moveGhost(x: number, y: number) {
     if (!drag || !drag.ghost) return;
+    if (drag.kind === 'orb') {
+      const sz = 34;
+      drag.ghost.style.left = x - sz / 2 + 'px';
+      drag.ghost.style.top = y - sz / 2 + 'px';
+      return;
+    }
     const sz = itemSize(drag.item);
     drag.ghost.style.left = x - (sz.w * CELL) / 2 + 'px';
     drag.ghost.style.top = y - (sz.h * CELL) / 2 + 'px';
@@ -19143,8 +18838,8 @@ export function mountGearAndGrave(elements: {
         const card = el('div', 'char-card char-card-with-preview');
         const bodyRow = el('div', 'char-card-body-row');
         const prevCv = document.createElement('canvas');
-        prevCv.width = 64;
-        prevCv.height = 72;
+        prevCv.width = 84;
+        prevCv.height = 92;
         prevCv.className = 'char-preview-canvas';
         drawHeroPreviewCanvas(prevCv, (c.race as RaceId) || 'human', c.cls || 'melee', c.appearance, c.gear, 0);
         bodyRow.appendChild(prevCv);
@@ -22020,24 +21715,44 @@ export function mountGearAndGrave(elements: {
         const dropPct = (tScale.uniqueChance * 100).toFixed(1).replace(/\.0$/, '');
         const prisPct = Math.round(tScale.prismaticChance * 100);
         const card = el('div', 'item pinnacle-card');
-        card.innerHTML =
-          `<div class="pinnacle-head">` +
+
+        const topRow = el('div', 'pinnacle-top-row');
+        const bossCv = document.createElement('canvas');
+        bossCv.width = 112;
+        bossCv.height = 92;
+        bossCv.className = 'pinnacle-boss-preview';
+        bossCv.style.borderColor = pb.color;
+        drawPinnacleBossPreview(bossCv, pb.id, S.t || 0);
+        topRow.appendChild(bossCv);
+
+        const headWrap = el(
+          'div',
+          'pinnacle-head',
           `<div><b style="color:${pb.color}">${pb.name}</b> <small class="dim">Unlocked: <b style="color:#ffe066">Tier ${maxTier}</b> · ${elMeta.name} · 3 Phases · Kills: ${kills}</small></div>` +
-          `<div class="dim" style="font-size:11px">${pb.title}</div>` +
-          `</div>` +
-          `<p style="margin:4px 0 6px">${pb.lore}</p>` +
+            `<div class="dim" style="font-size:11px">${pb.title}</div>` +
+            `<p style="margin:4px 0 0;font-size:12px">${pb.lore}</p>`
+        );
+        topRow.appendChild(headWrap);
+        card.appendChild(topRow);
+
+        const bodyHtml = el(
+          'div',
+          '',
           `<div class="pinnacle-key-req">` +
-          `<div class="pinnacle-key-ico">${keyDef ? pinnacleKeySVG(keyDef.id, 24) : ''}</div>` +
-          `<div><b style="color:${keyDef ? keyDef.color : '#ffe066'}">${keyDef ? keyDef.name : 'Pinnacle Key'}</b> · Owned: <b class="${keyOwned > 0 ? 'r1' : 'dim'}">${keyOwned}</b></div>` +
-          `</div>` +
-          `<div class="pinnacle-loot-meta">` +
-          `<span>Favored Sets: ${pb.favoredSets.map((s) => ITEM_SETS[s].name).join(' / ')}</span><br/>` +
-          `<span>At Tier ${maxTier}: Unique Drop <b>${dropPct}%</b> (<b>${Math.round(tScale.uniqueRollMult * 100)}%</b> Stat Roll) · Prismatic <b>${prisPct}%</b> · ${tScale.setDrops}x Set</span>` +
-          `</div>` +
-          `<div class="pinnacle-unique-box">` +
-          `<div class="pinnacle-u-ico">${itemSVG({ base: pu.base, u: pu.u }, 28)}</div>` +
-          `<div><b class="r4">${pu.name}</b> <small class="dim">(${BASES[pu.base].name} · Pinnacle Exclusive)</small><div class="dim" style="font-size:11px">${pu.text}</div></div>` +
-          `</div>`;
+            `<div class="pinnacle-key-ico">${keyDef ? pinnacleKeySVG(keyDef.id, 24) : ''}</div>` +
+            `<div><b style="color:${keyDef ? keyDef.color : '#ffe066'}">${keyDef ? keyDef.name : 'Pinnacle Key'}</b> · Owned: <b class="${keyOwned > 0 ? 'r1' : 'dim'}">${keyOwned}</b></div>` +
+            `</div>` +
+            `<div class="pinnacle-loot-meta">` +
+            `<span>Favored Sets: ${pb.favoredSets.map((s) => ITEM_SETS[s].name).join(' / ')}</span><br/>` +
+            `<span>At Tier ${maxTier}: Unique Drop <b>${dropPct}%</b> (<b>${Math.round(tScale.uniqueRollMult * 100)}%</b> Stat Roll) · Prismatic <b>${prisPct}%</b> · ${tScale.setDrops}x Set</span>` +
+            `</div>` +
+            `<div class="pinnacle-unique-box">` +
+            `<div class="pinnacle-u-ico">${itemSVG({ base: pu.base, u: pu.u }, 28)}</div>` +
+            `<div><b class="r4">${pu.name}</b> <small class="dim">(${BASES[pu.base].name} · Pinnacle Exclusive)</small><div class="dim" style="font-size:11px">${pu.text}</div></div>` +
+            `</div>`
+        );
+        card.appendChild(bodyHtml);
+
         const go = btn(
           !egUnlocked
             ? 'Locked · Clear Campaign / Lv 100'
@@ -22079,23 +21794,51 @@ export function mountGearAndGrave(elements: {
       const wrapMap = el('div', 'world-map-wrap zone-map-wrap');
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('viewBox', '0 0 960 340');
+      svg.setAttribute('shape-rendering', 'crispEdges');
       svg.setAttribute('class', 'world-map-svg');
 
-      // Illustrated Cartographic Zone Sub-Map Backdrop with elevation contours, ridges & compass
+      // Pixel-Art Cartographic Zone Sub-Map Backdrop: terraced biome strata, pixel grid & ornate brass frame
+      let zTiles = '';
+      for (let gx = 20; gx < 940; gx += 40) {
+        zTiles += `<rect x="${gx}" y="12" width="1" height="316" fill="${zReg.palette.accent}" fill-opacity="0.09"/>`;
+      }
+      for (let gy = 20; gy < 328; gy += 36) {
+        zTiles += `<rect x="12" y="${gy}" width="936" height="1" fill="${zReg.palette.accent}" fill-opacity="0.09"/>`;
+      }
+      // Stepped pixel biome topography strata
+      let zTerrain = '';
+      for (let sx = 16; sx < 944; sx += 24) {
+        const h1 = 44 + ((sx * 19 + zReg.baseDepth * 37) % 38);
+        const h2 = 22 + ((sx * 31 + zReg.baseDepth * 13) % 26);
+        zTerrain += `<rect x="${sx}" y="${324 - h1}" width="24" height="${h1}" fill="${zReg.palette.farLayer}" fill-opacity="0.58"/>`;
+        zTerrain += `<rect x="${sx}" y="${324 - h1}" width="24" height="3" fill="${zReg.palette.accent}" fill-opacity="0.22"/>`;
+        zTerrain += `<rect x="${sx}" y="${324 - h2}" width="24" height="${h2}" fill="${zReg.palette.midLayer}" fill-opacity="0.62"/>`;
+        const topBump = 18 + ((sx * 23 + zReg.baseDepth * 17) % 24);
+        zTerrain += `<rect x="${sx}" y="14" width="24" height="${topBump}" fill="${zReg.palette.farLayer}" fill-opacity="0.45"/>`;
+      }
       const zBgMarkup =
-        `<defs>` +
-        `<radialGradient id="zRad" cx="50%" cy="46%" r="65%"><stop offset="0%" stop-color="${zReg.palette.skyBot}"/><stop offset="100%" stop-color="${zReg.palette.floorFill}"/></radialGradient>` +
-        `</defs>` +
-        `<rect x="0" y="0" width="960" height="340" fill="url(#zRad)"/>` +
-        `<path d="M 35 280 Q 170 210 340 245 T 670 220 T 930 265 L 930 325 L 35 325 Z" fill="${zReg.palette.midLayer}" opacity="0.48"/>` +
-        `<path d="M 25 110 Q 210 55 440 90 T 880 65 L 935 125 L 935 285 Q 700 315 480 285 T 40 295 Z" fill="${zReg.palette.farLayer}" opacity="0.52" stroke="${zReg.palette.accent}" stroke-opacity="0.24" stroke-width="1.5"/>` +
-        `<path d="M 90 150 Q 280 105 490 135 T 850 115" fill="none" stroke="${zReg.palette.accent}" stroke-opacity="0.16" stroke-width="1.2" stroke-dasharray="3 4"/>` +
-        `<path d="M 110 225 Q 340 190 540 218 T 845 198" fill="none" stroke="${zReg.palette.accent}" stroke-opacity="0.14" stroke-width="1.2" stroke-dasharray="3 4"/>` +
-        `<rect x="10" y="10" width="940" height="320" fill="none" stroke="${zReg.palette.accent}" stroke-opacity="0.32" stroke-width="1.2"/>` +
-        `<g transform="translate(912,48)" opacity="0.65"><circle r="18" fill="none" stroke="${zReg.palette.accent}" stroke-width="1"/><polygon points="0,-16 3.5,-3 0,-6 -3.5,-3" fill="#ffe066"/><polygon points="0,16 3.5,3 0,6 -3.5,3" fill="${zReg.palette.accent}"/><text x="0" y="-21" fill="#ffe066" font-size="8" text-anchor="middle" font-weight="bold">N</text></g>`;
+        `<rect x="0" y="0" width="960" height="340" fill="${zReg.palette.floorFill}"/>` +
+        `<rect x="14" y="14" width="932" height="312" fill="${zReg.palette.skyBot}" fill-opacity="0.55"/>` +
+        zTerrain +
+        zTiles +
+        // Double pixel cartographic border with gold corner brackets
+        `<rect x="8" y="8" width="944" height="324" fill="none" stroke="#090b14" stroke-width="4"/>` +
+        `<rect x="12" y="12" width="936" height="316" fill="none" stroke="${zReg.palette.accent}" stroke-opacity="0.55" stroke-width="2"/>` +
+        `<rect x="8" y="8" width="14" height="4" fill="#f2c14e"/><rect x="8" y="8" width="4" height="14" fill="#f2c14e"/>` +
+        `<rect x="938" y="8" width="14" height="4" fill="#f2c14e"/><rect x="948" y="8" width="4" height="14" fill="#f2c14e"/>` +
+        `<rect x="8" y="328" width="14" height="4" fill="#f2c14e"/><rect x="8" y="318" width="4" height="14" fill="#f2c14e"/>` +
+        `<rect x="938" y="328" width="14" height="4" fill="#f2c14e"/><rect x="948" y="318" width="4" height="14" fill="#f2c14e"/>` +
+        // Pixel Compass Rose
+        `<g transform="translate(914,48)">` +
+        `<rect x="-18" y="-18" width="36" height="36" fill="#0d1220" stroke="#5b6e99" stroke-width="2"/>` +
+        `<rect x="-2" y="-15" width="4" height="15" fill="#ffe066"/><rect x="-4" y="-8" width="8" height="4" fill="#f2c14e"/>` +
+        `<rect x="-2" y="0" width="4" height="14" fill="#6c7da6"/><rect x="-14" y="-2" width="28" height="4" fill="#6c7da6"/>` +
+        `<rect x="-3" y="-3" width="6" height="6" fill="#fff7cc"/>` +
+        `<text x="0" y="-22" fill="#ffe066" font-size="9" text-anchor="middle" font-weight="bold" font-family="monospace">N</text>` +
+        `</g>`;
       svg.insertAdjacentHTML('beforeend', zBgMarkup);
 
-      // Zone Sub-Map Fog-of-War: Reveal every room/POI explored on foot or reached via pathways (fixes Cured Orchard showing nothing!)
+      // Zone Sub-Map Fog-of-War: Reveal every room/POI explored on foot or reached via pathways
       const visitedPoiMap = hero.visitedPois || {};
       const regionPathList: string[] = (hero.exploredPathways && hero.exploredPathways[zReg.id]) || [];
       const regionBeenVisited = visitedSet.has(zReg.id) || (S.mode === 'run' && S.region === zReg.id);
@@ -22109,28 +21852,86 @@ export function mountGearAndGrave(elements: {
           sandboxActive
       );
 
-      // Connect discovered POIs with real room-to-room pathways (solid for traversed routes, dashed for frontier)
+      // Stepped pixel stone road pathways connecting discovered POIs
       for (let i = 0; i < visiblePois.length - 1; i++) {
         const aPoi = visiblePois[i];
         const bPoi = visiblePois[i + 1];
         const traversed = regionPathList.includes(aPoi.id) && regionPathList.includes(bPoi.id);
-        const ln = document.createElementNS(svgNS, 'line');
-        ln.setAttribute('x1', String(aPoi.mapX));
-        ln.setAttribute('y1', String(aPoi.mapY));
-        ln.setAttribute('x2', String(bPoi.mapX));
-        ln.setAttribute('y2', String(bPoi.mapY));
-        ln.setAttribute('stroke', traversed ? '#ffe066' : zReg.palette.accent);
-        ln.setAttribute('stroke-opacity', traversed ? '0.82' : '0.52');
-        ln.setAttribute('stroke-width', traversed ? '3' : '2.2');
-        if (!traversed) ln.setAttribute('stroke-dasharray', '6 5');
-        svg.appendChild(ln);
+        const steps = 14;
+        let pathDots = '';
+        for (let st = 1; st < steps; st++) {
+          const frac = st / steps;
+          const px1 = Math.round((aPoi.mapX + (bPoi.mapX - aPoi.mapX) * frac) / 4) * 4;
+          const py1 = Math.round((aPoi.mapY + (bPoi.mapY - aPoi.mapY) * frac) / 4) * 4;
+          if (!traversed && st % 2 === 0) continue;
+          pathDots += `<rect x="${px1 - 3}" y="${py1 - 3}" width="6" height="6" fill="#090b14"/>`;
+          pathDots += `<rect x="${px1 - 2}" y="${py1 - 2}" width="4" height="4" fill="${traversed ? '#ffe066' : zReg.palette.accent}"/>`;
+        }
+        svg.insertAdjacentHTML('beforeend', pathDots);
       }
 
       if (!selectedZoneNodeId || selectedZoneNodeId.startsWith('sb:') || !visiblePois.some((p) => 'poi:' + p.id === selectedZoneNodeId)) {
         selectedZoneNodeId = visiblePois[0] ? 'poi:' + visiblePois[0].id : '';
       }
 
-      // Draw ONLY Discovered Zone POIs (Secret Bosses are strictly omitted from Zone Sub-Maps!)
+      // Pixel-art POI emblem helper
+      const poiPixelEmblem = (kind: string, cx: number, cy: number, col: string): string => {
+        if (kind === 'gauntlet') {
+          // Crossed pixel swords
+          return (
+            `<g transform="translate(${cx},${cy})">` +
+            `<rect x="-8" y="-8" width="4" height="4" fill="#ffffff"/><rect x="-5" y="-5" width="4" height="4" fill="${col}"/>` +
+            `<rect x="-2" y="-2" width="4" height="4" fill="${col}"/><rect x="1" y="1" width="4" height="4" fill="${col}"/>` +
+            `<rect x="4" y="-8" width="4" height="4" fill="#ffffff"/><rect x="1" y="-5" width="4" height="4" fill="${col}"/>` +
+            `<rect x="-5" y="1" width="4" height="4" fill="${col}"/><rect x="-8" y="4" width="4" height="4" fill="#f2c14e"/>` +
+            `<rect x="4" y="4" width="4" height="4" fill="#f2c14e"/>` +
+            `</g>`
+          );
+        }
+        if (kind === 'reliquary') {
+          // Pixel treasure chest
+          return (
+            `<g transform="translate(${cx},${cy})">` +
+            `<rect x="-9" y="-5" width="18" height="12" fill="#5e3a20" stroke="#090b14" stroke-width="2"/>` +
+            `<rect x="-9" y="-6" width="18" height="4" fill="#8c5832"/>` +
+            `<rect x="-9" y="-2" width="18" height="2" fill="#f2c14e"/>` +
+            `<rect x="-2" y="-3" width="4" height="6" fill="${col}"/>` +
+            `</g>`
+          );
+        }
+        if (kind === 'cursed_altar') {
+          // Pixel occult altar & floating crystal
+          return (
+            `<g transform="translate(${cx},${cy})">` +
+            `<rect x="-8" y="2" width="16" height="6" fill="#46406b"/>` +
+            `<rect x="-5" y="-1" width="10" height="3" fill="#6d64a6"/>` +
+            `<rect x="-3" y="-9" width="6" height="8" fill="${col}"/>` +
+            `<rect x="-1" y="-7" width="2" height="4" fill="#ffffff"/>` +
+            `</g>`
+          );
+        }
+        if (kind === 'trial') {
+          // Pixel trial obelisk
+          return (
+            `<g transform="translate(${cx},${cy})">` +
+            `<rect x="-6" y="4" width="12" height="4" fill="#5c3926"/>` +
+            `<rect x="-4" y="-6" width="8" height="10" fill="${col}"/>` +
+            `<rect x="-2" y="-10" width="4" height="4" fill="#ffe066"/>` +
+            `<rect x="-1" y="-4" width="2" height="6" fill="#fff7cc"/>` +
+            `</g>`
+          );
+        }
+        // Waypoint / standard pixel gateway arch
+        return (
+          `<g transform="translate(${cx},${cy})">` +
+          `<rect x="-8" y="-7" width="16" height="15" fill="#1e2942" stroke="${col}" stroke-width="2"/>` +
+          `<rect x="-4" y="-3" width="8" height="11" fill="${col}" fill-opacity="0.78"/>` +
+          `<rect x="-2" y="-1" width="4" height="6" fill="#ffffff"/>` +
+          `</g>`
+        );
+      };
+
+      // Draw ONLY Discovered Zone POIs with crisp pixel medallions
       visiblePois.forEach((poi) => {
         const nodeKey = 'poi:' + poi.id;
         const isSel = selectedZoneNodeId === nodeKey;
@@ -22144,16 +21945,6 @@ export function mountGearAndGrave(elements: {
                 : poi.kind === 'trial'
                   ? '#ff9a47'
                   : '#54d17a';
-        const iconTxt =
-          poi.kind === 'cursed_altar'
-            ? '✦'
-            : poi.kind === 'reliquary'
-              ? '◆'
-              : poi.kind === 'gauntlet'
-                ? '⚔'
-                : poi.kind === 'trial'
-                  ? '▲'
-                  : '◎';
 
         const gp = document.createElementNS(svgNS, 'g');
         gp.setAttribute('style', 'cursor:pointer');
@@ -22161,55 +21952,36 @@ export function mountGearAndGrave(elements: {
           selectedZoneNodeId = nodeKey;
           worldMapMenu(backFn);
         };
+        let nodeHtml = '';
         if (isSel) {
-          const halo = document.createElementNS(svgNS, 'circle');
-          halo.setAttribute('cx', String(poi.mapX));
-          halo.setAttribute('cy', String(poi.mapY));
-          halo.setAttribute('r', '26');
-          halo.setAttribute('fill', 'none');
-          halo.setAttribute('stroke', '#f2c14e');
-          halo.setAttribute('stroke-width', '2.5');
-          gp.appendChild(halo);
+          nodeHtml += `<rect x="${poi.mapX - 26}" y="${poi.mapY - 26}" width="52" height="52" fill="none" stroke="#f2c14e" stroke-width="3"/>`;
+          nodeHtml += `<rect x="${poi.mapX - 28}" y="${poi.mapY - 28}" width="6" height="6" fill="#ffe066"/><rect x="${poi.mapX + 22}" y="${poi.mapY - 28}" width="6" height="6" fill="#ffe066"/>`;
+          nodeHtml += `<rect x="${poi.mapX - 28}" y="${poi.mapY + 22}" width="6" height="6" fill="#ffe066"/><rect x="${poi.mapX + 22}" y="${poi.mapY + 22}" width="6" height="6" fill="#ffe066"/>`;
         }
-        const circ = document.createElementNS(svgNS, 'circle');
-        circ.setAttribute('cx', String(poi.mapX));
-        circ.setAttribute('cy', String(poi.mapY));
-        circ.setAttribute('r', '19');
-        circ.setAttribute('fill', '#161b2c');
-        circ.setAttribute('stroke', col);
-        circ.setAttribute('stroke-width', '3');
-        gp.appendChild(circ);
-
-        const sym = document.createElementNS(svgNS, 'text');
-        sym.setAttribute('x', String(poi.mapX));
-        sym.setAttribute('y', String(poi.mapY + 5));
-        sym.setAttribute('fill', col);
-        sym.setAttribute('font-size', '14');
-        sym.setAttribute('font-weight', 'bold');
-        sym.setAttribute('text-anchor', 'middle');
-        sym.textContent = iconTxt;
-        gp.appendChild(sym);
-
-        const nm = document.createElementNS(svgNS, 'text');
-        nm.setAttribute('x', String(poi.mapX));
-        nm.setAttribute('y', String(poi.mapY + 34));
-        nm.setAttribute('fill', '#eef0f7');
-        nm.setAttribute('font-size', '11');
-        nm.setAttribute('font-weight', 'bold');
-        nm.setAttribute('text-anchor', 'middle');
-        nm.textContent = poi.name;
-        gp.appendChild(nm);
-
-        const sub = document.createElementNS(svgNS, 'text');
-        sub.setAttribute('x', String(poi.mapX));
-        sub.setAttribute('y', String(poi.mapY - 24));
-        sub.setAttribute('fill', col);
-        sub.setAttribute('font-size', '10');
-        sub.setAttribute('text-anchor', 'middle');
-        sub.textContent = poi.kind.replace('_', ' ').toUpperCase();
-        gp.appendChild(sub);
+        nodeHtml += `<rect x="${poi.mapX - 22}" y="${poi.mapY - 22}" width="44" height="44" fill="#090b14"/>`;
+        nodeHtml += `<rect x="${poi.mapX - 20}" y="${poi.mapY - 20}" width="40" height="40" fill="#151b2e" stroke="${col}" stroke-width="2"/>`;
+        nodeHtml += poiPixelEmblem(poi.kind, poi.mapX, poi.mapY, col);
+        // Pixel banner plate for label
+        const lblW = Math.max(88, poi.name.length * 7 + 16);
+        nodeHtml += `<rect x="${poi.mapX - lblW / 2}" y="${poi.mapY + 24}" width="${lblW}" height="16" fill="#0b0f1b" stroke="#3c496e" stroke-width="1"/>`;
+        nodeHtml += `<text x="${poi.mapX}" y="${poi.mapY + 35}" fill="#eef0f7" font-size="10.5" font-weight="bold" text-anchor="middle" font-family="monospace">${poi.name}</text>`;
+        nodeHtml += `<text x="${poi.mapX}" y="${poi.mapY - 27}" fill="${col}" font-size="9.5" font-weight="bold" text-anchor="middle" font-family="monospace">${poi.kind.replace('_', ' ').toUpperCase()}</text>`;
+        gp.innerHTML = nodeHtml;
         svg.appendChild(gp);
       });
+
+      // Live hero & co-op party beacons on Zone Sub-Map if currently inside this region
+      if (S.mode === 'run' && S.region === zReg.id && visiblePois.length > 0) {
+        const activeIdx = clamp((S.room || 1) - 1, 0, visiblePois.length - 1);
+        const curP = visiblePois[activeIdx];
+        svg.insertAdjacentHTML(
+          'beforeend',
+          `<g transform="translate(${curP.mapX + 24},${curP.mapY - 20})">` +
+            `<rect x="-14" y="-9" width="28" height="14" fill="#090b14" stroke="#54d17a" stroke-width="1.5"/>` +
+            `<text x="0" y="1" fill="#54d17a" font-size="8.5" font-weight="bold" text-anchor="middle" font-family="monospace">YOU</text>` +
+            `</g>`
+        );
+      }
 
       wrapMap.appendChild(svg);
       menu.appendChild(wrapMap);
@@ -22252,39 +22024,89 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // ===== ILLUSTRATED CARTOGRAPHIC WORLD ATLAS WITH FOG-OF-WAR =====
+    // ===== PIXEL-ART CARTOGRAPHIC WORLD ATLAS WITH FOG-OF-WAR =====
     const wrapMap = el('div', 'world-map-wrap');
     const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 960 360');
+    svg.setAttribute('viewBox', '0 0 960 364');
+    svg.setAttribute('shape-rendering', 'crispEdges');
     svg.setAttribute('class', 'world-map-svg');
 
-    // Deep bathymetric Cistern Sea, sculpted Residue continent, coastal elevation rings, river channels & compass rose
+    // Stepped Pixel Cistern Sea Waves + Nautical Grid + Stepped Pixel Continent Mass
+    let seaWaves = '';
+    for (let wy = 24; wy < 292; wy += 24) {
+      for (let wx = 20 + ((wy * 7) % 44); wx < 936; wx += 88) {
+        seaWaves += `<rect x="${wx}" y="${wy}" width="16" height="2" fill="#203152"/><rect x="${wx + 4}" y="${wy - 2}" width="8" height="2" fill="#2d4570"/>`;
+      }
+    }
+    let seaGrid = '';
+    for (let gx = 48; gx < 940; gx += 48) seaGrid += `<rect x="${gx}" y="10" width="1" height="288" fill="#243454" fill-opacity="0.35"/>`;
+    for (let gy = 36; gy < 296; gy += 36) seaGrid += `<rect x="10" y="${gy}" width="940" height="1" fill="#243454" fill-opacity="0.35"/>`;
+
+    // Pixelated stepped landmass rectangles forming the Residue Continent (outer shoal, coastline, inner plateau)
+    const landBlocks: [number, number, number, number][] = [
+      [56, 128, 120, 112],
+      [136, 76, 176, 184],
+      [288, 52, 224, 218],
+      [484, 44, 224, 224],
+      [684, 58, 180, 206],
+      [832, 92, 76, 152]
+    ];
+    let continentPixel = '';
+    // Outer shallow-water foam shelf
+    landBlocks.forEach(([x, y, w, h]) => {
+      continentPixel += `<rect x="${x - 12}" y="${y - 10}" width="${w + 24}" height="${h + 20}" fill="#1a2c4a"/>`;
+    });
+    // Dark coastal cliff outline
+    landBlocks.forEach(([x, y, w, h]) => {
+      continentPixel += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" fill="#0a0e19"/>`;
+    });
+    // Main landmass fill + top highlight edge
+    landBlocks.forEach(([x, y, w, h]) => {
+      continentPixel += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#222a40"/>`;
+      continentPixel += `<rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="4" fill="#374569"/>`;
+      continentPixel += `<rect x="${x + 4}" y="${y + h - 6}" width="${w - 8}" height="4" fill="#171d2e"/>`;
+    });
+    // Pixel mountain ranges & Cistern runoff river across the continent
+    const mtnPeaks = [
+      [196, 114], [218, 108], [344, 88], [370, 82], [516, 76], [546, 84], [712, 94], [738, 88],
+      [280, 228], [448, 232], [634, 224], [772, 222]
+    ];
+    mtnPeaks.forEach(([mx0, my0]) => {
+      continentPixel +=
+        `<rect x="${mx0 - 12}" y="${my0 + 4}" width="24" height="6" fill="#182033"/>` +
+        `<rect x="${mx0 - 8}" y="${my0}" width="16" height="6" fill="#2e3b5c"/>` +
+        `<rect x="${mx0 - 4}" y="${my0 - 4}" width="8" height="4" fill="#465985"/>` +
+        `<rect x="${mx0 - 2}" y="${my0 - 6}" width="4" height="2" fill="#8ca2cf"/>`;
+    });
+    // Pixel runoff river channel flowing from Clear Cistern back to Dry Harbor
+    for (let rx = 86; rx < 840; rx += 16) {
+      const ry = Math.round((168 + Math.sin(rx * 0.014) * 14) / 4) * 4;
+      continentPixel += `<rect x="${rx}" y="${ry}" width="16" height="4" fill="#2c5980"/><rect x="${rx + 2}" y="${ry}" width="8" height="2" fill="#59a6d4"/>`;
+    }
+
     const atlasBaseMarkup =
-      `<defs>` +
-      `<linearGradient id="seaGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0e1424"/><stop offset="50%" stop-color="#131c30"/><stop offset="100%" stop-color="#0b101d"/></linearGradient>` +
-      `<linearGradient id="landGrad" x1="0" y1="0" x2="1" y2="0.4"><stop offset="0%" stop-color="#242c40"/><stop offset="35%" stop-color="#222a3e"/><stop offset="70%" stop-color="#262438"/><stop offset="100%" stop-color="#1f2c3b"/></linearGradient>` +
-      `<radialGradient id="fogGrad" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#1a2033" stop-opacity="0.96"/><stop offset="70%" stop-color="#121726" stop-opacity="0.88"/><stop offset="100%" stop-color="#0d111d" stop-opacity="0"/></radialGradient>` +
-      `</defs>` +
-      `<rect x="0" y="0" width="960" height="360" fill="url(#seaGrad)"/>` +
-      // Subtle maritime rhumb lines & bathymetry rings
-      `<g stroke="#2a3859" stroke-opacity="0.28" fill="none" stroke-width="1">` +
-      `<path d="M 0 180 L 960 180 M 480 0 L 480 300 M 140 0 L 820 300 M 820 0 L 140 300"/>` +
-      `<ellipse cx="490" cy="158" rx="448" ry="132" stroke-dasharray="4 6"/>` +
-      `<ellipse cx="490" cy="158" rx="464" ry="142" stroke-opacity="0.16"/>` +
-      `</g>` +
-      // Sculpted Residue Continent Mass (Outer Shelf + Main Land + Highland Contours)
-      `<path d="M 42 184 Q 56 105 140 76 Q 235 42 360 52 Q 485 30 618 46 Q 748 34 868 68 Q 934 94 926 174 Q 920 250 842 276 Q 718 294 585 278 Q 440 296 310 274 Q 178 286 94 252 Q 36 226 42 184 Z" fill="#172033" stroke="#3c5078" stroke-opacity="0.45" stroke-width="2"/>` +
-      `<path d="M 56 180 Q 72 114 152 86 Q 246 56 364 64 Q 484 44 612 58 Q 742 46 854 78 Q 914 102 908 172 Q 902 238 832 262 Q 716 278 584 264 Q 442 280 314 260 Q 186 270 108 240 Q 52 216 56 180 Z" fill="url(#landGrad)" stroke="#5b6e99" stroke-opacity="0.38" stroke-width="1.4"/>` +
-      // Interior mountain ridges & Cistern runoff rivers
-      `<path d="M 160 135 Q 250 112 340 138 T 540 124 T 760 138" fill="none" stroke="#6f87b8" stroke-opacity="0.2" stroke-width="2"/>` +
-      `<path d="M 210 218 Q 340 198 480 212 T 785 202" fill="none" stroke="#547aa8" stroke-opacity="0.22" stroke-width="1.8"/>` +
-      `<path d="M 852 150 Q 740 158 630 148 T 410 170 T 175 186 T 66 190" fill="none" stroke="#6ec7eb" stroke-opacity="0.18" stroke-width="2.4"/>` +
-      // Cartographic border frame & Compass Rose (bottom-right)
-      `<rect x="8" y="8" width="944" height="292" fill="none" stroke="#47557a" stroke-opacity="0.48" stroke-width="1.2"/>` +
-      `<g transform="translate(918,266)" opacity="0.82"><circle r="19" fill="#121829" stroke="#6c7da6" stroke-width="1.2"/><polygon points="0,-17 3.5,-3 0,-6 -3.5,-3" fill="#ffe066"/><polygon points="0,17 3.5,3 0,6 -3.5,3" fill="#6c7da6"/><polygon points="-17,0 -3,-3.5 -6,0 -3,3.5" fill="#6c7da6"/><polygon points="17,0 3,-3.5 6,0 3,3.5" fill="#6c7da6"/><text x="0" y="-21" fill="#ffe066" font-size="8" font-weight="bold" text-anchor="middle">N</text></g>`;
+      `<rect x="0" y="0" width="960" height="364" fill="#0d1323"/>` +
+      seaGrid +
+      seaWaves +
+      continentPixel +
+      // Ornate double pixel border frame with brass corners
+      `<rect x="6" y="6" width="948" height="296" fill="none" stroke="#080a12" stroke-width="4"/>` +
+      `<rect x="10" y="10" width="940" height="288" fill="none" stroke="#4f608a" stroke-width="2"/>` +
+      `<rect x="6" y="6" width="14" height="4" fill="#f2c14e"/><rect x="6" y="6" width="4" height="14" fill="#f2c14e"/>` +
+      `<rect x="940" y="6" width="14" height="4" fill="#f2c14e"/><rect x="950" y="6" width="4" height="14" fill="#f2c14e"/>` +
+      `<rect x="6" y="298" width="14" height="4" fill="#f2c14e"/><rect x="6" y="288" width="4" height="14" fill="#f2c14e"/>` +
+      `<rect x="940" y="298" width="14" height="4" fill="#f2c14e"/><rect x="950" y="288" width="4" height="14" fill="#f2c14e"/>` +
+      // Pixel Compass Rose (bottom-right)
+      `<g transform="translate(918,266)">` +
+      `<rect x="-20" y="-20" width="40" height="40" fill="#0d1220" stroke="#6c7da6" stroke-width="2"/>` +
+      `<rect x="-2" y="-16" width="4" height="16" fill="#ffe066"/><rect x="-4" y="-9" width="8" height="4" fill="#f2c14e"/>` +
+      `<rect x="-2" y="0" width="4" height="15" fill="#6c7da6"/><rect x="-15" y="-2" width="30" height="4" fill="#6c7da6"/>` +
+      `<rect x="-3" y="-3" width="6" height="6" fill="#fff7cc"/>` +
+      `<text x="0" y="-23" fill="#ffe066" font-size="9" font-weight="bold" text-anchor="middle" font-family="monospace">N</text>` +
+      `</g>`;
     svg.insertAdjacentHTML('beforeend', atlasBaseMarkup);
 
-    // Dry Harbor Home Sanctuary Port on Western Shore (clickable to return to Dry Harbor!)
+    // Dry Harbor Pixel-Art Sanctuary Port on Western Shore (clickable to return to Hub!)
     const dhG = document.createElementNS(svgNS, 'g');
     dhG.setAttribute('style', 'cursor:pointer');
     dhG.onclick = () => {
@@ -22292,20 +22114,38 @@ export function mountGearAndGrave(elements: {
       else closeMenu();
     };
     dhG.innerHTML =
-      `<path d="M 40 184 L 78 172 L 90 192 L 46 196 Z" fill="#3a2d24" stroke="#f2c14e" stroke-width="1.4"/>` +
-      `<path d="M 46 174 L 64 162 L 82 174 Z" fill="#d9a441" stroke="#ffe599" stroke-width="1"/>` +
-      `<circle cx="64" cy="182" r="5" fill="#ffe066"/>` +
-      `<text x="64" y="210" fill="#ffe066" font-size="10" font-weight="bold" text-anchor="middle">DRY HARBOR</text>` +
-      `<text x="64" y="220" fill="#98a1bd" font-size="8.5" text-anchor="middle">Safe Awning</text>`;
+      `<rect x="36" y="160" width="56" height="40" fill="#090b14"/>` +
+      `<rect x="38" y="162" width="52" height="36" fill="#1e2436" stroke="#f2c14e" stroke-width="2"/>` +
+      // Pixel pier & lighthouse/awning silhouette
+      `<rect x="42" y="186" width="44" height="6" fill="#704c2e"/>` +
+      `<rect x="46" y="174" width="16" height="12" fill="#4a3728"/><rect x="44" y="170" width="20" height="4" fill="#d9a441"/>` +
+      `<rect x="66" y="166" width="10" height="20" fill="#cfd6eb"/><rect x="68" y="168" width="6" height="5" fill="#ffe066"/>` +
+      `<rect x="52" y="178" width="4" height="4" fill="#ffae42"/>` +
+      `<rect x="26" y="202" width="76" height="14" fill="#0b0f1b" stroke="#f2c14e" stroke-width="1"/>` +
+      `<text x="64" y="212" fill="#ffe066" font-size="9.5" font-weight="bold" text-anchor="middle" font-family="monospace">DRY HARBOR</text>` +
+      `<text x="64" y="225" fill="#98a1bd" font-size="8.5" text-anchor="middle" font-family="monospace">Safe Awning</text>`;
     svg.appendChild(dhG);
 
-    // Charted route from Dry Harbor to Act 1
+    // Helper: draw stepped pixel trail between two points
+    const drawPixelTrail = (x1: number, y1: number, x2: number, y2: number, col: string, solid: boolean) => {
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const count = Math.max(5, Math.floor(dist / 12));
+      let out = '';
+      for (let i = 1; i < count; i++) {
+        if (!solid && i % 2 === 0) continue;
+        const frac = i / count;
+        const px1 = Math.round((x1 + (x2 - x1) * frac) / 4) * 4;
+        const py1 = Math.round((y1 + (y2 - y1) * frac - Math.sin(frac * Math.PI) * 10) / 4) * 4;
+        out += `<rect x="${px1 - 3}" y="${py1 - 3}" width="6" height="6" fill="#090b14"/>`;
+        out += `<rect x="${px1 - 2}" y="${py1 - 2}" width="4" height="4" fill="${col}"/>`;
+      }
+      return out;
+    };
+
+    // Charted pixel route from Dry Harbor to Act 1
     const firstReg = REGIONS[REGION_ORDER[0]];
     if (firstReg) {
-      svg.insertAdjacentHTML(
-        'beforeend',
-        `<path d="M 86 184 Q ${(86 + firstReg.mapX) / 2} ${(184 + firstReg.mapY) / 2 - 14} ${firstReg.mapX} ${firstReg.mapY}" fill="none" stroke="#f2c14e" stroke-opacity="0.58" stroke-width="2.4" stroke-dasharray="5 4"/>`
-      );
+      svg.insertAdjacentHTML('beforeend', drawPixelTrail(90, 180, firstReg.mapX, firstReg.mapY, '#f2c14e', false));
     }
 
     // Region route edges (only draw routes connecting revealed regions!)
@@ -22317,51 +22157,88 @@ export function mountGearAndGrave(elements: {
         const b = REGIONS[nid];
         if (!b || a.mapX > b.mapX) return;
         const bothVisited = visitedSet.has(rid) && visitedSet.has(nid);
-        const mx = (a.mapX + b.mapX) / 2;
-        const my = (a.mapY + b.mapY) / 2 - 16;
-        const pth = document.createElementNS(svgNS, 'path');
-        pth.setAttribute('d', `M ${a.mapX} ${a.mapY} Q ${mx} ${my} ${b.mapX} ${b.mapY}`);
-        pth.setAttribute('fill', 'none');
-        pth.setAttribute('stroke', bothVisited ? '#85a2db' : '#586991');
-        pth.setAttribute('stroke-width', bothVisited ? '2.8' : '2');
-        pth.setAttribute('stroke-dasharray', bothVisited ? '' : '6 5');
-        svg.appendChild(pth);
+        svg.insertAdjacentHTML(
+          'beforeend',
+          drawPixelTrail(a.mapX, a.mapY, b.mapX, b.mapY, bothVisited ? '#ffe066' : '#7a8fc2', bothVisited)
+        );
       });
     });
 
-    // Helper: Miniature illustrated landmark SVG per Residue region
+    // Helper: Crisp Pixel-Art Miniature Landmark Badge per Residue region
     const regionLandmarkSVG = (rid: RegionId, mx: number, my: number, accent: string): string => {
       const rId = RAIN_BY_REGION[rid]?.id || 'salt';
       if (rId === 'salt') {
-        // White petrified orchard trees
-        return `<g transform="translate(${mx},${my - 2})" opacity="0.92"><line x1="-11" y1="6" x2="-11" y2="-4" stroke="#d8e4f0" stroke-width="2"/><circle cx="-11" cy="-6" r="5" fill="#eaf3fc"/><line x1="10" y1="6" x2="10" y2="-2" stroke="#c3d4e6" stroke-width="1.8"/><circle cx="10" cy="-4" r="4" fill="#d8e7f5"/></g>`;
+        // Pixelated calcified salt orchard trees
+        return (
+          `<g transform="translate(${mx},${my})">` +
+          `<rect x="-12" y="8" width="24" height="4" fill="#b8cce0"/>` +
+          `<rect x="-10" y="-2" width="4" height="10" fill="#7c8ea6"/><rect x="-14" y="-10" width="12" height="8" fill="#e8f3fc"/><rect x="-12" y="-12" width="8" height="4" fill="#ffffff"/>` +
+          `<rect x="6" y="0" width="4" height="8" fill="#6f8096"/><rect x="2" y="-8" width="12" height="8" fill="#d3e4f5"/><rect x="4" y="-10" width="8" height="4" fill="#f0f7ff"/>` +
+          `</g>`
+        );
       }
       if (rId === 'glass') {
-        // Jagged prismatic crystal spires
-        return `<g transform="translate(${mx},${my})"><polygon points="-13,8 -8,-11 -3,8" fill="#58b8db" stroke="#bdf2ff" stroke-width="0.9"/><polygon points="2,8 8,-14 14,8" fill="#7fe0ff" stroke="#ffffff" stroke-width="0.9"/></g>`;
+        // Faceted pixel prism crystal spires
+        return (
+          `<g transform="translate(${mx},${my})">` +
+          `<rect x="-12" y="2" width="6" height="10" fill="#2f8cb0"/><rect x="-10" y="-6" width="4" height="10" fill="#6cd6f5"/><rect x="-8" y="-10" width="2" height="6" fill="#ffffff"/>` +
+          `<rect x="0" y="-2" width="8" height="14" fill="#4cb5db"/><rect x="2" y="-10" width="6" height="14" fill="#9beeff"/><rect x="4" y="-14" width="2" height="8" fill="#ffffff"/>` +
+          `</g>`
+        );
       }
       if (rId === 'ink') {
-        // Flooded archive library dome & stacks
-        return `<g transform="translate(${mx},${my})"><path d="M -13 8 L -13 -1 Q 0 -14 13 -1 L 13 8 Z" fill="#2c385e" stroke="#9cb4ff" stroke-width="1.1"/><rect x="-7" y="1" width="14" height="7" fill="#182038"/></g>`;
+        // Flooded pixel archive library dome & ink stacks
+        return (
+          `<g transform="translate(${mx},${my})">` +
+          `<rect x="-12" y="-2" width="24" height="14" fill="#232d4f"/><rect x="-10" y="-8" width="20" height="6" fill="#3c4f87"/>` +
+          `<rect x="-6" y="-12" width="12" height="4" fill="#7088cc"/><rect x="-2" y="-15" width="4" height="4" fill="#b9ccff"/>` +
+          `<rect x="-8" y="2" width="4" height="8" fill="#0d1221"/><rect x="4" y="2" width="4" height="8" fill="#0d1221"/>` +
+          `<rect x="-2" y="4" width="4" height="8" fill="#9cb4ff"/>` +
+          `</g>`
+        );
       }
       if (rId === 'wax') {
-        // Melted candle towers with golden flames
-        return `<g transform="translate(${mx},${my})"><rect x="-11" y="-5" width="7" height="13" fill="#d9b589" stroke="#593822" stroke-width="0.8"/><rect x="4" y="-8" width="7" height="16" fill="#e6c69c" stroke="#593822" stroke-width="0.8"/><polygon points="-7.5,-11 -5,-5 -10,-5" fill="#ff9a47"/><polygon points="7.5,-15 10,-8 5,-8" fill="#ffe066"/></g>`;
+        // Dripping pixel wax candle towers with flames
+        return (
+          `<g transform="translate(${mx},${my})">` +
+          `<rect x="-12" y="-4" width="8" height="16" fill="#d4ae81"/><rect x="-10" y="-4" width="2" height="12" fill="#f0d5b1"/>` +
+          `<rect x="-10" y="-10" width="4" height="6" fill="#ff7a3d"/><rect x="-9" y="-8" width="2" height="4" fill="#ffe066"/>` +
+          `<rect x="2" y="-8" width="10" height="20" fill="#e6c496"/><rect x="4" y="-8" width="3" height="14" fill="#fff0d4"/>` +
+          `<rect x="5" y="-14" width="4" height="6" fill="#ff7a3d"/><rect x="6" y="-12" width="2" height="4" fill="#fff7cc"/>` +
+          `</g>`
+        );
       }
       if (rId === 'rust') {
-        // Riveted iron aqueduct & gear silhouette
-        return `<g transform="translate(${mx},${my})"><path d="M -14 8 L -14 -4 L 14 -4 L 14 8 M -8 8 L -8 0 Q 0 -4 8 0 L 8 8" fill="none" stroke="#d97a47" stroke-width="2.2"/><circle cx="0" cy="-8" r="4.5" fill="none" stroke="#ff9a47" stroke-width="1.5"/></g>`;
+        // Riveted iron aqueduct & spinning gear pixel emblem
+        return (
+          `<g transform="translate(${mx},${my})">` +
+          `<rect x="-14" y="-4" width="28" height="4" fill="#d97a47"/><rect x="-14" y="0" width="6" height="12" fill="#7d4029"/>` +
+          `<rect x="8" y="0" width="6" height="12" fill="#7d4029"/><rect x="-4" y="0" width="8" height="4" fill="#4f291c"/>` +
+          `<rect x="-6" y="-12" width="12" height="8" fill="#ff9a47"/><rect x="-2" y="-10" width="4" height="4" fill="#090b14"/>` +
+          `</g>`
+        );
       }
       if (rId === 'hush') {
-        // Twin pale silent monoliths
-        return `<g transform="translate(${mx},${my})"><polygon points="-12,8 -10,-12 -4,-10 -5,8" fill="#c7cfe0"/><polygon points="5,8 4,-13 11,-11 12,8" fill="#9ea8bf"/></g>`;
+        // Twin pale silent pixel monoliths with glowing rune eyes
+        return (
+          `<g transform="translate(${mx},${my})">` +
+          `<rect x="-12" y="-10" width="8" height="22" fill="#b4bfd4"/><rect x="-10" y="-12" width="4" height="4" fill="#e6edf7"/>` +
+          `<rect x="4" y="-12" width="8" height="24" fill="#8b96ad"/><rect x="6" y="-14" width="4" height="4" fill="#cfd8eb"/>` +
+          `<rect x="-9" y="-4" width="2" height="6" fill="#ffffff"/><rect x="7" y="-6" width="2" height="6" fill="#ffffff"/>` +
+          `</g>`
+        );
       }
-      // Clear Rain: Cistern Spillway arches
-      return `<g transform="translate(${mx},${my})"><path d="M -14 8 L -14 -7 L 14 -7 L 14 8" fill="#3a6385" stroke="${accent}" stroke-width="1.2"/><rect x="-8" y="-3" width="16" height="11" fill="#8ce4ff" opacity="0.72"/></g>`;
+      // Clear Rain: Cistern Spillway pixel arches & waterfall
+      return (
+        `<g transform="translate(${mx},${my})">` +
+        `<rect x="-14" y="-10" width="28" height="22" fill="#2e5070"/><rect x="-14" y="-10" width="28" height="4" fill="${accent}"/>` +
+        `<rect x="-8" y="-4" width="16" height="16" fill="#6cd4f5"/><rect x="-4" y="-4" width="4" height="16" fill="#ccf5ff"/>` +
+        `<rect x="2" y="2" width="4" height="10" fill="#ffffff"/>` +
+        `</g>`
+      );
     };
 
-    // Region nodes: Revealed regions show rich illustrated landmarks & interactive sub-map entry;
-    // Unreached future acts stay shrouded in Cistern Storm Fog!
+    // Region nodes: Revealed regions show crisp pixel-art biome badges & territories; Unreached acts stay shrouded in pixel storm clouds
     REGION_ORDER.forEach((rid) => {
       const reg = REGIONS[rid];
       const revealed = isRegionRevealed(rid);
@@ -22369,22 +22246,19 @@ export function mountGearAndGrave(elements: {
       const isNext = nextFrontierSet.has(rid);
 
       if (!revealed) {
-        // Uncharted Cistern Fog-of-War cloud bank (non-clickable, no spoilers)
         const fogG = document.createElementNS(svgNS, 'g');
         fogG.innerHTML =
-          `<circle cx="${reg.mapX}" cy="${reg.mapY}" r="54" fill="url(#fogGrad)"/>` +
-          `<ellipse cx="${reg.mapX - 18}" cy="${reg.mapY - 6}" rx="28" ry="18" fill="#182034" opacity="0.82"/>` +
-          `<ellipse cx="${reg.mapX + 16}" cy="${reg.mapY + 6}" rx="30" ry="18" fill="#13192b" opacity="0.86"/>` +
-          `<text x="${reg.mapX}" y="${reg.mapY + 3}" fill="#606d91" font-size="11" font-weight="bold" text-anchor="middle">???</text>` +
-          `<text x="${reg.mapX}" y="${reg.mapY + 18}" fill="#495370" font-size="8.5" text-anchor="middle">Uncharted Residue</text>`;
+          `<rect x="${reg.mapX - 42}" y="${reg.mapY - 18}" width="84" height="36" fill="#101626"/>` +
+          `<rect x="${reg.mapX - 32}" y="${reg.mapY - 26}" width="64" height="52" fill="#141c30"/>` +
+          `<rect x="${reg.mapX - 24}" y="${reg.mapY - 18}" width="48" height="36" fill="#1b243d"/>` +
+          `<text x="${reg.mapX}" y="${reg.mapY + 3}" fill="#6e7ca3" font-size="11" font-weight="bold" text-anchor="middle" font-family="monospace">???</text>` +
+          `<text x="${reg.mapX}" y="${reg.mapY + 17}" fill="#4c5778" font-size="8.5" text-anchor="middle" font-family="monospace">UNCHARTED</text>`;
         svg.appendChild(fogG);
         return;
       }
 
       const isCur = rid === curRegion;
       const isSel = rid === selectedMapRegion;
-      const zBosses = SECRET_BOSSES.filter((sb) => sb.region === rid);
-      const zSlain = zBosses.filter((sb) => hero.secretBosses && hero.secretBosses[sb.id]).length;
       const gn = document.createElementNS(svgNS, 'g');
       gn.setAttribute('style', 'cursor:pointer');
       gn.onclick = () => {
@@ -22395,79 +22269,67 @@ export function mountGearAndGrave(elements: {
         worldMapMenu(backFn);
       };
 
-      // Biome terrain patch aura under the node
-      const patch = document.createElementNS(svgNS, 'ellipse');
-      patch.setAttribute('cx', String(reg.mapX));
-      patch.setAttribute('cy', String(reg.mapY + 2));
-      patch.setAttribute('rx', '42');
-      patch.setAttribute('ry', '26');
-      patch.setAttribute('fill', reg.palette.skyBot);
-      patch.setAttribute('fill-opacity', visited ? '0.45' : '0.24');
-      patch.setAttribute('stroke', reg.palette.accent);
-      patch.setAttribute('stroke-opacity', visited ? '0.35' : '0.18');
-      patch.setAttribute('stroke-dasharray', visited ? '' : '4 3');
-      gn.appendChild(patch);
+      let nodeMarkup = '';
+      // Biome pixel territory swatch under the node
+      nodeMarkup += `<rect x="${reg.mapX - 44}" y="${reg.mapY - 22}" width="88" height="44" fill="${reg.palette.skyBot}" fill-opacity="${visited ? '0.48' : '0.26'}"/>`;
+      nodeMarkup += `<rect x="${reg.mapX - 44}" y="${reg.mapY - 22}" width="88" height="2" fill="${reg.palette.accent}" fill-opacity="${visited ? '0.42' : '0.22'}"/>`;
 
       if (isCur || isSel) {
-        const halo = document.createElementNS(svgNS, 'circle');
-        halo.setAttribute('cx', String(reg.mapX));
-        halo.setAttribute('cy', String(reg.mapY));
-        halo.setAttribute('r', '26');
-        halo.setAttribute('fill', 'none');
-        halo.setAttribute('stroke', isSel ? '#f2c14e' : '#54d17a');
-        halo.setAttribute('stroke-width', '2.5');
-        gn.appendChild(halo);
+        const hCol = isSel ? '#f2c14e' : '#54d17a';
+        nodeMarkup += `<rect x="${reg.mapX - 28}" y="${reg.mapY - 28}" width="56" height="56" fill="none" stroke="${hCol}" stroke-width="3"/>`;
+        nodeMarkup += `<rect x="${reg.mapX - 30}" y="${reg.mapY - 30}" width="6" height="6" fill="${hCol}"/><rect x="${reg.mapX + 24}" y="${reg.mapY - 30}" width="6" height="6" fill="${hCol}"/>`;
+        nodeMarkup += `<rect x="${reg.mapX - 30}" y="${reg.mapY + 24}" width="6" height="6" fill="${hCol}"/><rect x="${reg.mapX + 24}" y="${reg.mapY + 24}" width="6" height="6" fill="${hCol}"/>`;
       }
 
-      // Medallion disc + illustrated biome landmark icon
-      const c = document.createElementNS(svgNS, 'circle');
-      c.setAttribute('cx', String(reg.mapX));
-      c.setAttribute('cy', String(reg.mapY));
-      c.setAttribute('r', '20');
-      c.setAttribute('fill', visited ? reg.palette.floorFill : '#151927');
-      c.setAttribute('stroke', isNext ? '#ffe066' : reg.palette.accent);
-      c.setAttribute('stroke-width', isNext ? '2.5' : '2.8');
-      gn.appendChild(c);
+      // Square pixel-beveled landmark medallion
+      nodeMarkup += `<rect x="${reg.mapX - 24}" y="${reg.mapY - 24}" width="48" height="48" fill="#090b14"/>`;
+      nodeMarkup += `<rect x="${reg.mapX - 22}" y="${reg.mapY - 22}" width="44" height="44" fill="${visited ? reg.palette.floorFill : '#141928'}" stroke="${isNext ? '#ffe066' : reg.palette.accent}" stroke-width="2"/>`;
+      nodeMarkup += regionLandmarkSVG(rid, reg.mapX, reg.mapY, reg.palette.accent);
 
-      gn.insertAdjacentHTML('beforeend', regionLandmarkSVG(rid, reg.mapX, reg.mapY, reg.palette.accent));
+      // Crisp pixel nameplate below medallion
+      const tagW = Math.max(96, reg.name.length * 7 + 16);
+      nodeMarkup += `<rect x="${reg.mapX - tagW / 2}" y="${reg.mapY + 26}" width="${tagW}" height="15" fill="#0b0f1b" stroke="${isNext ? '#f2c14e' : '#3a4668'}" stroke-width="1"/>`;
+      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY + 36.5}" fill="${isNext ? '#ffe599' : '#eef2fa'}" font-size="10.5" font-weight="bold" text-anchor="middle" font-family="monospace">${reg.name}</text>`;
+      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY + 51}" fill="#a9b4d1" font-size="9" text-anchor="middle" font-family="monospace">${isNext ? `NEXT · Lv ${reg.minLvl}+` : `Lv ${reg.minLvl}+ · ${ELEM_META[reg.elemThreat].name}`}</text>`;
+      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY - 29}" fill="${isNext ? '#ffe066' : '#54d17a'}" font-size="9" font-weight="bold" text-anchor="middle" font-family="monospace">${isNext ? 'NEW FRONTIER' : 'EXPLORED'}</text>`;
 
-      // Crisp name banner & status
-      const lbl = document.createElementNS(svgNS, 'text');
-      lbl.setAttribute('x', String(reg.mapX));
-      lbl.setAttribute('y', String(reg.mapY + 33));
-      lbl.setAttribute('fill', isNext ? '#ffe599' : '#eef2fa');
-      lbl.setAttribute('font-size', '11.5');
-      lbl.setAttribute('font-weight', 'bold');
-      lbl.setAttribute('text-anchor', 'middle');
-      lbl.textContent = reg.name;
-      gn.appendChild(lbl);
+      // Current player beacon if inside this region
+      if (S.mode === 'run' && isCur) {
+        nodeMarkup += `<rect x="${reg.mapX + 16}" y="${reg.mapY - 34}" width="26" height="12" fill="#090b14" stroke="#54d17a" stroke-width="1.5"/>`;
+        nodeMarkup += `<text x="${reg.mapX + 29}" y="${reg.mapY - 25}" fill="#54d17a" font-size="8" font-weight="bold" text-anchor="middle" font-family="monospace">YOU</text>`;
+      }
 
-      const subLbl = document.createElementNS(svgNS, 'text');
-      subLbl.setAttribute('x', String(reg.mapX));
-      subLbl.setAttribute('y', String(reg.mapY + 44));
-      subLbl.setAttribute('fill', '#a9b4d1');
-      subLbl.setAttribute('font-size', '9.5');
-      subLbl.setAttribute('text-anchor', 'middle');
-      subLbl.textContent = isNext ? `NEXT · Lv ${reg.minLvl}+` : `Lv ${reg.minLvl}+ · ${ELEM_META[reg.elemThreat].name}`;
-      gn.appendChild(subLbl);
-
-      const bLbl = document.createElementNS(svgNS, 'text');
-      bLbl.setAttribute('x', String(reg.mapX));
-      bLbl.setAttribute('y', String(reg.mapY - 25));
-      bLbl.setAttribute('fill', isNext ? '#ffe066' : '#54d17a');
-      bLbl.setAttribute('font-size', '9.5');
-      bLbl.setAttribute('font-weight', 'bold');
-      bLbl.setAttribute('text-anchor', 'middle');
-      bLbl.textContent = isNext ? 'NEW FRONTIER' : 'EXPLORED';
-      gn.appendChild(bLbl);
-
+      gn.innerHTML = nodeMarkup;
       svg.appendChild(gn);
     });
 
-    // Ascendancy Trial Rift strip at bottom of Atlas
+    // Co-op Party Member pins on the World Atlas!
+    if (mpClient.inRoom) {
+      let partyOffset = 0;
+      Object.values(mpClient.remotePlayers).forEach((rp) => {
+        const zParts = (rp.zoneId || '').split(':');
+        const rpRegId = zParts[0] === 'run' && zParts[1] ? (zParts[1] as RegionId) : null;
+        const rpReg = rpRegId && REGIONS[rpRegId] ? REGIONS[rpRegId] : null;
+        const px1 = rpReg ? rpReg.mapX - 24 + partyOffset * 14 : 64 + partyOffset * 14;
+        const py1 = rpReg ? rpReg.mapY - 30 : 152;
+        const rCol = rp.partyColor || '#38bdf8';
+        svg.insertAdjacentHTML(
+          'beforeend',
+          `<g>` +
+            `<rect x="${px1 - 6}" y="${py1 - 6}" width="12" height="12" fill="#090b14"/>` +
+            `<rect x="${px1 - 4}" y="${py1 - 4}" width="8" height="8" fill="${rCol}"/>` +
+            `<rect x="${px1 - 2}" y="${py1 - 2}" width="3" height="3" fill="#ffffff"/>` +
+            `<title>${rp.name} (${rpReg ? rpReg.name : 'Dry Harbor'})</title>` +
+            `</g>`
+        );
+        partyOffset++;
+      });
+    }
+
+    // Pixel-framed Ascendancy Trial Rite strip at bottom of Atlas
     TRIAL_CONFIGS.forEach((tr, ti) => {
       const tx = 140 + ti * 225;
-      const ty = 328;
+      const ty = 332;
       const cleared = (hero.trials || 0) >= tr.tier;
       const ready = (hero.lvl >= tr.reqLvl || sandboxActive) && (hero.trials || 0) === tr.tier - 1;
       const gt = document.createElementNS(svgNS, 'g');
@@ -22475,34 +22337,15 @@ export function mountGearAndGrave(elements: {
       gt.onclick = () => {
         if (hero.lvl >= tr.reqLvl || sandboxActive) startRun(Math.max(1, Math.round(tr.reqLvl / 5) + 1), tr.tier);
       };
-      const r = document.createElementNS(svgNS, 'rect');
-      r.setAttribute('x', String(tx - 95));
-      r.setAttribute('y', String(ty - 17));
-      r.setAttribute('width', '190');
-      r.setAttribute('height', '34');
-      r.setAttribute('fill', cleared ? '#1b2c25' : ready ? '#352218' : '#181c2b');
-      r.setAttribute('stroke', cleared ? '#54d17a' : ready ? '#ff9a47' : '#3d4766');
-      r.setAttribute('stroke-width', ready || cleared ? '2' : '1.5');
-      gt.appendChild(r);
-
-      const txt = document.createElementNS(svgNS, 'text');
-      txt.setAttribute('x', String(tx));
-      txt.setAttribute('y', String(ty - 1));
-      txt.setAttribute('fill', cleared ? '#54d17a' : ready ? '#ff9a47' : '#98a1bd');
-      txt.setAttribute('font-size', '11');
-      txt.setAttribute('font-weight', 'bold');
-      txt.setAttribute('text-anchor', 'middle');
-      txt.textContent = `Rite ${tr.tier} · Lv ${tr.reqLvl}+ ${cleared ? '✓' : ready ? 'READY' : 'LOCKED'}`;
-      gt.appendChild(txt);
-
-      const sub = document.createElementNS(svgNS, 'text');
-      sub.setAttribute('x', String(tx));
-      sub.setAttribute('y', String(ty + 11));
-      sub.setAttribute('fill', '#c2c8db');
-      sub.setAttribute('font-size', '10');
-      sub.setAttribute('text-anchor', 'middle');
-      sub.textContent = tr.name;
-      gt.appendChild(sub);
+      const borderCol = cleared ? '#54d17a' : ready ? '#ff9a47' : '#3d4766';
+      const fillCol = cleared ? '#162820' : ready ? '#321e14' : '#141826';
+      gt.innerHTML =
+        `<rect x="${tx - 98}" y="${ty - 20}" width="196" height="40" fill="#080a12"/>` +
+        `<rect x="${tx - 96}" y="${ty - 18}" width="192" height="36" fill="${fillCol}" stroke="${borderCol}" stroke-width="2"/>` +
+        `<rect x="${tx - 96}" y="${ty - 18}" width="5" height="5" fill="${borderCol}"/>` +
+        `<rect x="${tx + 91}" y="${ty - 18}" width="5" height="5" fill="${borderCol}"/>` +
+        `<text x="${tx}" y="${ty - 2}" fill="${cleared ? '#54d17a' : ready ? '#ff9a47' : '#98a1bd'}" font-size="10.5" font-weight="bold" text-anchor="middle" font-family="monospace">Rite ${tr.tier} · Lv ${tr.reqLvl}+ ${cleared ? '✓' : ready ? 'READY' : 'LOCKED'}</text>` +
+        `<text x="${tx}" y="${ty + 11}" fill="#c2c8db" font-size="9.5" text-anchor="middle" font-family="monospace">${tr.name}</text>`;
       svg.appendChild(gt);
     });
 
@@ -22668,8 +22511,17 @@ export function mountGearAndGrave(elements: {
     const hasAscAccess = (hero.trials || 0) >= 1 || !!hero.asc;
     const egUnl = isEndgameUnlocked(hero);
     const setEqCount = SET_SLOTS.filter((sl) => hero.setGear && hero.setGear[sl.id]).length;
-    const heldDrag = drag && drag.from.type === 'cursor' ? drag : null;
+    const heldDrag =
+      drag &&
+      (drag.from.type === 'cursor' ||
+        (drag.kind === 'orb' && drag.from.type === 'orb_cursor' && bagTab === 'gear' && (hero.craft?.[drag.orbKey] || 0) > 0))
+        ? drag
+        : null;
     if (!heldDrag) cancelOrReturnDrag();
+    if (heldDrag && heldDrag.kind === 'orb' && heldDrag.ghost) {
+      const cntEl = heldDrag.ghost.querySelector('.orb-ghost-cnt');
+      if (cntEl) cntEl.textContent = String(hero.craft?.[heldDrag.orbKey] || 0);
+    }
     hideItemPopover();
     bagHandlers = null;
     menu.innerHTML = '';
@@ -24071,9 +23923,10 @@ export function mountGearAndGrave(elements: {
     gridWrap.appendChild(hlEl);
 
     const itemEls: { it: any; el: HTMLElement }[] = [];
-    hero.bag.forEach((it: any) => {
+    hero.bag.forEach((it: any, bagIdx: number) => {
       const sz = itemSize(it),
         bEl = el('div', 'grid-item b' + it.rar);
+      bEl.setAttribute('data-bag-idx', String(bagIdx));
       bEl.style.left = it.gx * CELL + 'px';
       bEl.style.top = it.gy * CELL + 'px';
       bEl.style.width = sz.w * CELL + 'px';
@@ -24090,29 +23943,72 @@ export function mountGearAndGrave(elements: {
 
     const have = Object.keys(RUNES).filter((k) => hero.runes[k] > 0);
     const cr = hero.craft || {};
-    const rp = el(
+
+    // Interactive 1-Box Forge Orbs Tray (drag onto any gear item, or tap orb -> tap item)
+    const forgeBox = el('div', 'item forge-orb-panel');
+    const forgeHdr = el(
       'div',
-      'item',
-      `<b>Runes & Forging Pouch</b>` +
-        `<div class="dim" style="font-size:11px;margin-top:3px">` +
-        `<span style="color:#54d17a">Sprout (Grey→Green): <b>${cr.awake || 0}</b></span> · ` +
-        `<span style="color:#60a5fa">Sapphire (Green→Blue): <b>${cr.regal || 0}</b></span> · ` +
-        `<span style="color:#facc15">Sovereign (Blue→Yellow): <b>${cr.sovereign || 0}</b></span>` +
-        `</div>` +
-        `<div class="dim" style="font-size:11px;margin-top:2px">` +
-        `<span style="color:#86efac">Verdant Aug (Green): <b>${cr.aug || 0}</b></span> · ` +
-        `<span style="color:#7fa8ff">Cobalt Aug (Blue): <b>${cr.augGreater || 0}</b></span> · ` +
-        `<span style="color:#ff9a47">Exalted Aug (Yellow T4–6): <b>${cr.augExalted || 0}</b></span> · ` +
-        `<span style="color:#ffe066">Apex Aug (Yellow T6–10): <b>${cr.augMythic || 0}</b></span>` +
-        `</div>` +
-        `<div class="dim" style="font-size:11px;margin-top:2px">` +
-        `Reforge: <b>${cr.reforge || 0}</b> · ` +
-        `<span style="color:#ff5d6c">Annulment: <b>${cr.annul || 0}</b></span> · ` +
-        `<span style="color:#ffe066">Fracturing Seal: <b>${cr.lock || 0}</b></span> · ` +
-        `<span style="color:#54d17a">Linker Prism: <b>${cr.linker || 0}</b></span> · ` +
-        `<span style="color:#ff3b5c">Corruption Orb: <b>${cr.corrupt || 0}</b></span>` +
-        `</div>`
+      'forge-orb-hdr',
+      `<b>Forge Orbs</b> <span class="dim" style="font-size:11px">Drag onto gear (or tap orb, then tap item)</span>`
     );
+    forgeBox.appendChild(forgeHdr);
+
+    const orbTray = el('div', 'forge-orb-tray');
+    const orbTileEls: Record<string, HTMLButtonElement> = {};
+    const orbInfoBar = el(
+      'div',
+      'forge-orb-info dim',
+      'Hover or select an orb to inspect. Hold Shift while click-crafting to repeat.'
+    );
+
+    const setOrbInfo = (orbKey: string | null, customHtml?: string) => {
+      if (customHtml !== undefined) {
+        orbInfoBar.innerHTML = customHtml;
+        return;
+      }
+      if (!orbKey) {
+        orbInfoBar.innerHTML = 'Hover or select an orb to inspect. Hold Shift while click-crafting to repeat.';
+        return;
+      }
+      const def = CRAFT_CURRENCIES[orbKey as CraftCurrencyId];
+      if (!def) return;
+      const cnt = cr[orbKey] || 0;
+      const activeTag =
+        drag && drag.kind === 'orb' && drag.orbKey === orbKey
+          ? ' <b style="color:#ffe066">[ACTIVE — Tap glowing item or right-click to cancel]</b>'
+          : '';
+      orbInfoBar.innerHTML =
+        `<b style="color:${def.color}">${def.name}</b> <span style="color:#eef0f7">(x${cnt})</span> — ${def.desc}${activeTag}`;
+    };
+
+    FORGE_ORB_ORDER.forEach((orbKey) => {
+      const def = CRAFT_CURRENCIES[orbKey];
+      if (!def) return;
+      const cnt = cr[orbKey] || 0;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'forge-orb-tile' + (cnt > 0 ? ' has-orb' : ' empty-orb') + (orbKey === 'linker' ? ' is-linker' : '');
+      tile.setAttribute('data-orb-key', orbKey);
+      tile.style.setProperty('--orb-col', def.color);
+      tile.title = `${def.name} (x${cnt})\n${def.desc}`;
+      tile.innerHTML =
+        forgeOrbSVG(orbKey, 24) +
+        `<span class="forge-orb-cnt">${cnt}</span>`;
+      if (drag && drag.kind === 'orb' && drag.orbKey === orbKey) tile.classList.add('orb-active');
+      tile.addEventListener('pointerenter', () => {
+        if (!drag || drag.kind !== 'orb') setOrbInfo(orbKey);
+      });
+      tile.addEventListener('focus', () => {
+        if (!drag || drag.kind !== 'orb') setOrbInfo(orbKey);
+      });
+      orbTileEls[orbKey] = tile;
+      orbTray.appendChild(tile);
+    });
+    forgeBox.appendChild(orbTray);
+    forgeBox.appendChild(orbInfoBar);
+    bagArea.appendChild(forgeBox);
+
+    const rp = el('div', 'item', `<b>Runes Pouch</b>`);
     if (!have.length) rp.appendChild(el('div', 'dim', 'No runes yet.'));
     else
       have.forEach((k) => {
@@ -24366,91 +24262,6 @@ export function mountGearAndGrave(elements: {
             }
           ]);
         });
-      if (!sel.corrupted && sel.rar !== 4) {
-        const runCraft = (ck: string) => {
-          const r = applyCraft(sel, ck);
-          if (r.ok) {
-            cr[ck]--;
-            noticeMsg = r.msg;
-            sfx('craft');
-            redo();
-          } else {
-            noticeMsg = r.msg;
-            sfx('deny');
-            bagMenu();
-          }
-        };
-        if (sel.rar === 0 && (cr.awake || 0) > 0) acts.push([`Transmute Grey→Green (${cr.awake})`, () => runCraft('awake')]);
-        if (sel.rar === 1 && (cr.regal || 0) > 0) acts.push([`Ascend Green→Blue (${cr.regal})`, () => runCraft('regal')]);
-        if (sel.rar === 2 && (cr.sovereign || 0) > 0) acts.push([`Sovereign Blue→Yellow (${cr.sovereign})`, () => runCraft('sovereign')]);
-        if (sel.rar === 1 && (cr.aug || 0) > 0) acts.push([`Verdant Aug [Green T1–2] (${cr.aug})`, () => runCraft('aug')]);
-        if (sel.rar === 2 && (cr.augGreater || 0) > 0) acts.push([`Cobalt Aug [Blue T2–4] (${cr.augGreater})`, () => runCraft('augGreater')]);
-        if (sel.rar === 3 && (cr.augExalted || 0) > 0) acts.push([`Exalted Aug [Yellow T4–6] (${cr.augExalted})`, () => runCraft('augExalted')]);
-        if (sel.rar === 3 && (cr.augMythic || 0) > 0) acts.push([`Apex Aug [Yellow T6–10] (${cr.augMythic})`, () => runCraft('augMythic')]);
-        if ((cr.reforge || 0) > 0 && (sel.rar === 1 || sel.rar === 2 || sel.rar === 3))
-          acts.push([`Reforge (${cr.reforge})`, () => runCraft('reforge')]);
-        // Targeted Annulment & Permanent Fracturing Seal Lock per unlocked affix
-        if (sel.mods && sel.mods.length > 0 && ((cr.annul || 0) > 0 || (cr.lock || 0) > 0)) {
-          sel.mods.forEach((m: any, mi: number) => {
-            if (m[4]) return; // already permanently locked
-            const mt = ALL_MODS[m[0]];
-            const shortName = mt ? `+${m[1]}${mt[4]}` : m[0];
-            if ((cr.annul || 0) > 0) {
-              acts.push([
-                `Annul ${shortName} (${cr.annul})`,
-                () => {
-                  const r = applyCraft(sel, 'annul', mi);
-                  if (r.ok) {
-                    cr.annul--;
-                    noticeMsg = r.msg;
-                    sfx('craft');
-                    redo();
-                  } else {
-                    noticeMsg = r.msg;
-                    sfx('deny');
-                    bagMenu();
-                  }
-                }
-              ]);
-            }
-            if ((cr.lock || 0) > 0 && !sel.mods.some((mm: any) => mm[4])) {
-              acts.push([
-                `Lock ${shortName} (${cr.lock})`,
-                () => {
-                  const r = applyCraft(sel, 'lock', mi);
-                  if (r.ok) {
-                    cr.lock--;
-                    noticeMsg = r.msg;
-                    sfx('craft');
-                    redo();
-                  } else {
-                    noticeMsg = r.msg;
-                    sfx('deny');
-                    bagMenu();
-                  }
-                }
-              ]);
-            }
-          });
-        }
-      }
-      if (!sel.corrupted && (cr.corrupt || 0) > 0) {
-        acts.push([
-          `Corrupt Item (${cr.corrupt}) — RISK`,
-          () => {
-            const r = applyCraft(sel, 'corrupt');
-            if (r.ok) {
-              cr.corrupt--;
-              noticeMsg = r.msg;
-              redo();
-            } else {
-              noticeMsg = r.msg;
-              sfx('deny');
-              bagMenu();
-            }
-          }
-        ]);
-      }
 
       const pop = el('div', 'b' + sel.rar);
       pop.id = 'item-popover';
@@ -24465,14 +24276,94 @@ export function mountGearAndGrave(elements: {
       pHdr.appendChild(clsBtn);
       pop.appendChild(pHdr);
       pop.appendChild(itemCard(sel, acts));
-      if (sel.rar === 4) {
-        pop.appendChild(el('div', 'r4', '<small>Unique items cannot be altered by ordinary crafting.</small>'));
+      if (sel.corrupted) {
+        pop.appendChild(el('div', 'dim', '<small style="color:#ff5d6c">Corrupted — permanently sealed against Forge Orbs.</small>'));
+      } else if (sel.rar === 4) {
+        pop.appendChild(el('div', 'r4', '<small>Unique — drag an Orb of Corruption onto this item to risk mutating it.</small>'));
+      } else {
+        pop.appendChild(
+          el('div', 'dim', '<small>Craft: Drag a Forge Orb onto this item (or tap an orb, then tap the item).</small>')
+        );
       }
       document.body.appendChild(pop);
       activeItemPopover = pop;
       placeOverlayNearRect(
         pop,
         anchorEl.getBoundingClientRect(),
+        { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 },
+        'around'
+      );
+    }
+
+    function openOrbAffixPicker(
+      orbKey: string,
+      targetItem: any,
+      anchorEl: HTMLElement | null,
+      unlocked: { m: any; idx: number }[]
+    ) {
+      hideItemPopover();
+      const def = CRAFT_CURRENCIES[orbKey as CraftCurrencyId];
+      const isLock = orbKey === 'lock';
+      const pop = el('div', 'orb-mod-picker b' + (targetItem.rar || 0));
+      pop.id = 'item-popover';
+      if (def) pop.style.borderColor = def.color;
+      const pHdr = el('div', 'popover-hdr');
+      pHdr.innerHTML = `<span class="orb-picker-title">${forgeOrbSVG(orbKey, 16)} <b style="color:${def?.color || '#ffe066'}">${isLock ? 'Choose Affix to Lock' : 'Choose Affix to Annul'}</b></span>`;
+      const clsBtn = btn('×', () => {
+        hideItemPopover();
+      });
+      clsBtn.className = 'popover-close';
+      pHdr.appendChild(clsBtn);
+      pop.appendChild(pHdr);
+
+      pop.appendChild(
+        el(
+          'div',
+          'dim',
+          `<small>Target: <b class="r${targetItem.rar || 0}">${targetItem.name}</b> · Select 1 unlocked affix:</small>`
+        )
+      );
+
+      const list = el('div', 'orb-picker-list');
+      unlocked.forEach(({ m, idx }) => {
+        const mt = ALL_MODS[m[0]];
+        const kindTag = m[2] === 0 ? 'Pre' : 'Suf';
+        const tierTag = `T${m[3] || 1}`;
+        const label = mt ? `+${m[1]}${mt[4]}` : `${m[0]} +${m[1]}`;
+        const b = btn(`${isLock ? 'Lock' : 'Annul'} [${kindTag} ${tierTag}] ${label}`, () => {
+          if ((cr[orbKey] || 0) <= 0) {
+            noticeMsg = `No ${def?.name || 'orb'} remaining.`;
+            sfx('deny');
+            hideItemPopover();
+            bagMenu();
+            return;
+          }
+          const r = applyCraft(targetItem, orbKey, idx);
+          hideItemPopover();
+          if (r.ok) {
+            cr[orbKey]--;
+            noticeMsg = r.msg;
+            sfx('craft');
+            redo();
+          } else {
+            noticeMsg = r.msg;
+            sfx('deny');
+            bagMenu();
+          }
+        });
+        b.className = 'orb-picker-btn';
+        list.appendChild(b);
+      });
+      const cancelB = btn('Cancel', () => hideItemPopover());
+      cancelB.className = 'orb-picker-cancel';
+      list.appendChild(cancelB);
+      pop.appendChild(list);
+
+      document.body.appendChild(pop);
+      activeItemPopover = pop;
+      placeOverlayNearRect(
+        pop,
+        (anchorEl || gridWrap).getBoundingClientRect(),
         { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 },
         'around'
       );
@@ -24493,13 +24384,48 @@ export function mountGearAndGrave(elements: {
       else selectedRef = null;
     }
 
+    function clearOrbValidTargets() {
+      itemEls.forEach((o) => o.el.classList.remove('orb-valid', 'drop-ok', 'drop-swap', 'drop-bad'));
+      Object.keys(slotEls).forEach((k) => slotEls[k].classList.remove('orb-valid'));
+      Object.keys(ringEls).forEach((k) => ringEls[k].classList.remove('orb-valid'));
+      flaskEls.forEach((e) => e.classList.remove('orb-valid'));
+      Object.keys(orbTileEls).forEach((k) => orbTileEls[k].classList.remove('orb-active', 'dragging'));
+    }
+
+    function markValidOrbTargets(orbKey: string) {
+      clearOrbValidTargets();
+      if (orbTileEls[orbKey]) orbTileEls[orbKey].classList.add('orb-active');
+      itemEls.forEach((o) => {
+        if (canApplyOrbToItem(orbKey, o.it).ok) o.el.classList.add('orb-valid');
+      });
+      Object.keys(slotEls).forEach((sl) => {
+        if (hero.gear[sl] && canApplyOrbToItem(orbKey, hero.gear[sl]).ok) slotEls[sl].classList.add('orb-valid');
+      });
+      Object.keys(ringEls).forEach((sl) => {
+        if (hero.gear[sl] && canApplyOrbToItem(orbKey, hero.gear[sl]).ok) ringEls[sl].classList.add('orb-valid');
+      });
+      flaskEls.forEach((fEl, fi) => {
+        if (hero.flasks[fi] && canApplyOrbToItem(orbKey, hero.flasks[fi]).ok) fEl.classList.add('orb-valid');
+      });
+      setOrbInfo(orbKey);
+    }
+
     function clearHighlights() {
       hlEl.hidden = true;
       hlEl.className = 'grid-hl';
+      itemEls.forEach((o) => o.el.classList.remove('drop-ok', 'drop-swap', 'drop-bad'));
       Object.keys(slotEls).forEach((k) => slotEls[k].classList.remove('drop-ok', 'drop-swap', 'drop-bad'));
       Object.keys(ringEls).forEach((k) => ringEls[k].classList.remove('drop-ok', 'drop-swap', 'drop-bad'));
       flaskEls.forEach((e) => e.classList.remove('drop-ok', 'drop-swap', 'drop-bad'));
     }
+
+    function cancelOrbMode() {
+      clearHighlights();
+      clearOrbValidTargets();
+      clearGhost();
+      setOrbInfo(null);
+    }
+
     function removeOriginItem(fr: any, it: any) {
       if (fr.type === 'grid') {
         const i = hero.bag.indexOf(it);
@@ -24510,9 +24436,56 @@ export function mountGearAndGrave(elements: {
         if (hero.flasks[fr.idx] === it) hero.flasks[fr.idx] = null;
       }
     }
+
+    function findGearTargetAt(px: number, py: number) {
+      const elUnder = document.elementFromPoint(px, py);
+      if (!elUnder) return null;
+      const gItem = elUnder.closest('.grid-item') as HTMLElement | null;
+      if (gItem) {
+        const bIdx = Number(gItem.getAttribute('data-bag-idx'));
+        const it = Number.isFinite(bIdx) ? hero.bag[bIdx] : null;
+        if (it) return { item: it, anchorEl: gItem, selRef: { type: 'grid', item: it } };
+      }
+      const gearNode = elUnder.closest('[data-drop-gear]') as HTMLElement | null;
+      if (gearNode) {
+        const sl = gearNode.getAttribute('data-drop-gear');
+        if (sl && hero.gear[sl]) return { item: hero.gear[sl], anchorEl: gearNode, selRef: { type: 'gear', slot: sl } };
+      }
+      const flaskNode = elUnder.closest('[data-drop-flask]') as HTMLElement | null;
+      if (flaskNode) {
+        const fi = Number(flaskNode.getAttribute('data-drop-flask'));
+        if (Number.isFinite(fi) && hero.flasks[fi]) return { item: hero.flasks[fi], anchorEl: flaskNode, selRef: { type: 'flask', idx: fi } };
+      }
+      return null;
+    }
+
     function evaluateTarget(px: number, py: number) {
       clearHighlights();
       if (!drag) return null;
+      if (drag.kind === 'orb') {
+        const orbKey = drag.orbKey as string;
+        const hit = findGearTargetAt(px, py);
+        if (!hit) {
+          setOrbInfo(orbKey);
+          return { type: 'orb_empty' };
+        }
+        const chk = canApplyOrbToItem(orbKey, hit.item);
+        const def = CRAFT_CURRENCIES[orbKey as CraftCurrencyId];
+        if (chk.ok) {
+          hit.anchorEl.classList.add('drop-ok');
+          setOrbInfo(
+            orbKey,
+            `<b style="color:#54d17a">Apply ${def?.name || orbKey}</b> → <b class="r${hit.item.rar || 0}">${hit.item.name}</b>`
+          );
+          return { type: 'orb_apply', orbKey, item: hit.item, anchorEl: hit.anchorEl, selRef: hit.selRef };
+        }
+        hit.anchorEl.classList.add('drop-bad');
+        setOrbInfo(
+          orbKey,
+          `<b style="color:#ff5d6c">Cannot apply to ${hit.item.name}:</b> ${chk.why || 'Incompatible item.'}`
+        );
+        return { type: 'orb_bad', why: chk.why || 'Incompatible item.' };
+      }
       const it = drag.item,
         sz = itemSize(it),
         gr = gridWrap.getBoundingClientRect();
@@ -24567,9 +24540,85 @@ export function mountGearAndGrave(elements: {
       }
       return { type: 'bad' };
     }
-    function commitDrop(res: any) {
+
+    function executeOrbOnItem(
+      orbKey: string,
+      targetItem: any,
+      anchorEl: HTMLElement | null,
+      selRef: any,
+      keepHolding: boolean
+    ) {
+      if ((cr[orbKey] || 0) <= 0) {
+        noticeMsg = `No ${CRAFT_CURRENCIES[orbKey as CraftCurrencyId]?.name || 'Forge Orb'} left.`;
+        sfx('deny');
+        cancelOrbMode();
+        bagMenu();
+        return;
+      }
+      const chk = canApplyOrbToItem(orbKey, targetItem);
+      if (!chk.ok) {
+        noticeMsg = chk.why || 'Cannot apply orb to that item.';
+        sfx('deny');
+        if (!keepHolding) cancelOrbMode();
+        bagMenu();
+        return;
+      }
+      // For Annulment & Fracturing Seal, let player pick which unlocked affix when 2+ exist
+      if (orbKey === 'annul' || orbKey === 'lock') {
+        const unlocked = (targetItem.mods || [])
+          .map((m: any, idx: number) => ({ m, idx }))
+          .filter((x: any) => !x.m[4]);
+        if (unlocked.length > 1) {
+          cancelOrbMode();
+          selectedRef = selRef;
+          syncSelectedClasses();
+          openOrbAffixPicker(orbKey, targetItem, anchorEl, unlocked);
+          return;
+        }
+      }
+      const r = applyCraft(targetItem, orbKey);
+      if (r.ok) {
+        cr[orbKey]--;
+        noticeMsg = r.msg;
+        if (orbKey !== 'corrupt') sfx('craft');
+        if (keepHolding && (cr[orbKey] || 0) > 0 && drag && drag.kind === 'orb') {
+          drag.from = { type: 'orb_cursor' };
+          selectedRef = null;
+        } else {
+          cancelOrbMode();
+          selectedRef = selRef;
+        }
+        redo();
+      } else {
+        noticeMsg = r.msg;
+        sfx('deny');
+        if (!keepHolding) cancelOrbMode();
+        bagMenu();
+      }
+    }
+
+    function commitDrop(res: any, keepOrbHeld = false) {
       clearHighlights();
       if (!drag) return;
+      if (drag.kind === 'orb') {
+        if (!res || res.type === 'orb_empty') {
+          cancelOrbMode();
+          return;
+        }
+        if (res.type === 'orb_bad') {
+          sfx('deny');
+          noticeMsg = res.why || 'Cannot apply orb to that item.';
+          if (!keepOrbHeld) cancelOrbMode();
+          bagMenu();
+          return;
+        }
+        if (res.type === 'orb_apply') {
+          executeOrbOnItem(res.orbKey, res.item, res.anchorEl, res.selRef, keepOrbHeld);
+          return;
+        }
+        cancelOrbMode();
+        return;
+      }
       if (!res || res.type === 'bad' || res.type === 'same') {
         if (drag.from.type === 'cursor') return;
         if (drag.dom) drag.dom.classList.remove('dragging');
@@ -24640,6 +24689,45 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    function activateOrbCursor(orbKey: string, dom: HTMLElement, x: number, y: number) {
+      if (orbKey === 'linker') {
+        cancelOrbMode();
+        bagTab = 'skills';
+        noticeMsg = "Gleaner's Linker Prism: Click +Socket on any Active Skill slot to add a Support Gem socket.";
+        bagMenu();
+        return;
+      }
+      const cnt = cr[orbKey] || 0;
+      if (cnt <= 0) {
+        sfx('deny');
+        const def = CRAFT_CURRENCIES[orbKey as CraftCurrencyId];
+        setOrbInfo(orbKey, `<b style="color:#ff5d6c">None owned:</b> ${def?.name || orbKey} (0) — ${def?.desc || ''}`);
+        return;
+      }
+      if (drag && drag.kind === 'orb' && drag.orbKey === orbKey) {
+        cancelOrbMode();
+        return;
+      }
+      if (drag) cancelOrReturnDrag();
+      hideItemPopover();
+      selectedRef = null;
+      syncSelectedClasses();
+      drag = {
+        kind: 'orb',
+        orbKey,
+        from: { type: 'orb_cursor' },
+        dom,
+        ghost: makeOrbGhost(orbKey, x, y),
+        moved: true
+      };
+      markValidOrbTargets(orbKey);
+    }
+
+    // Re-apply valid highlights if orb_cursor was preserved across a Shift-craft redo()
+    if (drag && drag.kind === 'orb' && drag.from.type === 'orb_cursor') {
+      markValidOrbTargets(drag.orbKey);
+    }
+
     let lastPtr = { x: 0, y: 0 };
     bagHandlers = {
       move(e: PointerEvent) {
@@ -24648,8 +24736,21 @@ export function mountGearAndGrave(elements: {
           hideItemPopover();
           const p = pending;
           pending = null;
-          p.dom.classList.add('dragging');
-          drag = { item: p.item, from: p.from, dom: p.dom, ghost: makeGhost(p.item, e.clientX, e.clientY), moved: true };
+          if (p.kind === 'orb') {
+            p.dom.classList.add('dragging');
+            drag = {
+              kind: 'orb',
+              orbKey: p.orbKey,
+              from: { type: 'orb_drag' },
+              dom: p.dom,
+              ghost: makeOrbGhost(p.orbKey, e.clientX, e.clientY),
+              moved: true
+            };
+            markValidOrbTargets(p.orbKey);
+          } else {
+            p.dom.classList.add('dragging');
+            drag = { item: p.item, from: p.from, dom: p.dom, ghost: makeGhost(p.item, e.clientX, e.clientY), moved: true };
+          }
         }
         if (drag) {
           moveGhost(e.clientX, e.clientY);
@@ -24661,12 +24762,24 @@ export function mountGearAndGrave(elements: {
         if (pending) {
           const p = pending;
           pending = null;
+          if (p.kind === 'orb') {
+            activateOrbCursor(p.orbKey, p.dom, e.clientX, e.clientY);
+            return;
+          }
           selectedRef = p.sel;
           syncSelectedClasses();
           openItemPopoverForRef(p.sel, p.dom);
           return;
         }
         if (drag && drag.moved) {
+          if (drag.kind === 'orb') {
+            if (drag.from.type === 'orb_cursor') {
+              if (e.button === 2) cancelOrbMode();
+              return;
+            }
+            commitDrop(evaluateTarget(e.clientX, e.clientY), false);
+            return;
+          }
           if (drag.from.type === 'cursor' && e.button === 2) {
             cancelOrReturnDrag();
             redo();
@@ -24681,6 +24794,10 @@ export function mountGearAndGrave(elements: {
           return;
         }
         if (drag) {
+          if (drag.kind === 'orb') {
+            cancelOrbMode();
+            return;
+          }
           if (drag.from.type !== 'cursor') {
             if (drag.dom) drag.dom.classList.remove('dragging');
             clearHighlights();
@@ -24692,17 +24809,70 @@ export function mountGearAndGrave(elements: {
         }
       }
     };
+
+    // Bind 1-box Forge Orb tiles (drag onto gear OR tap/click OR keyboard Enter/Space)
+    FORGE_ORB_ORDER.forEach((orbKey) => {
+      const tile = orbTileEls[orbKey];
+      if (!tile) return;
+      tile.addEventListener('pointerdown', (e: PointerEvent) => {
+        if (e.button === 2) {
+          if (drag) {
+            e.preventDefault();
+            if (drag.kind === 'orb') cancelOrbMode();
+            else {
+              cancelOrReturnDrag();
+              redo();
+            }
+          }
+          return;
+        }
+        e.preventDefault();
+        lastPtr = { x: e.clientX, y: e.clientY };
+        if (orbKey === 'linker' || (cr[orbKey] || 0) <= 0) {
+          activateOrbCursor(orbKey, tile, e.clientX, e.clientY);
+          return;
+        }
+        if (drag && drag.kind === 'orb') {
+          if (drag.orbKey === orbKey) {
+            cancelOrbMode();
+            return;
+          }
+          cancelOrbMode();
+        } else if (drag && drag.from.type === 'cursor') {
+          cancelOrReturnDrag();
+          redo();
+          return;
+        }
+        pending = { kind: 'orb', orbKey, dom: tile, x: e.clientX, y: e.clientY };
+      });
+      tile.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          const r = tile.getBoundingClientRect();
+          activateOrbCursor(orbKey, tile, r.left + r.width / 2, r.top + r.height / 2);
+        }
+      });
+    });
+
     function bindSource(dom: HTMLElement, item: any, from: any, sel: any) {
       dom.addEventListener('pointerdown', (e: PointerEvent) => {
         if (e.button === 2) {
           if (drag) {
             e.preventDefault();
-            cancelOrReturnDrag();
-            redo();
+            if (drag.kind === 'orb') cancelOrbMode();
+            else {
+              cancelOrReturnDrag();
+              redo();
+            }
           }
           return;
         }
         lastPtr = { x: e.clientX, y: e.clientY };
+        if (drag && drag.kind === 'orb' && drag.from.type === 'orb_cursor') {
+          e.preventDefault();
+          commitDrop(evaluateTarget(e.clientX, e.clientY), e.shiftKey);
+          return;
+        }
         if (drag && drag.from.type === 'cursor') {
           e.preventDefault();
           commitDrop(evaluateTarget(e.clientX, e.clientY));
@@ -24718,7 +24888,8 @@ export function mountGearAndGrave(elements: {
       else
         slotEls[sl].addEventListener('pointerdown', () => {
           hideItemPopover();
-          if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
+          if (drag && drag.kind === 'orb') cancelOrbMode();
+          else if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
         });
     });
     Object.keys(ringEls).forEach((sl) => {
@@ -24726,7 +24897,8 @@ export function mountGearAndGrave(elements: {
       else
         ringEls[sl].addEventListener('pointerdown', () => {
           hideItemPopover();
-          if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
+          if (drag && drag.kind === 'orb') cancelOrbMode();
+          else if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
         });
     });
     flaskEls.forEach((fEl, fi) => {
@@ -24734,15 +24906,25 @@ export function mountGearAndGrave(elements: {
       else
         fEl.addEventListener('pointerdown', () => {
           hideItemPopover();
-          if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
+          if (drag && drag.kind === 'orb') cancelOrbMode();
+          else if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
         });
     });
     gridWrap.addEventListener('pointerdown', (e) => {
+      if (drag && drag.kind === 'orb' && e.target === gridWrap) {
+        cancelOrbMode();
+        return;
+      }
       if (drag && drag.from.type === 'cursor' && e.target === gridWrap) commitDrop(evaluateTarget(e.clientX, e.clientY));
     });
     menu.onpointerdown = (e) => {
       const tgt = e.target as Element | null;
-      if (tgt && !tgt.closest('#item-popover,.grid-item,.eq-slot,.ring-slot,.flask-slot')) {
+      if (drag && drag.kind === 'orb' && drag.from.type === 'orb_cursor') {
+        if (tgt && !tgt.closest('.forge-orb-tile,.grid-item,.eq-slot,.ring-slot,.flask-slot,#item-popover')) {
+          cancelOrbMode();
+        }
+      }
+      if (tgt && !tgt.closest('#item-popover,.grid-item,.eq-slot,.ring-slot,.flask-slot,.forge-orb-tile')) {
         if (activeItemPopover) {
           selectedRef = null;
           hideItemPopover();
@@ -24753,8 +24935,12 @@ export function mountGearAndGrave(elements: {
     menu.oncontextmenu = (e) => {
       if (drag) {
         e.preventDefault();
-        cancelOrReturnDrag();
-        redo();
+        if (drag.kind === 'orb') {
+          cancelOrbMode();
+        } else {
+          cancelOrReturnDrag();
+          redo();
+        }
       }
     };
     menu.scrollTop = top;
@@ -26876,19 +27062,22 @@ export function mountGearAndGrave(elements: {
       }
     }
     if (device === 'keys') {
-      if (cy >= 40 && cy <= 57 && cx >= 8 && cx <= 108) {
-        const fi = Math.floor((cx - 8) / 20);
-        if (fi >= 0 && fi < 5) {
-          useFlask(fi);
-          return;
+      if (S.mode === 'run') {
+        const fy0 = ST && ST.maxES > 0 ? 44 : 38;
+        if (cy >= fy0 && cy <= fy0 + 18 && cx >= 8 && cx <= 108) {
+          const fi = Math.floor((cx - 8) / 20);
+          if (fi >= 0 && fi < 5) {
+            useFlask(fi);
+            return;
+          }
         }
-      }
-      const sy0 = ST && ST.maxES > 0 ? 67 : 61;
-      if (cy >= sy0 && cy <= sy0 + 17 && cx >= 8 && cx <= 74) {
-        const si = Math.floor((cx - 8) / 22);
-        if (si >= 0 && si < 3) {
-          useSkill(si);
-          return;
+        const sy0 = fy0 + 22;
+        if (cy >= sy0 && cy <= sy0 + 17 && cx >= 8 && cx <= 74) {
+          const si = Math.floor((cx - 8) / 22);
+          if (si >= 0 && si < 3) {
+            useSkill(si);
+            return;
+          }
         }
       }
       mouse = true;
@@ -26971,19 +27160,22 @@ export function mountGearAndGrave(elements: {
         }
       }
     }
-    if (cy >= 38 && cy <= 59 && cx >= 6 && cx <= 110) {
-      const fi = Math.floor((cx - 8) / 20);
-      if (fi >= 0 && fi < 5) {
-        useFlask(fi);
-        return;
+    if (S.mode === 'run') {
+      const fy0 = ST && ST.maxES > 0 ? 44 : 38;
+      if (cy >= fy0 - 2 && cy <= fy0 + 20 && cx >= 6 && cx <= 110) {
+        const fi = Math.floor((cx - 8) / 20);
+        if (fi >= 0 && fi < 5) {
+          useFlask(fi);
+          return;
+        }
       }
-    }
-    const sy0 = ST && ST.maxES > 0 ? 67 : 61;
-    if (cy >= sy0 - 2 && cy <= sy0 + 18 && cx >= 6 && cx <= 76) {
-      const si = Math.floor((cx - 8) / 22);
-      if (si >= 0 && si < 3) {
-        useSkill(si);
-        return;
+      const sy0 = fy0 + 22;
+      if (cy >= sy0 - 2 && cy <= sy0 + 18 && cx >= 6 && cx <= 76) {
+        const si = Math.floor((cx - 8) / 22);
+        if (si >= 0 && si < 3) {
+          useSkill(si);
+          return;
+        }
       }
     }
     cvTouchId = t.identifier;

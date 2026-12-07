@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.5.1';
 export const SAVE_SCHEMA_VERSION = '1.3.0';
 export const COOP_PROTOCOL_VERSION = '1.3.0';
 
@@ -198,6 +198,84 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.5.1',
+    date: '2026-12-07',
+    title: 'PC Mouse-Tracking Crosshair, Split Hub/Run HUD, Grounded Gateways & Wall-Slide Fix',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.3.0',
+    changes: {
+      changed: [
+        'PC Free-Tracking Mouse Crosshair: On PC (keyboard & mouse), the aim reticle now tracks directly on the real mouse cursor anywhere on screen instead of being rigidly tethered around the character.',
+        'Dedicated Hub vs. Diving HUD: Split the canvas HUD cleanly between Dry Harbor (currencies, best depth, town warp bar) and active dives (flasks, skills, combat meters, zone progress, and minimap — removing Gold/Shards/Spite, Skill Pts [I], Momentum/Boons clutter, and confusing red penalty text from runs).'
+      ],
+      fixed: [
+        'Gateway & Spawn Spike Safety Zones: Added an automatic hazard-free buffer around every room gateway and player spawn so spikes, wall briars, traps, and falling shards can never spawn on top of gates.',
+        'Tall Wall Slide Teleport Glitch: Replaced the vertical-lift solid de-embed in player physics with Minimum-Translation-Vector (MTV) axis resolution and closed the bottom 3px wall collision gap so sliding to the bottom of a tall wall never teleports you to the top.',
+        'Floating Gateways: Grounded every room exit strictly onto the floor, a solid ledge, or a locked immovable landing platform so gateways never spawn hovering in mid-air or lose their floor to moving platforms.'
+      ]
+    }
+  },
+  {
+    version: '1.5.0',
+    date: '2026-12-07',
+    title: 'Unique Pinnacle Bosses, Overhauled Enemies, Biome Shrubbery, Pixel Maps & Mobile Lock-On Fire',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.3.0',
+    changes: {
+      added: [
+        'Grounded Biome Shrubbery & Surface Props: Added deterministic pixel-art ground foliage and biome props across all 7 Rains and Dry Harbor (calcified brambles, crystalline ferns, ink reeds, dripping wax shrines, rusted pipe vents, pale cypress shrubs, emerald cistern rushes, and harbor crates/barrels).',
+        'Live Pinnacle Boss Portrait Previews: Each Pinnacle Boss card in the Endgame Atlas now renders a crisp pixel-art portrait preview of that boss’s unique silhouette.'
+      ],
+      changed: [
+        '5 Radically Unique Pinnacle Boss Designs: Fixed the ID-matching bug that made all 5 Pinnacle Bosses share one sprite, and redesigned each with bespoke sizes and creative Calamity-style silhouettes — Vaelor (Colossal Molten Furnace-Dragon), Nyxara (Stained-Glass Cosmic Moth-Seraph), Malakor (Eldritch Brain-Skull Kraken with detached clawed hands), Vexarion (Haunted Cathedral Bell-Titan), and Aurelius (Grand Celestial Sun-Orrery Archon).',
+        'Elevated All 24 Enemy Archetypes: Rebuilt every enemy at higher 60×60–72×72 pixel density with 3-frame animations, larger readable silhouettes, and 6 completely distinct elemental spellcasters.',
+        'Pixel-Art Flasks, Astrolabes & Pinnacle Keys: Overhauled all 10 flask types with unique pixel-art glass bottle designs across inventory, ground drops, and HUD flask slots, plus matching pixel-art Astrolabe and Pinnacle Key icons.',
+        'Pixel-Art Interactive World Atlas, Zone Sub-Maps & Minimap: Upgraded the in-run Fog-of-War minimap, World Atlas continent, biome landmarks, Zone Sub-Map POIs, co-op party pins, and Ascendancy Rite cards to unified crisp pixel cartography.'
+      ],
+      fixed: [
+        'Grounded Parallax Trees & Backdrops: Anchored all biome background trees, spires, and structures firmly into layered terrain ridges so nothing floats above the floor.',
+        'Mobile Lock-On Firing: Holding or tapping the right Aim-Attack pad while locked onto an enemy now continuously fires directly at the locked target instead of breaking lock-on aim, with golden "HOLD TO FIRE" visual feedback.',
+        'Tucked Somersault Roll Animation & Character Select Framing: Replaced the foot-anchored windmilling roll with a center-anchored tucked somersault roll with speed afterimages, and fixed Character Select preview canvas scaling so heroes stand crisply centered on the stone dais.'
+      ]
+    }
+  },
+  {
+    version: '1.4.0',
+    date: '2026-12-07',
+    title: 'Full Terraria & Calamity-Grade Pixel-Art Graphical Overhaul',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.3.0',
+    changes: {
+      added: [
+        'Procedural Pixel-Art Raster Engine: Introduced a dedicated nearest-neighbor pixel-art renderer with hue-shifted 5-tone shading ramps, 2x2 Bayer dithering, crisp 1px dark-ink auto-outlines, bevel highlights, and high-FPS offscreen sprite caching rendered at 4x pixel density.',
+        'Multi-Layer Articulated Pinnacle Bosses: Rebuilt all 5 Pinnacle Bosses (Vaelor, Nyxara, Malakor, Vexarion, and Aurelius) with high-detail pixel-art anatomy, independently animated molten/crystalline/skeletal wings, eldritch tentacles, spinning astrolabe cog halos, glowing cores, and colossal boss weapons.'
+      ],
+      changed: [
+        'Heroes, Held Weapons & Character Preview: Replaced blocky rectangle heroes with detailed pixel-art sprites featuring distinct armor archetypes, all 5 class belts, race traits, 20 hairstyles, 18 face details, 7 back mantles/wings, directional pixel-art weapons, and a crisp stone-dais character preview.',
+        'All 24 Enemy Archetypes, 8 Hub NPCs & 6 Minions: Replaced all smooth vector enemies and boxy NPCs/summons with high-density pixel-art creatures (including toxic sludges, floating brain-eye horrors, winged valkyries, golems, reapers, and spellcasters), detailed hub townsfolk, and custom summoner minions.',
+        'Pixel-Art Equipment Icons & Ground Drops: Rebuilt every base and unique weapon, armor, belt, ring, amulet, flask, and ground loot drop icon with crisp pixel-art bevels, glowing energy edges, and runic gems.',
+        'Consistent Room Masonry, Parallax Backdrops & World Props: Upgraded room floors, platforms, walls, biome parallax silhouettes, chests, shrines, trial obelisks, zone gateways, and Dry Harbor Hub altars/mirrors to unified crisp pixel art.'
+      ]
+    }
+  },
+  {
+    version: '1.3.1',
+    date: '2026-12-07',
+    title: 'Draggable 1-Box Forge Orbs & Decluttered Item HUD',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.3.0',
+    changes: {
+      added: [
+        '1-Box Draggable Forge Orbs: All 12 Forge Orbs (Sprout Transmute, Sapphire Ascension, Gilded Sovereign, Verdant/Cobalt/Exalted/Apex Augments, Reforge Stone, Orb of Annulment, Fracturing Seal, Orb of Corruption, and Linker Prism) now appear as compact 1-box pixel-art currency tiles with distinct custom designs.',
+        'Drag-and-Drop & Tap-to-Apply Crafting: Drag any Forge Orb directly onto bag items, equipped gear, rings, or flasks (or tap/click an orb, then tap/click a glowing valid item — hold Shift on PC to chain-craft).',
+        'Compact Targeted Affix Picker: Dropping an Orb of Annulment or Fracturing Seal onto gear with multiple unlocked affixes opens a clean targeted affix selector.'
+      ],
+      changed: [
+        'Decluttered Item Details HUD: Removed the wall of crafting buttons from the item inspection popover so gear tooltips stay compact and readable.'
+      ]
+    }
+  },
   {
     version: '1.3.0',
     date: '2026-12-07',

@@ -1,5 +1,6 @@
 import type { ElementType } from './enemyDefs';
 import type { RegionId } from './campaignRegions';
+import { getPixelPinnacleKeySVG } from './pixelItemIcons';
 import { RAINS, type RainId } from './sevenRains';
 
 /* ============================================================================
@@ -82,7 +83,7 @@ export const PINNACLE_KEY_BY_BOSS: Record<string, PinnacleKeyDef> = Object.value
 
 export function pinnacleKeySVG(keyId: string, px = 24): string {
   const k = PINNACLE_KEYS[keyId] || PINNACLE_KEYS.key_vaelor;
-  return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="display:block;pointer-events:none">${k.svg}</svg>`;
+  return getPixelPinnacleKeySVG(k.id, k.color, px);
 }
 
 /* ============================================================================
@@ -435,7 +436,8 @@ export function generateRoomEnvironment(
   PLATS: any[],
   SOLIDS: any[],
   trapMult = 1,
-  rng?: () => number
+  rng?: () => number,
+  safeZones: { x: number; y: number; r?: number }[] = []
 ): RoomEnvObject[] {
   const rand = rng || Math.random;
   const rIntLoc = (a: number, b: number) => Math.floor(rand() * (b - a + 1)) + a;
@@ -450,7 +452,7 @@ export function generateRoomEnvironment(
   let movedCount = 0;
   const maxMoving = Math.round(4 * scale);
   PLATS.forEach((p, idx) => {
-    if (movedCount >= maxMoving || idx === 0) return;
+    if (movedCount >= maxMoving || idx === 0 || p.noMove) return;
     if (p.w <= 175 && rand() < moveChance) {
       const vertical = p.tier === 'mid' && rand() < 0.46;
       p.moving = true;
@@ -486,18 +488,53 @@ export function generateRoomEnvironment(
     }
     return false;
   };
+  // Automatic safety zone guard around gateways & player spawn so spikes/traps NEVER spawn on top of gates!
+  const overlapsSafeZone = (x: number, y: number, w: number, h: number, extraPad = 0) => {
+    for (let i = 0; i < safeZones.length; i++) {
+      const sz = safeZones[i];
+      const rad = (sz.r ?? 80) + extraPad;
+      const sx0 = sz.x - rad;
+      const sx1 = sz.x + rad;
+      const sy0 = sz.y - Math.max(54, rad);
+      const sy1 = sz.y + 26;
+      if (x + w > sx0 && x < sx1 && y + h > sy0 && y < sy1) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const overlapsSafeColumn = (x: number, w: number, extraPad = 14) => {
+    for (let i = 0; i < safeZones.length; i++) {
+      const sz = safeZones[i];
+      const rad = (sz.r ?? 80) * 0.78 + extraPad;
+      if (x + w > sz.x - rad && x < sz.x + rad) return true;
+    }
+    return false;
+  };
   const safeX = (minX: number, maxX: number, w = 36) => {
     const lo = Math.max(150, minX);
     const hi = Math.max(lo + 20, Math.min(WW - 170 - w, maxX));
-    for (let tries = 0; tries < 18; tries++) {
+    for (let tries = 0; tries < 22; tries++) {
       const cand = rIntLoc(lo, hi);
-      if (!overlapsSolidAtFloor(cand, w) && !overlapsEnvRect(cand, curFloor - 18, w, 18, 8)) return cand;
+      if (
+        !overlapsSolidAtFloor(cand, w) &&
+        !overlapsEnvRect(cand, curFloor - 18, w, 18, 8) &&
+        !overlapsSafeZone(cand, curFloor - 20, w, 22)
+      ) {
+        return cand;
+      }
     }
     for (let cx = lo; cx <= hi; cx += 22) {
-      if (!overlapsSolidAtFloor(cx, w) && !overlapsEnvRect(cx, curFloor - 18, w, 18, 4)) return cx;
+      if (
+        !overlapsSolidAtFloor(cx, w) &&
+        !overlapsEnvRect(cx, curFloor - 18, w, 18, 4) &&
+        !overlapsSafeZone(cx, curFloor - 20, w, 22)
+      ) {
+        return cx;
+      }
     }
     for (let cx = lo; cx <= hi; cx += 22) {
-      if (!overlapsSolidAtFloor(cx, w)) return cx;
+      if (!overlapsSolidAtFloor(cx, w) && !overlapsSafeZone(cx, curFloor - 20, w, 22)) return cx;
     }
     return -1;
   };
@@ -515,7 +552,11 @@ export function generateRoomEnvironment(
           const maxFit = Math.max(24, Math.floor(pl.w * 0.68));
           const bw = Math.min(targetW, maxFit);
           const bx = Math.round(pl.x + rIntLoc(10, Math.max(11, Math.floor(pl.w - bw - 10))));
-          if (!overlapsAnySolid(bx, pl.y - 14, bw, 14, 1) && !overlapsEnvRect(bx, pl.y - 15, bw, 15, 6)) {
+          if (
+            !overlapsAnySolid(bx, pl.y - 14, bw, 14, 1) &&
+            !overlapsEnvRect(bx, pl.y - 15, bw, 15, 6) &&
+            !overlapsSafeZone(bx, pl.y - 14, bw, 14)
+          ) {
             env.push({
               kind: 'poison_bush',
               x: bx,
@@ -534,7 +575,7 @@ export function generateRoomEnvironment(
         }
       }
       const fx = safeX(170, WW - 180 - targetW, targetW);
-      if (fx >= 0 && !overlapsAnySolid(fx, curFloor - 15, targetW, 15, 1)) {
+      if (fx >= 0 && !overlapsAnySolid(fx, curFloor - 15, targetW, 15, 1) && !overlapsSafeZone(fx, curFloor - 15, targetW, 15)) {
         env.push({
           kind: 'poison_bush',
           x: fx,
@@ -582,6 +623,7 @@ export function generateRoomEnvironment(
       const c = wallCandidates[i];
       if (overlapsEnvRect(c.x, c.y, 13, c.h, 6)) continue;
       if (overlapsAnySolid(c.x, c.y, 13, c.h, 2)) continue;
+      if (overlapsSafeZone(c.x, c.y, 13, c.h)) continue;
       env.push({
         kind: 'poison_bush',
         x: c.x,
@@ -600,13 +642,13 @@ export function generateRoomEnvironment(
     }
   };
 
-  // Helper: Spawn Hanging / Falling Ceiling Shards — strictly verified clear of ceiling SOLIDS
+  // Helper: Spawn Hanging / Falling Ceiling Shards — strictly verified clear of ceiling SOLIDS and gateway columns
   const spawnFallingShards = (count: number, elem: ElementType) => {
     const segW = (WW - 360) / Math.max(1, count);
     for (let i = 0; i < count; i++) {
       const sx = Math.round(180 + i * segW + rIntLoc(16, Math.max(18, Math.floor(segW - 24))));
       const baseY = rIntLoc(20, 44);
-      if (overlapsAnySolid(sx - 2, baseY - 2, 18, 28, 0)) continue;
+      if (overlapsAnySolid(sx - 2, baseY - 2, 18, 28, 0) || overlapsSafeColumn(sx, 14)) continue;
       env.push({
         kind: 'falling_shard',
         x: sx,
@@ -857,9 +899,19 @@ export function generateRoomEnvironment(
     }
   }
 
-  // Final safety sweep: guarantee NO hazard (other than exterior wall-mounted briars checked above) sits inside any solid block
+  // Final safety sweep: guarantee NO damaging hazard sits inside any solid block OR inside any gateway/spawn safety zone
   return env.filter((e) => {
-    if (e.kind === 'magma_geyser') return !overlapsAnySolid(e.x, e.y - 24, e.w, 22, 1);
-    return !overlapsAnySolid(e.x, e.y, e.w, e.h, 2);
+    if (e.kind === 'magma_geyser') {
+      if (overlapsAnySolid(e.x, e.y - 24, e.w, 22, 1)) return false;
+      if (overlapsSafeZone(e.x, e.y - e.h, e.w, e.h)) return false;
+      return true;
+    }
+    if (overlapsAnySolid(e.x, e.y, e.w, e.h, 2)) return false;
+    if (e.kind === 'falling_shard') {
+      if (overlapsSafeColumn(e.x, e.w)) return false;
+      return true;
+    }
+    if (e.kind !== 'updraft_vent' && overlapsSafeZone(e.x, e.y, e.w, e.h)) return false;
+    return true;
   });
 }

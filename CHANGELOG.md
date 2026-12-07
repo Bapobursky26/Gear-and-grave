@@ -7,6 +7,68 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.5.1] - 2026-12-07
+- **App Version**: `1.5.1`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.3.0`
+
+### Changed
+- **PC Mouse-Tracking Crosshair**: On PC, replaced the hero-tethered aim reticle with a crisp pixel crosshair that follows the real mouse cursor freely across the viewport.
+- **Dedicated Hub vs. Diving HUD**: Separated the Dry Harbor Hub HUD (Gold, Shards, Spite, Best Depth, and Warp strip) from the Diving Run HUD (non-overlapping flasks, skills, combat meters, zone progress, and minimap), removing Gold/Shards/Spite, `Skill Pts [I]`, `MOM / BOONS`, and confusing red penalty clutter from combat runs.
+
+### Fixed
+- **Spike / Hazard Safety Zones Around Gateways**: Enforced an automatic hazard exclusion zone around all room gateways and player spawns so spikes, briars, traps, and falling shards cannot spawn on top of gates.
+- **Tall Wall Slide Teleport Glitch**: Fixed the bottom-edge solid collision gap and switched physics de-embedding to Minimum-Translation-Vector (MTV) resolution so sliding to the bottom of a tall wall never teleports the player to the top.
+- **Floating Gateways**: Grounded every room exit cleanly onto the floor, a solid ledge, or an immovable landing platform (locking supporting platforms against moving-platform conversion).
+
+## [1.5.0] - 2026-12-07
+- **App Version**: `1.5.0`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.3.0`
+
+### Added
+- **Grounded Biome Shrubbery & Surface Flora**: Added crisp pixel-art biome shrubbery, flora, and grounded props across all 7 Rains and Dry Harbor.
+- **Pinnacle Boss Atlas Portrait Previews**: Added live pixel-art boss portrait previews directly inside every Pinnacle Boss card in the Endgame Atlas.
+
+### Changed
+- **5 Unique Pinnacle Bosses**: Fixed the `pinnacle_` prefix bug that caused all 5 Pinnacle Bosses to render identically and rebuilt all 5 with radically different sizes and bespoke silhouettes (Molten Furnace-Dragon, Cosmic Stained-Glass Moth-Seraph, Eldritch Brain-Skull Kraken with detached clawed hands, Haunted Cathedral Bell-Titan, and Celestial Clockwork Sun-Orrery Archon).
+- **Elevated 24 Pixel-Art Enemies**: Upgraded all 24 enemy archetypes to larger, higher-density 60×60–72×72 3-frame pixel sprites with 6 unique elemental spellcaster silhouettes.
+- **Overhauled Pixel-Art Flasks, Astrolabes & Pinnacle Keys**: Rebuilt all 10 flask types with distinct bottle silhouettes in bags, ground drops, and HUD flask slots, plus crisp pixel-art Astrolabe and Pinnacle Key icons.
+- **Pixel-Art World Atlas, Zone Sub-Maps & Minimap**: Rebuilt the in-run Fog-of-War minimap, World Atlas continent, biome landmarks, Zone Sub-Map POIs, co-op party pins, and Ascendancy Rite bar in crisp pixel-art cartography.
+
+### Fixed
+- **Floating Parallax Trees**: Anchored all biome parallax trees and backdrop landmarks solidly into horizon terrain banks.
+- **Mobile Lock-On Firing**: Touching or holding the right Aim-Attack pad while locked onto an enemy now fires straight at the locked target with golden `HOLD TO FIRE` feedback instead of overriding lock-on aim.
+- **Hero Roll Animation & Character Select Framing**: Replaced the foot-pivoting roll spin with a center-anchored tucked somersault + afterimages, and dynamically scaled Character Select hero previews on larger 84×92 dais portraits.
+
+## [1.4.0] - 2026-12-07
+- **App Version**: `1.4.0`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.3.0`
+
+### Added
+- **Procedural Pixel-Art Raster Engine**: Dedicated nearest-neighbor pixel-art engine featuring hue-shifted 5-tone color ramps, 2×2 Bayer dithering, crisp 1px dark-ink auto-outlines, and LRU-cached offscreen sprites blitted at 4× pixel density (`0.5` world scale) for sharp pixel art at full framerate.
+- **Multi-Layer Articulated Pinnacle Bosses**: Rebuilt all 5 Pinnacle Bosses (Vaelor, Nyxara, Malakor, Vexarion, and Aurelius) with animated layered wings, eldritch tentacles, orbiting prisms/wisps, spinning astrolabe gears, glowing cores, and colossal pixel weapons.
+
+### Changed
+- **Heroes, Held Weapons & Customization Preview**: Replaced blocky rectangle heroes with rich Terraria-scale pixel-art characters showcasing all 6 armor archetypes, 5 class belts, race traits, 20 hairstyles, 18 face details, 7 back mantles/wings, oriented pixel-art main/off-hand weapons, and an ornate stone-dais preview.
+- **All 24 Enemy Archetypes, 8 Hub NPCs & 6 Summoner Minions**: Replaced smooth vector enemies and legacy NPC/minion shapes with crisp pixel-art monsters (including toxic sludges, brain-eye horrors, valkyries, golems, reapers, and mages), bespoke Dry Harbor NPCs, and distinct minions.
+- **Pixel-Art Item Icons & Ground Loot Drops**: Rebuilt all base and unique item icons and ground loot drops with crisp beveled pixel geometry, glowing energy blades, and gem highlights.
+- **Unified Pixel-Art Rooms, Backdrops & Props**: Replaced flat room geometry with cached beveled masonry tiles, biome parallax pixel backdrops, treasure chests, shrines, trial obelisks, zone gateways, and Dry Harbor fixtures.
+
+## [1.3.1] - 2026-12-07
+- **App Version**: `1.3.1`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.3.0`
+
+### Added
+- **Draggable 1-Box Forge Orbs**: Converted all 12 Forge Orbs (Sprout Transmute, Sapphire Ascension, Gilded Sovereign, Verdant/Cobalt/Exalted/Apex Augments, Reforge Stone, Orb of Annulment, Fracturing Seal, Orb of Corruption, and Gleaner's Linker Prism) into compact 1-box currency tiles with distinct custom pixel-art silhouettes and color schemes.
+- **Drag-and-Drop & Tap-to-Apply Crafting**: Drag any Forge Orb directly onto bag items, equipped gear, rings, or flasks (or tap/click an orb and then tap/click a glowing valid target item; hold Shift on PC to chain-craft).
+- **Targeted Affix Picker**: Applying an Orb of Annulment or Fracturing Seal onto gear with multiple unlocked affixes opens a compact affix selector right beside the item.
+
+### Changed
+- **Decluttered Item HUD**: Removed the long wall of crafting buttons from the item details popover so item inspection stays clean and readable.
+
 ## [1.3.0] - 2026-12-07
 - **App Version**: `1.3.0`
 - **Save Schema Version**: `1.3.0`
