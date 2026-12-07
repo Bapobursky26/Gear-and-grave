@@ -5,9 +5,11 @@ import {
   MULTIPLAYER_ENABLED,
   type ClientNetMessage,
   type CombatActionPayload,
+  type CoopProgressPayload,
   type EnemyAttackPayload,
   type EnemyKilledPayload,
   type NetEnemyState,
+  type NetMinionState,
   type PlayerPresence,
   type RoomStateSnapshot,
   type RoomSummary,
@@ -614,6 +616,8 @@ export class MultiplayerClient {
       es: number;
       maxEs: number;
       spectral: boolean;
+      downed?: boolean;
+      minions?: NetMinionState[];
       zoneId: string;
       lvl: number;
       prestige: number;
@@ -643,6 +647,8 @@ export class MultiplayerClient {
       es: Math.round(payload.es),
       maxEs: Math.round(payload.maxEs),
       spectral: payload.spectral,
+      downed: Boolean(payload.downed),
+      minions: payload.minions,
       zoneId: payload.zoneId,
       lvl: payload.lvl,
       prestige: payload.prestige,
@@ -717,6 +723,33 @@ export class MultiplayerClient {
       type: 'enemy:killed',
       eventId: `ek_${kill.enemyId}_${Date.now()}`,
       kill
+    });
+  }
+
+  public emitRevive(targetPlayerId: string): void {
+    if (!this.connected || !this.inRoom || !targetPlayerId) return;
+    this.send({
+      type: 'coop:revive',
+      eventId: `rev_${targetPlayerId}_${Date.now()}`,
+      targetPlayerId
+    });
+  }
+
+  public emitPartyWipe(zoneId: string): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'coop:party_wipe',
+      eventId: `wipe_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      zoneId
+    });
+  }
+
+  public emitProgressSync(progress: CoopProgressPayload): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'coop:progress',
+      eventId: `prog_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      progress
     });
   }
 
@@ -884,6 +917,8 @@ export class MultiplayerClient {
         rp.es = msg.es;
         rp.maxEs = msg.maxEs;
         rp.spectral = msg.spectral;
+        rp.downed = Boolean(msg.downed);
+        if (Array.isArray(msg.minions)) rp.minions = msg.minions;
         rp.zoneId = msg.zoneId;
         rp.lvl = msg.lvl;
         rp.prestige = msg.prestige;
@@ -903,6 +938,9 @@ export class MultiplayerClient {
           msg.swing
         );
       }
+    } else if (msg.type === 'coop:revived') {
+      const rp = this.remotePlayers[msg.targetPlayerId];
+      if (rp) rp.downed = false;
     } else if (msg.type === 'combat:action_broadcast') {
       this.triggerRemoteSwing(msg.playerId, msg.action.ang);
     } else if (msg.type === 'drop:spawned') {

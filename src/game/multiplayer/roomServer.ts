@@ -19,6 +19,7 @@ export interface PeerSocketLike {
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PARTY_COLORS = ['#f2c14e', '#38bdf8', '#54d17a', '#f472b6'];
 
 function sanitizeText(s: unknown, maxLen: number): string {
   if (typeof s !== 'string') return '';
@@ -204,6 +205,21 @@ export class AuthoritativePartyHub {
       sender.es = clampNum(msg.es, 0, 1_000_000, 0);
       sender.maxEs = clampNum(msg.maxEs, 0, 1_000_000, 0);
       sender.spectral = Boolean(msg.spectral);
+      sender.downed = Boolean(msg.downed);
+      if (Array.isArray(msg.minions)) {
+        sender.minions = msg.minions.slice(0, 12).map((m) => ({
+          id: sanitizeText(m?.id, 32) || 'm',
+          archId: sanitizeText(m?.archId, 28) || 'skel_vanguard',
+          x: clampNum(m?.x, -200, 6000, sender.x),
+          y: clampNum(m?.y, -200, 3000, sender.y),
+          face: (m?.face === -1 ? -1 : 1) as -1 | 1,
+          hp: clampNum(m?.hp, 0, 1_000_000, 10),
+          maxHp: clampNum(m?.maxHp, 1, 1_000_000, 10),
+          seed: clampNum(m?.seed, 0, 1000, 0)
+        }));
+      } else {
+        sender.minions = [];
+      }
       sender.zoneId = sanitizeText(msg.zoneId, 48) || sender.zoneId;
       sender.lvl = Math.floor(clampNum(msg.lvl, 1, 100, sender.lvl));
       sender.prestige = Math.floor(clampNum(msg.prestige, 0, 99999, sender.prestige));
@@ -232,6 +248,8 @@ export class AuthoritativePartyHub {
           es: sender.es,
           maxEs: sender.maxEs,
           spectral: sender.spectral,
+          downed: sender.downed,
+          minions: sender.minions,
           zoneId: sender.zoneId,
           lvl: sender.lvl,
           prestige: sender.prestige,
@@ -412,6 +430,56 @@ export class AuthoritativePartyHub {
             kills: Math.floor(clampNum(kl.kills, 0, 9999, 0)),
             need: Math.floor(clampNum(kl.need, 1, 9999, 1)),
             door: Boolean(kl.door)
+          }
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'coop:revive') {
+      const targetId = sanitizeText(msg.targetPlayerId, 48);
+      if (!targetId || !room.players[targetId]) return;
+      room.players[targetId].downed = false;
+      this.broadcast(roomId, {
+        type: 'coop:revived',
+        eventId: sanitizeText(msg.eventId, 48) || `rev_${targetId}_${Date.now()}`,
+        targetPlayerId: targetId,
+        reviverId: sender.playerId,
+        reviverName: sender.name
+      });
+      return;
+    }
+
+    if (msg.type === 'coop:party_wipe') {
+      const z = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      Object.values(room.players).forEach((pl) => {
+        if (pl.zoneId === z) pl.downed = false;
+      });
+      this.broadcast(roomId, {
+        type: 'coop:party_wipe_broadcast',
+        eventId: sanitizeText(msg.eventId, 48) || `wipe_${Date.now()}`,
+        zoneId: z,
+        triggeredBy: sender.playerId
+      });
+      return;
+    }
+
+    if (msg.type === 'coop:progress' && msg.progress && typeof msg.progress === 'object') {
+      const pr = msg.progress;
+      this.broadcast(
+        roomId,
+        {
+          type: 'coop:progress_broadcast',
+          eventId: sanitizeText(msg.eventId, 48) || `prog_${Date.now()}`,
+          playerId: sender.playerId,
+          progress: {
+            deep: Math.floor(clampNum(pr.deep, 1, 999, 1)),
+            region: sanitizeText(pr.region, 32) || 'sunken',
+            storyAct: Math.floor(clampNum(pr.storyAct, 1, 10, 1)),
+            best: Math.floor(clampNum(pr.best, 0, 999, 0)),
+            overflowUnlocked: Boolean(pr.overflowUnlocked),
+            bossKilled: sanitizeText(pr.bossKilled, 40) || undefined
           }
         },
         sender.playerId
@@ -604,7 +672,15 @@ export class AuthoritativePartyHub {
       return;
     }
 
-    const cls = rawPlayer?.cls === 'ranger' || rawPlayer?.cls === 'mage' || rawPlayer?.cls === 'summoner' ? rawPlayer.cls : 'melee';
+    const cls =
+      rawPlayer?.cls === 'ranger' ||
+      rawPlayer?.cls === 'mage' ||
+      rawPlayer?.cls === 'summoner' ||
+      rawPlayer?.cls === 'thief'
+        ? rawPlayer.cls
+        : 'melee';
+    const usedColors = new Set(Object.values(room.players).map((p) => p.partyColor).filter(Boolean));
+    const partyColor = PARTY_COLORS.find((c) => !usedColors.has(c)) || PARTY_COLORS[existingCount % PARTY_COLORS.length];
     const presence: PlayerPresence = {
       playerId: peer.id, // Always server-bound to connection ID
       name: sanitizeText(rawPlayer?.name, 24) || 'Gleaner',
@@ -613,6 +689,7 @@ export class AuthoritativePartyHub {
       lvl: Math.floor(clampNum(rawPlayer?.lvl, 1, 100, 1)),
       prestige: Math.floor(clampNum(rawPlayer?.prestige, 0, 99999, 0)),
       rarityLuck: Math.floor(clampNum(rawPlayer?.rarityLuck, 0, 10000, 0)),
+      partyColor,
       appearance: rawPlayer?.appearance && typeof rawPlayer.appearance === 'object' ? rawPlayer.appearance : undefined,
       x: clampNum(rawPlayer?.x, 0, 6000, 120),
       y: clampNum(rawPlayer?.y, 0, 3000, 220),
@@ -624,6 +701,8 @@ export class AuthoritativePartyHub {
       es: clampNum(rawPlayer?.es, 0, 1_000_000, 0),
       maxEs: clampNum(rawPlayer?.maxEs, 0, 1_000_000, 0),
       spectral: Boolean(rawPlayer?.spectral),
+      downed: false,
+      minions: [],
       zoneId: sanitizeText(rawPlayer?.zoneId, 32) || room.zoneId,
       roomId,
       role: existingCount === 0 ? 'leader' : 'member',

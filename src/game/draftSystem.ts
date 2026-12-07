@@ -12,6 +12,7 @@ export interface DraftBoonDef {
   id: string;
   name: string;
   corrupted?: boolean;
+  minLvl?: number;
   maxRank: number;
   tags: SynergyTag[];
   color: string;
@@ -36,342 +37,578 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
   {
     id: 'boon_arc_crit',
     name: 'Storm Conduit',
+    minLvl: 6,
     maxRank: 5,
     tags: ['crit', 'elemental'],
     color: '#7fe0ff',
     summary: (r) =>
-      `On Crit: unleash Chain Lightning hitting up to ${1 + r} foes for ${35 * r}% weapon damage. +${6 * r}% Crit Chance.`,
-    statPerRank: { crit: 6, resLight: 4 }
+      `On Crit: unleash Chain Lightning hitting up to ${1 + Math.ceil(r / 2)} foes for ${22 * r}% weapon damage. +${5 * r}% Crit Chance.`,
+    statPerRank: { crit: 5, resLight: 4 }
   },
   {
     id: 'boon_pyre_kill',
     name: 'Combustion Cascade',
+    minLvl: 5,
     maxRank: 5,
     tags: ['kill', 'elemental'],
     color: '#ff7a3d',
     summary: (r) =>
-      `On Kill: foe explodes in Fire for ${18 * r}% of its Max HP & ignites nearby foes. +${8 * r}% Fire & Elem Dmg.`,
-    statPerRank: { elem: 8, burnPct: 12, resFire: 4 }
+      `On Kill: foe explodes in Fire for ${10 * r}% of its Max HP & ignites nearby foes. +${6 * r}% Fire & Elem Dmg.`,
+    statPerRank: { elem: 6, burnPct: 10, resFire: 4 }
   },
   {
     id: 'boon_momentum',
     name: 'Kinetic Snowball',
+    minLvl: 1,
     maxRank: 5,
     tags: ['momentum'],
     color: '#54d17a',
     summary: (r) =>
-      `Moving, jumping, & wall-kicking builds Momentum (max ${6 + r * 2}). Each stack grants +${4 + r}% Damage & +2% Move Speed.`,
-    statPerRank: { move: 5 }
+      `Moving, jumping, & wall-kicking builds Momentum (max ${5 + r}). Each stack grants +${2 + Math.ceil(r * 0.6)}% Damage & +1.5% Move Speed.`,
+    statPerRank: { move: 4 }
   },
   {
     id: 'boon_frost_step',
     name: 'Glacial Slipstream',
+    minLvl: 4,
     maxRank: 5,
     tags: ['dodge', 'elemental'],
     color: '#bdefff',
     summary: (r) =>
-      `On Dodge: trigger a Frost Nova (${75 * r}% dmg, Chills/Freezes) & gain +${15 * r}% Attack Speed for 3s.`,
-    statPerRank: { dodgeCd: 6, resCold: 5 }
+      `On Dodge: trigger a Frost Nova (${45 * r}% dmg, Chills) & refresh +${9 * r}% Attack Speed for 3s (1 stack max).`,
+    statPerRank: { dodgeCd: 5, resCold: 5 }
   },
   {
     id: 'boon_prismatic',
     name: 'Prismatic Ward',
+    minLvl: 8,
     maxRank: 5,
     tags: ['elemental', 'defense'],
     color: '#ffe066',
     summary: (r) =>
-      `+${8 * r}% All Elemental Res & +${12 * r}% Elemental Dmg. Every 4th attack triggers a Tri-Elemental Nova (${50 * r}% dmg).`,
-    statPerRank: { resFire: 8, resCold: 8, resLight: 8, resVoid: 8, elem: 12 }
+      `+${5 * r}% All Elemental Res & +${8 * r}% Elemental Dmg. Every 4th attack triggers a Tri-Elemental Nova (${34 * r}% dmg).`,
+    statPerRank: { resFire: 5, resCold: 5, resLight: 5, resVoid: 5, elem: 8 }
   },
   {
     id: 'boon_sanguine_crit',
     name: 'Sanguine Precision',
+    minLvl: 12,
     maxRank: 5,
     tags: ['crit', 'defense'],
     color: '#ff5d7a',
     summary: (r) =>
-      `On Crit: heal ${1.5 * r}% Max HP & gain Frenzy. +${14 * r}% Crit Damage & +${1 * r}% Life Leech.`,
-    statPerRank: { critDmg: 14, leech: 1 }
+      `On Crit: heal ${1.0 * r}% Max HP & refresh Frenzy (1 stack max). +${10 * r}% Crit Damage & +${0.8 * r}% Life Leech.`,
+    statPerRank: { critDmg: 10, leech: 0.8 }
   },
   {
     id: 'boon_alch_surge',
     name: 'Alchemical Overclock',
+    minLvl: 6,
     maxRank: 5,
     tags: ['flask', 'elemental'],
     color: '#d9a8ff',
     summary: (r) =>
-      `Drinking a Flask reduces Skill Cooldowns by ${25 * r}% and launches ${2 + r} Homing Arcane Bolts (${70 * r}% dmg).`,
-    statPerRank: { flaskFillPct: 12, cdr: 5 }
+      `Drinking a Flask reduces Skill Cooldowns by ${12 * r}% and launches ${1 + Math.ceil(r / 2)} Homing Arcane Bolts (${45 * r}% dmg).`,
+    statPerRank: { flaskFillPct: 10, cdr: 4 }
   },
   {
     id: 'boon_wallrunner',
     name: 'Skybreaker Vault',
+    minLvl: 8,
     maxRank: 5,
     tags: ['momentum', 'crit'],
     color: '#a8f288',
     summary: (r) =>
-      `Wall-Jumping grants +${25 * r}% Air Damage & +${18 * r}% Crit Chance for 4s, blasting nearby foes on takeoff.`,
-    statPerRank: { airPct: 12, move: 4 }
+      `Wall-Jumping refreshes +${14 * r}% Air Damage & +${12 * r}% Crit Chance for 4s (1 stack max), blasting nearby foes on takeoff.`,
+    statPerRank: { airPct: 8, move: 4 }
   },
   {
     id: 'boon_venom_bloom',
     name: 'Plague Catalyst',
+    minLvl: 5,
     maxRank: 5,
     tags: ['kill', 'elemental'],
     color: '#8ee05a',
     summary: (r) =>
-      `Hits gain +${15 * r}% Poison chance. Poisoned foes burst into a toxic cloud on death dealing ${45 * r}%/s.`,
-    statPerRank: { poisonChance: 15, poisonPct: 16, resVoid: 5 }
+      `Hits gain +${10 * r}% Poison chance. Poisoned foes burst into a toxic cloud on death dealing ${30 * r}%/s.`,
+    statPerRank: { poisonChance: 10, poisonPct: 12, resVoid: 4 }
   },
   {
     id: 'boon_bastion_pulse',
     name: 'Aegis Retribution',
+    minLvl: 4,
     maxRank: 5,
     tags: ['defense'],
     color: '#7fa8ff',
     summary: (r) =>
-      `+${12 * r} Armor, +${5 * r}% All Res, & +${6 * r}% Max Life. Taking a hit releases a Lightning Shockwave (${90 * r}% dmg).`,
-    statPerRank: { armor: 12, maxLifePct: 6, resFire: 5, resCold: 5, resLight: 5, resVoid: 5 }
+      `+${10 * r} Armor, +${4 * r}% All Res, & +${5 * r}% Max Life. Taking a hit releases a Lightning Shockwave (${55 * r}% dmg).`,
+    statPerRank: { armor: 10, maxLifePct: 5, resFire: 4, resCold: 4, resLight: 4, resVoid: 4 }
   },
   {
     id: 'boon_multistrike',
     name: 'Echoing Volley',
-    maxRank: 5,
+    minLvl: 22,
+    maxRank: 4,
     tags: ['crit', 'momentum'],
     color: '#f2c14e',
     summary: (r) =>
-      `+${8 * r}% Double-Hit chance & +${8 * r}% Attack Speed. Ranged/Magic attacks gain +${Math.ceil(r / 2)} extra projectile(s).`,
-    statPerRank: { doubleHitChance: 8, haste: 8, projPct: 8 }
+      `+${5 * r}% Double-Hit chance & +${6 * r}% Attack Speed. Ranged/Magic attacks gain +${Math.ceil(r / 2)} extra projectile(s).`,
+    statPerRank: { doubleHitChance: 5, haste: 6, projPct: 6 }
   },
   {
     id: 'boon_spellblade',
     name: 'Runeblade Resonance',
+    minLvl: 10,
     maxRank: 5,
     tags: ['elemental', 'flask'],
     color: '#c98aff',
     summary: (r) =>
-      `Casting a Skill empowers your next 3 hits with +${30 * r}% Echo Blast damage & +${10 * r}% Skill Dmg.`,
-    statPerRank: { skillDmgPct: 10, cdr: 6, aoePct: 10 }
+      `Casting a Skill empowers your next 2 hits with +${18 * r}% Echo Blast damage (does not stack). +${8 * r}% Skill Dmg.`,
+    statPerRank: { skillDmgPct: 8, cdr: 5, aoePct: 7 }
   },
   {
     id: 'boon_elemental_conv',
     name: 'Elemental Convergence',
+    minLvl: 16,
     maxRank: 5,
     tags: ['elemental'],
     color: '#ff9a47',
     summary: (r) =>
-      `Foes affected by any status (Burn/Chill/Poison) take +${14 * r}% More Damage per status. +${10 * r}% Rune Proc Chance.`,
-    statPerRank: { proc: 10, elem: 10 }
+      `Foes affected by Burn/Chill/Poison take +${8 * r}% More Damage per status. +${8 * r}% Rune Proc Chance.`,
+    statPerRank: { proc: 8, elem: 8 }
   },
   {
     id: 'boon_kill_tempo',
     name: 'Reaper Momentum',
+    minLvl: 10,
     maxRank: 5,
     tags: ['kill', 'momentum'],
     color: '#ff6b6b',
     summary: (r) =>
-      `On Kill: gain +${12 * r}% Attack Speed & +${6 * r}% Move Speed for 4.5s (stacks up to 5x).`,
-    statPerRank: { dmgPct: 7, onKill: 3 }
+      `On Kill: refresh +${8 * r}% Attack Speed & +${5 * r}% Move Speed for 4s (1 stack max). +${5 * r}% Global Dmg.`,
+    statPerRank: { dmgPct: 5, onKill: 4 }
   },
   {
     id: 'boon_tempest_dodge',
     name: 'Thunderstep',
-    maxRank: 5,
+    minLvl: 18,
+    maxRank: 4,
     tags: ['dodge', 'crit'],
     color: '#7fe0ff',
     summary: (r) =>
-      `Dodging calls down ${1 + r} Lightning Strikes (${85 * r}% dmg) on nearby foes & grants guaranteed Crit on next hit.`,
-    statPerRank: { evadeChance: 4, resLight: 6 }
+      `Dodging calls down ${1 + Math.floor(r / 2)} Lightning Strike(s) (${50 * r}% dmg) & refreshes +${25 * r}% Crit Chance for 2.5s (1 stack max).`,
+    statPerRank: { evasionPct: 8, resLight: 5 }
   },
-  // CORRUPTED / CURSED RISK-REWARD DECREES
+  // CORRUPTED / CURSED RISK-REWARD DECREES (strictly level-walled!)
   {
     id: 'curse_glass_pact',
     name: 'Cursed Pact of Glass',
     corrupted: true,
+    minLvl: 28,
     maxRank: 2,
     tags: ['cursed', 'crit'],
     color: '#ff4d79',
     summary: (r) =>
-      `+${70 * r}% Global Damage, +${25 * r}% Attack Speed, & +${30 * r}% Crit Damage.`,
-    penalty: 'CURSE: -30% Max Life & -15% All Elemental Resistances per rank.',
-    statPerRank: { dmgPct: 70, haste: 25, critDmg: 30, maxLifePct: -30, resFire: -15, resCold: -15, resLight: -15, resVoid: -15 }
+      `+${38 * r}% Global Damage, +${14 * r}% Attack Speed, & +${22 * r}% Crit Damage.`,
+    penalty: 'CURSE: -28% Max Life & -14% All Elemental Resistances per rank.',
+    statPerRank: { dmgPct: 38, haste: 14, critDmg: 22, maxLifePct: -28, resFire: -14, resCold: -14, resLight: -14, resVoid: -14 }
   },
   {
     id: 'curse_blood_tithe',
     name: 'Blood Tithe Decree',
     corrupted: true,
+    minLvl: 24,
     maxRank: 2,
     tags: ['cursed', 'flask'],
     color: '#d6336c',
     summary: (r) =>
-      `+${45 * r}% Skill Cooldown Recovery, +${65 * r}% Skill Damage, & +${4 * r}% Life Leech.`,
+      `+${26 * r}% Skill Cooldown Recovery, +${36 * r}% Skill Damage, & +${2.5 * r}% Life Leech.`,
     penalty: 'CURSE: Using an Active Skill drains 10% Current HP; Flask healing -35% per rank.',
-    statPerRank: { cdr: 45, skillDmgPct: 65, leech: 4, flaskPct: -35 }
+    statPerRank: { cdr: 26, skillDmgPct: 36, leech: 2.5, flaskPct: -35 }
   },
   {
     id: 'curse_kinetic_hex',
     name: 'Hex of Perpetual Motion',
     corrupted: true,
+    minLvl: 22,
     maxRank: 2,
     tags: ['cursed', 'momentum'],
     color: '#b96bff',
     summary: (r) =>
-      `+${35 * r}% Move Speed & +${75 * r}% More Damage while moving or airborne.`,
+      `+${20 * r}% Move Speed & +${38 * r}% More Damage while moving or airborne.`,
     penalty: 'CURSE: Take +45% more damage while standing still.',
-    statPerRank: { move: 35, airPct: 35 }
+    statPerRank: { move: 20, airPct: 24 }
   },
   {
     id: 'curse_entropy_crown',
     name: 'Crown of Entropy',
     corrupted: true,
+    minLvl: 32,
     maxRank: 2,
     tags: ['cursed', 'elemental'],
     color: '#ff6b4a',
     summary: (r) =>
-      `Every hit unleashes a random Elemental Burst (${65 * r}% dmg), +${r} Extra Projectile(s), & +${45 * r}% Elem Damage.`,
-    penalty: 'CURSE: -22% All Elemental Resistances per rank.',
-    statPerRank: { elem: 45, resFire: -22, resCold: -22, resLight: -22, resVoid: -22 }
+      `Every hit unleashes a random Elemental Burst (${40 * r}% dmg), +${r} Extra Projectile(s), & +${28 * r}% Elem Damage.`,
+    penalty: 'CURSE: -20% All Elemental Resistances per rank.',
+    statPerRank: { elem: 28, resFire: -20, resCold: -20, resLight: -20, resVoid: -20 }
   },
   {
     id: 'curse_dread_vault',
     name: 'Abyssal Acrobats',
     corrupted: true,
+    minLvl: 26,
     maxRank: 2,
     tags: ['cursed', 'dodge', 'momentum'],
     color: '#9c6bff',
     summary: (r) =>
-      `Wall-Jumping & Dodging detonate Void Blasts (${190 * r}% dmg) & +${60 * r}% Air Damage.`,
+      `Wall-Jumping & Dodging detonate Void Blasts (${110 * r}% dmg) & +${34 * r}% Air Damage.`,
     penalty: 'CURSE: Grounded attacks deal -25% damage & -20% Armor.',
-    statPerRank: { airPct: 60, dodgeCd: 20, armorPct: -20 }
+    statPerRank: { airPct: 34, dodgeCd: 15, armorPct: -20 }
   },
   {
     id: 'curse_blood_berserk',
     name: 'Shackles of Slaughter',
     corrupted: true,
+    minLvl: 34,
     maxRank: 2,
     tags: ['cursed', 'kill'],
     color: '#e03131',
     summary: (r) =>
-      `+${95 * r}% More Damage & +${30 * r}% Attack Speed while below 55% Life. +${40 * r}% Crit Chance.`,
+      `+${45 * r}% More Damage & +${18 * r}% Attack Speed while below 55% Life. +${22 * r}% Crit Chance.`,
     penalty: 'CURSE: Passive life regen disabled & Flask fill gained -30%.',
-    statPerRank: { crit: 40, flaskFillPct: -30 }
+    statPerRank: { crit: 22, flaskFillPct: -30 }
   },
-  // === 12 NEW EXPANSION DRAFTS (SUMMONER, ES, EVASION, ESSENCE, SOUL) ===
+  // === SUMMONER, ES, EVASION, ESSENCE, SOUL DRAFTS ===
   {
     id: 'boon_aegis_shroud',
     name: 'Astral Barrier',
+    minLvl: 4,
     maxRank: 5,
     tags: ['defense', 'elemental'],
     color: '#60a5fa',
-    summary: (r) => `+${45 * r} Flat Energy Shield, +${12 * r}% Max Energy Shield & +${18 * r}% ES Recharge Rate.`,
-    statPerRank: { maxES: 45, esPct: 12, esRechargePct: 18 }
+    summary: (r) => `+${35 * r} Flat Energy Shield, +${10 * r}% Max Energy Shield & +${14 * r}% ES Recharge Rate.`,
+    statPerRank: { maxES: 35, esPct: 10, esRechargePct: 14 }
   },
   {
     id: 'boon_phantom_reflex',
     name: 'Gale Reflexes',
+    minLvl: 1,
     maxRank: 5,
     tags: ['dodge', 'defense'],
     color: '#54d17a',
-    summary: (r) => `+${95 * r} Evasion Rating, +${14 * r}% Increased Evasion & +${5 * r}% Move Speed.`,
-    statPerRank: { evasion: 95, evasionPct: 14, move: 5 }
+    summary: (r) => `+${85 * r} Flat Evasion Rating, +${12 * r}% Increased Evasion & +${4 * r}% Move Speed.`,
+    statPerRank: { evasion: 85, evasionPct: 12, move: 4 }
   },
   {
     id: 'boon_minion_legion',
     name: 'Shepherd’s Command',
+    minLvl: 4,
     maxRank: 5,
     tags: ['elemental', 'kill'],
     color: '#c98aff',
-    summary: (r) => `+${22 * r}% Minion Damage, +${12 * r}% Minion Speed & +${15 * r} Max Essence.`,
-    statPerRank: { minionDmgPct: 22, minionSpdPct: 12, essenceFlat: 15 }
+    summary: (r) => `+${16 * r}% Minion Damage, +${9 * r}% Minion Speed & +${12 * r} Max Essence.`,
+    statPerRank: { minionDmgPct: 16, minionSpdPct: 9, essenceFlat: 12 }
   },
   {
     id: 'boon_aura_resonance',
     name: 'Cistern Resonance',
+    minLvl: 8,
     maxRank: 5,
     tags: ['defense', 'elemental'],
     color: '#ffe066',
-    summary: (r) => `+${18 * r}% Aura Effect, +${12 * r} Max Essence & +${6 * r}% All Elemental Res.`,
-    statPerRank: { auraEffPct: 18, essenceFlat: 12, resAll: 6 }
+    summary: (r) => `+${14 * r}% Aura Effect, +${10 * r} Max Essence & +${5 * r}% All Elemental Res.`,
+    statPerRank: { auraEffPct: 14, essenceFlat: 10, resAll: 5 }
   },
   {
     id: 'boon_soul_harmony',
     name: 'Spectral Conduit',
+    minLvl: 14,
     maxRank: 5,
     tags: ['dodge', 'momentum'],
     color: '#7fe0ff',
-    summary: (r) => `+${15 * r}% Spectral Form Duration, +${10 * r}% Skill CDR & +${12 * r}% Active Skill Damage.`,
-    statPerRank: { soulDurPct: 15, cdr: 10, skillDmgPct: 12 }
+    summary: (r) => `+${12 * r}% Spectral Form Duration, +${7 * r}% Skill CDR & +${9 * r}% Active Skill Damage.`,
+    statPerRank: { soulDurPct: 12, cdr: 7, skillDmgPct: 9 }
   },
   {
     id: 'boon_chaos_ward',
     name: 'Hush Tempered',
+    minLvl: 12,
     maxRank: 5,
     tags: ['defense'],
     color: '#e056fd',
-    summary: (r) => `+${6 * r}% Chaos Resistance, +${4 * r}% Damage Reduction & +${10 * r}% Max Life.`,
-    statPerRank: { resChaos: 6, dmgReduce: 4, maxLifePct: 10 }
+    summary: (r) => `+${5 * r}% Chaos Resistance, +${3 * r}% Damage Reduction & +${8 * r}% Max Life.`,
+    statPerRank: { resChaos: 5, dmgReduce: 3, maxLifePct: 8 }
   },
   {
     id: 'boon_crit_cascade',
     name: 'Prism Execution',
-    maxRank: 5,
+    minLvl: 20,
+    maxRank: 4,
     tags: ['crit', 'kill'],
     color: '#f2c14e',
-    summary: (r) => `+${0.25 * r}% Base Weapon Crit, +${24 * r}% Crit Damage & +${8 * r}% Attack Speed.`,
-    statPerRank: { flatBaseCrit: 0.25, critDmg: 24, haste: 8 }
+    summary: (r) => `+${0.2 * r}% Base Weapon Crit, +${16 * r}% Crit Damage & +${6 * r}% Attack Speed.`,
+    statPerRank: { flatBaseCrit: 0.2, critDmg: 16, haste: 6 }
   },
   {
     id: 'boon_iron_thorns',
     name: 'Spiked Bulwark',
+    minLvl: 1,
     maxRank: 5,
     tags: ['defense'],
     color: '#9aa8cc',
-    summary: (r) => `+${25 * r} Armor, +${14 * r}% Armor & +${70 * r}% Thorns Reflection Damage.`,
-    statPerRank: { armor: 25, armorPct: 14, thornsPct: 70 }
+    summary: (r) => `+${22 * r} Armor, +${12 * r}% Armor & +${55 * r}% Thorns Reflection Damage.`,
+    statPerRank: { armor: 22, armorPct: 12, thornsPct: 55 }
   },
   {
     id: 'curse_hollow_horde',
     name: 'Cursed Pact of the Swarm',
     corrupted: true,
+    minLvl: 30,
     maxRank: 2,
     tags: ['cursed', 'elemental'],
     color: '#c98aff',
-    summary: (r) => `+${r} Max Minion(s), +${65 * r}% Minion Damage & +${40 * r} Max Essence.`,
+    summary: (r) => `+${r} Max Minion(s), +${40 * r}% Minion Damage & +${30 * r} Max Essence.`,
     penalty: 'CURSE: -22% Max Life & -20% Direct Player Armor per rank.',
-    statPerRank: { maxMinions: 1, minionDmgPct: 65, essenceFlat: 40, maxLifePct: -22, armorPct: -20 }
+    statPerRank: { maxMinions: 1, minionDmgPct: 40, essenceFlat: 30, maxLifePct: -22, armorPct: -20 }
   },
   {
     id: 'curse_aether_skin',
     name: 'Cursed Aether Skin',
     corrupted: true,
+    minLvl: 28,
     maxRank: 2,
     tags: ['cursed', 'defense'],
     color: '#38bdf8',
-    summary: (r) => `+${180 * r} Flat Energy Shield, +${45 * r}% Max ES & +${35 * r}% Active Skill Damage.`,
-    penalty: 'CURSE: -30% Max Life & -10% Chaos Resistance per rank.',
-    statPerRank: { maxES: 180, esPct: 45, skillDmgPct: 35, maxLifePct: -30, resChaos: -10 }
+    summary: (r) => `+${130 * r} Flat Energy Shield, +${30 * r}% Max ES & +${24 * r}% Active Skill Damage.`,
+    penalty: 'CURSE: -28% Max Life & -10% Chaos Resistance per rank.',
+    statPerRank: { maxES: 130, esPct: 30, skillDmgPct: 24, maxLifePct: -28, resChaos: -10 }
   },
   {
     id: 'curse_gale_blade',
     name: 'Cursed Windstep Pact',
     corrupted: true,
+    minLvl: 26,
     maxRank: 2,
     tags: ['cursed', 'dodge'],
     color: '#54d17a',
-    summary: (r) => `+${320 * r} Evasion Rating, +${25 * r}% Attack Speed & +${20 * r}% Move Speed.`,
-    penalty: 'CURSE: -40% Armor & -15% Max Life per rank.',
-    statPerRank: { evasion: 320, haste: 25, move: 20, armorPct: -40, maxLifePct: -15 }
+    summary: (r) => `+${240 * r} Flat Evasion Rating, +${16 * r}% Attack Speed & +${14 * r}% Move Speed.`,
+    penalty: 'CURSE: -38% Armor & -15% Max Life per rank.',
+    statPerRank: { evasion: 240, haste: 16, move: 14, armorPct: -38, maxLifePct: -15 }
   },
   {
     id: 'curse_overdrive_soul',
     name: 'Cursed Chrono-Soul',
     corrupted: true,
+    minLvl: 36,
     maxRank: 2,
     tags: ['cursed', 'momentum'],
     color: '#ffe066',
-    summary: (r) => `+${35 * r}% Skill CDR, +${20 * r}% Double-Hit Chance & +${30 * r}% Spectral Duration.`,
+    summary: (r) => `+${24 * r}% Skill CDR, +${12 * r}% Double-Hit Chance & +${22 * r}% Spectral Duration.`,
     penalty: 'CURSE: -15% All Elemental Resistances & -20% Flask Healing per rank.',
-    statPerRank: { cdr: 35, doubleHitChance: 20, soulDurPct: 30, resAll: -15, flaskPct: -20 }
+    statPerRank: { cdr: 24, doubleHitChance: 12, soulDurPct: 22, resAll: -15, flaskPct: -20 }
+  },
+  // === 20 NEW BALANCED EXPANSION DRAFTS (THIEF, BLEED, MARK, ARCHERY, STEEL, UTILITY, HIGH-TIER) ===
+  {
+    id: 'boon_cutthroat_edge',
+    name: 'Cutthroat Edge',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['crit', 'dodge'],
+    color: '#34d399',
+    summary: (r) => `+${9 * r}% Dagger, Scimitar & Melee Damage, +${8 * r}% Crit Chance & +${45 * r} Flat Evasion.`,
+    statPerRank: { meleePct: 9, crit: 8, evasion: 45 }
+  },
+  {
+    id: 'boon_crossbow_drill',
+    name: 'Quarrel Mastery',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['crit', 'momentum'],
+    color: '#fbbf24',
+    summary: (r) => `+${10 * r}% Bow & Crossbow Damage, +${6 * r}% Attack Speed & +${Math.ceil(r / 2)} Arrow/Bolt Pierce.`,
+    statPerRank: { projPct: 10, haste: 6, bonusPierce: 1 }
+  },
+  {
+    id: 'boon_gilded_pockets',
+    name: 'Cutpurse Fortune',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['kill'],
+    color: '#f2c14e',
+    summary: (r) => `+${18 * r}% Gold Find, +${10 * r}% Magic Find & +${4 * r}% Move Speed.`,
+    statPerRank: { goldPct: 18, rarityPct: 10, move: 4 }
+  },
+  {
+    id: 'boon_iron_sinew',
+    name: 'Tempered Sinew',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['defense'],
+    color: '#94a3b8',
+    summary: (r) => `+${28 * r} Maximum Life, +${14 * r} Armor & +${0.8 * r}% Life Regen/sec.`,
+    statPerRank: { life: 28, armor: 14, regenPct: 0.8 }
+  },
+  {
+    id: 'boon_swift_flasks',
+    name: 'Alchemist’s Belt',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['flask', 'defense'],
+    color: '#f472b6',
+    summary: (r) => `+${14 * r}% Flask Healing, +${16 * r}% Flask Charge Gain & -${5 * r}% Flask Charge Cost.`,
+    statPerRank: { flaskPct: 14, flaskFillPct: 16, flaskCostPct: 5 }
+  },
+  {
+    id: 'boon_shadow_footwork',
+    name: 'Smuggler’s Footwork',
+    minLvl: 3,
+    maxRank: 5,
+    tags: ['dodge', 'momentum'],
+    color: '#2dd4bf',
+    summary: (r) => `+${65 * r} Flat Evasion, +${10 * r}% Increased Evasion & +${10 * r}% Dodge Cooldown Recovery.`,
+    statPerRank: { evasion: 65, evasionPct: 10, dodgeCd: 10 }
+  },
+  {
+    id: 'boon_serrated_steel',
+    name: 'Serrated Steel',
+    minLvl: 5,
+    maxRank: 5,
+    tags: ['crit', 'kill'],
+    color: '#fb7185',
+    summary: (r) => `+${12 * r}% Physical & Poison Damage, +${10 * r}% Poison Chance & +${10 * r}% Crit Damage.`,
+    statPerRank: { dmgPct: 6, poisonPct: 12, poisonChance: 10, critDmg: 10 }
+  },
+  {
+    id: 'boon_arcane_focus',
+    name: 'Lensmaker’s Focus',
+    minLvl: 6,
+    maxRank: 5,
+    tags: ['elemental'],
+    color: '#818cf8',
+    summary: (r) => `+${9 * r}% Elemental Damage, +${10 * r}% AoE Radius & +${28 * r} Flat Energy Shield.`,
+    statPerRank: { elem: 9, aoePct: 10, maxES: 28 }
+  },
+  {
+    id: 'boon_scholar_discipline',
+    name: 'Archivist’s Discipline',
+    minLvl: 6,
+    maxRank: 5,
+    tags: ['elemental', 'defense'],
+    color: '#38bdf8',
+    summary: (r) => `+${8 * r}% Experience Gain, +${7 * r}% Skill Cooldown Recovery & +${8 * r} Max Essence.`,
+    statPerRank: { xpPct: 8, cdr: 7, essenceFlat: 8 }
+  },
+  {
+    id: 'boon_corsair_grace',
+    name: 'Corsair’s Riposte',
+    minLvl: 8,
+    maxRank: 5,
+    tags: ['dodge', 'crit'],
+    color: '#f59e0b',
+    summary: (r) => `+${12 * r}% Increased Evasion, +${7 * r}% Attack Speed & +${12 * r}% Crit Damage.`,
+    statPerRank: { evasionPct: 12, haste: 7, critDmg: 12 }
+  },
+  {
+    id: 'boon_ember_whetstone',
+    name: 'Ember Whetstone',
+    minLvl: 10,
+    maxRank: 5,
+    tags: ['elemental', 'kill'],
+    color: '#fb923c',
+    summary: (r) => `+${16 * r}% Burn Damage, +${8 * r}% Fire Resistance & +${8 * r}% Active Skill Damage.`,
+    statPerRank: { burnPct: 16, resFire: 8, skillDmgPct: 8 }
+  },
+  {
+    id: 'boon_glacier_guard',
+    name: 'Glacier Ward',
+    minLvl: 10,
+    maxRank: 5,
+    tags: ['defense', 'elemental'],
+    color: '#7dd3fc',
+    summary: (r) => `+${8 * r}% Cold Resistance, +${12 * r}% Max Energy Shield & -${6 * r}% ES Recharge Delay.`,
+    statPerRank: { resCold: 8, esPct: 12, esRechargeDelayPct: 6 }
+  },
+  {
+    id: 'boon_venom_vials',
+    name: 'Nightshade Vials',
+    minLvl: 12,
+    maxRank: 5,
+    tags: ['flask', 'crit'],
+    color: '#a3e635',
+    summary: (r) => `+${16 * r}% Poison Damage, +${10 * r}% Flask Healing & +${8 * r}% Crit Chance.`,
+    statPerRank: { poisonPct: 16, flaskPct: 10, crit: 8 }
+  },
+  {
+    id: 'boon_soul_shepherd',
+    name: 'Pack Alpha',
+    minLvl: 15,
+    maxRank: 4,
+    tags: ['elemental', 'defense'],
+    color: '#d8b4fe',
+    summary: (r) => `+${18 * r}% Minion Damage, +${12 * r}% Minion Life & +${10 * r}% Aura Effect.`,
+    statPerRank: { minionDmgPct: 18, minionLifePct: 12, auraEffPct: 10 }
+  },
+  {
+    id: 'boon_ambush_tactics',
+    name: 'Ambush Instinct',
+    minLvl: 15,
+    maxRank: 4,
+    tags: ['crit', 'dodge'],
+    color: '#10b981',
+    summary: (r) => `+${14 * r}% Crit Chance, +${15 * r}% Crit Damage & +${80 * r} Flat Evasion Rating.`,
+    statPerRank: { crit: 14, critDmg: 15, evasion: 80 }
+  },
+  {
+    id: 'boon_iron_bastion',
+    name: 'Citadel Plating',
+    minLvl: 18,
+    maxRank: 4,
+    tags: ['defense'],
+    color: '#cbd5e1',
+    summary: (r) => `+${36 * r} Armor, +${14 * r}% Armor & +${3 * r}% Flat Damage Reduction.`,
+    statPerRank: { armor: 36, armorPct: 14, dmgReduce: 3 }
+  },
+  {
+    id: 'boon_overclock_trigger',
+    name: 'Resonant Dynamo',
+    minLvl: 22,
+    maxRank: 4,
+    tags: ['elemental', 'momentum'],
+    color: '#38bdf8',
+    summary: (r) => `+${16 * r}% Cast-On Trigger Energy Gain, +${14 * r}% Trigger Damage & +${6 * r}% Skill CDR.`,
+    statPerRank: { triggerEnergyPct: 16, triggerDmgPct: 14, cdr: 6 }
+  },
+  {
+    id: 'boon_executioner_mark',
+    name: 'Headsman’s Mark',
+    minLvl: 26,
+    maxRank: 4,
+    tags: ['crit', 'kill'],
+    color: '#f43f5e',
+    summary: (r) => `+${10 * r}% Global Damage, +${0.18 * r}% Base Weapon Crit & +${15 * r}% Boss/Elite Execution Finish.`,
+    statPerRank: { dmgPct: 10, flatBaseCrit: 0.18, critDmg: 12 }
+  },
+  {
+    id: 'boon_apex_equilibrium',
+    name: 'Sovereign Equilibrium',
+    minLvl: 34,
+    maxRank: 3,
+    tags: ['defense', 'elemental'],
+    color: '#fde047',
+    summary: (r) => `+${6 * r}% All Elemental Res, +${5 * r}% Chaos Res, +${10 * r}% Armor, Evasion & Energy Shield.`,
+    statPerRank: { resAll: 6, resChaos: 5, armorPct: 10, evasionPct: 10, esPct: 10 }
+  },
+  {
+    id: 'curse_assassin_vow',
+    name: 'Cursed Nightblade Vow',
+    corrupted: true,
+    minLvl: 38,
+    maxRank: 2,
+    tags: ['cursed', 'crit', 'dodge'],
+    color: '#10b981',
+    summary: (r) => `+${0.5 * r}% Base Weapon Crit, +${32 * r}% Crit Damage & +${28 * r}% Increased Evasion.`,
+    penalty: 'CURSE: -35% Armor & -18% Max Life per rank.',
+    statPerRank: { flatBaseCrit: 0.5, critDmg: 32, evasionPct: 28, armorPct: -35, maxLifePct: -18 }
   }
 ];
 
@@ -380,7 +617,8 @@ DRAFT_BOONS.forEach((b) => {
   DRAFT_BY_ID[b.id] = b;
 });
 
-export function rollDraftChoices(owned: Record<string, number>, count = 3): DraftBoonDef[] {
+export function rollDraftChoices(owned: Record<string, number>, count = 3, heroLvl = 1): DraftBoonDef[] {
+  const lvl = Math.max(1, heroLvl || 1);
   const ownedTags = new Set<SynergyTag>();
   Object.keys(owned || {}).forEach((id) => {
     if (owned[id] > 0 && DRAFT_BY_ID[id]) {
@@ -388,8 +626,9 @@ export function rollDraftChoices(owned: Record<string, number>, count = 3): Draf
     }
   });
 
-  const normals = DRAFT_BOONS.filter((b) => !b.corrupted && (owned[b.id] || 0) < b.maxRank);
-  const cursed = DRAFT_BOONS.filter((b) => b.corrupted && (owned[b.id] || 0) < b.maxRank);
+  const unlocked = (b: DraftBoonDef) => (!b.minLvl || lvl >= b.minLvl) && (owned[b.id] || 0) < b.maxRank;
+  const normals = DRAFT_BOONS.filter((b) => !b.corrupted && unlocked(b));
+  const cursed = DRAFT_BOONS.filter((b) => b.corrupted && unlocked(b));
 
   const pickWeighted = (pool: DraftBoonDef[], skip: Set<string>): DraftBoonDef | null => {
     const avail = pool.filter((b) => !skip.has(b.id));
@@ -397,8 +636,8 @@ export function rollDraftChoices(owned: Record<string, number>, count = 3): Draf
     let total = 0;
     const weights = avail.map((b) => {
       let w = 10;
-      if ((owned[b.id] || 0) > 0) w += 8; // favor stacking ranks for snowball
-      if (b.tags.some((t) => ownedTags.has(t))) w += 6; // favor synergy pairings
+      if ((owned[b.id] || 0) > 0) w += 6; // modest bias toward building ranks
+      if (b.tags.some((t) => ownedTags.has(t))) w += 5; // favor synergy pairings
       total += w;
       return w;
     });
@@ -412,7 +651,7 @@ export function rollDraftChoices(owned: Record<string, number>, count = 3): Draf
 
   const out: DraftBoonDef[] = [];
   const used = new Set<string>();
-  const wantCurse = cursed.length > 0 && (count >= 4 || Math.random() < 0.65);
+  const wantCurse = cursed.length > 0 && (count >= 4 || Math.random() < 0.45);
   const normalSlots = wantCurse ? count - 1 : count;
 
   for (let i = 0; i < normalSlots; i++) {

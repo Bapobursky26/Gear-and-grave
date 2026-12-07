@@ -732,7 +732,126 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
   hy_ev_es_helm: { slot: 'helm', name: 'Mirage Mask', req: 10, def: 0, evasion: 15, es: 6, defenseClass: 'ev_es', sock: 2 },
   hy_ev_es_chest: { slot: 'chest', name: 'Shadowsilk Coat', req: 10, def: 0, evasion: 32, es: 13, defenseClass: 'ev_es', sock: 3 },
   hy_ev_es_gloves: { slot: 'gloves', name: 'Phantom Mitts', req: 10, def: 0, evasion: 11, es: 5, defenseClass: 'ev_es', sock: 2 },
-  hy_ev_es_boots: { slot: 'boots', name: 'Veilstep Boots', req: 10, def: 0, evasion: 12, es: 5, defenseClass: 'ev_es', sock: 2 }
+  hy_ev_es_boots: { slot: 'boots', name: 'Veilstep Boots', req: 10, def: 0, evasion: 12, es: 5, defenseClass: 'ev_es', sock: 2 },
+
+  // === THIEF WEAPONS: DAGGERS, SCIMITARS & CROSSBOWS (+ VARIANTS) ===
+  dagger: {
+    slot: 'main',
+    name: 'Rustiron Dagger',
+    req: 1,
+    dmg: 8,
+    spd: 1.48,
+    crit: 9.5,
+    reach: 26,
+    wClass: 'dagger',
+    twoHand: false,
+    sock: 2,
+    implicit: { crit: 12, evasion: 25 }
+  },
+  stiletto: {
+    slot: 'main',
+    name: 'Piercing Stiletto',
+    req: 12,
+    dmg: 14,
+    spd: 1.56,
+    crit: 10.5,
+    reach: 28,
+    wClass: 'dagger',
+    twoHand: false,
+    sock: 2,
+    implicit: { critDmg: 22, haste: 6 }
+  },
+  kris: {
+    slot: 'main',
+    name: 'Venomwave Kris',
+    req: 24,
+    dmg: 22,
+    spd: 1.46,
+    crit: 10.0,
+    reach: 29,
+    wClass: 'dagger',
+    twoHand: false,
+    sock: 3,
+    implicit: { poisonChance: 18, poisonPct: 16 }
+  },
+  kukri: {
+    slot: 'main',
+    name: 'Reaper Kukri',
+    req: 40,
+    dmg: 34,
+    spd: 1.42,
+    crit: 11.2,
+    reach: 31,
+    wClass: 'dagger',
+    twoHand: false,
+    sock: 3,
+    implicit: { flatBaseCrit: 0.4, critDmg: 28 }
+  },
+  scimitar: {
+    slot: 'main',
+    name: 'Crescent Scimitar',
+    req: 1,
+    dmg: 12,
+    spd: 1.28,
+    crit: 8.5,
+    reach: 38,
+    wClass: 'scimitar',
+    twoHand: false,
+    sock: 2,
+    implicit: { evasionPct: 12, crit: 14 }
+  },
+  cutlass: {
+    slot: 'main',
+    name: 'Corsair Cutlass',
+    req: 18,
+    dmg: 24,
+    spd: 1.24,
+    crit: 9.2,
+    reach: 41,
+    wClass: 'scimitar',
+    twoHand: false,
+    sock: 3,
+    implicit: { haste: 8, critDmg: 20, evasion: 45 }
+  },
+  hand_crossbow: {
+    slot: 'main',
+    name: 'Hand Crossbow',
+    req: 1,
+    dmg: 11,
+    spd: 1.32,
+    crit: 8.8,
+    ranged: true,
+    wClass: 'crossbow',
+    twoHand: false,
+    sock: 2,
+    implicit: { bonusPierce: 1, crit: 12 }
+  },
+  heavy_crossbow: {
+    slot: 'main',
+    name: 'Siege Arbalest',
+    req: 20,
+    dmg: 34,
+    spd: 0.88,
+    crit: 10.5,
+    ranged: true,
+    wClass: 'crossbow',
+    twoHand: true,
+    sock: 4,
+    implicit: { bonusPierce: 2, critDmg: 30 }
+  },
+  repeater_crossbow: {
+    slot: 'main',
+    name: 'Clockwork Repeater',
+    req: 34,
+    dmg: 24,
+    spd: 1.44,
+    crit: 9.0,
+    ranged: true,
+    wClass: 'crossbow',
+    twoHand: true,
+    sock: 4,
+    implicit: { haste: 14, projPct: 14 }
+  }
 };
 
 /* ============================================================================
@@ -1263,6 +1382,216 @@ export const EXTRA_UNIQUES: any[] = [
       ['triggerDmgPct', 18, 30],
       ['essenceFlat', 14, 20],
       ['haste', 10, 16]
+    ]
+  },
+  // === 16 NEW THIEF & EXPANSION UNIQUES ===
+  {
+    base: 'dagger',
+    req: 6,
+    dmg: [16, 23],
+    name: 'Alleycat Fang',
+    u: 'alleycat_fang',
+    text: 'Lightning-fast cutthroat dagger! +24% Attack Speed, +32% Crit Chance & +85 Flat Evasion.',
+    mods: [
+      ['wHaste', 18, 26],
+      ['wCrit', 24, 38],
+      ['evasion', 65, 105]
+    ]
+  },
+  {
+    base: 'stiletto',
+    req: 18,
+    dmg: [32, 46],
+    name: 'Whisperneedle Stiletto',
+    u: 'whisperneedle',
+    text: 'Assassin stiletto! +0.8% Base Weapon Crit, +55% Crit Damage & hits pierce enemy armor.',
+    mods: [
+      ['flatBaseCrit', 0.6, 1.0],
+      ['wCritDmg', 42, 66],
+      ['wPct', 32, 52]
+    ]
+  },
+  {
+    base: 'kris',
+    req: 30,
+    dmg: [52, 74],
+    name: 'Nightshade Kris',
+    u: 'nightshade_kris',
+    text: 'Serpentine venom blade! +55% Poison Chance, +65% Poison Damage & +18% Attack Speed.',
+    mods: [
+      ['poisonChance', 45, 65],
+      ['poisonPct', 50, 75],
+      ['wHaste', 14, 22]
+    ]
+  },
+  {
+    base: 'kukri',
+    req: 48,
+    dmg: [94, 134],
+    name: 'Grave-Carver Kukri',
+    u: 'gravecarver_kukri',
+    text: 'Executioner kukri! +1.2% Base Weapon Crit, +75% Crit Damage & +4% Life Leech.',
+    mods: [
+      ['flatBaseCrit', 0.9, 1.3],
+      ['wCritDmg', 58, 86],
+      ['leech', 3, 5]
+    ]
+  },
+  {
+    base: 'scimitar',
+    req: 10,
+    dmg: [24, 34],
+    name: 'Saltwind Crescent',
+    u: 'saltwind_scimitar',
+    text: 'Curved harbor blade! +16% Move Speed, +32% Increased Evasion & +22% Crit Chance.',
+    mods: [
+      ['wPct', 24, 40],
+      ['evasionPct', 24, 38],
+      ['move', 12, 18]
+    ]
+  },
+  {
+    base: 'cutlass',
+    req: 28,
+    dmg: [58, 82],
+    name: 'Blackwake Cutlass',
+    u: 'blackwake_cutlass',
+    text: 'Corsair captain sabre! +35% Gold Find, +22% Double-Hit Chance & +45% Crit Damage.',
+    mods: [
+      ['wPct', 40, 62],
+      ['doubleHitChance', 14, 22],
+      ['goldPct', 25, 40],
+      ['wCritDmg', 34, 52]
+    ]
+  },
+  {
+    base: 'cutlass',
+    req: 54,
+    dmg: [118, 162],
+    name: 'Tidebreaker Sabre',
+    u: 'tidebreaker_sabre',
+    text: 'Mythic curved blade! Every swing unleashes a sweeping wave + +65% Elemental & Melee Damage.',
+    mods: [
+      ['wPct', 55, 82],
+      ['wElemPct', 45, 68],
+      ['wHaste', 16, 24]
+    ]
+  },
+  {
+    base: 'hand_crossbow',
+    req: 8,
+    dmg: [20, 29],
+    name: 'Smuggler’s Sidearm',
+    u: 'smuggler_xbow',
+    text: 'One-handed repeating pistol-bow! +20% Attack Speed, +2 Bolt Pierce & +14% Move Speed.',
+    mods: [
+      ['wHaste', 16, 24],
+      ['bonusPierce', 1, 2],
+      ['move', 10, 16]
+    ]
+  },
+  {
+    base: 'heavy_crossbow',
+    req: 26,
+    dmg: [78, 114],
+    name: 'Bastion Piercer Arbalest',
+    u: 'bastion_arbalest',
+    text: 'Colossal siege bolts! Bolts pierce all targets & deal +70% Crit Damage with +65% Weapon Damage.',
+    mods: [
+      ['wPct', 52, 78],
+      ['wCritDmg', 55, 82],
+      ['bonusPierce', 3, 4]
+    ]
+  },
+  {
+    base: 'repeater_crossbow',
+    req: 42,
+    dmg: [66, 94],
+    name: 'Clockwork Barrage',
+    u: 'clockwork_barrage',
+    text: 'Fires twin storm-charged bolts! +32% Attack Speed, +28% Projectile Damage & +24% Crit Chance.',
+    mods: [
+      ['wHaste', 24, 36],
+      ['projPct', 22, 34],
+      ['wCrit', 20, 32]
+    ]
+  },
+  {
+    base: 'heavy_crossbow',
+    req: 60,
+    dmg: [164, 224],
+    name: 'Sky-Cleaver Ballista',
+    u: 'skycleaver_ballista',
+    text: 'Fires explosive rail-quarrels! +95% Weapon Damage, +1.0% Base Crit & +35% Area of Effect.',
+    mods: [
+      ['wPct', 74, 108],
+      ['flatBaseCrit', 0.8, 1.2],
+      ['aoePct', 26, 40]
+    ]
+  },
+  {
+    base: 'ev_hood',
+    req: 22,
+    evasion: [135, 190],
+    name: 'Guildmaster’s Shadowcowl',
+    u: 'guild_shadowcowl',
+    text: '+38% Increased Evasion, +34% Crit Damage & +20% Dodge Cooldown Recovery.',
+    mods: [
+      ['evasionPct', 30, 46],
+      ['critDmg', 26, 42],
+      ['dodgeCd', 16, 24]
+    ]
+  },
+  {
+    base: 'ev_wraps',
+    req: 34,
+    evasion: [125, 175],
+    name: 'Quickfinger Gauntlets',
+    u: 'quickfinger_gloves',
+    text: '+22% Attack Speed, +24% Skill CDR & +16% Double-Hit Chance.',
+    mods: [
+      ['haste', 16, 24],
+      ['cdr', 16, 24],
+      ['doubleHitChance', 10, 16]
+    ]
+  },
+  {
+    base: 'belt',
+    req: 32,
+    flasks: 5,
+    name: 'Smuggler’s Bandolier',
+    u: 'smuggler_bandolier',
+    text: 'Always 5 flask slots! +35% Increased Evasion, +30% Flask Fill & +20% Gold Find.',
+    mods: [
+      ['evasionPct', 26, 42],
+      ['flaskFillPct', 24, 36],
+      ['goldPct', 16, 26]
+    ]
+  },
+  {
+    base: 'amulet',
+    req: 44,
+    name: 'Coin of the Dead Captain',
+    u: 'dead_captain_coin',
+    text: '+35% Crit Chance, +45% Crit Damage, +180 Flat Evasion & +30% Magic Find.',
+    mods: [
+      ['crit', 28, 42],
+      ['critDmg', 34, 54],
+      ['evasion', 140, 210],
+      ['rarityPct', 24, 36]
+    ]
+  },
+  {
+    base: 'ring',
+    req: 38,
+    name: 'Signet of the Silent Step',
+    u: 'silent_step_ring',
+    text: '+16% Move Speed, +28% Increased Evasion, +12% Chaos Res & +15% Skill Damage.',
+    mods: [
+      ['move', 12, 18],
+      ['evasionPct', 22, 34],
+      ['resChaos', 10, 15],
+      ['skillDmgPct', 12, 18]
     ]
   }
 ];

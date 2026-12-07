@@ -425,19 +425,19 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     hubX: 118,
     greeting: 'Salt rusted my bellows, Gleaner—now my anvil sings again in Dry Harbor!',
     rescueLine: 'You shattered the Brine Cage! Ironjaw Torvald has returned to Dry Harbor.',
-    desc: 'Sells weapons, armor, Evasion/ES/Hybrid gear, Sceptres, Orbs, and crafting stones.'
+    desc: 'Sells weapons (including Thief daggers, scimitars & crossbows), armor, Evasion/ES/Hybrid gear, and crafting orbs.'
   },
   scribe: {
     id: 'scribe',
     name: 'Lyra of the Prism',
-    title: 'Skill Gem & Support Archivist',
+    title: 'Skill Merchant & Support Archivist',
     color: '#7fe0ff',
     accent: '#c98aff',
-    unlockRegion: 'moss_crypt',
+    unlockRegion: 'whisperwood',
     hubX: 190,
-    greeting: 'Glass shards make poor ink, yet every skill gem here is pristine.',
-    rescueLine: 'You unlocked the Prism Vault! Scribe Lyra has set up her lectern in Dry Harbor.',
-    desc: 'Sells Active Skill Gems, Support Gems, Runes, and Linker Prisms.'
+    greeting: 'Every active Skill in Dry Harbor is learned here—study well before diving back into the Rain.',
+    rescueLine: 'Scribe Lyra has opened the Skill & Support Archive in Dry Harbor!',
+    desc: 'EXCLUSIVE source for learning & upgrading Active Skills! Also sells Support Gems, Runes, and Linker Prisms.'
   },
   apothecary: {
     id: 'apothecary',
@@ -445,11 +445,11 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     title: 'Cistern Alchemist & Flask Brewer',
     color: '#54d17a',
     accent: '#ffe066',
-    unlockRegion: 'sunken_aqueduct',
-    puzzleRequired: true,
+    unlockRegion: 'moss_crypt',
+    puzzleRequired: false,
     hubX: 262,
-    greeting: 'Pure filtrate, zero ink-rot! Sip wisely before your next dive.',
-    rescueLine: 'You solved the Archive Seal! Apothecary Vex has opened his Distillery in Dry Harbor.',
+    greeting: 'Pure filtrate, zero glass-dust! Sip wisely before your next dive.',
+    rescueLine: 'You freed Apothecary Vex from the Prism Vault! He has opened his Distillery in Dry Harbor.',
     desc: 'Brews all 10 specialized Flasks, sells Essences & Resistance Elixirs, and refills potions.'
   },
   cartographer: {
@@ -458,10 +458,10 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     title: 'Astrolabe Cartographer & Raid Marshal',
     color: '#60a5fa',
     accent: '#ffe066',
-    unlockRegion: 'thornmire',
+    unlockRegion: 'sunken_aqueduct',
     hubX: 332,
     greeting: 'Every crack in the sky-cistern leaves a star-line. Bring me Astrolabes!',
-    rescueLine: 'You freed Orin from the Tallow Snare! Cartographer Orin now charts Astrolabes & Raids in Dry Harbor.',
+    rescueLine: 'You freed Orin from the Flooded Archive! Cartographer Orin now charts Astrolabes & Raids in Dry Harbor.',
     desc: 'Crafts Astrolabe Maps, tracks Endgame Raids, and exchanges Pinnacle Overflow Keys.'
   },
   classmaster: {
@@ -470,11 +470,11 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     title: 'Class Arbiter & Trial Quartermaster',
     color: '#f2c14e',
     accent: '#ff5d6c',
-    unlockRegion: 'obsidian_vault',
+    unlockRegion: 'thornmire',
     puzzleRequired: true,
     hubX: 400,
-    greeting: 'Steel, bow, spell, or sceptre—name your discipline and prove it in the Rites.',
-    rescueLine: 'You unbolted the Valve Cell! Warden Kaelen now stands ready in Dry Harbor.',
+    greeting: 'Steel, dagger, bow, spell, or sceptre—name your discipline and prove it in the Rites.',
+    rescueLine: 'You unbolted the Tallow Cell! Warden Kaelen now stands ready in Dry Harbor.',
     desc: 'Allows Class Re-specialization (gold fee), Ascendancy Trial briefing, and Trial Key exchange.'
   },
   spirit_broker: {
@@ -483,6 +483,7 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     title: 'Keeper of Censers, Cisterns & Soul Seals',
     color: '#c98aff',
     accent: '#7fe0ff',
+    unlockRegion: 'obsidian_vault',
     requiresAscendancy1: true,
     hubX: 462,
     greeting: 'Ah—your soul has stepped loose of its marrow. Let us attire your ghost properly.',

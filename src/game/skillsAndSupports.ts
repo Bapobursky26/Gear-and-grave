@@ -28,6 +28,11 @@ export type WeaponReqId =
   | 'onehand_blade'
   | 'twohand_melee'
   | 'bow'
+  | 'dagger'
+  | 'scimitar'
+  | 'crossbow'
+  | 'dagger_or_scimitar'
+  | 'bow_or_crossbow'
   | 'magic'
   | 'staff'
   | 'sceptre'
@@ -88,27 +93,35 @@ export interface SupportGemDef {
 }
 
 export const WEAPON_REQ_LABELS: Record<WeaponReqId, string> = {
-  melee: 'Melee Weapon (Sword / Hammer)',
-  blade: 'Sword / Blade',
-  onehand_blade: '1H Sword (Shortsword / Arming Sword)',
+  melee: 'Melee Weapon (Sword / Dagger / Scimitar / Hammer)',
+  blade: 'Blade (Sword / Dagger / Scimitar)',
+  onehand_blade: '1H Blade (Shortsword / Sword / Dagger / Scimitar)',
   twohand_melee: '2H Melee (Longsword / Greatsword / Warhammer)',
-  bow: 'Bow (Shortbow / Longbow / Heavy Bow)',
+  bow: 'Bow or Crossbow',
+  dagger: 'Dagger (Dagger / Stiletto / Kris / Kukri)',
+  scimitar: 'Scimitar / Cutlass',
+  crossbow: 'Crossbow (Hand / Heavy / Repeater)',
+  dagger_or_scimitar: 'Dagger or Scimitar',
+  bow_or_crossbow: 'Bow or Crossbow',
   magic: 'Wand, Staff, or Sceptre',
   staff: 'Staff (2H)',
   sceptre: 'Sceptre (Summoner)',
   magic_or_sceptre: 'Sceptre, Wand, or Staff',
   shield: 'Shield (Off-Hand)',
   melee_or_shield: 'Melee Weapon or Shield',
-  blade_or_bow: 'Sword or Bow',
-  bow_or_shortsword: 'Bow or Shortsword',
-  magic_or_blade: 'Wand, Staff, Sceptre, or Sword'
+  blade_or_bow: 'Blade, Bow, or Crossbow',
+  bow_or_shortsword: 'Bow, Crossbow, Dagger, or Shortsword',
+  magic_or_blade: 'Wand, Staff, Sceptre, or Blade'
 };
 
-const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'hammer']);
-const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword']);
-const ONEHAND_BLADES = new Set(['shortsword', 'sword']);
+const DAGGER_BASES = new Set(['dagger', 'stiletto', 'kris', 'kukri']);
+const SCIMITAR_BASES = new Set(['scimitar', 'cutlass']);
+const CROSSBOW_BASES = new Set(['hand_crossbow', 'heavy_crossbow', 'repeater_crossbow']);
+const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'hammer', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass']);
+const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass']);
+const ONEHAND_BLADES = new Set(['shortsword', 'sword', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass']);
 const TWOHAND_MELEE = new Set(['longsword', 'greatsword', 'hammer']);
-const BOW_BASES = new Set(['shortbow', 'bow', 'heavybow']);
+const BOW_BASES = new Set(['shortbow', 'bow', 'heavybow', 'hand_crossbow', 'heavy_crossbow', 'repeater_crossbow']);
 const SCEPTRE_BASES = new Set(['sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
 const MAGIC_BASES = new Set(['wand', 'staff', 'sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
 
@@ -136,6 +149,21 @@ export function checkSkillWeapon(
     case 'bow':
       ok = BOW_BASES.has(m);
       break;
+    case 'dagger':
+      ok = DAGGER_BASES.has(m);
+      break;
+    case 'scimitar':
+      ok = SCIMITAR_BASES.has(m);
+      break;
+    case 'crossbow':
+      ok = CROSSBOW_BASES.has(m);
+      break;
+    case 'dagger_or_scimitar':
+      ok = DAGGER_BASES.has(m) || SCIMITAR_BASES.has(m);
+      break;
+    case 'bow_or_crossbow':
+      ok = BOW_BASES.has(m) || CROSSBOW_BASES.has(m);
+      break;
     case 'magic':
       ok = MAGIC_BASES.has(m);
       break;
@@ -158,7 +186,7 @@ export function checkSkillWeapon(
       ok = BLADE_BASES.has(m) || BOW_BASES.has(m);
       break;
     case 'bow_or_shortsword':
-      ok = BOW_BASES.has(m) || m === 'shortsword';
+      ok = BOW_BASES.has(m) || m === 'shortsword' || DAGGER_BASES.has(m);
       break;
     case 'magic_or_blade':
       ok = MAGIC_BASES.has(m) || BLADE_BASES.has(m);
@@ -1088,6 +1116,203 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     color: '#9bf2ea',
     desc: 'Summon 4 towering bone-void obelisks that fire converging barrages (150% each, scaling with Minion Dmg) across the arena.',
     synergyNote: 'Endgame Summoner artillery. Pairs with Awakened Sovereign Command and Spell Echo.'
+  },
+  // === 14 NEW THIEF (DAGGER / SCIMITAR / CROSSBOW) & EXPANSION SKILLS ===
+  shadow_stab: {
+    id: 'shadow_stab',
+    name: 'Shadow Lunge',
+    tier: 1,
+    req: 1,
+    cost: 6,
+    cd: 3.4,
+    kind: 'melee',
+    weaponReq: 'dagger_or_scimitar',
+    tags: ['melee', 'move', 'strike', 'crit', 'phys'],
+    color: '#34d399',
+    desc: 'Blink forward through foes with a lethal ambush thrust (195% dmg, +45% Crit Chance) and brief evasion burst.',
+    synergyNote: 'Signature Thief opener. Pairs with Ambush, Crit, and Multistrike.'
+  },
+  fan_of_knives: {
+    id: 'fan_of_knives',
+    name: 'Fan of Knives',
+    tier: 1,
+    req: 1,
+    cost: 6,
+    cd: 4.0,
+    kind: 'bow',
+    weaponReq: 'dagger_or_scimitar',
+    tags: ['projectile', 'aoe', 'phys', 'crit', 'chaos'],
+    color: '#a3e635',
+    desc: 'Hurl a 7-knife crescent volley (105% dmg each) that pierces & Poisons targets.',
+    synergyNote: 'Scales with Multiple Projectiles, Pierce, and Venom supports.'
+  },
+  scimitar_whirl: {
+    id: 'scimitar_whirl',
+    name: 'Corsair Crescent',
+    tier: 1,
+    req: 4,
+    cost: 8,
+    cd: 4.2,
+    kind: 'melee',
+    weaponReq: 'scimitar',
+    tags: ['melee', 'aoe', 'phys', 'move', 'crit'],
+    color: '#fbbf24',
+    desc: 'Spin in a graceful twin-arc scimitar sweep (215% dmg) that launches a cutting wind-wave forward.',
+    synergyNote: 'Fluid Corsair bread-and-butter clear skill.'
+  },
+  boltcaster_burst: {
+    id: 'boltcaster_burst',
+    name: 'Repeater Burst',
+    tier: 1,
+    req: 1,
+    cost: 6,
+    cd: 3.6,
+    kind: 'bow',
+    weaponReq: 'crossbow',
+    tags: ['bow', 'projectile', 'phys', 'crit'],
+    color: '#f59e0b',
+    desc: 'Unload 5 rapid armor-piercing crossbow quarrels in a tight high-velocity burst (92% dmg each, 2 Pierce).',
+    synergyNote: 'Excels with Piercing, Rapid Bolt, and Critical Strikes.'
+  },
+  smoke_bomb: {
+    id: 'smoke_bomb',
+    name: 'Nightshade Smoke Bomb',
+    tier: 2,
+    req: 10,
+    cost: 11,
+    cd: 6.5,
+    kind: 'melee',
+    weaponReq: 'blade_or_bow',
+    tags: ['aoe', 'chaos', 'dot', 'buff', 'dodge' as any].filter((x) => x !== 'dodge') as SkillTag[],
+    color: '#6366f1',
+    desc: 'Detonate a choking shadow cloud (175% Chaos dmg, Poisons & Withers) and grant +40% Increased Evasion for 4s (1 stack).',
+    synergyNote: 'Defensive & offensive Thief utility tool.'
+  },
+  crimson_garrote: {
+    id: 'crimson_garrote',
+    name: 'Viper Garrote',
+    tier: 2,
+    req: 14,
+    cost: 12,
+    cd: 5.2,
+    kind: 'melee',
+    weaponReq: 'dagger',
+    tags: ['melee', 'strike', 'chaos', 'dot', 'blood', 'crit'],
+    color: '#fb7185',
+    desc: 'Twin precision dagger slashes (250% total dmg) applying deep Bleed & 4 Poison stacks.',
+    synergyNote: 'Devastating boss shredder for Dagger Nightblades.'
+  },
+  explosive_quarrel: {
+    id: 'explosive_quarrel',
+    name: 'Shrapnel Quarrel',
+    tier: 2,
+    req: 16,
+    cost: 13,
+    cd: 5.0,
+    kind: 'bow',
+    weaponReq: 'crossbow',
+    tags: ['bow', 'projectile', 'aoe', 'fire', 'elem'],
+    color: '#ff7a3d',
+    desc: 'Fire a heavy alchemical bolt (170% dmg) that detonates into a blazing shrapnel cone (220% Fire AoE).',
+    synergyNote: 'Pairs with Combustion, AoE, and Multiple Projectiles.'
+  },
+  corsair_riposte: {
+    id: 'corsair_riposte',
+    name: 'Tempest Riposte',
+    tier: 2,
+    req: 18,
+    cost: 14,
+    cd: 5.5,
+    kind: 'melee',
+    weaponReq: 'scimitar',
+    tags: ['melee', 'strike', 'light', 'elem', 'crit', 'chain'],
+    color: '#38bdf8',
+    desc: 'Dash-parry through enemies, unleashing 3 arcing storm-steel slashes (145% Lightning dmg each) that chain.',
+    synergyNote: 'High-tempo Corsair duelist counter-strike.'
+  },
+  phantom_blades: {
+    id: 'phantom_blades',
+    name: 'Phantom Dance',
+    tier: 3,
+    req: 28,
+    cost: 18,
+    cd: 7.4,
+    kind: 'melee',
+    weaponReq: 'dagger_or_scimitar',
+    tags: ['melee', 'aoe', 'projectile', 'crit', 'chaos'],
+    color: '#10b981',
+    desc: 'Summon a swirling ring of 10 spectral daggers that orbit and launch outward into foes (135% dmg each, high Crit).',
+    synergyNote: 'Signature Tier 3 Nightblade burst.'
+  },
+  siege_railbolt: {
+    id: 'siege_railbolt',
+    name: 'Cistern Rail-Bolt',
+    tier: 3,
+    req: 32,
+    cost: 20,
+    cd: 7.0,
+    kind: 'bow',
+    weaponReq: 'crossbow',
+    tags: ['bow', 'projectile', 'light', 'elem', 'crit'],
+    color: '#fde047',
+    desc: 'Overcharge your crossbow to fire a piercing hypersonic lightning lance (360% dmg, pierces all foes, Shocks).',
+    synergyNote: 'Massive single-line Arbalest boss cannon.'
+  },
+  shadow_clone_barrage: {
+    id: 'shadow_clone_barrage',
+    name: 'Mirage Execution',
+    tier: 4,
+    req: 46,
+    cost: 26,
+    cd: 9.5,
+    kind: 'melee',
+    weaponReq: 'dagger_or_scimitar',
+    tags: ['melee', 'aoe', 'crit', 'chaos', 'move'],
+    color: '#2dd4bf',
+    desc: 'Three shadow decoys converge on your target zone for 4 consecutive critical strikes (145% dmg each, executes low HP).',
+    synergyNote: 'Apex Thief finisher.'
+  },
+  ballista_barrage: {
+    id: 'ballista_barrage',
+    name: 'Skybreaker Volley',
+    tier: 4,
+    req: 48,
+    cost: 26,
+    cd: 9.2,
+    kind: 'bow',
+    weaponReq: 'crossbow',
+    tags: ['bow', 'projectile', 'aoe', 'phys', 'fire', 'crit'],
+    color: '#ff9a47',
+    desc: 'Unleash 9 explosive siege bolts in a sweeping barrage (130% dmg each, piercing & igniting the whole lane).',
+    synergyNote: 'Endgame Arbalest screen-clearer.'
+  },
+  sunder_quake: {
+    id: 'sunder_quake',
+    name: 'Tectonic Sunder',
+    tier: 2,
+    req: 16,
+    cost: 13,
+    cd: 5.4,
+    kind: 'melee',
+    weaponReq: 'twohand_melee',
+    tags: ['melee', 'aoe', 'phys', 'stun'],
+    color: '#f97316',
+    desc: 'Crack the ground forward with 4 cascading stone fissures (160% Phys dmg each, brief Stun).',
+    synergyNote: 'Heavy Warrior ground-wave crusher.'
+  },
+  prismatic_nova: {
+    id: 'prismatic_nova',
+    name: 'Prism Nova',
+    tier: 3,
+    req: 30,
+    cost: 19,
+    cd: 7.2,
+    kind: 'spell',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'fire', 'cold', 'light', 'elem'],
+    color: '#f472b6',
+    desc: 'Detonate 3 concentric rings of Fire, Frost, and Lightning (135% dmg each) applying Burn, Chill, and Shock.',
+    synergyNote: 'Triggers Elemental Convergence instantly.'
   }
 };
 
@@ -1901,6 +2126,137 @@ export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
     cdMult: 1.12,
     desc: '+45% Crit Chance, +65% Crit Damage & +24% MORE damage. (+12% CD)',
     mods: { critChanceBonus: 45, critDmgBonus: 65, dmgMult: 0.24 }
+  },
+  // === 10 NEW EXPANSION SUPPORT GEMS ===
+  sup_ambush: {
+    id: 'sup_ambush',
+    name: 'Ambush Precision',
+    code: 'AMB',
+    tier: 1,
+    req: 4,
+    cost: 8,
+    color: '#34d399',
+    tags: ['melee', 'bow', 'strike', 'crit'],
+    cdMult: 1.04,
+    desc: '+34% Crit Chance & +42% Crit Damage on supported skills. (+4% CD)',
+    mods: { critChanceBonus: 34, critDmgBonus: 42 }
+  },
+  sup_venom_edge: {
+    id: 'sup_venom_edge',
+    name: 'Nightshade Coating',
+    code: 'VEN',
+    tier: 1,
+    req: 6,
+    cost: 9,
+    color: '#84cc16',
+    tags: ['melee', 'bow', 'projectile', 'chaos'],
+    cdMult: 1.05,
+    desc: '+28% Added Chaos damage, guarantees Wither & +14% MORE damage. (+5% CD)',
+    mods: { addedElem: 'chaos', addedDmgPct: 0.28, witherForce: true, dmgMult: 0.14 }
+  },
+  sup_rapid_bolt: {
+    id: 'sup_rapid_bolt',
+    name: 'Clockwork Reload',
+    code: 'RLD',
+    tier: 1,
+    req: 8,
+    cost: 9,
+    color: '#fbbf24',
+    tags: ['bow', 'projectile'],
+    cdMult: 0.8,
+    desc: '-20% skill cooldown & +1 Projectile Pierce.',
+    mods: { pierce: 1, dmgMult: 0.08 }
+  },
+  sup_sunder_force: {
+    id: 'sup_sunder_force',
+    name: 'Armor Sunder',
+    code: 'SND',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#f97316',
+    tags: ['melee', 'phys', 'strike', 'bow'],
+    cdMult: 1.08,
+    desc: '+34% MORE Physical damage & executes foes below 12% HP. (+8% CD)',
+    mods: { dmgMult: 0.34, cullThreshold: 0.12 }
+  },
+  sup_shadow_echo: {
+    id: 'sup_shadow_echo',
+    name: 'Shadow Echo',
+    code: 'SHD',
+    tier: 2,
+    req: 22,
+    cost: 14,
+    color: '#10b981',
+    tags: ['melee', 'strike'],
+    cdMult: 1.15,
+    desc: 'Repeats melee strike with +18% MORE damage & +25% Crit Damage. (+15% CD)',
+    mods: { repeatMelee: true, dmgMult: 0.18, critDmgBonus: 25 }
+  },
+  sup_frostbite_edge: {
+    id: 'sup_frostbite_edge',
+    name: 'Rime Shatter',
+    code: 'RIM',
+    tier: 2,
+    req: 18,
+    cost: 13,
+    color: '#7fe0ff',
+    tags: ['any'],
+    cdMult: 1.08,
+    desc: '+30% Added Cold damage, guarantees Chill & +20% AoE. (+8% CD)',
+    mods: { addedElem: 'cold', addedDmgPct: 0.3, chillForce: true, aoePct: 20 }
+  },
+  sup_chain_quarrel: {
+    id: 'sup_chain_quarrel',
+    name: 'Ricochet Quarrel',
+    code: 'RIC',
+    tier: 2,
+    req: 24,
+    cost: 15,
+    color: '#fde047',
+    tags: ['bow', 'projectile', 'chain'],
+    cdMult: 1.1,
+    desc: '+2 Chains, +1 Pierce & +12% MORE damage. (+10% CD)',
+    mods: { chain: 2, pierce: 1, dmgMult: 0.12 }
+  },
+  sup_vampiric_strikes: {
+    id: 'sup_vampiric_strikes',
+    name: 'Crimson Harvest',
+    code: 'VMP',
+    tier: 2,
+    req: 20,
+    cost: 13,
+    color: '#f43f5e',
+    tags: ['melee', 'bow', 'blood'],
+    cdMult: 1.05,
+    desc: 'Leeches 10% of skill damage as Life & +20% MORE damage. (+5% CD)',
+    mods: { leechPct: 0.1, dmgMult: 0.2 }
+  },
+  sup_storm_volley: {
+    id: 'sup_storm_volley',
+    name: 'Storm Volley',
+    code: 'STV',
+    tier: 3,
+    req: 38,
+    cost: 22,
+    color: '#38bdf8',
+    tags: ['projectile', 'bow', 'spell'],
+    cdMult: 1.16,
+    desc: '+2 Extra Projectiles, +28% Added Lightning & 70% Shock chance. (+16% CD)',
+    mods: { extraProj: 2, addedElem: 'light', addedDmgPct: 0.28, shockChance: 0.7 }
+  },
+  sup_overpower: {
+    id: 'sup_overpower',
+    name: 'Awakened Overpower',
+    code: 'OVP',
+    tier: 3,
+    req: 46,
+    cost: 25,
+    color: '#fb923c',
+    tags: ['any'],
+    cdMult: 1.18,
+    desc: '+42% MORE Skill Damage, +22% AoE & +30% Crit Damage. (+18% CD)',
+    mods: { dmgMult: 0.42, aoePct: 22, critDmgBonus: 30 }
   }
 };
 

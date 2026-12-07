@@ -814,12 +814,14 @@ function buildSpiteWeb(): SpiteWebData {
 
   defs.forEach((d) => {
     const pt = polar(d.deg, d.r);
+    const mult = d.kind === 'apex' ? 5.5 : d.kind === 'major' ? 4.5 : 3.5;
+    const scaledCost = d.cost <= 0 ? 0 : Math.max(45, Math.round((d.cost * mult) / 5) * 5);
     add({
       id: d.id,
       name: d.name,
       kind: d.kind,
       branch: d.branch,
-      cost: d.cost,
+      cost: scaledCost,
       x: pt.x,
       y: pt.y,
       desc: d.desc,

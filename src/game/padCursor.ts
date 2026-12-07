@@ -143,6 +143,7 @@ export class ControllerMenuCursor {
   private selectListEl: HTMLDivElement | null = null;
   private selectItems: HTMLButtonElement[] = [];
   private selectIdx = 0;
+  private cursorSpeedMult = 1.0;
 
   constructor() {
     this.el = document.createElement('div');
@@ -198,6 +199,10 @@ export class ControllerMenuCursor {
     if (this.oskHintEl) {
       this.oskHintEl.textContent = this.formatOskHint();
     }
+  }
+
+  public setCursorSpeed(mult: number): void {
+    this.cursorSpeedMult = Math.max(0.4, Math.min(2.2, Number.isFinite(mult) ? mult : 1.0));
   }
 
   public isOverlayOpen(): boolean {
@@ -1017,7 +1022,7 @@ export class ControllerMenuCursor {
     const overInteractive = useFriction && !!this.findInteractive(this.hoveredEl);
     const norm = Math.min(1, (mag - dead) / (1 - dead));
     const curve = norm * (0.42 + 0.58 * norm);
-    const baseSpeed = 640;
+    const baseSpeed = 640 * this.cursorSpeedMult;
     const friction = overInteractive ? 0.5 : 1.0;
     const speed = baseSpeed * curve * friction;
     const ux = lx / mag;

@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.0.0';
-export const SAVE_SCHEMA_VERSION = '1.0.0';
-export const COOP_PROTOCOL_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
+export const SAVE_SCHEMA_VERSION = '1.1.0';
+export const COOP_PROTOCOL_VERSION = '1.1.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,34 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.1.0',
+    date: '2026-12-07',
+    title: 'Thief Class, Co-op Overhaul, Tiered Crafting & Controls Expansion',
+    saveSchema: '1.1.0',
+    coopProtocol: '1.1.0',
+    changes: {
+      added: [
+        'New Thief class with 3 Ascendancies, Daggers, Scimitars, Crossbows, 14 new Active Skills, 10 Support Gems, 16 Uniques, and 12 new regional enemies.',
+        'Expanded the Skill Web by over 220 interconnected outer nodes across all archetypes.',
+        'Co-op Downed/Revive state & Party Wipe life-loss rule, synced Co-op Summons, distinct Party Member colors on the map, and 3.0s Channeled Friend Teleport across any depth.',
+        'Rarity-locked Crafting Currencies: Sprout Transmute (Grey→Green), Sapphire Ascension (Green→Blue), Gilded Sovereign (Blue→Yellow), plus strictly rarity-matched Augment Orbs.',
+        'Side-by-side Item Compare modal, Keyboard & Controller remapping, Controller Cursor Speed slider, draggable Touch Layout Editor, single-character JSON Export/Import, Cash App Support page, and Basic + 8-chapter Advanced Tutorial.'
+      ],
+      changed: [
+        'Evasion Rating overhaul: all % Evasion modifiers now multiply flat Evasion Rating cleanly.',
+        'Rebalanced Drafts with level-gated tiers, 20+ new drafts, 1-stack buff caps, and auto-chaining pending draft selection.',
+        'Rescaled Altar of Spite costs, closed low-level Spite farming exploits, and moved Active Skill unlocks exclusively to Scribe Lyra in Dry Harbor.',
+        'Redesigned all 6 passive minion sprites, added 6 hairstyles and 6 face details, and clarified all Rune descriptions.'
+      ],
+      fixed: [
+        'Deterministic room hazard seeding so co-op hazards match across clients and never spawn inside solid walls.',
+        'Fixed Rescue NPCs spawning floating inside boss arenas; scattered rescue targets across Acts I–V.',
+        'Fixed room exit spacing and tied doors & Cured Orchard map exploration to distinct branching pathways.',
+        'Fixed Co-op progression sync so cleared depths and bosses credit all party members.'
+      ]
+    }
+  },
   {
     version: '1.0.0',
     date: '2026-12-06',

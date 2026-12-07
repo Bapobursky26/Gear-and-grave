@@ -11,7 +11,7 @@ export interface WebNode {
   x: number;
   y: number;
   desc: string;
-  cls?: 'melee' | 'ranger' | 'mage' | 'summoner';
+  cls?: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
   effects: Record<string, number>;
 }
 
@@ -25,7 +25,7 @@ export interface AscNode {
 
 export interface Ascendancy {
   id: string;
-  cls: 'melee' | 'ranger' | 'mage' | 'summoner';
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
   name: string;
   tagline: string;
   nodes: AscNode[];
@@ -179,6 +179,42 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_wra_3', name: 'Spectral Choir', req: 'asc_wra_1', desc: '+1 Max Minion, +30% Minion Crit & +35% Crit Damage', effects: { maxMinions: 1, minionCrit: 30, critDmg: 35 } },
       { id: 'asc_wra_4', name: 'APEX: Lord of the Quiet', req: 'asc_wra_2', desc: '+45% Minion & Skill Damage, -35% Spectral Lockout & +25% ES', effects: { minionDmgPct: 45, skillDmgPct: 45, soulLockoutRed: 35, esPct: 25 } }
     ]
+  },
+  nightblade: {
+    id: 'nightblade',
+    cls: 'thief',
+    name: 'Nightblade',
+    tagline: 'Lethal dagger assassin weaving lethal crits, nightshade venom, and phantom evasion.',
+    nodes: [
+      { id: 'asc_nig_1', name: 'Lethal Precision', desc: '+0.6% Base Weapon Crit, +30% Crit Damage & +140 Flat Evasion', effects: { flatBaseCrit: 0.6, critDmg: 30, evasion: 140 } },
+      { id: 'asc_nig_2', name: 'Venomous Ambush', req: 'asc_nig_1', desc: '+30% Poison Chance, +45% Poison Damage & +20% Damage vs Poisoned foes', effects: { poisonChance: 30, poisonPct: 45, dmgVsPoisoned: 20 } },
+      { id: 'asc_nig_3', name: 'Veil Reflexes', req: 'asc_nig_1', desc: '+35% Increased Evasion, +22% Dodge Recovery & +10% Move Speed', effects: { evasionPct: 35, dodgeCd: 22, move: 10 } },
+      { id: 'asc_nig_4', name: 'APEX: Throat-Cutter', req: 'asc_nig_2', desc: '+22% Double-Hit Chance, +55% Crit Damage & +20% Active Skill Damage', effects: { doubleHitChance: 22, critDmg: 55, skillDmgPct: 20 } }
+    ]
+  },
+  corsair: {
+    id: 'corsair',
+    cls: 'thief',
+    name: 'Corsair',
+    tagline: 'Dashing scimitar duelist turning swagger, evasion, and stolen gold into unstoppable tempo.',
+    nodes: [
+      { id: 'asc_cor_1', name: 'Harbor Footwork', desc: '+18% Melee Damage, +14% Attack Speed & +180 Flat Evasion', effects: { meleeDmgPct: 18, haste: 14, evasion: 180 } },
+      { id: 'asc_cor_2', name: 'Plunderer’s Luck', req: 'asc_cor_1', desc: '+45% Gold Find, +25% Magic Find & +14% Move Speed', effects: { goldPct: 45, rarityPct: 25, move: 14 } },
+      { id: 'asc_cor_3', name: 'Riposte Stance', req: 'asc_cor_1', desc: '+38% Increased Evasion, +15% All Elemental Res & +15% Skill CDR', effects: { evasionPct: 38, resAll: 15, cdr: 15 } },
+      { id: 'asc_cor_4', name: 'APEX: Captain of the Squall', req: 'asc_cor_2', desc: '+32% Total Damage, +18% Attack Speed & +3% Life Leech', effects: { dmgPct: 32, haste: 18, leech: 3 } }
+    ]
+  },
+  arbalest: {
+    id: 'arbalest',
+    cls: 'thief',
+    name: 'Arbalest',
+    tagline: 'Master crossbow marksman firing piercing siege bolts and clockwork barrages.',
+    nodes: [
+      { id: 'asc_arb_1', name: 'Siege Quarrels', desc: '+22% Projectile Damage, +2 Bolt Pierce & +12% Attack Speed', effects: { projPct: 22, bonusPierce: 2, haste: 12 } },
+      { id: 'asc_arb_2', name: 'Clockwork Tension', req: 'asc_arb_1', desc: '+45% Crit Chance, +40% Crit Damage & +15% Skill CDR', effects: { crit: 45, critDmg: 40, cdr: 15 } },
+      { id: 'asc_arb_3', name: 'Vantage Point', req: 'asc_arb_1', desc: '+40% Far-Shot Damage, +20% Airborne Damage & +160 Flat Evasion', effects: { farPct: 40, airPct: 20, evasion: 160 } },
+      { id: 'asc_arb_4', name: 'APEX: Rail-Bolt Sovereign', req: 'asc_arb_2', desc: '+35% Projectile & Skill Damage, +0.8% Base Crit & +20% AoE', effects: { projPct: 35, skillDmgPct: 35, flatBaseCrit: 0.8, aoePct: 20 } }
+    ]
   }
 };
 
@@ -252,6 +288,19 @@ function buildWeb(): SkillWebData {
     y: pMag.y,
     desc: 'Mage Starting Node · +10 Intelligence, +6% Elemental Damage',
     effects: { int: 10, elem: 6 }
+  });
+
+  const pThi = polar(60, 125);
+  add({
+    id: 'start_thief',
+    name: 'Thief Origin',
+    kind: 'start',
+    cls: 'thief',
+    attr: 'dex',
+    x: pThi.x,
+    y: pThi.y,
+    desc: 'Thief Starting Node · +10 Dexterity, +60 Flat Evasion, +10% Crit Chance',
+    effects: { dex: 10, evasion: 60, crit: 10 }
   });
 
   // 3 Center-Ring Hybrid Bridge Nodes connecting the 3 Class Starts
@@ -2673,6 +2722,364 @@ function buildWeb(): SkillWebData {
     link(`sp_${a.key}_7`, `sp_${b.key}_7`);
   }
 
+  // Link Thief Origin into the inner Dex / Str-Dex highways & Ranger/Duelist crossroads
+  link('start_thief', 'start_ranger');
+  link('start_thief', 'hub_str_dex');
+  link('start_thief', 'sp_dex_1');
+  link('start_thief', 'sp_strdex_1');
+
+  // ================= +216 NODE OUTER EXPANSION (30 CONSTELLATIONS + 6 JEWEL SOCKETS + 6 KEYSTONES) =================
+  const expClusters: {
+    id: string;
+    name: string;
+    deg: number;
+    attr: AttrKind;
+    anchor: string;
+    lesserName: string;
+    lesserDesc: string;
+    lesserEff: Record<string, number>;
+    majorName: string;
+    majorDesc: string;
+    majorEff: Record<string, number>;
+    attrEff: Record<string, number>;
+    attrDesc: string;
+  }[] = [
+    // 1-5: Thief / Dagger / Scimitar / Crossbow / Evasion (0..72 deg)
+    {
+      id: 'exp_dagger_1', name: 'Stiletto Finesse', deg: 12, attr: 'dex', anchor: 'sp_dex_6',
+      attrEff: { dex: 10, evasion: 30 }, attrDesc: '+10 Dexterity, +30 Flat Evasion',
+      lesserName: 'Needle Edge', lesserDesc: '+10% Crit Chance, +8% Attack Speed', lesserEff: { crit: 10, haste: 8 },
+      majorName: 'Heartseeker Stiletto', majorDesc: '+0.4% Base Crit, +28% Crit Damage, +12% Melee Damage', majorEff: { flatBaseCrit: 0.4, critDmg: 28, meleeDmgPct: 12 }
+    },
+    {
+      id: 'exp_scimitar_1', name: 'Crescent Blade', deg: 24, attr: 'dex', anchor: 'sp_dex_7',
+      attrEff: { dex: 10, str: 4 }, attrDesc: '+10 Dexterity, +4 Strength',
+      lesserName: 'Curved Sweep', lesserDesc: '+10% Melee Damage, +8% Increased Evasion', lesserEff: { meleeDmgPct: 10, evasionPct: 8 },
+      majorName: 'Corsair Gale-Edge', majorDesc: '+20% Melee & Blade Damage, +12% Attack Speed, +20% Increased Evasion', majorEff: { meleeDmgPct: 20, haste: 12, evasionPct: 20 }
+    },
+    {
+      id: 'exp_xbow_1', name: 'Arbalest Tension', deg: 36, attr: 'dex', anchor: 'sp_dex_6',
+      attrEff: { dex: 10, crit: 6 }, attrDesc: '+10 Dexterity, +6% Crit Chance',
+      lesserName: 'Heavy Quarrel', lesserDesc: '+10% Projectile Damage, +10% Crit Damage', lesserEff: { projPct: 10, critDmg: 10 },
+      majorName: 'Siege Boltworks', majorDesc: '+24% Projectile Damage, +1 Pierce, +25% Crit Damage', majorEff: { projPct: 24, bonusPierce: 1, critDmg: 25 }
+    },
+    {
+      id: 'exp_evasion_1', name: 'Phantom Reflex', deg: 48, attr: 'dex', anchor: 'sp_dex_7',
+      attrEff: { dex: 8, evasion: 45 }, attrDesc: '+8 Dexterity, +45 Flat Evasion',
+      lesserName: 'Mist Stride', lesserDesc: '+12% Increased Evasion, +4% Move Speed', lesserEff: { evasionPct: 12, move: 4 },
+      majorName: 'Untouchable Silhouette', majorDesc: '+160 Flat Evasion, +26% Increased Evasion, +15% Dodge Recovery', majorEff: { evasion: 160, evasionPct: 26, dodgeCd: 15 }
+    },
+    {
+      id: 'exp_poison_1', name: 'Nightshade Guild', deg: 60, attr: 'dex', anchor: 'sp_strdex_6',
+      attrEff: { dex: 10, poisonPct: 8 }, attrDesc: '+10 Dexterity, +8% Poison Damage',
+      lesserName: 'Viper Coat', lesserDesc: '+12% Poison Chance, +14% Poison Damage', lesserEff: { poisonChance: 12, poisonPct: 14 },
+      majorName: 'Assassin’s Blight', majorDesc: '+24% Poison Chance, +32% Poison Damage, +16% Damage vs Poisoned', majorEff: { poisonChance: 24, poisonPct: 32, dmgVsPoisoned: 16 }
+    },
+    // 6-10: Duelist / Hybrid Str-Dex / Crit / Speed / Leech (72..132 deg)
+    {
+      id: 'exp_duel_1', name: 'Swashbuckler Grit', deg: 72, attr: 'hybrid', anchor: 'sp_strdex_7',
+      attrEff: { str: 6, dex: 6 }, attrDesc: '+6 Strength, +6 Dexterity',
+      lesserName: 'Parry Footwork', lesserDesc: '+10% Armor, +10% Increased Evasion', lesserEff: { armorPct: 10, evasionPct: 10 },
+      majorName: 'Iron-Wind Stance', majorDesc: '+22% Armor, +22% Increased Evasion, +12% Attack Speed', majorEff: { armorPct: 22, evasionPct: 22, haste: 12 }
+    },
+    {
+      id: 'exp_double_1', name: 'Twin Strikes', deg: 84, attr: 'hybrid', anchor: 'sp_strdex_6',
+      attrEff: { dex: 8, str: 4 }, attrDesc: '+8 Dexterity, +4 Strength',
+      lesserName: 'Follow-Through', lesserDesc: '+6% Attack Speed, +8% Physical Damage', lesserEff: { haste: 6, physDmgPct: 8 },
+      majorName: 'Flurry Tempo', majorDesc: '+10% Double-Hit Chance, +12% Attack Speed, +16% Melee Damage', majorEff: { doubleHitChance: 10, haste: 12, meleeDmgPct: 16 }
+    },
+    {
+      id: 'exp_leech_1', name: 'Crimson Cut', deg: 96, attr: 'hybrid', anchor: 'sp_strdex_7',
+      attrEff: { str: 8, maxLife: 18 }, attrDesc: '+8 Strength, +18 Max Life',
+      lesserName: 'Blood Draw', lesserDesc: '+0.8% Life Leech, +5% Max Life', lesserEff: { leech: 0.8, maxLifePct: 5 },
+      majorName: 'Sanguine Harvest', majorDesc: '+2.2% Life Leech, +14% Max Life, +12 Life on Kill', majorEff: { leech: 2.2, maxLifePct: 14, onKill: 12 }
+    },
+    {
+      id: 'exp_plunder_1', name: 'Smuggler’s Cache', deg: 108, attr: 'hybrid', anchor: 'sp_strdex_6',
+      attrEff: { dex: 8, goldPct: 10 }, attrDesc: '+8 Dexterity, +10% Gold Find',
+      lesserName: 'Keen Eye', lesserDesc: '+12% Gold Find, +8% Magic Find', lesserEff: { goldPct: 12, rarityPct: 8 },
+      majorName: 'Gilded Contraband', majorDesc: '+30% Gold Find, +18% Magic Find, +10% Move Speed', majorEff: { goldPct: 30, rarityPct: 18, move: 10 }
+    },
+    {
+      id: 'exp_weapon_1', name: 'Steel Discipline', deg: 120, attr: 'str', anchor: 'sp_str_6',
+      attrEff: { str: 10, armor: 12 }, attrDesc: '+10 Strength, +12 Armor',
+      lesserName: 'Honed Edge', lesserDesc: '+10% Physical Damage, +10% Crit Damage', lesserEff: { physDmgPct: 10, critDmg: 10 },
+      majorName: 'Grandmaster Edge', majorDesc: '+24% Physical Damage, +24% Crit Damage, +10% Attack Speed', majorEff: { physDmgPct: 24, critDmg: 24, haste: 10 }
+    },
+    // 11-15: Warrior / Armor / Life / 2H / Thorns (132..192 deg)
+    {
+      id: 'exp_fortress_1', name: 'Bastion Plate', deg: 132, attr: 'str', anchor: 'sp_str_7',
+      attrEff: { str: 10, armor: 18 }, attrDesc: '+10 Strength, +18 Armor',
+      lesserName: 'Riveted Guard', lesserDesc: '+14% Armor, +5% Max Life', lesserEff: { armorPct: 14, maxLifePct: 5 },
+      majorName: 'Citadel Juggernaut', majorDesc: '+45 Armor, +28% Armor, +5% Damage Reduction', majorEff: { armor: 45, armorPct: 28, dmgReduce: 5 }
+    },
+    {
+      id: 'exp_titan_1', name: 'Colossus Might', deg: 144, attr: 'str', anchor: 'sp_str_6',
+      attrEff: { str: 12, maxLife: 20 }, attrDesc: '+12 Strength, +20 Max Life',
+      lesserName: 'Crushing Heft', lesserDesc: '+12% 2H Weapon Damage, +6% AoE', lesserEff: { twoHandDmgPct: 12, aoePct: 6 },
+      majorName: 'Earthbreaker Blow', majorDesc: '+28% 2H Weapon Damage, +18% AoE, +22% Crit Damage', majorEff: { twoHandDmgPct: 28, aoePct: 18, critDmg: 22 }
+    },
+    {
+      id: 'exp_vitality_1', name: 'Undying Heart', deg: 156, attr: 'str', anchor: 'sp_str_7',
+      attrEff: { str: 8, maxLife: 26 }, attrDesc: '+8 Strength, +26 Max Life',
+      lesserName: 'Stout Blood', lesserDesc: '+6% Max Life, +0.6% Life Regen/s', lesserEff: { maxLifePct: 6, regenPct: 0.6 },
+      majorName: 'Immortal Marrow', majorDesc: '+18% Max Life, +2.0% Life Regen/s, +15% Flask Healing', majorEff: { maxLifePct: 18, regenPct: 2.0, flaskPct: 15 }
+    },
+    {
+      id: 'exp_thorns_1', name: 'Iron Brambles', deg: 168, attr: 'str', anchor: 'sp_str_6',
+      attrEff: { str: 10, armor: 14 }, attrDesc: '+10 Strength, +14 Armor',
+      lesserName: 'Barbed Shell', lesserDesc: '+35% Thorns Damage, +10% Armor', lesserEff: { thornsPct: 35, armorPct: 10 },
+      majorName: 'Spire of Retaliation', majorDesc: '+90% Thorns Damage, +24% Armor, +8% All Elem Res', majorEff: { thornsPct: 90, armorPct: 24, resAll: 8 }
+    },
+    {
+      id: 'exp_res_1', name: 'Tempered Resolve', deg: 180, attr: 'hybrid', anchor: 'sp_strint_6',
+      attrEff: { str: 6, int: 6 }, attrDesc: '+6 Strength, +6 Intelligence',
+      lesserName: 'Warded Steel', lesserDesc: '+6% All Elem Res, +4% Chaos Res', lesserEff: { resAll: 6, resChaos: 4 },
+      majorName: 'Aegis of the Cistern', majorDesc: '+14% All Elem Res, +10% Chaos Res, +4% Damage Reduction', majorEff: { resAll: 14, resChaos: 10, dmgReduce: 4 }
+    },
+    // 16-20: Templar / Hybrid Str-Int / Armor+ES / Fire / Aura (192..252 deg)
+    {
+      id: 'exp_templar_1', name: 'Saintplate Faith', deg: 192, attr: 'hybrid', anchor: 'sp_strint_7',
+      attrEff: { str: 6, int: 6, maxES: 14 }, attrDesc: '+6 Strength, +6 Intelligence, +14 Energy Shield',
+      lesserName: 'Sanctified Ward', lesserDesc: '+12% Armor, +12% Max ES', lesserEff: { armorPct: 12, esPct: 12 },
+      majorName: 'Radiant Bulwark', majorDesc: '+26% Armor, +26% Max ES, +18% ES Recharge Rate', majorEff: { armorPct: 26, esPct: 26, esRechargePct: 18 }
+    },
+    {
+      id: 'exp_fire_1', name: 'Cinder Forge', deg: 204, attr: 'hybrid', anchor: 'sp_strint_6',
+      attrEff: { int: 8, str: 4 }, attrDesc: '+8 Intelligence, +4 Strength',
+      lesserName: 'Pyre Spark', lesserDesc: '+12% Elemental Damage, +16% Burn Damage', lesserEff: { elem: 12, burnPct: 16 },
+      majorName: 'Volcanic Conduit', majorDesc: '+24% Elemental Damage, +36% Burn Damage, +14% Fire Res', majorEff: { elem: 24, burnPct: 36, resFire: 14 }
+    },
+    {
+      id: 'exp_aura_1', name: 'Choir Banner', deg: 216, attr: 'hybrid', anchor: 'sp_strint_7',
+      attrEff: { int: 8, essenceFlat: 8 }, attrDesc: '+8 Intelligence, +8 Max Essence',
+      lesserName: 'Resonant Hymn', lesserDesc: '+10% Aura Effect, +8 Max Essence', lesserEff: { auraEffPct: 10, essenceFlat: 8 },
+      majorName: 'Cathedral Choir', majorDesc: '+22% Aura Effect, +22 Max Essence, -10% Essence Reservation Cost', majorEff: { auraEffPct: 22, essenceFlat: 22, essenceResEffPct: 10 }
+    },
+    {
+      id: 'exp_minion_1', name: 'Bone Shepherd', deg: 228, attr: 'int', anchor: 'sp_int_6',
+      attrEff: { int: 10, minionDmgPct: 8 }, attrDesc: '+10 Intelligence, +8% Minion Damage',
+      lesserName: 'Risen March', lesserDesc: '+14% Minion Damage, +12% Minion Life', lesserEff: { minionDmgPct: 14, minionLifePct: 12 },
+      majorName: 'Ossuary Commander', majorDesc: '+32% Minion Damage, +18% Minion Speed, +15% Minion Crit', majorEff: { minionDmgPct: 32, minionSpdPct: 18, minionCrit: 15 }
+    },
+    {
+      id: 'exp_es_1', name: 'Silk Veil', deg: 240, attr: 'int', anchor: 'sp_int_7',
+      attrEff: { int: 10, maxES: 22 }, attrDesc: '+10 Intelligence, +22 Energy Shield',
+      lesserName: 'Aether Weave', lesserDesc: '+12% Max ES, +12% ES Recharge Rate', lesserEff: { esPct: 12, esRechargePct: 12 },
+      majorName: 'Seventh Sky Mantle', majorDesc: '+65 Flat ES, +28% Max ES, -12% ES Recharge Delay', majorEff: { maxES: 65, esPct: 28, esRechargeDelayPct: 12 }
+    },
+    // 21-25: Mage / Cold / Lightning / Cast-On / Skill Power (252..312 deg)
+    {
+      id: 'exp_cold_1', name: 'Glacier Prism', deg: 252, attr: 'int', anchor: 'sp_int_6',
+      attrEff: { int: 10, elem: 6 }, attrDesc: '+10 Intelligence, +6% Elemental Damage',
+      lesserName: 'Rime Edge', lesserDesc: '+12% Elemental Damage, +10% Chill Chance', lesserEff: { elem: 12, chillBonus: 10 },
+      majorName: 'Winter Sovereign', majorDesc: '+24% Elemental Damage, +24% Dmg vs Chilled, +14% Cold Res', majorEff: { elem: 24, dmgVsChilled: 24, resCold: 14 }
+    },
+    {
+      id: 'exp_light_1', name: 'Fulmination Arc', deg: 264, attr: 'int', anchor: 'sp_int_7',
+      attrEff: { int: 10, crit: 6 }, attrDesc: '+10 Intelligence, +6% Crit Chance',
+      lesserName: 'Static Pulse', lesserDesc: '+14% Chain Damage, +8% Skill CDR', lesserEff: { chainPct: 14, cdr: 8 },
+      majorName: 'Tempest Archon', majorDesc: '+34% Chain Damage, +16% Overload Proc, +14% Light Res', majorEff: { chainPct: 34, overloadProc: 16, resLight: 14 }
+    },
+    {
+      id: 'exp_trigger_1', name: 'Dynamo Circuit', deg: 276, attr: 'int', anchor: 'sp_int_6',
+      attrEff: { int: 10, essenceFlat: 10 }, attrDesc: '+10 Intelligence, +10 Max Essence',
+      lesserName: 'Arc Capacitor', lesserDesc: '+12% Trigger Energy Gain, +10% Trigger Damage', lesserEff: { triggerEnergyPct: 12, triggerDmgPct: 10 },
+      majorName: 'Perpetual Engine', majorDesc: '+26% Trigger Energy Gain, +24% Trigger Damage, +14% Skill CDR', majorEff: { triggerEnergyPct: 26, triggerDmgPct: 24, cdr: 14 }
+    },
+    {
+      id: 'exp_arcane_1', name: 'Archivist Mastery', deg: 288, attr: 'int', anchor: 'sp_dexint_6',
+      attrEff: { int: 10, skillDmgPct: 6 }, attrDesc: '+10 Intelligence, +6% Skill Damage',
+      lesserName: 'Quickened Casting', lesserDesc: '+12% Active Skill Damage, +8% AoE Radius', lesserEff: { skillDmgPct: 12, aoePct: 8 },
+      majorName: 'Grand Grimoire', majorDesc: '+26% Active Skill Damage, +18% AoE Radius, +12% Skill CDR', majorEff: { skillDmgPct: 26, aoePct: 18, cdr: 12 }
+    },
+    {
+      id: 'exp_soul_1', name: 'Spectral Tether', deg: 300, attr: 'hybrid', anchor: 'sp_dexint_7',
+      attrEff: { int: 6, dex: 6 }, attrDesc: '+6 Intelligence, +6 Dexterity',
+      lesserName: 'Ghost Channel', lesserDesc: '+12% Spectral Duration, +8% Chaos Res', lesserEff: { soulDurPct: 12, resChaos: 8 },
+      majorName: 'Wraith Sovereign', majorDesc: '+26% Spectral Duration, -20% Spectral Lockout, +20% Skill Damage', majorEff: { soulDurPct: 26, soulLockoutRed: 20, skillDmgPct: 20 }
+    },
+    // 26-30: Shadow / Hybrid Dex-Int / Ev+ES / Chaos / Crit / Flasks (312..360 deg)
+    {
+      id: 'exp_shadow_1', name: 'Mirage Cloak', deg: 312, attr: 'hybrid', anchor: 'sp_dexint_6',
+      attrEff: { dex: 6, int: 6, evasion: 30 }, attrDesc: '+6 Dexterity, +6 Intelligence, +30 Flat Evasion',
+      lesserName: 'Veilstep', lesserDesc: '+12% Increased Evasion, +12% Max ES', lesserEff: { evasionPct: 12, esPct: 12 },
+      majorName: 'Umbral Trickster', majorDesc: '+24% Increased Evasion, +24% Max ES, +14% Dodge Recovery', majorEff: { evasionPct: 24, esPct: 24, dodgeCd: 14 }
+    },
+    {
+      id: 'exp_chaos_1', name: 'Hush Alchemy', deg: 324, attr: 'hybrid', anchor: 'sp_dexint_7',
+      attrEff: { int: 8, dex: 4 }, attrDesc: '+8 Intelligence, +4 Dexterity',
+      lesserName: 'Void Tincture', lesserDesc: '+10% Rune Proc Chance, +14% Poison Damage', lesserEff: { proc: 10, poisonPct: 14 },
+      majorName: 'Entropic Catalyst', majorDesc: '+22% Rune Proc Chance, +28% Poison & Burn Dmg, +10% Chaos Res', majorEff: { proc: 22, poisonPct: 28, burnPct: 28, resChaos: 10 }
+    },
+    {
+      id: 'exp_crit_1', name: 'Prism Assassin', deg: 336, attr: 'hybrid', anchor: 'sp_dexint_6',
+      attrEff: { dex: 8, int: 4 }, attrDesc: '+8 Dexterity, +4 Intelligence',
+      lesserName: 'Keen Focus', lesserDesc: '+18% Crit Chance, +14% Crit Damage', lesserEff: { crit: 18, critDmg: 14 },
+      majorName: 'Shatterpoint Execution', majorDesc: '+0.45% Base Weapon Crit, +34% Crit Damage, +22% Crit Chance', majorEff: { flatBaseCrit: 0.45, critDmg: 34, crit: 22 }
+    },
+    {
+      id: 'exp_flask_1', name: 'Cistern Distiller', deg: 348, attr: 'dex', anchor: 'sp_dex_6',
+      attrEff: { dex: 8, maxLife: 16 }, attrDesc: '+8 Dexterity, +16 Max Life',
+      lesserName: 'Quick Sip', lesserDesc: '+14% Flask Healing, +16% Flask Charge Gain', lesserEff: { flaskPct: 14, flaskFillPct: 16 },
+      majorName: 'Master Apothecary', majorDesc: '+28% Flask Healing, +32% Flask Charge Gain, -12% Flask Charge Cost', majorEff: { flaskPct: 28, flaskFillPct: 32, flaskCostPct: 12 }
+    },
+    {
+      id: 'exp_wind_1', name: 'Skyrunner Gale', deg: 360, attr: 'dex', anchor: 'sp_dex_7',
+      attrEff: { dex: 10, move: 4 }, attrDesc: '+10 Dexterity, +4% Move Speed',
+      lesserName: 'Tailwind', lesserDesc: '+6% Move Speed, +12% Airborne Damage', lesserEff: { move: 6, airPct: 12 },
+      majorName: 'Zephyr Sovereign', majorDesc: '+12% Move Speed, +26% Airborne Damage, +14% Attack Speed', majorEff: { move: 12, airPct: 26, haste: 14 }
+    }
+  ];
+
+  // Build 30 7-node constellations = 210 nodes, interconnected both to inner spokes AND around the outer rim!
+  const expRingIds: string[] = [];
+  expClusters.forEach((c) => {
+    const pGate = polar(c.deg, 1545);
+    const pL1 = polar(c.deg - 3.6, 1660);
+    const pL2 = polar(c.deg + 3.6, 1660);
+    const pMid = polar(c.deg, 1730);
+    const pL3 = polar(c.deg - 3.2, 1805);
+    const pL4 = polar(c.deg + 3.2, 1805);
+    const pMaj = polar(c.deg, 1895);
+
+    const idGate = `${c.id}_g`;
+    const idL1 = `${c.id}_l1`;
+    const idL2 = `${c.id}_l2`;
+    const idMid = `${c.id}_a`;
+    const idL3 = `${c.id}_l3`;
+    const idL4 = `${c.id}_l4`;
+    const idMaj = `${c.id}_m`;
+
+    add({ id: idGate, name: `${c.name} Approach`, kind: 'attr', attr: c.attr, x: pGate.x, y: pGate.y, desc: c.attrDesc, effects: c.attrEff });
+    add({ id: idL1, name: `${c.lesserName} I`, kind: 'lesser', attr: c.attr, x: pL1.x, y: pL1.y, desc: c.lesserDesc, effects: c.lesserEff });
+    add({ id: idL2, name: `${c.lesserName} II`, kind: 'lesser', attr: c.attr, x: pL2.x, y: pL2.y, desc: c.lesserDesc, effects: c.lesserEff });
+    add({ id: idMid, name: `${c.name} Focus`, kind: 'attr', attr: c.attr, x: pMid.x, y: pMid.y, desc: c.attrDesc, effects: c.attrEff });
+    add({ id: idL3, name: `${c.lesserName} III`, kind: 'lesser', attr: c.attr, x: pL3.x, y: pL3.y, desc: c.lesserDesc, effects: c.lesserEff });
+    add({ id: idL4, name: `${c.lesserName} IV`, kind: 'lesser', attr: c.attr, x: pL4.x, y: pL4.y, desc: c.lesserDesc, effects: c.lesserEff });
+    add({ id: idMaj, name: c.majorName, kind: 'major', attr: c.attr, x: pMaj.x, y: pMaj.y, desc: c.majorDesc, effects: c.majorEff });
+
+    link(c.anchor, idGate);
+    link(idGate, idL1);
+    link(idGate, idL2);
+    link(idL1, idMid);
+    link(idL2, idMid);
+    link(idL1, idL3);
+    link(idL2, idL4);
+    link(idMid, idL3);
+    link(idMid, idL4);
+    link(idL3, idMaj);
+    link(idL4, idMaj);
+    expRingIds.push(idGate);
+  });
+
+  // Connect adjacent outer expansion gates in a full 360-degree Grand Outer Ring!
+  for (let i = 0; i < expRingIds.length; i++) {
+    link(expRingIds[i], expRingIds[(i + 1) % expRingIds.length]);
+  }
+
+  // +6 Outer Expansion Jewel Sockets (total 31 Jewel Sockets!)
+  const expJewels = [
+    { id: 'jewel_26', name: 'Jewel Socket · Outer Thief', deg: 30, r: 1995, anchors: ['exp_scimitar_1_m', 'exp_xbow_1_m'] },
+    { id: 'jewel_27', name: 'Jewel Socket · Outer Corsair', deg: 90, r: 1995, anchors: ['exp_double_1_m', 'exp_leech_1_m'] },
+    { id: 'jewel_28', name: 'Jewel Socket · Outer Colossus', deg: 150, r: 1995, anchors: ['exp_titan_1_m', 'exp_vitality_1_m'] },
+    { id: 'jewel_29', name: 'Jewel Socket · Outer Cistern', deg: 210, r: 1995, anchors: ['exp_fire_1_m', 'exp_aura_1_m'] },
+    { id: 'jewel_30', name: 'Jewel Socket · Outer Tempest', deg: 270, r: 1995, anchors: ['exp_light_1_m', 'exp_trigger_1_m'] },
+    { id: 'jewel_31', name: 'Jewel Socket · Outer Shadow', deg: 330, r: 1995, anchors: ['exp_chaos_1_m', 'exp_crit_1_m'] }
+  ];
+  expJewels.forEach((js) => {
+    const pt = polar(js.deg, js.r);
+    add({
+      id: js.id,
+      name: js.name,
+      kind: 'jewel',
+      attr: 'hybrid',
+      x: pt.x,
+      y: pt.y,
+      desc: 'Outer Rim Jewel Socket · Allocate to slot any Normal, Magic, Rare, or Unique Radius Jewel!',
+      effects: {}
+    });
+    js.anchors.forEach((a) => link(a, js.id));
+  });
+
+  // +6 Outer Expansion Sovereign Keystones (210 + 6 + 6 = +222 new interconnected nodes!)
+  const expKeystones: { id: string; name: string; deg: number; r: number; attr: AttrKind; anchors: string[]; desc: string; effects: Record<string, number> }[] = [
+    {
+      id: 'ks_phantom_cutthroat',
+      name: 'KEYSTONE: Phantom Cutthroat',
+      deg: 6,
+      r: 2020,
+      attr: 'dex',
+      anchors: ['exp_dagger_1_m', 'exp_wind_1_m'],
+      desc: '+1.0% Base Weapon Crit, +45% Increased Evasion & +22% Attack Speed, but -35% Armor.',
+      effects: { flatBaseCrit: 1.0, evasionPct: 45, haste: 22, armorPct: -35 }
+    },
+    {
+      id: 'ks_siege_arbalest',
+      name: 'KEYSTONE: Siege Ballistics',
+      deg: 54,
+      r: 2020,
+      attr: 'dex',
+      anchors: ['exp_evasion_1_m', 'exp_poison_1_m'],
+      desc: '+38% Projectile Damage, +3 Bolt/Arrow Pierce & +35% Crit Damage, but -12% Move Speed.',
+      effects: { projPct: 38, bonusPierce: 3, critDmg: 35, move: -12 }
+    },
+    {
+      id: 'ks_unyielding_tithe',
+      name: 'KEYSTONE: Unyielding Bastion',
+      deg: 126,
+      r: 2020,
+      attr: 'str',
+      anchors: ['exp_weapon_1_m', 'exp_fortress_1_m'],
+      desc: '+28% Max Life, +50% Armor & +8% Damage Reduction, but -25% Crit Damage.',
+      effects: { maxLifePct: 28, armorPct: 50, dmgReduce: 8, critDmg: -25 }
+    },
+    {
+      id: 'ks_covenant_of_ash',
+      name: 'KEYSTONE: Covenant of Ash',
+      deg: 186,
+      r: 2020,
+      attr: 'hybrid',
+      anchors: ['exp_res_1_m', 'exp_templar_1_m'],
+      desc: '+45% Burn & Elemental Damage & +15% All Elemental Res, but -25% Physical Damage.',
+      effects: { burnPct: 45, elem: 45, resAll: 15, physDmgPct: -25 }
+    },
+    {
+      id: 'ks_eternal_legion',
+      name: 'KEYSTONE: Eternal Legion',
+      deg: 246,
+      r: 2020,
+      attr: 'int',
+      anchors: ['exp_es_1_m', 'exp_cold_1_m'],
+      desc: '+2 Max Minions, +42% Minion Damage & +30 Max Essence, but -20% Direct Player Damage.',
+      effects: { maxMinions: 2, minionDmgPct: 42, essenceFlat: 30, dmgPct: -20 }
+    },
+    {
+      id: 'ks_void_harmonist',
+      name: 'KEYSTONE: Void Harmonist',
+      deg: 306,
+      r: 2020,
+      attr: 'hybrid',
+      anchors: ['exp_soul_1_m', 'exp_shadow_1_m'],
+      desc: '+32% Active Skill Damage, +24% Skill CDR & +30% Spectral Duration, but -18% Max Life.',
+      effects: { skillDmgPct: 32, cdr: 24, soulDurPct: 30, maxLifePct: -18 }
+    }
+  ];
+  expKeystones.forEach((ks) => {
+    const pt = polar(ks.deg, ks.r);
+    add({
+      id: ks.id,
+      name: ks.name,
+      kind: 'keystone',
+      attr: ks.attr,
+      x: pt.x,
+      y: pt.y,
+      desc: ks.desc,
+      effects: ks.effects
+    });
+    ks.anchors.forEach((a) => link(a, ks.id));
+  });
+
   return { nodes, byId, edges, adj };
 }
 
@@ -2682,6 +3089,7 @@ export function startNodeForClass(cls: string): string {
   if (cls === 'ranger') return 'start_ranger';
   if (cls === 'mage') return 'start_mage';
   if (cls === 'summoner') return 'start_summoner';
+  if (cls === 'thief') return 'start_thief';
   return 'start_melee';
 }
 

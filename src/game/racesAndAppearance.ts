@@ -2,8 +2,34 @@
 
 export type RaceId = 'human' | 'ashborn' | 'sylvan' | 'stoneforged' | 'gloomkin' | 'frostborn';
 
-export type HairStyleId = 'spiky' | 'long' | 'ponytail' | 'crest' | 'bob' | 'braided' | 'hood' | 'shaved';
-export type FaceDetailId = 'none' | 'scar' | 'beard' | 'warpaint' | 'circlet' | 'fangs';
+export type HairStyleId =
+  | 'spiky'
+  | 'long'
+  | 'ponytail'
+  | 'crest'
+  | 'bob'
+  | 'braided'
+  | 'hood'
+  | 'shaved'
+  | 'mohawk'
+  | 'dreads'
+  | 'twintails'
+  | 'swept'
+  | 'bandana_wrap'
+  | 'crowned';
+export type FaceDetailId =
+  | 'none'
+  | 'scar'
+  | 'beard'
+  | 'warpaint'
+  | 'circlet'
+  | 'fangs'
+  | 'eyepatch'
+  | 'monocle'
+  | 'mask'
+  | 'goggles'
+  | 'runes'
+  | 'halo';
 
 export interface RaceDef {
   id: RaceId;
@@ -176,7 +202,13 @@ export const HAIR_STYLES: { id: HairStyleId; label: string }[] = [
   { id: 'bob', label: 'Cut Bob' },
   { id: 'braided', label: 'Braided' },
   { id: 'hood', label: 'Cowl' },
-  { id: 'shaved', label: 'Shaved' }
+  { id: 'shaved', label: 'Shaved' },
+  { id: 'mohawk', label: 'Mohawk' },
+  { id: 'dreads', label: 'Locs' },
+  { id: 'twintails', label: 'Twin Tails' },
+  { id: 'swept', label: 'Wind-Swept' },
+  { id: 'bandana_wrap', label: 'Headwrap' },
+  { id: 'crowned', label: 'Noble Locks' }
 ];
 
 export const FACE_DETAILS: { id: FaceDetailId; label: string }[] = [
@@ -185,7 +217,13 @@ export const FACE_DETAILS: { id: FaceDetailId; label: string }[] = [
   { id: 'scar', label: 'Battle Scar' },
   { id: 'warpaint', label: 'Warpaint' },
   { id: 'circlet', label: 'Circlet' },
-  { id: 'fangs', label: 'Fangs / Mask' }
+  { id: 'fangs', label: 'Fangs / Maw' },
+  { id: 'eyepatch', label: 'Corsair Eyepatch' },
+  { id: 'monocle', label: 'Brass Monocle' },
+  { id: 'mask', label: 'Shadow Veil' },
+  { id: 'goggles', label: 'Tinker Goggles' },
+  { id: 'runes', label: 'Glowing Runes' },
+  { id: 'halo', label: 'Aether Halo' }
 ];
 
 export const SKIN_PALETTE = [
@@ -194,10 +232,13 @@ export const SKIN_PALETTE = [
   '#d9a78b',
   '#b57a55',
   '#7d4f38',
+  '#4e3226',
   '#c96f5d',
   '#9b96b8',
   '#c7e3f2',
-  '#98bfa0'
+  '#98bfa0',
+  '#d9c6e8',
+  '#e8c99b'
 ];
 
 export const HAIR_PALETTE = [
@@ -208,6 +249,12 @@ export const HAIR_PALETTE = [
   '#eef0f7',
   '#c43b5a',
   '#3b9e6c',
+  '#4f86f7',
+  '#a855f7',
+  '#ff7a3d',
+  '#14b8a6',
+  '#f472b6',
+  '#94a3b8',
   '#4e86db',
   '#9d63d6'
 ];
@@ -438,6 +485,63 @@ export const FPS_CAP_OPTIONS: FpsCapOption[] = [0, 30, 60, 90, 120, 144];
 export type PadPromptSetting = 'auto' | 'playstation' | 'xbox' | 'nintendo';
 export const PAD_PROMPT_SETTINGS: PadPromptSetting[] = ['auto', 'playstation', 'xbox', 'nintendo'];
 
+export type RemappableActionId =
+  | 'left'
+  | 'right'
+  | 'down'
+  | 'jump'
+  | 'attack'
+  | 'dodge'
+  | 'use'
+  | 'flask'
+  | 's1'
+  | 's2'
+  | 's3'
+  | 'spectral'
+  | 'bag'
+  | 'map'
+  | 'recall'
+  | 'draft';
+
+export const DEFAULT_KEY_BINDINGS: Record<RemappableActionId, string> = {
+  left: 'a',
+  right: 'd',
+  down: 's',
+  jump: 'w',
+  attack: 'j',
+  dodge: 'shift',
+  use: 'e',
+  flask: 'f',
+  s1: 'q',
+  s2: 'r',
+  s3: 'c',
+  spectral: 'g',
+  bag: 'i',
+  map: 'm',
+  recall: 'b',
+  draft: 'v'
+};
+
+export const DEFAULT_PAD_BINDINGS: Record<Exclude<RemappableActionId, 'left' | 'right' | 'down' | 'draft'>, number> = {
+  jump: 0,      // A / Cross
+  dodge: 1,     // B / Circle
+  attack: 2,    // X / Square
+  use: 3,       // Y / Triangle
+  flask: 4,     // LB / L1
+  s1: 5,        // RB / R1
+  s2: 6,        // LT / L2
+  s3: 7,        // RT / R2
+  recall: 8,    // Select / Share
+  bag: 9,       // Start / Options
+  spectral: 10, // L3
+  map: 11       // R3
+};
+
+export interface TouchControlOffset {
+  dx: number;
+  dy: number;
+}
+
 export interface GameSettings {
   screenFit: ScreenFitMode;
   sfxVolume: number;
@@ -451,6 +555,10 @@ export interface GameSettings {
   touchOpacity: number;
   showKeybinds: boolean;
   padPrompts: PadPromptSetting;
+  cursorSpeed: number;
+  keyBindings: Record<string, string>;
+  padBindings: Record<string, number>;
+  touchLayout: Record<string, TouchControlOffset>;
   pixelSharp: boolean;
   antiAlias: AntiAliasMode;
   fpsCap: FpsCapOption;
@@ -474,6 +582,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchOpacity: 0.48,
   showKeybinds: true,
   padPrompts: 'auto',
+  cursorSpeed: 1.0,
+  keyBindings: { ...DEFAULT_KEY_BINDINGS },
+  padBindings: { ...DEFAULT_PAD_BINDINGS },
+  touchLayout: {},
   pixelSharp: false,
   antiAlias: 'auto',
   fpsCap: 0,
@@ -504,7 +616,7 @@ export function resolveHudPalette(s: GameSettings): HudThemePreset {
 export function loadSettings(): GameSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS }, padBindings: { ...DEFAULT_PAD_BINDINGS }, touchLayout: {} };
     const p = JSON.parse(raw);
     const validFps: FpsCapOption = FPS_CAP_OPTIONS.includes(Number(p.fpsCap) as FpsCapOption)
       ? (Number(p.fpsCap) as FpsCapOption)
@@ -523,6 +635,33 @@ export function loadSettings(): GameSettings {
     const validPadPrompts: PadPromptSetting = PAD_PROMPT_SETTINGS.includes(p.padPrompts as PadPromptSetting)
       ? (p.padPrompts as PadPromptSetting)
       : 'auto';
+    const keyBindings: Record<string, string> = { ...DEFAULT_KEY_BINDINGS };
+    if (p.keyBindings && typeof p.keyBindings === 'object') {
+      Object.keys(DEFAULT_KEY_BINDINGS).forEach((k) => {
+        if (typeof p.keyBindings[k] === 'string' && p.keyBindings[k].length > 0 && p.keyBindings[k].length <= 16) {
+          keyBindings[k] = p.keyBindings[k].toLowerCase();
+        }
+      });
+    }
+    const padBindings: Record<string, number> = { ...DEFAULT_PAD_BINDINGS };
+    if (p.padBindings && typeof p.padBindings === 'object') {
+      Object.keys(DEFAULT_PAD_BINDINGS).forEach((k) => {
+        const v = Number(p.padBindings[k]);
+        if (Number.isInteger(v) && v >= 0 && v <= 16) padBindings[k] = v;
+      });
+    }
+    const touchLayout: Record<string, TouchControlOffset> = {};
+    if (p.touchLayout && typeof p.touchLayout === 'object') {
+      Object.keys(p.touchLayout).forEach((k) => {
+        const o = p.touchLayout[k];
+        if (o && typeof o.dx === 'number' && typeof o.dy === 'number' && Number.isFinite(o.dx) && Number.isFinite(o.dy)) {
+          touchLayout[k] = {
+            dx: Math.max(-240, Math.min(240, Math.round(o.dx))),
+            dy: Math.max(-240, Math.min(240, Math.round(o.dy)))
+          };
+        }
+      });
+    }
     return {
       screenFit: p.screenFit === 'auto' || p.screenFit === 'compact' ? p.screenFit : 'fill',
       sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
@@ -536,6 +675,10 @@ export function loadSettings(): GameSettings {
       touchOpacity: typeof p.touchOpacity === 'number' ? Math.max(0.15, Math.min(1, p.touchOpacity)) : DEFAULT_SETTINGS.touchOpacity,
       showKeybinds: p.showKeybinds !== false,
       padPrompts: validPadPrompts,
+      cursorSpeed: typeof p.cursorSpeed === 'number' && Number.isFinite(p.cursorSpeed) ? Math.max(0.4, Math.min(2.2, p.cursorSpeed)) : 1.0,
+      keyBindings,
+      padBindings,
+      touchLayout,
       pixelSharp: validAA === 'off',
       antiAlias: validAA,
       fpsCap: validFps,
@@ -544,7 +687,7 @@ export function loadSettings(): GameSettings {
       hudBgAlpha: typeof p.hudBgAlpha === 'number' ? Math.max(0.55, Math.min(0.98, p.hudBgAlpha)) : DEFAULT_SETTINGS.hudBgAlpha
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS }, padBindings: { ...DEFAULT_PAD_BINDINGS }, touchLayout: {} };
   }
 }
 

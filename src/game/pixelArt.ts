@@ -95,7 +95,9 @@ export function drawDetailedHero(
                 ? '#b8864b'
                 : hero.cls === 'summoner'
                   ? '#9bf2ea'
-                  : '#7fe0ff'
+                  : hero.cls === 'thief'
+                    ? '#f472b6'
+                    : '#7fe0ff'
         };
 
   const showHelm = !!(helm && !app.hideHelm);
@@ -115,6 +117,34 @@ export function drawDetailedHero(
       ? { base: '#6f778f', hi: '#b5bdd6', dark: '#2c3140', trim: '#eef0f7' }
       : rarPalette(glv)
     : { base: skinDark, hi: skinBase, dark: shadeHex(skinBase, 0.6), trim: skinHi };
+
+  // Co-op Downed state: kneeling distress silhouette + pulsing rescue ring
+  if (P.downed) {
+    const pulse = 0.55 + Math.sin(S.t * 7) * 0.35;
+    g.save();
+    g.strokeStyle = `rgba(255, 93, 108, ${pulse.toFixed(2)})`;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(x, y - 6, 12 + Math.sin(S.t * 5) * 2, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(x - 8, y - 1, 16, 2);
+    // Kneeling body & bowed head
+    rect(g, x - 6, y - 10, 12, 8, '#10131e');
+    rect(g, x - 5, y - 9, 10, 6, armP.dark);
+    rect(g, x - 4, y - 9, 8, 3, armP.base);
+    rect(g, x + f * 2 - 3, y - 15, 7, 6, '#10131e');
+    rect(g, x + f * 2 - 2, y - 14, 5, 4, skinDark);
+    rect(g, x + f * 2 - 2, y - 15, 5, 2, hairDark);
+    // Floating red cross rescue beacon
+    const by = y - 25 + Math.round(Math.sin(S.t * 6) * 2);
+    rect(g, x - 4, by - 4, 8, 8, 'rgba(16,19,30,0.85)');
+    rect(g, x - 1, by - 3, 2, 6, '#ff5d6c');
+    rect(g, x - 3, by - 1, 6, 2, '#ff5d6c');
+    g.restore();
+    if (isSpectral) g.restore();
+    return;
+  }
 
   // Roll animation with glowing afterimages
   if (P.roll > 0) {
@@ -188,7 +218,7 @@ export function drawDetailedHero(
     if (b.startsWith('hy_ar_es')) return 'ar_es';
     if (b.startsWith('hy_ev_es')) return 'ev_es';
     if (!it && (hero.cls === 'mage' || hero.cls === 'summoner')) return 'es';
-    if (!it && hero.cls === 'ranger') return 'ev';
+    if (!it && (hero.cls === 'ranger' || hero.cls === 'thief')) return 'ev';
     return 'ar';
   };
   const armArch = detectArmArchetype(arm);
@@ -386,6 +416,9 @@ export function drawDetailedHero(
   } else if (app.detail === 'fangs') {
     rect(g, x - 2, hy + 5, 1, 1, '#ffffff');
     rect(g, x + 1, hy + 5, 1, 1, '#ffffff');
+  } else if (app.detail === 'runes') {
+    rect(g, x - 2, hy + 2, 1, 3, '#7fe0ff');
+    rect(g, x + 2, hy + 2, 1, 3, '#c084fc');
   }
 
   // Eyes (glowing for certain races or ascended heroes)
@@ -395,6 +428,27 @@ export function drawDetailedHero(
     rect(g, x + (f > 0 ? 1 : -2), hy + 3, 1, 1, '#ffffff');
   } else {
     rect(g, x + (f > 0 ? -1 : 0), hy + 3, 1, 1, '#ffffff');
+  }
+
+  // Additional Face Accessories (Eyepatch, Monocle, Bandana Mask, Goggles, Halo)
+  if (app.detail === 'eyepatch') {
+    rect(g, x - 3, hy + 2, 6, 1, '#181a26');
+    rect(g, x + (f > 0 ? 1 : -3), hy + 3, 2, 2, '#10131e');
+  } else if (app.detail === 'monocle') {
+    rect(g, x + (f > 0 ? 0 : -3), hy + 2, 3, 3, '#f2c14e');
+    rect(g, x + (f > 0 ? 1 : -2), hy + 3, 1, 1, '#9bf2ea');
+  } else if (app.detail === 'mask') {
+    rect(g, x - 3, hy + 4, 6, 3, '#171926');
+    rect(g, x - 2, hy + 4, 4, 2, cloakDark);
+    rect(g, x - 2, hy + 4, 4, 1, cloakHi);
+  } else if (app.detail === 'goggles') {
+    rect(g, x - 4, hy + 1, 8, 2, '#4a3525');
+    rect(g, x - 3, hy + 1, 2, 2, '#7fe0ff');
+    rect(g, x + 1, hy + 1, 2, 2, '#7fe0ff');
+  } else if (app.detail === 'halo') {
+    const hBob = Math.round(Math.sin(S.t * 4.5) * 1);
+    rect(g, x - 4, hy - 5 + hBob, 8, 1, '#ffe066');
+    rect(g, x - 3, hy - 6 + hBob, 6, 1, '#fff6c2');
   }
 
   // Beard detail
@@ -498,6 +552,41 @@ export function drawDetailedHero(
       rect(g, x - 4, hy - 1, 8, 3, cloakBase);
       rect(g, x - 3, hy - 1, 5, 1, cloakHi);
       rect(g, x - f * 4, hy + 1, 2, 5, cloakDark);
+    } else if (hs === 'mohawk') {
+      rect(g, x - 1, hy - 5, 2, 6, hairDark);
+      rect(g, x - 1, hy - 5, 2, 3, hairHi);
+      rect(g, x - 2, hy - 2, 4, 2, hairBase);
+    } else if (hs === 'dreads') {
+      rect(g, x - 4, hy - 1, 8, 3, hairDark);
+      rect(g, x - 5, hy + 1, 2, 6, hairBase);
+      rect(g, x + 3, hy + 1, 2, 6, hairBase);
+      rect(g, x - f * 3, hy + 2, 2, 5, hairDark);
+      rect(g, x - 5, hy + 5, 2, 1, '#f2c14e');
+      rect(g, x + 3, hy + 5, 2, 1, '#f2c14e');
+    } else if (hs === 'twintails') {
+      const sway = Math.round(Math.sin(S.t * 7) * 1);
+      rect(g, x - 4, hy - 1, 8, 3, hairBase);
+      rect(g, x - 3, hy - 1, 6, 1, hairHi);
+      rect(g, x - 6 + sway, hy + 1, 2, 6, hairDark);
+      rect(g, x + 4 - sway, hy + 1, 2, 6, hairDark);
+      rect(g, x - 5, hy + 1, 1, 1, '#f472b6');
+      rect(g, x + 4, hy + 1, 1, 1, '#f472b6');
+    } else if (hs === 'swept') {
+      rect(g, x - 4, hy - 2, 8, 3, hairBase);
+      rect(g, x + (f > 0 ? 0 : -4), hy - 2, 4, 2, hairHi);
+      rect(g, x + (f > 0 ? 2 : -4), hy, 2, 3, hairDark);
+    } else if (hs === 'bandana_wrap') {
+      const tailSway = Math.round(Math.sin(S.t * 8) * 1);
+      rect(g, x - 4, hy - 1, 8, 3, cloakBase);
+      rect(g, x - 3, hy - 1, 6, 1, cloakHi);
+      rect(g, x - f * 5, hy + 1, 2, 2, cloakDark);
+      rect(g, x - f * 6 + tailSway, hy + 2, 2, 3, cloakBase);
+    } else if (hs === 'crowned') {
+      rect(g, x - 4, hy - 1, 8, 3, hairBase);
+      rect(g, x - 4, hy - 3, 8, 2, '#f2c14e');
+      rect(g, x - 4, hy - 4, 2, 2, '#ffe066');
+      rect(g, x - 1, hy - 5, 2, 3, '#fff6a8');
+      rect(g, x + 2, hy - 4, 2, 2, '#ffe066');
     }
     // Circlet detail
     if (app.detail === 'circlet') {
@@ -540,9 +629,20 @@ export function drawDetailedHero(
       rect(g, fx - 1, fy - 1, 6, 7, '#10131e');
       rect(g, fx, fy, 4, 5, off.u === 'codex' ? '#7a3ec9' : op.base);
       rect(g, fx + 1, fy + 1, 2, 3, off.u === 'codex' ? '#ffe066' : '#7fe0ff');
-    } else if (off.base === 'shortsword' || off.base === 'sword') {
+    } else if (
+      off.base === 'shortsword' ||
+      off.base === 'sword' ||
+      off.base === 'dagger' ||
+      off.base === 'stiletto' ||
+      off.base === 'kris' ||
+      off.base === 'kukri' ||
+      off.base === 'scimitar' ||
+      off.base === 'cutlass'
+    ) {
       const ox = x - f * 6;
+      const isCurved = off.base === 'scimitar' || off.base === 'cutlass' || off.base === 'kukri';
       rect(g, ox - (f > 0 ? 6 : 0), ty + 3, 6, 2, op.hi);
+      if (isCurved) rect(g, ox - (f > 0 ? 7 : -1), ty + 2, 3, 1, '#ffffff');
       rect(g, ox - (f > 0 ? 1 : 0), ty + 2, 2, 4, op.trim);
     } else if (off.base && off.base.startsWith('ball_')) {
       const by = ty - 2 + Math.round(Math.sin(S.t * 5.2) * 2);
@@ -629,6 +729,43 @@ export function drawDetailedHero(
       rect(g, 14, -4, 6, 8, '#10131e');
       rect(g, 15, -3, 4, 6, u === 'pyre' ? '#ff7a3d' : u === 'sky' ? '#7fe0ff' : '#d9a8ff');
       rect(g, 16, -2, 2, 2, '#ffffff');
+    } else if (b === 'dagger' || b === 'stiletto' || b === 'kris' || b === 'kukri') {
+      const len = b === 'stiletto' ? 11 : b === 'kukri' ? 10 : 9;
+      rect(g, -2, -1, 3, 2, '#3d2c28');
+      rect(g, 1, -3, 2, 6, mp.trim);
+      rect(g, 3, -2, len + 1, 4, '#10131e');
+      rect(g, 3, -1, len, 2, bladeCol);
+      rect(g, 4, -1, len - 2, 1, '#ffffff');
+      if (b === 'kris') {
+        rect(g, 6, -2, 2, 1, bladeCol);
+        rect(g, 9, 1, 2, 1, bladeCol);
+      } else if (b === 'kukri') {
+        rect(g, 8, -2, 4, 2, bladeCol);
+        rect(g, 10, -2, 2, 1, '#ffffff');
+      }
+    } else if (b === 'scimitar' || b === 'cutlass') {
+      const len = b === 'cutlass' ? 15 : 14;
+      rect(g, -3, -1, 4, 2, '#5c3c24');
+      rect(g, 1, -4, 2, 7, mp.trim);
+      if (b === 'cutlass') rect(g, -1, 2, 4, 2, '#f2c14e'); // basket guard
+      rect(g, 3, -2, len, 4, '#10131e');
+      rect(g, 3, -1, len - 2, 2, bladeCol);
+      rect(g, 9, -3, 6, 3, bladeCol); // sweeping curved tip
+      rect(g, 10, -3, 4, 1, '#ffffff');
+    } else if (b === 'hand_crossbow' || b === 'heavy_crossbow' || b === 'repeater_crossbow') {
+      const len = b === 'hand_crossbow' ? 10 : b === 'repeater_crossbow' ? 14 : 16;
+      const limbH = b === 'hand_crossbow' ? 8 : 13;
+      // Stock & rail
+      rect(g, -2, -2, len + 2, 4, '#10131e');
+      rect(g, -1, -1, len, 2, '#734b30');
+      // Crossbow prod limbs
+      rect(g, len - 5, -Math.floor(limbH / 2), 3, limbH, '#10131e');
+      rect(g, len - 4, -Math.floor(limbH / 2) + 1, 2, limbH - 2, mp.base);
+      // Loaded bolt + repeater magazine
+      rect(g, 2, -1, len, 1, '#ffe066');
+      if (b === 'repeater_crossbow') {
+        rect(g, 3, -4, 5, 3, mp.trim);
+      }
     } else if (b && b.startsWith('sceptre_')) {
       rect(g, -2, -1, 13, 2, '#6b5344');
       rect(g, 10, -4, 6, 8, '#10131e');
@@ -685,7 +822,9 @@ export function drawHeroPreviewCanvas(
         ? { main: { base: 'shortbow', rar: 1 }, off: { base: 'quiver', rar: 1 } }
         : clsId === 'summoner'
           ? { main: { base: 'sceptre_bone', rar: 1 }, off: { base: 'ball_glass', rar: 1 } }
-          : { main: { base: 'wand', rar: 1 }, off: { base: 'focus', rar: 1 } });
+          : clsId === 'thief'
+            ? { main: { base: 'scimitar', rar: 1 }, off: { base: 'dagger', rar: 1 } }
+            : { main: { base: 'wand', rar: 1 }, off: { base: 'focus', rar: 1 } });
 
   ctx.save();
   ctx.scale(3, 3);
@@ -1853,53 +1992,175 @@ export function drawMinion(g: CanvasRenderingContext2D, m: any, t: number) {
   const x = Math.round(m.x);
   const y = Math.round(m.y);
   const f = (m.face || 1) >= 0 ? 1 : -1;
-  const bob = Math.round(Math.sin(t * 7 + (m.seed || 0)) * 1.4);
+  const seed = Number(m.seed) || 0;
+  const bob = Math.round(Math.sin(t * 7 + seed) * 1.4);
+  const stride = Math.round(Math.sin(t * 11 + seed) * 2);
   const id = m.archId || 'skel_vanguard';
+  const auraCol = m.ownerColor || '#7fe0ff';
 
-  // Friendly teal-cyan aura shadow
-  g.fillStyle = 'rgba(127, 224, 255, 0.22)';
-  g.fillRect(x - 6, y - 1, 12, 2);
+  // Ground alliance shadow / co-op owner ring
+  g.save();
+  g.fillStyle = m.ownerColor ? `${m.ownerColor}44` : 'rgba(127, 224, 255, 0.24)';
+  g.beginPath();
+  g.ellipse(x, y - 1, 8, 2.4, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
 
   if (id === 'skel_vanguard') {
-    rect(g, x - 4, y - 12 + bob, 8, 10, '#10131e');
-    rect(g, x - 3, y - 11 + bob, 6, 8, '#dce4f2');
-    rect(g, x - 3, y - 17 + bob, 6, 6, '#eef2fa');
-    rect(g, x + (f > 0 ? 0 : -2), y - 15 + bob, 2, 2, '#7fe0ff');
-    rect(g, x + f * 4, y - 13 + bob, 2, 9, '#9bf2ea'); // bone spear
+    // Bone Vanguard Knight: armored ribcage, horned skull helm, tattered banner cloak, kite shield & soul halberd
+    rect(g, x - f * 6, y - 13 + bob, 4, 10, '#2a3754');
+    rect(g, x - f * 5, y - 12 + bob, 2, 8, '#4e699c');
+    // Legs
+    rect(g, x - 3 + stride, y - 5, 2, 5, '#cfd8e8');
+    rect(g, x + 1 - stride, y - 5, 2, 5, '#9ea8bd');
+    // Armored ribcage torso
+    rect(g, x - 5, y - 14 + bob, 10, 10, '#10131e');
+    rect(g, x - 4, y - 13 + bob, 8, 8, '#48526e');
+    rect(g, x - 3, y - 12 + bob, 6, 1, '#e8eef8');
+    rect(g, x - 3, y - 10 + bob, 6, 1, '#e8eef8');
+    rect(g, x - 2, y - 8 + bob, 4, 2, '#7fe0ff'); // glowing rib core
+    // Horned skull helm
+    rect(g, x - 4, y - 20 + bob, 8, 7, '#10131e');
+    rect(g, x - 3, y - 19 + bob, 6, 5, '#eef3fc');
+    rect(g, x - 5, y - 21 + bob, 2, 3, '#cbd5e1');
+    rect(g, x + 3, y - 21 + bob, 2, 3, '#cbd5e1');
+    rect(g, x + (f > 0 ? 0 : -2), y - 17 + bob, 2, 2, '#5eead4');
+    rect(g, x + (f > 0 ? 1 : -2), y - 17 + bob, 1, 1, '#ffffff');
+    // Tower shield on off-side
+    const shX = x - f * 6 - (f > 0 ? 1 : 2);
+    rect(g, shX, y - 14 + bob, 4, 9, '#10131e');
+    rect(g, shX + 1, y - 13 + bob, 2, 7, '#7c8db5');
+    rect(g, shX + 1, y - 11 + bob, 2, 2, auraCol);
+    // Soul Halberd
+    rect(g, x + f * 5, y - 21 + bob, 2, 18, '#6e5240');
+    rect(g, x + f * 4, y - 23 + bob, f * 5, 5, '#10131e');
+    rect(g, x + f * 4, y - 22 + bob, f * 4, 3, '#9bf2ea');
+    rect(g, x + f * 5, y - 22 + bob, f * 2, 1, '#ffffff');
   } else if (id === 'glass_wraith') {
-    const hover = -5 + bob;
-    rect(g, x - 5, y - 16 + hover, 10, 12, 'rgba(127, 224, 255, 0.85)');
-    rect(g, x - 3, y - 14 + hover, 6, 8, '#ffffff');
-    rect(g, x - 2, y - 12 + hover, 2, 2, '#4369b8');
-    rect(g, x + 1, y - 12 + hover, 2, 2, '#4369b8');
+    // Prismatic Glass Wraith: floating crystalline shards, hooded spectral cowl, orbiting prism halo
+    const hover = -6 + Math.round(Math.sin(t * 5.2 + seed) * 2.2);
+    const orbX = x + Math.round(Math.cos(t * 4.5 + seed) * 8);
+    const orbY = y - 12 + hover + Math.round(Math.sin(t * 4.5 + seed) * 3);
+    // Spectral wispy tail
+    rect(g, x - 3, y - 5 + hover, 6, 4, 'rgba(127, 224, 255, 0.35)');
+    rect(g, x - 2 + Math.round(Math.sin(t * 8) * 1.5), y - 2 + hover, 4, 3, 'rgba(196, 181, 253, 0.35)');
+    // Faceted crystal robe
+    rect(g, x - 6, y - 16 + hover, 12, 12, '#1d3557');
+    rect(g, x - 5, y - 15 + hover, 10, 10, '#67e8f9');
+    rect(g, x - 4, y - 14 + hover, 5, 8, '#cffafe');
+    rect(g, x + 1, y - 14 + hover, 4, 8, '#a5b4fc');
+    // Hooded crystal crown & glowing eyes
+    rect(g, x - 4, y - 21 + hover, 8, 6, '#1d3557');
+    rect(g, x - 3, y - 20 + hover, 6, 4, '#ecfeff');
+    rect(g, x - 1, y - 23 + hover, 2, 3, '#f0abfc');
+    rect(g, x - 2, y - 18 + hover, 2, 2, '#1e3a8a');
+    rect(g, x + 1, y - 18 + hover, 2, 2, '#1e3a8a');
+    rect(g, x - 1, y - 18 + hover, 1, 1, '#ffffff');
+    rect(g, x + 2, y - 18 + hover, 1, 1, '#ffffff');
+    // Orbiting prismatic shard
+    rect(g, orbX - 1, orbY - 2, 3, 4, '#ffffff');
+    rect(g, orbX, orbY - 1, 1, 2, '#e879f9');
   } else if (id === 'ink_sentinel') {
-    rect(g, x - 5, y - 15 + bob, 10, 13, '#171126');
-    rect(g, x - 4, y - 14 + bob, 8, 11, '#4b2d7a');
-    rect(g, x - 2, y - 12 + bob, 4, 4, '#c084fc');
-    rect(g, x + f * 5, y - 11 + bob, 4, 2, '#e056fd');
+    // Eldritch Ink Sentinel: floating calligraphy monolith with unblinking eye, brass astrolabe rings & ink tendrils
+    const hover = -4 + Math.round(Math.sin(t * 4.2 + seed) * 1.8);
+    // Writhing ink tendrils below
+    for (let i = -2; i <= 2; i++) {
+      const sway = Math.round(Math.sin(t * 7 + i * 1.4 + seed) * 1.8);
+      rect(g, x + i * 2 + sway, y - 6 + hover, 2, 6, i % 2 === 0 ? '#1b102e' : '#581c87');
+    }
+    // Monolith body & gilded arcane frame
+    rect(g, x - 6, y - 20 + hover, 12, 15, '#120821');
+    rect(g, x - 5, y - 19 + hover, 10, 13, '#3b1566');
+    rect(g, x - 5, y - 19 + hover, 10, 1, '#f2c14e');
+    rect(g, x - 5, y - 7 + hover, 10, 1, '#f2c14e');
+    // Central eldritch eye
+    rect(g, x - 3, y - 15 + hover, 6, 5, '#090412');
+    rect(g, x - 2, y - 14 + hover, 4, 3, '#e879f9');
+    rect(g, x + (f > 0 ? 0 : -1), y - 14 + hover, 2, 3, '#ffffff');
+    // Aiming ink-lance emitter
+    rect(g, x + f * 6, y - 14 + hover, f * 5, 3, '#120821');
+    rect(g, x + f * 6, y - 13 + hover, f * 4, 1, '#f0abfc');
   } else if (id === 'tallow_golem') {
-    rect(g, x - 8, y - 19 + bob, 16, 19, '#1a1410');
-    rect(g, x - 7, y - 18 + bob, 14, 17, '#d9a45b');
-    rect(g, x - 5, y - 16 + bob, 10, 11, '#f2ca7e');
-    rect(g, x - 2, y - 14 + bob, 4, 4, '#ff7a3d'); // molten wax core
-    rect(g, x - 1, y - 22 + bob, 2, 4, '#ffe066'); // burning wick on crown
+    // Tallow Furnace Golem: broad molten-wax juggernaut with iron shoulder bands, dripping wax arms & triple-flame brazier crown
+    const stomp = Math.round(Math.sin(t * 6 + seed) * 1.2);
+    // Heavy legs
+    rect(g, x - 7, y - 6 + Math.max(0, stomp), 5, 6, '#5c3d22');
+    rect(g, x + 2, y - 6 + Math.max(0, -stomp), 5, 6, '#472d18');
+    // Massive torso + iron rivets
+    rect(g, x - 9, y - 21 + bob, 18, 17, '#1a110a');
+    rect(g, x - 8, y - 20 + bob, 16, 15, '#c98e42');
+    rect(g, x - 6, y - 19 + bob, 12, 11, '#f2cc7c');
+    // Iron furnace grate across chest
+    rect(g, x - 5, y - 15 + bob, 10, 7, '#292226');
+    rect(g, x - 4, y - 14 + bob, 8, 5, '#ff5e2b');
+    rect(g, x - 2, y - 13 + bob, 4, 3, '#ffe066');
+    rect(g, x - 1, y - 15 + bob, 2, 7, '#292226');
+    // Huge fist gauntlets
+    rect(g, x - 12, y - 16 + bob + stomp, 4, 10, '#1a110a');
+    rect(g, x - 11, y - 15 + bob + stomp, 3, 8, '#e3ad5b');
+    rect(g, x + 8, y - 16 + bob - stomp, 4, 10, '#1a110a');
+    rect(g, x + 8, y - 15 + bob - stomp, 3, 8, '#e3ad5b');
+    // Brazier crown with flickering triple candle flames
+    rect(g, x - 6, y - 23 + bob, 12, 3, '#3b3338');
+    const fl = Math.floor(t * 14 + seed) % 2;
+    rect(g, x - 4, y - 27 + bob - fl, 2, 4 + fl, '#ff7a3d');
+    rect(g, x - 1, y - 29 + bob + fl, 3, 6 - fl, '#ffe066');
+    rect(g, x + 3, y - 27 + bob - fl, 2, 4 + fl, '#ff7a3d');
+    rect(g, x, y - 27 + bob, 1, 3, '#ffffff');
   } else if (id === 'storm_sprite') {
-    const hover = -9 + bob * 1.5;
-    g.fillStyle = '#ffe066';
+    // Tempest Storm Sprite: crackling lightning fairy with animated dual energy wings & orbiting arc sparks
+    const hover = -10 + Math.round(Math.sin(t * 9 + seed) * 2.5);
+    const wingFlap = Math.round(Math.sin(t * 24 + seed) * 2.5);
+    // Electric outer aura
+    g.save();
+    g.fillStyle = 'rgba(255, 224, 102, 0.22)';
     g.beginPath();
-    g.arc(x, y - 10 + hover, 4.5, 0, Math.PI * 2);
+    g.arc(x, y - 10 + hover, 9, 0, Math.PI * 2);
     g.fill();
-    rect(g, x - 2, y - 11 + hover, 4, 2, '#ffffff');
-    rect(g, x - 7, y - 11 + hover, 3, 2, '#7fe0ff');
-    rect(g, x + 4, y - 11 + hover, 3, 2, '#7fe0ff');
+    g.restore();
+    // Flapping lightning wings
+    rect(g, x - 10, y - 14 + hover + wingFlap, 6, 3, '#38bdf8');
+    rect(g, x - 9, y - 13 + hover + wingFlap, 4, 1, '#ffffff');
+    rect(g, x + 4, y - 14 + hover + wingFlap, 6, 3, '#38bdf8');
+    rect(g, x + 5, y - 13 + hover + wingFlap, 4, 1, '#ffffff');
+    rect(g, x - 8, y - 9 + hover - wingFlap, 4, 2, '#7fe0ff');
+    rect(g, x + 4, y - 9 + hover - wingFlap, 4, 2, '#7fe0ff');
+    // Radiant core body
+    rect(g, x - 4, y - 14 + hover, 8, 8, '#1e3a8a');
+    rect(g, x - 3, y - 13 + hover, 6, 6, '#ffe066');
+    rect(g, x - 2, y - 12 + hover, 4, 4, '#ffffff');
+    rect(g, x + (f > 0 ? 0 : -2), y - 11 + hover, 2, 1, '#0284c7');
+    // Orbiting storm spark
+    const sx = x + Math.round(Math.cos(t * 10 + seed) * 7);
+    const sy = y - 10 + hover + Math.round(Math.sin(t * 10 + seed) * 5);
+    rect(g, sx, sy, 2, 2, '#ffe066');
   } else {
-    // abyss_reaper
-    const hover = -4 + bob;
-    rect(g, x - 6, y - 20 + hover, 12, 18, '#160b24');
-    rect(g, x - 5, y - 19 + hover, 10, 16, '#431a6b');
-    rect(g, x - 3, y - 16 + hover, 6, 4, '#e056fd');
-    rect(g, x + f * 6, y - 22 + hover, 2, 18, '#c084fc');
-    rect(g, x + f * 3, y - 22 + hover, f * 7, 3, '#9bf2ea'); // scythe arc
+    // Abyssal Void Reaper: towering hooded wraith with tattered crimson-violet shroud, glowing eyes & sweeping crescent void-scythe
+    const hover = -5 + Math.round(Math.sin(t * 4.5 + seed) * 2);
+    // Billowing phantom shroud
+    rect(g, x - 7, y - 19 + hover, 14, 17, '#0d0517');
+    rect(g, x - 6, y - 18 + hover, 12, 15, '#3b1263');
+    rect(g, x - 4, y - 17 + hover, 8, 12, '#581c87');
+    // Tattered cloak hem
+    rect(g, x - 6, y - 3 + hover, 3, 3, '#1c0933');
+    rect(g, x - 1, y - 2 + hover, 3, 3, '#3b1263');
+    rect(g, x + 3, y - 3 + hover, 3, 3, '#1c0933');
+    // Hooded abyssal cowl & twin glowing slits
+    rect(g, x - 5, y - 24 + hover, 10, 7, '#0d0517');
+    rect(g, x - 4, y - 23 + hover, 8, 5, '#1f0838');
+    rect(g, x - 2, y - 21 + hover, 2, 2, '#f43f5e');
+    rect(g, x + 1, y - 21 + hover, 2, 2, '#f43f5e');
+    rect(g, x - 1, y - 21 + hover, 1, 1, '#ffffff');
+    // Rib-chain amulet
+    rect(g, x - 3, y - 14 + hover, 6, 1, '#e879f9');
+    rect(g, x - 1, y - 13 + hover, 2, 3, '#9bf2ea');
+    // Sweeping Crescent Void Scythe
+    const scX = x + f * 6;
+    rect(g, scX, y - 26 + hover, 2, 23, '#c084fc');
+    rect(g, scX - f * 1, y - 27 + hover, f * 9, 4, '#0d0517');
+    rect(g, scX, y - 26 + hover, f * 8, 2, '#5eead4');
+    rect(g, scX + f * 6, y - 24 + hover, f * 3, 4, '#9bf2ea');
+    rect(g, scX + f * 1, y - 26 + hover, f * 6, 1, '#ffffff');
   }
 }
 

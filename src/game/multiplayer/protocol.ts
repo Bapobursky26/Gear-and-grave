@@ -16,7 +16,27 @@ export { APP_VERSION, COOP_PROTOCOL_VERSION };
 export const MULTIPLAYER_ENABLED = true;
 
 export type PartyRole = 'leader' | 'member';
-export type HeroClassId = 'melee' | 'ranger' | 'mage' | 'summoner';
+export type HeroClassId = 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
+
+export interface NetMinionState {
+  id: string;
+  archId: string;
+  x: number;
+  y: number;
+  face: -1 | 1;
+  hp: number;
+  maxHp: number;
+  seed?: number;
+}
+
+export interface CoopProgressPayload {
+  deep: number;
+  region: string;
+  storyAct: number;
+  best: number;
+  overflowUnlocked?: boolean;
+  bossKilled?: string;
+}
 
 export interface PlayerPresence {
   playerId: string;
@@ -26,6 +46,7 @@ export interface PlayerPresence {
   lvl: number;
   prestige: number;
   rarityLuck: number;
+  partyColor?: string;
   appearance?: Record<string, any>;
   x: number;
   y: number;
@@ -41,6 +62,8 @@ export interface PlayerPresence {
   es?: number;
   maxEs?: number;
   spectral?: boolean;
+  downed?: boolean;
+  minions?: NetMinionState[];
   zoneId: string;
   roomId: string;
   role: PartyRole;
@@ -225,6 +248,8 @@ export type ClientNetMessage =
       es?: number;
       maxEs?: number;
       spectral?: boolean;
+      downed?: boolean;
+      minions?: NetMinionState[];
       zoneId: string;
       lvl: number;
       prestige: number;
@@ -253,6 +278,9 @@ export type ClientNetMessage =
   | { type: 'enemies:request'; zoneId: string }
   | { type: 'enemy:attack'; eventId: string; attack: EnemyAttackPayload }
   | { type: 'enemy:killed'; eventId: string; kill: EnemyKilledPayload }
+  | { type: 'coop:revive'; eventId: string; targetPlayerId: string }
+  | { type: 'coop:party_wipe'; eventId: string; zoneId: string }
+  | { type: 'coop:progress'; eventId: string; progress: CoopProgressPayload }
   | { type: 'drop:spawn'; eventId: string; dropId: string; x: number; y: number; zoneId: string; item: any }
   | { type: 'drop:claim'; eventId: string; dropId: string }
   | { type: 'chat:send'; eventId: string; text: string }
@@ -287,6 +315,8 @@ export type ServerNetMessage =
       es?: number;
       maxEs?: number;
       spectral?: boolean;
+      downed?: boolean;
+      minions?: NetMinionState[];
       zoneId: string;
       lvl: number;
       prestige: number;
@@ -319,6 +349,9 @@ export type ServerNetMessage =
   | { type: 'enemies:request_broadcast'; requesterId: string; zoneId: string }
   | { type: 'enemy:attack_broadcast'; eventId: string; hostId: string; attack: EnemyAttackPayload }
   | { type: 'enemy:killed_broadcast'; eventId: string; hostId: string; kill: EnemyKilledPayload }
+  | { type: 'coop:revived'; eventId: string; targetPlayerId: string; reviverId: string; reviverName: string }
+  | { type: 'coop:party_wipe_broadcast'; eventId: string; zoneId: string; triggeredBy: string }
+  | { type: 'coop:progress_broadcast'; eventId: string; playerId: string; progress: CoopProgressPayload }
   | { type: 'drop:spawned'; eventId: string; drop: SharedGroundDrop }
   | { type: 'drop:claimed'; eventId: string; dropId: string; playerId: string }
   | { type: 'chat:broadcast'; eventId: string; playerId: string; name: string; text: string; at: number }

@@ -152,7 +152,9 @@ import {
   type RoomSummary,
   type TradeSessionState,
   type CombatActionPayload,
+  type CoopProgressPayload,
   type NetEnemyState,
+  type NetMinionState,
   type EnemyAttackPayload,
   type EnemyKilledPayload,
   type PlayerPresence
@@ -188,13 +190,21 @@ import {
   FPS_CAP_OPTIONS,
   ANTI_ALIAS_OPTIONS,
   resolveHudPalette,
+  DEFAULT_KEY_BINDINGS,
+  DEFAULT_PAD_BINDINGS,
   type RaceId,
   type HeroAppearance,
   type GameSettings,
   type FpsCapOption,
   type HudThemeId,
-  type AntiAliasMode
+  type AntiAliasMode,
+  type RemappableActionId
 } from './racesAndAppearance';
+import {
+  BASIC_TUTORIAL_CHAPTERS,
+  ADVANCED_TUTORIAL_CHAPTERS,
+  type TutorialChapter
+} from './tutorialSystem';
 import {
   WebGLAntiAliasPass,
   detectHardwareAntiAlias,
@@ -836,7 +846,7 @@ export function mountGearAndGrave(elements: {
     elem: ['Channeled', 5, 10, 5, '% global elemental damage', true, false],
     critDmg: ['Vicious', 8, 15, 7, '% crit damage', true, false],
     dmgReduce: ['Bastion', 1, 2, 1, '% damage reduction', false, false],
-    evadeChance: ['Ghostweave', 2, 4, 2, '% evade chance', false, false],
+    evadeChance: ['Ghostweave', 6, 12, 5, '% increased evasion rating', false, false],
     aoePct: ['Expansive', 5, 10, 4, '% area of effect', false, false],
     skillDmgPct: ["Arcanist's", 6, 12, 5, '% skill damage', true, false]
   };
@@ -995,29 +1005,29 @@ export function mountGearAndGrave(elements: {
   });
 
   const RUNES: Record<string, { name: string; color: string; text: string; svg: string }> = {
-    fire: { name: 'Ember rune', color: '#ff7a3d', text: 'Hits can Burn (damage over time)', svg: '<path d="M8 1C8 1 13 5 13 9.5A5 5 0 0 1 3 9.5C3 6.5 5 4.5 5 4.5C5 4.5 5.5 7 7 7C6 5 8 1 8 1Z" fill="#ff7a3d"/>' },
-    frost: { name: 'Rime rune', color: '#7fe0ff', text: 'Hits can Chill; 3 chills Freeze', svg: '<path d="M8 1V15M2 4.5L14 11.5M14 4.5L2 11.5M6 2.5L8 4.5L10 2.5M6 13.5L8 11.5L10 13.5" stroke="#7fe0ff" stroke-width="1.6" stroke-linecap="round"/>' },
-    venom: { name: 'Venom rune', color: '#8ee05a', text: 'Hits can Poison; stacks without limit', svg: '<path d="M8 2C8 2 13 8 13 11A5 5 0 0 1 3 11C3 8 8 2 8 2Z" fill="#8ee05a"/><circle cx="6.5" cy="11.5" r="1.2" fill="#1b2030"/>' },
-    storm: { name: 'Arc rune', color: '#d9a8ff', text: 'Hits can chain to a second foe', svg: '<path d="M9.5 1L3.5 9H8L6.5 15L12.5 7H8L9.5 1Z" fill="#d9a8ff"/>' },
-    blood: { name: 'Blood rune', color: '#ff5d7a', text: '+2% life leech', svg: '<path d="M8 14S2 9.8 2 5.8A3.2 3.2 0 0 1 8 4A3.2 3.2 0 0 1 14 5.8C14 9.8 8 14 8 14Z" fill="#ff5d7a"/>' },
-    chaos: { name: 'Abyss rune', color: '#e056fd', text: 'Hits can Wither (+18% taken) & +8% elem dmg', svg: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#e056fd" stroke-width="1.8"/><circle cx="8" cy="8" r="2.2" fill="#ffe066"/>' },
-    solar: { name: 'Solar rune', color: '#ffe066', text: '+14% crit damage & +4% base crit scaling', svg: '<circle cx="8" cy="8" r="3.4" fill="#ffe066"/><path d="M8 1V3.5M8 12.5V15M1 8H3.5M12.5 8H15M3 3L4.8 4.8M11.2 11.2L13 13M13 3L11.2 4.8M4.8 11.2L3 13" stroke="#ff9a47" stroke-width="1.4"/>' },
-    gale: { name: 'Gale rune', color: '#7be0c3', text: '+8% attack speed & +6% move speed', svg: '<path d="M2 6H11A2 2 0 1 0 11 2M2 10H13A2 2 0 1 1 13 14M2 8H9" fill="none" stroke="#7be0c3" stroke-width="1.6" stroke-linecap="round"/>' },
-    aegis: { name: 'Aegis rune', color: '#8fb4ff', text: '+18 armor & +4% all elemental resistance', svg: '<path d="M8 1.5L13.5 4V8.5C13.5 12 8 14.5 8 14.5C8 14.5 2.5 12 2.5 8.5V4Z" fill="none" stroke="#8fb4ff" stroke-width="1.7"/><path d="M8 4.5V11.5M5 8H11" stroke="#ffe066" stroke-width="1.4"/>' },
-    shatter: { name: 'Glacier rune', color: '#bdefff', text: '+22% damage vs Chilled/Frozen foes', svg: '<polygon points="8,1 13,8 8,15 3,8" fill="#7fe0ff" stroke="#ffffff" stroke-width="1.1"/>' },
-    vamp: { name: 'Crimson rune', color: '#d6336c', text: '+14 life on kill & +1.5% life leech', svg: '<path d="M8 1L12 7L8 15L4 7Z" fill="#d6336c"/><circle cx="8" cy="7" r="1.8" fill="#ffe066"/>' },
-    astral: { name: 'Astral rune', color: '#c98aff', text: '+12% skill damage & +6% cooldown recovery', svg: '<polygon points="8,1 9.8,6 15,6.5 11,9.8 12.2,15 8,12 3.8,15 5,9.8 1,6.5 6.2,6" fill="#c98aff"/>' },
-    blight: { name: 'Plague rune', color: '#a3e635', text: '+24% poison & burn damage, +6% rune chance', svg: '<circle cx="8" cy="6" r="2.6" fill="#a3e635"/><circle cx="5" cy="11" r="2.3" fill="#8ee05a"/><circle cx="11" cy="11" r="2.3" fill="#8ee05a"/>' },
-    titan: { name: 'Titan rune', color: '#f59e0b', text: '+35 max life, +16% melee & physical damage', svg: '<rect x="3" y="3" width="10" height="10" fill="none" stroke="#f59e0b" stroke-width="2"/><rect x="6" y="6" width="4" height="4" fill="#ffe066"/>' },
-    phantom: { name: 'Phantom rune', color: '#94a3b8', text: '+10% evade chance, +14% dodge recovery & +8% double-hit', svg: '<path d="M8 2L13 8L8 14L3 8Z" fill="none" stroke="#94a3b8" stroke-width="1.8"/><circle cx="8" cy="8" r="2" fill="#eef0f7"/>' },
-    inferno: { name: 'Pyre rune', color: '#ff5233', text: '+32% burn damage & +14% spell/attack AoE', svg: '<path d="M8 1L12 7L10 14L6 14L4 7Z" fill="#ff5233"/><path d="M8 4L10 8L8 12L6 8Z" fill="#ffe066"/>' },
-    tempest: { name: 'Fulmination rune', color: '#facc15', text: '+35% chain lightning dmg & +12% overload proc', svg: '<path d="M9 1L4 8H8L6 15L13 7H9Z" fill="#facc15" stroke="#ffffff" stroke-width="0.6"/>' },
-    void_eye: { name: 'Oculus rune', color: '#a855f7', text: '+0.6% base weapon crit & +26% crit damage', svg: '<path d="M1.5 8C3.5 4 12.5 4 14.5 8C12.5 12 3.5 12 1.5 8Z" fill="none" stroke="#a855f7" stroke-width="1.6"/><circle cx="8" cy="8" r="2.4" fill="#ffe066"/>' },
-    serpent: { name: 'Viper Fang rune', color: '#4ade80', text: '+20% poison chance & +18% dmg vs Poisoned foes', svg: '<path d="M4 2L7 12L10 4L12 13" fill="none" stroke="#4ade80" stroke-width="1.8" stroke-linecap="round"/>' },
-    ironclad: { name: 'Bastion rune', color: '#60a5fa', text: '+26 armor, +4% damage reduction & +5% chaos res', svg: '<path d="M8 1.5L13.5 4.5V9.5L8 14.5L2.5 9.5V4.5Z" fill="#253657" stroke="#60a5fa" stroke-width="1.6"/>' },
-    chrono: { name: 'Chrono rune', color: '#38bdf8', text: '+10% skill CDR, +10% attack speed & +12% flask fill', svg: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.6"/><path d="M8 4.5V8L10.8 9.6" stroke="#ffe066" stroke-width="1.5" stroke-linecap="round"/>' },
-    eclipse: { name: 'Eclipse rune', color: '#f472b6', text: '+18% projectile & elemental damage, +1 arrow pierce', svg: '<circle cx="8" cy="8" r="5.2" fill="#f472b6"/><circle cx="10" cy="7" r="4.2" fill="#161925"/>' },
-    corrupt_core: { name: 'Riftheart rune', color: '#ff3b5c', text: '+22% global damage & +30% crit damage, -5% all res', svg: '<polygon points="8,1 14,5 12,14 4,14 2,5" fill="#ff3b5c" stroke="#ffe066" stroke-width="1.1"/>' }
+    fire: { name: 'Ember Rune', color: '#ff7a3d', text: '[Fire] Hits can inflict Burn (3.2s Fire DoT scaling with Elemental & Burn damage).', svg: '<path d="M8 1C8 1 13 5 13 9.5A5 5 0 0 1 3 9.5C3 6.5 5 4.5 5 4.5C5 4.5 5.5 7 7 7C6 5 8 1 8 1Z" fill="#ff7a3d"/>' },
+    frost: { name: 'Rime Rune', color: '#7fe0ff', text: '[Cold] Hits can Chill foes (45% slow); 3 Chills Freeze non-boss enemies solid.', svg: '<path d="M8 1V15M2 4.5L14 11.5M14 4.5L2 11.5M6 2.5L8 4.5L10 2.5M6 13.5L8 11.5L10 13.5" stroke="#7fe0ff" stroke-width="1.6" stroke-linecap="round"/>' },
+    venom: { name: 'Venom Rune', color: '#8ee05a', text: '[Chaos] Hits can inflict Poison (4s DoT; stacks infinitely for high boss DPS).', svg: '<path d="M8 2C8 2 13 8 13 11A5 5 0 0 1 3 11C3 8 8 2 8 2Z" fill="#8ee05a"/><circle cx="6.5" cy="11.5" r="1.2" fill="#1b2030"/>' },
+    storm: { name: 'Arc Rune', color: '#d9a8ff', text: '[Lightning] Hits can chain an electric bolt to a nearby enemy (2x dmg if Chilled).', svg: '<path d="M9.5 1L3.5 9H8L6.5 15L12.5 7H8L9.5 1Z" fill="#d9a8ff"/>' },
+    blood: { name: 'Blood Rune', color: '#ff5d7a', text: '[Sustain] +2% Life Leech on hit (restores Life directly from damage dealt).', svg: '<path d="M8 14S2 9.8 2 5.8A3.2 3.2 0 0 1 8 4A3.2 3.2 0 0 1 14 5.8C14 9.8 8 14 8 14Z" fill="#ff5d7a"/>' },
+    chaos: { name: 'Abyss Rune', color: '#e056fd', text: '[Chaos] Hits can Wither (+18% damage taken), +10% Elemental dmg & +3% Chaos Res.', svg: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#e056fd" stroke-width="1.8"/><circle cx="8" cy="8" r="2.2" fill="#ffe066"/>' },
+    solar: { name: 'Solar Rune', color: '#ffe066', text: '[Crit/Fire] +14% increased Crit Chance, +15% Burn damage & hits can Burn.', svg: '<circle cx="8" cy="8" r="3.4" fill="#ffe066"/><path d="M8 1V3.5M8 12.5V15M1 8H3.5M12.5 8H15M3 3L4.8 4.8M11.2 11.2L13 13M13 3L11.2 4.8M4.8 11.2L3 13" stroke="#ff9a47" stroke-width="1.4"/>' },
+    gale: { name: 'Gale Rune', color: '#7be0c3', text: '[Speed] +8% global Attack Speed & +6% Movement Speed.', svg: '<path d="M2 6H11A2 2 0 1 0 11 2M2 10H13A2 2 0 1 1 13 14M2 8H9" fill="none" stroke="#7be0c3" stroke-width="1.6" stroke-linecap="round"/>' },
+    aegis: { name: 'Aegis Rune', color: '#8fb4ff', text: '[Defense] +16 flat Armor & +3% global Physical/Elemental Damage Reduction.', svg: '<path d="M8 1.5L13.5 4V8.5C13.5 12 8 14.5 8 14.5C8 14.5 2.5 12 2.5 8.5V4Z" fill="none" stroke="#8fb4ff" stroke-width="1.7"/><path d="M8 4.5V11.5M5 8H11" stroke="#ffe066" stroke-width="1.4"/>' },
+    shatter: { name: 'Glacier Rune', color: '#bdefff', text: '[Cold] +22% damage against Chilled or Frozen enemies & +12% Crit Damage.', svg: '<polygon points="8,1 13,8 8,15 3,8" fill="#7fe0ff" stroke="#ffffff" stroke-width="1.1"/>' },
+    vamp: { name: 'Crimson Rune', color: '#d6336c', text: '[Sustain] +2% Life Leech on hit & restores +5 Life whenever you slay a foe.', svg: '<path d="M8 1L12 7L8 15L4 7Z" fill="#d6336c"/><circle cx="8" cy="7" r="1.8" fill="#ffe066"/>' },
+    astral: { name: 'Astral Rune', color: '#c98aff', text: '[Skills] +7% Skill Cooldown Recovery & +12% Area of Effect radius.', svg: '<polygon points="8,1 9.8,6 15,6.5 11,9.8 12.2,15 8,12 3.8,15 5,9.8 1,6.5 6.2,6" fill="#c98aff"/>' },
+    blight: { name: 'Plague Rune', color: '#a3e635', text: '[Poison] +22% Poison damage & +12% chance to inflict Poison on hit.', svg: '<circle cx="8" cy="6" r="2.6" fill="#a3e635"/><circle cx="5" cy="11" r="2.3" fill="#8ee05a"/><circle cx="11" cy="11" r="2.3" fill="#8ee05a"/>' },
+    titan: { name: 'Titan Rune', color: '#f59e0b', text: '[Melee] +35 Max Life, +16% Melee damage & +16% Physical damage.', svg: '<rect x="3" y="3" width="10" height="10" fill="none" stroke="#f59e0b" stroke-width="2"/><rect x="6" y="6" width="4" height="4" fill="#ffe066"/>' },
+    phantom: { name: 'Phantom Rune', color: '#94a3b8', text: '[Evasion] +16% Increased Evasion Rating, +14% Dodge recovery & +8% Double-Hit chance.', svg: '<path d="M8 2L13 8L8 14L3 8Z" fill="none" stroke="#94a3b8" stroke-width="1.8"/><circle cx="8" cy="8" r="2" fill="#eef0f7"/>' },
+    inferno: { name: 'Pyre Rune', color: '#ff5233', text: '[Fire] +32% Burn damage over time & +14% Spell/Attack Area of Effect.', svg: '<path d="M8 1L12 7L10 14L6 14L4 7Z" fill="#ff5233"/><path d="M8 4L10 8L8 12L6 8Z" fill="#ffe066"/>' },
+    tempest: { name: 'Fulmination Rune', color: '#facc15', text: '[Lightning] +35% Chain Lightning damage & +12% chance to trigger Arc Overload.', svg: '<path d="M9 1L4 8H8L6 15L13 7H9Z" fill="#facc15" stroke="#ffffff" stroke-width="0.6"/>' },
+    void_eye: { name: 'Oculus Rune', color: '#a855f7', text: '[Crit] +0.6% flat Base Weapon Crit (scales all % Crit!) & +26% Crit Damage.', svg: '<path d="M1.5 8C3.5 4 12.5 4 14.5 8C12.5 12 3.5 12 1.5 8Z" fill="none" stroke="#a855f7" stroke-width="1.6"/><circle cx="8" cy="8" r="2.4" fill="#ffe066"/>' },
+    serpent: { name: 'Viper Fang Rune', color: '#4ade80', text: '[Poison] +20% Poison chance on hit & +18% direct damage vs Poisoned foes.', svg: '<path d="M4 2L7 12L10 4L12 13" fill="none" stroke="#4ade80" stroke-width="1.8" stroke-linecap="round"/>' },
+    ironclad: { name: 'Bastion Rune', color: '#60a5fa', text: '[Defense] +26 flat Armor, +4% Damage Reduction & +5% Chaos Resistance.', svg: '<path d="M8 1.5L13.5 4.5V9.5L8 14.5L2.5 9.5V4.5Z" fill="#253657" stroke="#60a5fa" stroke-width="1.6"/>' },
+    chrono: { name: 'Chrono Rune', color: '#38bdf8', text: '[Tempo] +10% Skill Cooldown Recovery, +10% Attack Speed & +12% Flask Charge gain.', svg: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.6"/><path d="M8 4.5V8L10.8 9.6" stroke="#ffe066" stroke-width="1.5" stroke-linecap="round"/>' },
+    eclipse: { name: 'Eclipse Rune', color: '#f472b6', text: '[Projectile] +18% Projectile & Elemental damage and +1 extra Pierce on shots.', svg: '<circle cx="8" cy="8" r="5.2" fill="#f472b6"/><circle cx="10" cy="7" r="4.2" fill="#161925"/>' },
+    corrupt_core: { name: 'Riftheart Rune', color: '#ff3b5c', text: '[Glass] +22% Global Damage & +30% Crit Damage, at the cost of -5% All Elemental Res.', svg: '<polygon points="8,1 14,5 12,14 4,14 2,5" fill="#ff3b5c" stroke="#ffe066" stroke-width="1.1"/>' }
   };
 
   const UNIQUES: any[] = [
@@ -1815,50 +1825,49 @@ export function mountGearAndGrave(elements: {
     let used: string[] = it.mods.map((m: any) => m[0]);
 
     if (kind === 'awake') {
-      if (it.rar === 0) {
-        it.rar = 1;
-        addSingleMod(it, Math.random() < 0.5, used, [1, 3]);
-        it.name = nameForItem(it);
-        return { ok: true, msg: 'Upgraded to Uncommon (Green)!' };
-      }
-      if (it.rar === 1) {
-        it.rar = 2;
-        addSingleMod(it, preCnt === 0, used, [1, 4]);
-        it.name = nameForItem(it);
-        return { ok: true, msg: 'Upgraded to Magic (Blue)!' };
-      }
-      return { ok: false, msg: 'Awakening Stone only works on White or Green gear.' };
+      if (it.rar !== 0) return { ok: false, msg: 'Sprout Transmute Orb only upgrades Common (Grey) -> Uncommon (Green) gear.' };
+      it.rar = 1;
+      addSingleMod(it, Math.random() < 0.5, used, [1, 2]);
+      it.name = nameForItem(it);
+      return { ok: true, msg: 'Transmuted Common (Grey) -> Uncommon (Green)!' };
+    }
+    if (kind === 'regal') {
+      if (it.rar !== 1) return { ok: false, msg: 'Sapphire Ascension Orb only upgrades Uncommon (Green) -> Magic (Blue) gear.' };
+      it.rar = 2;
+      addSingleMod(it, preCnt === 0, used, [1, 4]);
+      it.name = nameForItem(it);
+      return { ok: true, msg: 'Ascended Uncommon (Green) -> Magic (Blue)!' };
+    }
+    if (kind === 'sovereign') {
+      if (it.rar !== 2) return { ok: false, msg: 'Gilded Sovereign Orb only upgrades Magic (Blue) -> Rare (Yellow) gear.' };
+      it.rar = 3;
+      addSingleMod(it, preCnt <= sufCnt, used, [2, 6]);
+      it.name = nameForItem(it);
+      return { ok: true, msg: 'Elevated Magic (Blue) -> Rare (Yellow)!' };
     }
 
-    const augRanges: Record<string, [number, number]> = {
-      aug: [1, 2],
-      augGreater: [2, 4],
-      augExalted: [4, 6],
-      augMythic: [6, 10]
+    const augSpecs: Record<string, { rar: number; maxPre: number; maxSuf: number; range: [number, number]; rarLabel: string }> = {
+      aug: { rar: 1, maxPre: 1, maxSuf: 1, range: [1, 2], rarLabel: 'Uncommon (Green)' },
+      augGreater: { rar: 2, maxPre: 2, maxSuf: 2, range: [2, 4], rarLabel: 'Magic (Blue)' },
+      augExalted: { rar: 3, maxPre: 3, maxSuf: 3, range: [4, 6], rarLabel: 'Rare (Yellow)' },
+      augMythic: { rar: 3, maxPre: 3, maxSuf: 3, range: [6, 10], rarLabel: 'Rare (Yellow)' }
     };
-    if (augRanges[kind]) {
-      const range = augRanges[kind];
+    if (augSpecs[kind]) {
+      const spec = augSpecs[kind];
       const lbl = CRAFT_CURRENCIES[kind as keyof typeof CRAFT_CURRENCIES]?.name || 'Augment';
-      if (it.rar === 2) {
-        if (it.mods.length < 2) {
-          addSingleMod(it, preCnt < 2 && (sufCnt >= 2 || Math.random() < 0.5), used, range);
-          it.name = nameForItem(it);
-          return { ok: true, msg: `${lbl}: Added T${range[0]}–T${range[1]} mod!` };
-        }
-        it.rar = 3;
-        addSingleMod(it, preCnt < 3, used, range);
-        it.name = nameForItem(it);
-        return { ok: true, msg: `${lbl}: Upgraded to Rare with T${range[0]}–T${range[1]} mod!` };
+      if (it.rar !== spec.rar) {
+        return { ok: false, msg: `${lbl} only works on ${spec.rarLabel} gear!` };
       }
-      if (it.rar === 3) {
-        if (preCnt >= 3 && sufCnt >= 3) return { ok: false, msg: 'Rare already has 3/3 (6) mods!' };
-        const choosePre = preCnt < 3 && (sufCnt >= 3 || Math.random() < 0.5);
-        if (!addSingleMod(it, choosePre, used, range))
-          if (!addSingleMod(it, !choosePre, used, range)) return { ok: false, msg: 'No more mod slots available.' };
-        const added = it.mods[it.mods.length - 1];
-        return { ok: true, msg: `${lbl}: Added T${added ? added[3] : range[0]} mod!` };
+      if (preCnt >= spec.maxPre && sufCnt >= spec.maxSuf) {
+        return { ok: false, msg: `${spec.rarLabel} gear already has max ${spec.maxPre + spec.maxSuf} mods! Upgrade its rarity first.` };
       }
-      return { ok: false, msg: `${lbl} requires Blue or Yellow gear.` };
+      const choosePre = preCnt < spec.maxPre && (sufCnt >= spec.maxSuf || Math.random() < 0.5);
+      if (!addSingleMod(it, choosePre, used, spec.range)) {
+        if (!addSingleMod(it, !choosePre, used, spec.range)) return { ok: false, msg: 'No more compatible mod slots available.' };
+      }
+      it.name = nameForItem(it);
+      const added = it.mods[it.mods.length - 1];
+      return { ok: true, msg: `${lbl}: Added T${added ? added[3] : spec.range[0]} affix!` };
     }
 
     if (kind === 'annul') {
@@ -1895,7 +1904,7 @@ export function mountGearAndGrave(elements: {
     }
 
     if (kind === 'reforge') {
-      if (it.rar !== 2 && it.rar !== 3) return { ok: false, msg: 'Reforge Stone requires Blue or Yellow gear.' };
+      if (it.rar !== 1 && it.rar !== 2 && it.rar !== 3) return { ok: false, msg: 'Reforge Stone requires Green, Blue, or Yellow gear.' };
       const lockedMods = it.mods.filter((m: any) => !!m[4]);
       if (it.base === 'flask') {
         const ft = FLASK_TYPES[(it.flaskKind as FlaskKind) || 'life'] || FLASK_TYPES.life;
@@ -1909,7 +1918,10 @@ export function mountGearAndGrave(elements: {
       used = it.mods.map((m: any) => m[0]);
       const lockedPre = it.mods.filter((m: any) => m[2] === 0).length;
       const lockedSuf = it.mods.filter((m: any) => m[2] === 1).length;
-      if (it.rar === 2) {
+      if (it.rar === 1) {
+        if (lockedPre < 1 && (lockedSuf >= 1 || Math.random() < 0.5) && addSingleMod(it, true, used, [1, 2])) used.push(it.mods[it.mods.length - 1][0]);
+        else if (lockedSuf < 1 && addSingleMod(it, false, used, [1, 2])) used.push(it.mods[it.mods.length - 1][0]);
+      } else if (it.rar === 2) {
         if (lockedPre < 1 && addSingleMod(it, true, used)) used.push(it.mods[it.mods.length - 1][0]);
         if (lockedSuf < 1 && addSingleMod(it, false, used)) used.push(it.mods[it.mods.length - 1][0]);
       } else {
@@ -2143,21 +2155,23 @@ export function mountGearAndGrave(elements: {
     return n;
   }
   function charSpiteValue(c: any) {
-    if (!c) return 10;
+    if (!c) return 0;
+    // Prevent fresh Lv 1 character farming exploits: a hero must reach Lv 5, Depth 2, or kill a boss to yield Spite on death.
+    if ((c.lvl || 1) < 5 && (c.deep || 1) < 2 && (c.bossKills || 0) === 0) return 0;
     let wornVal = 0;
     SLOTS.forEach((sl) => {
       const it = c.gear && c.gear[sl];
-      if (it) wornVal += 2 + Math.floor((it.ilvl || 1) * 0.4) + [0, 3, 6, 12, 22][it.rar || 0];
+      if (it) wornVal += 1 + Math.floor((it.ilvl || 1) * 0.25) + [0, 1, 3, 6, 12][it.rar || 0];
     });
     return Math.max(
-      10,
+      0,
       Math.round(
-        (c.lvl || 1) * 4 +
-          (c.deep || 1) * 8 +
-          (c.bossKills || 0) * 14 +
-          (c.rareKills || 0) * 5 +
-          (c.trials || 0) * 20 +
-          wornVal
+        Math.max(0, (c.lvl || 1) - 1) * 1.6 +
+          Math.max(0, (c.deep || 1) - 1) * 4 +
+          (c.bossKills || 0) * 8 +
+          (c.rareKills || 0) * 2 +
+          (c.trials || 0) * 15 +
+          wornVal * 0.45
       )
     );
   }
@@ -2215,6 +2229,8 @@ export function mountGearAndGrave(elements: {
     }
     if (!c.craft) c.craft = {};
     if (c.craft.awake === undefined) c.craft.awake = 1;
+    if (c.craft.regal === undefined) c.craft.regal = 0;
+    if (c.craft.sovereign === undefined) c.craft.sovereign = 0;
     if (c.craft.aug === undefined) c.craft.aug = 0;
     if (c.craft.augGreater === undefined) c.craft.augGreater = 0;
     if (c.craft.augExalted === undefined) c.craft.augExalted = 0;
@@ -2223,6 +2239,7 @@ export function mountGearAndGrave(elements: {
     if (c.craft.annul === undefined) c.craft.annul = 0;
     if (c.craft.lock === undefined) c.craft.lock = 0;
     if (c.craft.linker === undefined) c.craft.linker = 0;
+    if (c.craft.corrupt === undefined) c.craft.corrupt = 0;
     if (c.shards === undefined) c.shards = 0;
     if (c.campaignCleared === undefined) c.campaignCleared = (c.lvl || 1) >= MAX_LEVEL || (c.deep || 1) >= 20;
     if (c.prestige === undefined) c.prestige = 0;
@@ -2275,16 +2292,17 @@ export function mountGearAndGrave(elements: {
     }
     if (!Array.isArray(c.soulRelicBag)) c.soulRelicBag = [];
     if (!c.rescuedNpcs || typeof c.rescuedNpcs !== 'object') {
-      // NPCs start locked in Dry Harbor until rescued in campaign rooms (Maren unlocks after Trial 1!)
+      // Scribe Lyra (Skill Merchant) always resides in Dry Harbor; other merchants unlock across Campaign Acts!
       c.rescuedNpcs = {
         blacksmith: !!sandboxActive,
-        scribe: !!sandboxActive,
+        scribe: true,
         apothecary: !!sandboxActive,
         cartographer: !!sandboxActive,
         classmaster: !!sandboxActive,
         spirit_broker: !!c.soulUnlocked || !!sandboxActive
       };
     }
+    c.rescuedNpcs.scribe = true;
     if (c.soulUnlocked) c.rescuedNpcs.spirit_broker = true;
     if (!Array.isArray(c.pendingDrafts)) c.pendingDrafts = [];
     if (!c.visitedPois || typeof c.visitedPois !== 'object') c.visitedPois = {};
@@ -2395,6 +2413,13 @@ export function mountGearAndGrave(elements: {
       off: 'ball_glass',
       skill: 'summon_swarm',
       text: 'Essence binder. Wields Sceptres & Essence Orbs to command permanent passive minions and spirit swarms. +25% Minion Damage.'
+    },
+    thief: {
+      name: 'Thief',
+      weapon: 'dagger',
+      off: 'dagger',
+      skill: 'shadow_stab',
+      text: 'Agile opportunist. Dual-wields Daggers & Scimitars or fires Crossbows. +20% increased Crit Chance, +15% Increased Evasion Rating & +10% Move Speed.'
     }
   };
 
@@ -2517,11 +2542,32 @@ export function mountGearAndGrave(elements: {
   function hasU(u: string) {
     return worn().some((it) => it.u === u);
   }
+  function isDagger(w: string) {
+    return w === 'dagger' || w === 'stiletto' || w === 'kris' || w === 'kukri';
+  }
+  function isScimitar(w: string) {
+    return w === 'scimitar' || w === 'cutlass';
+  }
+  function isCrossbow(w: string) {
+    return w === 'hand_crossbow' || w === 'heavy_crossbow' || w === 'repeater_crossbow';
+  }
+  function canDualWieldWeapon(w: string) {
+    return w === 'shortsword' || w === 'sword' || isDagger(w) || isScimitar(w) || w === 'hand_crossbow';
+  }
   function isMelee(w: string) {
-    return w === 'shortsword' || w === 'sword' || w === 'longsword' || w === 'greatsword' || w === 'hammer' || w === 'fists';
+    return (
+      w === 'shortsword' ||
+      w === 'sword' ||
+      w === 'longsword' ||
+      w === 'greatsword' ||
+      w === 'hammer' ||
+      w === 'fists' ||
+      isDagger(w) ||
+      isScimitar(w)
+    );
   }
   function isBow(w: string) {
-    return w === 'shortbow' || w === 'bow' || w === 'heavybow';
+    return w === 'shortbow' || w === 'bow' || w === 'heavybow' || isCrossbow(w);
   }
   function isSceptre(w: string) {
     return !!w && w.startsWith('sceptre_');
@@ -2571,13 +2617,14 @@ export function mountGearAndGrave(elements: {
   let lockedFoe: any = null;
   let lockLostLosT = 0;
 
-  // Hub Recall channel state (3.0s cast, blocked in all boss rooms, cancelled on damage)
+  // Hub Recall & Friend Teleport channel state (3.0s cast, cancelled on damage or movement)
   const RECALL_DURATION = 3.0;
   let recallActive = false;
   let recallChannelT = 0;
   let recallStartX = 0;
   let recallStartY = 0;
   let recallFxTick = 0;
+  let recallTargetPeer: PlayerPresence | null = null;
 
   function currentZoneId(): string {
     if (!S || S.mode !== 'run') return 'hub';
@@ -2782,6 +2829,7 @@ export function mountGearAndGrave(elements: {
     recallActive = false;
     recallChannelT = 0;
     recallFxTick = 0;
+    recallTargetPeer = null;
     if (P) {
       if (isDamageInterrupt) {
         sfx('deny');
@@ -2795,13 +2843,13 @@ export function mountGearAndGrave(elements: {
   }
 
   function startOrToggleRecall(): void {
-    if (!P || !hero || !S || !menu.hidden || S.trans || S.cinematic) return;
+    if (!P || !hero || !S || !menu.hidden || S.trans || S.cinematic || P.downed) return;
     if (S.mode !== 'run') {
       if (S.mode === 'hub') say(P.x, P.y - 30, 'Already in Dry Harbor', '#98a1bd');
       return;
     }
     if (recallActive) {
-      cancelRecall('Recall cancelled');
+      cancelRecall(recallTargetPeer ? 'Teleport cancelled' : 'Recall cancelled');
       return;
     }
     if (isInBossRoom()) {
@@ -2809,6 +2857,7 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 34, 'Cannot recall in a boss room!', '#ff5d6c');
       return;
     }
+    recallTargetPeer = null;
     recallActive = true;
     recallChannelT = 0;
     recallStartX = P.x;
@@ -2818,6 +2867,69 @@ export function mountGearAndGrave(elements: {
     sfx('magic');
     fx.push({ ring: [P.x, P.y - 2, 24], c: '#7fe0ff', t: 0.35, maxT: 0.35 });
     say(P.x, P.y - 36, 'Recalling to Dry Harbor (3.0s)...', '#7fe0ff');
+  }
+
+  function startFriendTeleportChannel(rp: PlayerPresence): void {
+    if (!P || !hero || !S || P.downed) return;
+    if (S.mode === 'run' && isInBossRoom()) {
+      sfx('deny');
+      say(P.x, P.y - 36, 'Cannot channel friend teleport inside a boss fight!', '#ff5d6c');
+      return;
+    }
+    mpMenuOpen = false;
+    closeMenu();
+    recallTargetPeer = { ...rp };
+    recallActive = true;
+    recallChannelT = 0;
+    recallStartX = P.x;
+    recallStartY = P.y;
+    recallFxTick = 0;
+    P.vx = 0;
+    sfx('magic');
+    fx.push({ ring: [P.x, P.y - 2, 26], c: '#c084fc', t: 0.35, maxT: 0.35 });
+    say(P.x, P.y - 38, `Channeling Teleport to ${rp.name} (3.0s)...`, '#c084fc');
+  }
+
+  function serializeLocalMinions(): NetMinionState[] {
+    if (!minions.length) return [];
+    return minions
+      .filter((m) => (m.respawnT || 0) <= 0)
+      .slice(0, 12)
+      .map((m, idx) => ({
+        id: String(m.id || `m_${idx}`),
+        archId: String(m.archId || 'skel_vanguard'),
+        x: Math.round(m.x),
+        y: Math.round(m.y),
+        face: ((m.face || 1) >= 0 ? 1 : -1) as -1 | 1,
+        hp: Math.round(m.hp || 10),
+        maxHp: Math.round(m.maxHp || 10),
+        seed: Number(m.seed) || idx
+      }));
+  }
+
+  function broadcastCoopProgress(extra?: Partial<CoopProgressPayload>): void {
+    if (!mpClient.inRoom || !hero) return;
+    mpClient.emitProgressSync({
+      deep: Math.max(hero.deep || 1, S?.depth || 1),
+      region: (S && S.region) || regionForDepth(hero.deep || 1).id,
+      storyAct: save.storyAct || 1,
+      best: save.best || 1,
+      overflowUnlocked: !!save.overflowUnlocked,
+      ...extra
+    });
+  }
+
+  function checkCoopPartyWipe(): void {
+    if (!mpClient.inRoom || mpClient.playerCount <= 1 || !S || S.mode !== 'run' || !P || !P.downed) return;
+    const curZ = currentZoneId();
+    const peersInZone = Object.values(mpClient.remotePlayers).filter((rp) => rp.zoneId === curZ);
+    // If every party member in this run zone is downed (or no standing allies remain), trigger party wipe!
+    const anyStanding = peersInZone.some((rp) => !rp.downed && (rp.hp || 0) > 0);
+    if (!anyStanding) {
+      mpClient.emitPartyWipe(curZ);
+      P.downed = false;
+      die();
+    }
   }
 
   function createSeededRng(seedStr: string): () => number {
@@ -2905,6 +3017,8 @@ export function mountGearAndGrave(elements: {
         es: P.es || 0,
         maxEs: ST.maxES || 0,
         spectral: !!P.spectral,
+        downed: !!P.downed,
+        minions: serializeLocalMinions(),
         zoneId: currentZoneId(),
         lvl: hero.lvl || 1,
         prestige: hero.prestige || 0,
@@ -2914,37 +3028,48 @@ export function mountGearAndGrave(elements: {
     );
   }
 
-  function teleportToPartyMember(rp: PlayerPresence): void {
+  function teleportToPartyMember(rp: PlayerPresence, ignoreLock = true): void {
     if (!hero || !P) return;
-    const chk = canTeleportToZone(rp.zoneId);
-    if (!chk.ok) {
-      if (P) say(P.x, P.y - 38, chk.reason || 'Zone not unlocked!', '#ff5d6c');
-      return;
+    const latest = mpClient.remotePlayers[rp.playerId] || rp;
+    const parts = String(latest.zoneId || 'hub').split(':');
+    const regId = parts[0] as RegionId;
+    const depth = Math.max(1, Math.min(200, Math.floor(Number(parts[1]) || 1)));
+    const room = Math.max(1, Math.min(ROOMS + 1, Math.floor(Number(parts[2]) || 1)));
+    if (!ignoreLock) {
+      const chk = canTeleportToZone(latest.zoneId);
+      if (!chk.ok) {
+        if (P) say(P.x, P.y - 38, chk.reason || 'Zone not unlocked!', '#ff5d6c');
+        return;
+      }
     }
     mpMenuOpen = false;
     closeMenu();
-    if (!rp.zoneId || rp.zoneId === 'hub') {
+    if (!latest.zoneId || latest.zoneId === 'hub' || !REGIONS[regId]) {
       toHub();
-      P.x = clamp(rp.x || HUB.spawn, 28, WW - 28);
+      P.x = clamp(latest.x || HUB.spawn, 28, WW - 28);
       P.y = curFloor;
       P.vx = 0;
       P.vy = 0;
-      say(P.x, P.y - 38, `Teleported to ${rp.name}!`, '#7fe0ff');
-      fx.push({ ring: [P.x, P.y - 10, 34], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
+      P.downed = false;
+      say(P.x, P.y - 38, `Teleported to ${latest.name}!`, '#c084fc');
+      fx.push({ ring: [P.x, P.y - 10, 34], c: '#c084fc', t: 0.3, maxT: 0.3 });
       forceEmitLocalMovement();
       return;
     }
-    const targetDepth = chk.depth || 1;
-    const targetRegion = chk.region || ('whisperwood' as RegionId);
-    const targetRoom = chk.room || 1;
+    const targetDepth = depth;
+    const targetRegion = regId;
+    const targetRoom = room;
+    // Sync region visit so joining a friend at any depth/place updates local map discovery cleanly
+    hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
+    if (!hero.visitedRegions.includes(targetRegion)) hero.visitedRegions.push(targetRegion);
     startRun(targetDepth, 0, targetRegion);
     if (S.room !== targetRoom) {
       S.room = targetRoom;
       enterRoom();
     }
     const safePos = nudgeClearOfSolids(
-      clamp(rp.x || P.x, 34, WW - 34),
-      clamp(rp.y || curFloor, 56, curFloor),
+      clamp(latest.x || P.x, 34, WW - 34),
+      clamp(latest.y || curFloor, 56, curFloor),
       8,
       20
     );
@@ -2952,9 +3077,10 @@ export function mountGearAndGrave(elements: {
     P.y = safePos.y;
     P.vx = 0;
     P.vy = 0;
-    P.inv = 1.2;
-    say(P.x, P.y - 40, `Joined ${rp.name} in ${formatZoneLabel(rp.zoneId)}`, '#7fe0ff');
-    fx.push({ ring: [P.x, P.y - 10, 38], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
+    P.inv = 1.4;
+    P.downed = false;
+    say(P.x, P.y - 40, `Joined ${latest.name} in ${formatZoneLabel(latest.zoneId)}`, '#c084fc');
+    fx.push({ ring: [P.x, P.y - 10, 38], c: '#c084fc', t: 0.34, maxT: 0.34 });
     hydrateZoneSharedDrops();
     forceEmitLocalMovement();
     mpClient.requestEnemiesSync(currentZoneId());
@@ -3510,6 +3636,13 @@ export function mountGearAndGrave(elements: {
         hero.shards = (hero.shards || 0) + ri(4, 7);
         hero.craft.aug = (hero.craft.aug || 0) + 1;
         const dNow = S.depth || 1;
+        hero.deep = Math.max(hero.deep || 1, dNow);
+        if (dNow > (save.best || 0)) save.best = dNow;
+        save.storyAct = Math.max(save.storyAct || 1, storyActFromProgress(save.best || 1, !!save.overflowUnlocked));
+        if (S.region && REGIONS[S.region as RegionId]) {
+          hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
+          if (!hero.visitedRegions.includes(S.region)) hero.visitedRegions.push(S.region);
+        }
         const dropOriginX = clamp(ev.x, 70, WW - 110);
         // Personal instanced boss loot for co-op guests so every party member gets boss rewards
         for (let j = 0; j < 2; j++) {
@@ -3576,6 +3709,56 @@ export function mountGearAndGrave(elements: {
     } else if (msg.type === 'enemy:killed_broadcast' && msg.kill) {
       if (isNetEnemyGuest()) {
         applyRemoteEnemyKilled(msg.kill);
+      }
+    } else if (msg.type === 'coop:revived') {
+      if (msg.targetPlayerId === mpClient.localPlayerId && P && P.downed) {
+        P.downed = false;
+        P.hp = Math.max(1, Math.round((ST ? ST.maxLife : 100) * 0.55));
+        P.inv = 2.0;
+        sfx('heal');
+        fx.push({ ring: [P.x, P.y - 10, 38], c: '#54d17a', t: 0.36, maxT: 0.36 });
+        say(P.x, P.y - 40, `Revived by ${msg.reviverName}!`, '#54d17a');
+        forceEmitLocalMovement();
+      } else if (P && msg.reviverId !== mpClient.localPlayerId) {
+        const rp = mpClient.remotePlayers[msg.targetPlayerId];
+        if (rp) say(rp.x, rp.y - 36, `Revived by ${msg.reviverName}!`, '#54d17a');
+      }
+    } else if (msg.type === 'coop:party_wipe_broadcast') {
+      if (S && S.mode === 'run' && msg.zoneId === currentZoneId() && P && P.downed) {
+        P.downed = false;
+        die();
+      }
+    } else if (msg.type === 'coop:progress_broadcast' && msg.progress && hero) {
+      const pr = msg.progress;
+      let changed = false;
+      if ((pr.deep || 1) > (hero.deep || 1)) {
+        hero.deep = pr.deep;
+        changed = true;
+      }
+      if ((pr.best || 1) > (save.best || 1)) {
+        save.best = pr.best;
+        changed = true;
+      }
+      if ((pr.storyAct || 1) > (save.storyAct || 1)) {
+        save.storyAct = pr.storyAct;
+        changed = true;
+      }
+      if (pr.overflowUnlocked && !save.overflowUnlocked) {
+        save.overflowUnlocked = true;
+        changed = true;
+      }
+      if (pr.region && REGIONS[pr.region as RegionId]) {
+        hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
+        if (!hero.visitedRegions.includes(pr.region)) {
+          hero.visitedRegions.push(pr.region);
+          changed = true;
+        }
+      }
+      if (changed) {
+        persist();
+        if (P && S && S.mode === 'run') {
+          say(P.x, P.y - 54, `Party Progress Synced · Depth ${hero.deep}`, '#7fe0ff');
+        }
       }
     } else if (msg.type === 'trade:incoming' || msg.type === 'trade:state') {
       if (mpMenuOpen || (menu.hidden && msg.type === 'trade:incoming')) {
@@ -4010,7 +4193,7 @@ export function mountGearAndGrave(elements: {
     if (P) {
       const sbScale = 1 + (s.soulBuffPct || 0) / 100;
       if (P.soulPhaseT > 0) {
-        s.evadeChance += Math.round(22 * sbScale);
+        s.evasionPct += Math.round(35 * sbScale);
         s.move += Math.round(22 * sbScale);
       }
       if (P.soulTetherT > 0) {
@@ -4072,7 +4255,7 @@ export function mountGearAndGrave(elements: {
       s.physDmgPct += rn.titan * 16;
     }
     if (rn.phantom) {
-      s.evadeChance += rn.phantom * 10;
+      s.evasionPct += rn.phantom * 16;
       s.dodgeCd += rn.phantom * 14;
       s.doubleHitChance += rn.phantom * 8;
     }
@@ -4374,6 +4557,11 @@ export function mountGearAndGrave(elements: {
       s.wExec += 35;
     }
 
+    if (hero.cls === 'thief') {
+      s.crit += 20;
+      s.evasionPct += 15;
+      s.move += 10;
+    }
     if (P) {
       if (P.warcryT > 0) {
         s.dmgPct += 35;
@@ -4383,9 +4571,10 @@ export function mountGearAndGrave(elements: {
         s.armorPct += 40;
         s.dmgReduce += 15;
       }
-      if (P.frenzy > 0) s.haste += Math.min(54, P.frenzy * 6);
+      if (P.frenzy > 0) s.haste += 14; // Strict 1-stack cap
       if (P.overdriveT > 0) s.dmgPct += s.flaskOverdrive ? 35 : 30;
-      if (P.shadowT > 0) s.haste += 30;
+      if (P.shadowT > 0) s.haste += 24;
+      if (P.smokeBuffT > 0) s.evasionPct += 40; // Strict 1-stack cap
       if (P.skillHasteT > 0) s.haste += 20;
       if (P.shrineBuffT > 0) {
         s.dmgPct += 35;
@@ -4427,27 +4616,27 @@ export function mountGearAndGrave(elements: {
         }
       }
       if (P.frostStepT > 0 && boonRank('boon_frost_step') > 0) {
-        s.haste += 15 * boonRank('boon_frost_step');
+        s.haste += 12 * boonRank('boon_frost_step');
       }
       if (P.wallBuffT > 0 && boonRank('boon_wallrunner') > 0) {
         const wr = boonRank('boon_wallrunner');
-        s.airPct += 25 * wr;
-        s.crit += 18 * wr;
+        s.airPct += 18 * wr;
+        s.crit += 14 * wr;
       }
       if (P.reaperT > 0 && P.reaperStacks > 0 && boonRank('boon_kill_tempo') > 0) {
         const kt = boonRank('boon_kill_tempo');
-        s.haste += P.reaperStacks * 12 * kt;
-        s.move += P.reaperStacks * 6 * kt;
+        s.haste += 14 * kt; // Strict 1-stack cap
+        s.move += 8 * kt;
       }
       if (P.momentum > 0 && boonRank('boon_momentum') > 0) {
         const mr = boonRank('boon_momentum');
-        s.dmgPct += P.momentum * (4 + mr);
-        s.move += P.momentum * 2;
+        s.dmgPct += 12 + mr * 4; // Strict 1-stack cap
+        s.move += 8;
       }
       const berserkRk = boonRank('curse_blood_berserk');
       if (berserkRk > 0 && P.hp > 0 && P.hp < (s.maxLife || 100) * 0.55) {
-        s.dmgPct += 95 * berserkRk;
-        s.haste += 30 * berserkRk;
+        s.dmgPct += 60 * berserkRk;
+        s.haste += 22 * berserkRk;
       }
     }
 
@@ -4486,7 +4675,13 @@ export function mountGearAndGrave(elements: {
     }
 
     s.armor = Math.max(0, Math.round(s.armor * Math.max(0.1, 1 + s.armorPct / 100) * (s.halfArmor ? 0.5 : 1)));
-    s.evasionRating = Math.max(0, Math.round((s.evasion + s.dex * 1.6) * Math.max(0.1, 1 + (s.evasionPct || 0) / 100)));
+    // Evasion Overhaul: ALL % evasion bonuses scale off Flat Evasion Rating (never flat additive dodge chance!)
+    if (s.evadeChance > 0) {
+      s.evasionPct = (s.evasionPct || 0) + s.evadeChance;
+      s.evadeChance = 0;
+    }
+    const baseFlatEvasion = Math.max(0, (s.evasion || 0) + (s.dex || 0) * 1.6);
+    s.evasionRating = s.zeroEvade ? 0 : Math.max(0, Math.round(baseFlatEvasion * Math.max(0.1, 1 + (s.evasionPct || 0) / 100)));
     if (s.ironReflexes) {
       s.armor += Math.round(s.evasionRating * 0.25);
       s.evasionRating = 0;
@@ -4504,11 +4699,11 @@ export function mountGearAndGrave(elements: {
     const weaponEffectiveBase = Math.max(0.5, (ws.baseCrit || 5) + (s.flatBaseCrit || 0));
     const weaponLocalCrit = weaponEffectiveBase * (1 + (ws.wCritPct || 0) / 100);
     s.critDmg += ws.critDmg;
-    if (off && (off.base === 'sword' || off.base === 'shortsword')) {
+    if (off && canDualWieldWeapon(off.base)) {
       const ows = weaponStats(off)!;
       phys += ows.phys * 0.4;
       elem += ows.elem * 0.4;
-      s.haste += 15;
+      s.haste += isDagger(off.base) ? 18 : 15;
     }
     s.haste = clamp(s.haste, -45, 160);
     // All % increased crit chance multiplies off the weapon's base crit (with local weapon % crit applied first)
@@ -4519,7 +4714,7 @@ export function mountGearAndGrave(elements: {
     s.proc = Math.min(60, s.proc);
     s.dmgReduce = clamp(s.dmgReduce, -25, 55);
     s.cdr = Math.min(68, s.cdr);
-    s.evadeChance = s.zeroEvade ? 0 : Math.min(45, s.evadeChance);
+    s.evadeChance = 0;
     s.weapon = mainBase;
     s.physDamage = phys * Math.max(0.2, 1 + s.dmgPct / 100) * Math.max(0.2, 1 + s.physDmgPct / 100);
     let rawElem = elem * Math.max(0.2, 1 + s.dmgPct / 100) * Math.max(0.2, 1 + s.elem / 100);
@@ -4561,20 +4756,20 @@ export function mountGearAndGrave(elements: {
     }
     if (slot === 'off') {
       if (main && BASES[main.base]?.two) return { ok: false, why: 'Main hand is two-handed' };
-      if (it.base === 'quiver') return main && isBow(main.base) ? { ok: true } : { ok: false, why: 'Equip a Bow first' };
+      if (it.base === 'quiver') return main && isBow(main.base) ? { ok: true } : { ok: false, why: 'Equip a Bow or Crossbow first' };
       if (it.base === 'focus') return main && (main.base === 'wand' || isSceptre(main.base)) ? { ok: true } : { ok: false, why: 'Equip a Wand or Sceptre first' };
       if (it.base && it.base.startsWith('ball_'))
         return !main || isSceptre(main.base) || main.base === 'wand'
           ? { ok: true }
           : { ok: false, why: 'Needs Sceptre, Wand, or empty hand' };
       if (it.base === 'shield')
-        return !main || main.base === 'shortsword' || main.base === 'sword' || isSceptre(main.base)
+        return !main || main.base === 'shortsword' || main.base === 'sword' || isDagger(main.base) || isScimitar(main.base) || isSceptre(main.base)
           ? { ok: true }
-          : { ok: false, why: 'Needs 1H Sword, Sceptre, or empty hand' };
-      if (it.base === 'shortsword' || it.base === 'sword')
-        return main && (main.base === 'shortsword' || main.base === 'sword')
+          : { ok: false, why: 'Needs 1H Melee, Sceptre, or empty hand' };
+      if (canDualWieldWeapon(it.base))
+        return main && canDualWieldWeapon(main.base)
           ? { ok: true }
-          : { ok: false, why: 'Main hand must be 1H Sword' };
+          : { ok: false, why: 'Main hand must be a 1H Dual-Wield weapon' };
       return { ok: false, why: 'Invalid off-hand' };
     }
     if (B.slot !== slot) return { ok: false, why: 'Wrong slot' };
@@ -4598,7 +4793,7 @@ export function mountGearAndGrave(elements: {
         }
       return { why: 'All 10 ring slots full' };
     }
-    if (it.base === 'shortsword' || it.base === 'sword') {
+    if (canDualWieldWeapon(it.base)) {
       const res: any[] = [],
         c1 = canEquipInSlot(it, 'main'),
         c2 = canEquipInSlot(it, 'off');
@@ -5238,6 +5433,13 @@ export function mountGearAndGrave(elements: {
     hydrateZoneSharedDrops();
     closeMenu();
     persist();
+    if (!save.seenBasicTutorial && !sandboxActive) {
+      openTutorialModal('basic', 0, () => {
+        save.seenBasicTutorial = true;
+        persist();
+        closeMenu();
+      });
+    }
   }
   function leaveRun() {
     hero.shop = null;
@@ -5541,6 +5743,7 @@ export function mountGearAndGrave(elements: {
     S.cinematic = null;
     S.trialAltar = null;
     S.bossExit = null;
+    S.rescueNpc = null;
     S.fog = [];
     S.exitGraceT = 0.65;
     S.floodY = undefined;
@@ -5785,9 +5988,49 @@ export function mountGearAndGrave(elements: {
 
     const regId = regIdNow;
     const branches = pickBranchRegions(regId, S.depth);
-    S.exits = lay.exits.map((ex) => {
-      const rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 38, WW - 38);
-      const exPos = nudgeClearOfSolids(rawEx, ex.y, 12, 36);
+    const regPois = (REGIONS[regId]?.pois || []).filter((p: any) => p.kind !== 'secret_boss');
+    // Record current region & POI as visited on entry so Zone Map (incl. Cured Orchard) reveals explored rooms & pathways!
+    if (hero) {
+      hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
+      if (!hero.visitedRegions.includes(regId)) hero.visitedRegions.push(regId);
+      hero.visitedPois = hero.visitedPois || {};
+      hero.exploredPathways = hero.exploredPathways || {};
+      hero.exploredPathways[regId] = Array.isArray(hero.exploredPathways[regId]) ? hero.exploredPathways[regId] : [];
+      const curPoiObj =
+        regPois.find((p: any) => p.id === S.poiId) ||
+        regPois.find((p: any) => p.kind === S.poiKind) ||
+        regPois[Math.min(regPois.length - 1, Math.max(0, (S.room || 1) - 1))];
+      if (curPoiObj) {
+        S.poiId = curPoiObj.id;
+        S.poiKind = curPoiObj.kind;
+        hero.visitedPois[curPoiObj.id] = true;
+        hero.visitedPois[`${regId}:${curPoiObj.kind}`] = true;
+        if (!hero.exploredPathways[regId].includes(curPoiObj.id)) {
+          hero.exploredPathways[regId].push(curPoiObj.id);
+        }
+      }
+    }
+
+    // Build distinct destinations per door so exits never all lead to the exact same room, AND enforce >=240px safe distance from player spawn!
+    const usedDestKeys = new Set<string>();
+    const otherPois = regPois.filter((p: any) => p.id !== S.poiId);
+    const farCandidates = [
+      ...PLATS.filter((pl) => Math.hypot(pl.x + pl.w / 2 - P.x, pl.y - P.y) >= 260).map((pl) => ({ x: pl.x + pl.w / 2, y: pl.y })),
+      { x: P.x < WW * 0.5 ? WW - 52 : 52, y: curFloor },
+      { x: P.x < WW * 0.5 ? WW - 96 : 96, y: Math.max(140, curFloor - 180) }
+    ];
+    let fallbackCursor = 0;
+
+    S.exits = lay.exits.map((ex, exIdx) => {
+      let rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 38, WW - 38);
+      let rawEy = ex.y;
+      if (Math.hypot(rawEx - P.x, rawEy - P.y) < 240) {
+        const cand = farCandidates[fallbackCursor % farCandidates.length] || { x: P.x < WW * 0.5 ? WW - 52 : 52, y: curFloor };
+        fallbackCursor++;
+        rawEx = clamp(cand.x, 42, WW - 42);
+        rawEy = cand.y;
+      }
+      const exPos = nudgeClearOfSolids(rawEx, rawEy, 12, 36);
       let edgeSide = ex.edge;
       if (flip && edgeSide === 'left') edgeSide = 'right';
       else if (flip && edgeSide === 'right') edgeSide = 'left';
@@ -5798,32 +6041,70 @@ export function mountGearAndGrave(elements: {
           kind: ex.kind,
           edge: edgeSide,
           nextRegion: regId,
+          poiId: S.poiId,
+          poiKind: S.poiKind,
           label: ex.kind === 'high' ? 'Upper Sanctum Gate' : ex.kind === 'low' ? 'Crypt Boss Stair' : 'Boss Sanctum',
           color: '#b99cff',
           discovered: false
         };
       }
-      if (ex.kind === 'high') {
+      // Assign distinct destination POI / branch region for each exit
+      if (ex.kind === 'high' && branches.upper.id !== regId && !usedDestKeys.has(`reg:${branches.upper.id}`)) {
+        usedDestKeys.add(`reg:${branches.upper.id}`);
+        const upPoi = (REGIONS[branches.upper.id]?.pois || [])[0];
         return {
           x: exPos.x,
           y: exPos.y,
           kind: ex.kind,
           edge: edgeSide,
           nextRegion: branches.upper.id,
+          poiId: upPoi?.id,
+          poiKind: upPoi?.kind,
           label: `Climb -> ${branches.upper.name}`,
           color: branches.upper.palette.accent,
           discovered: false
         };
       }
-      if (ex.kind === 'low') {
+      if (ex.kind === 'low' && branches.lower.id !== regId && !usedDestKeys.has(`reg:${branches.lower.id}`)) {
+        usedDestKeys.add(`reg:${branches.lower.id}`);
+        const loPoi = (REGIONS[branches.lower.id]?.pois || [])[0];
         return {
           x: exPos.x,
           y: exPos.y,
           kind: ex.kind,
           edge: edgeSide,
           nextRegion: branches.lower.id,
+          poiId: loPoi?.id,
+          poiKind: loPoi?.kind,
           label: `Descend -> ${branches.lower.name}`,
           color: branches.lower.palette.accent,
+          discovered: false
+        };
+      }
+      // Distinct wing / POI inside the current region (so Cured Orchard doors lead to distinct orchard chambers!)
+      const nextPoi =
+        otherPois.find((p: any) => !usedDestKeys.has(`poi:${p.id}`)) ||
+        regPois[(exIdx + (S.room || 1)) % Math.max(1, regPois.length)];
+      if (nextPoi) {
+        usedDestKeys.add(`poi:${nextPoi.id}`);
+        const pCol =
+          nextPoi.kind === 'cursed_altar'
+            ? '#d9a8ff'
+            : nextPoi.kind === 'reliquary'
+              ? '#7fe0ff'
+              : nextPoi.kind === 'gauntlet'
+                ? '#ffe066'
+                : '#f2c14e';
+        return {
+          x: exPos.x,
+          y: exPos.y,
+          kind: ex.kind,
+          edge: edgeSide,
+          nextRegion: regId,
+          poiId: nextPoi.id,
+          poiKind: nextPoi.kind,
+          label: `${ex.kind === 'high' ? 'Upper Trail' : ex.kind === 'low' ? 'Lower Passage' : 'Path'} -> ${nextPoi.name}`,
+          color: pCol,
           discovered: false
         };
       }
@@ -5895,9 +6176,10 @@ export function mountGearAndGrave(elements: {
       max: 3.1
     };
 
-    // Unique regional environmental hazards, moving platforms, lava flows, poison bushes, dart traps, shock pylons & updrafts
+    // Unique regional environmental hazards (deterministic seeded RNG so hazards match identically in co-op & never spawn inside walls)
     const trapMult = mMod.trapMult * (astS ? astS.trapMult : 1) * (efStats ? efStats.trapMult : 1);
-    S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult);
+    const envSeedStr = `${mpClient.inRoom && mpClient.snapshot ? mpClient.snapshot.seed : S.roomSeed || S.depth || 1}:${currentZoneId()}:env`;
+    S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult, createSeededRng(envSeedStr));
 
     // Exploration Chests & Hidden Room Secrets scattered across the expansive chamber
     const secretKinds = ['reliquary', 'shrine', 'spite_echo', 'vault'];
@@ -5939,18 +6221,37 @@ export function mountGearAndGrave(elements: {
       };
     }
 
-    // Campaign Rescuable Hub NPCs: spawn in their designated region if not yet rescued!
+    // Campaign Rescuable Hub NPCs: ONLY spawn in non-boss explore rooms & ALWAYS grounded cleanly on floor or walkable platform!
     S.rescueNpc = null;
-    if (hero && !S.endlessFloor && !S.astrolabe) {
+    if (hero && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.endlessFloor && !S.astrolabe) {
       const campNpc = Object.values(CAMPAIGN_NPCS).find((n) => n.unlockRegion === regId && !n.requiresAscendancy1 && !hero.rescuedNpcs[n.id]);
       if (campNpc) {
-        const anchor = lay.secrets[0] || { x: EXPLORE_W_BASE * 0.55, y: curFloor };
-        const rx = clamp((flip ? EXPLORE_W_BASE - anchor.x : anchor.x) * k, 120, WW - 120);
-        const rPos = nudgeClearOfSolids(rx, anchor.y, 16, 30);
+        // Pick a wide static platform far from spawn, or fall back to main walkable floor (never floating in mid-air!)
+        const validPlats = PLATS.filter((pl) => !pl.moving && pl.w >= 90 && Math.abs(pl.x + pl.w / 2 - P.x) > 160);
+        let rx = clamp(WW * 0.58, 130, WW - 130);
+        let ry = curFloor;
+        if (validPlats.length) {
+          const chosenP = validPlats[Math.floor(validPlats.length / 2)];
+          rx = clamp(chosenP.x + chosenP.w * 0.5, 110, WW - 110);
+          ry = chosenP.y;
+        }
+        // Verify horizontal clearance from solid walls while keeping feet planted on surface ry
+        const hitsWallAt = (tx: number, ty: number) =>
+          SOLIDS.some((b) => tx + 14 > b.x && tx - 14 < b.x + b.w && ty > b.y && ty - 30 < b.y + b.h);
+        if (hitsWallAt(rx, ry)) {
+          ry = curFloor;
+          for (let step = 0; step < 12; step++) {
+            const tryX = clamp(WW * 0.5 + (step % 2 === 0 ? 1 : -1) * step * 48, 110, WW - 110);
+            if (!hitsWallAt(tryX, curFloor)) {
+              rx = tryX;
+              break;
+            }
+          }
+        }
         S.rescueNpc = {
           npc: campNpc,
-          x: rPos.x,
-          y: rPos.y,
+          x: rx,
+          y: ry,
           rescued: false,
           needsSpirit: !!campNpc.puzzleRequired
         };
@@ -6094,8 +6395,11 @@ export function mountGearAndGrave(elements: {
     if (exitObj && exitObj.nextRegion && REGIONS[exitObj.nextRegion as RegionId]) {
       S.region = exitObj.nextRegion;
     }
+    if (exitObj && exitObj.poiId) S.poiId = exitObj.poiId;
+    if (exitObj && exitObj.poiKind) S.poiKind = exitObj.poiKind;
     if (!hasU('hungry')) P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.1 * activeMapModStats().healMult);
     enterRoom(exitObj?.edge);
+    broadcastCoopProgress();
   }
   function advanceEndlessFloor(fromEdge?: 'left' | 'right' | 'top' | 'bottom') {
     const prevFloor = S.endlessFloor || 1;
@@ -6117,15 +6421,22 @@ export function mountGearAndGrave(elements: {
   function nextDepth(targetRegion?: RegionId) {
     S.depth++;
     S.room = 1;
+    S.poiId = undefined;
+    S.poiKind = undefined;
     S.bonusAwarded = false;
     S.trialUnlocked = 0;
     S.trial = 0;
     S.returnState = null;
     if (targetRegion && REGIONS[targetRegion]) S.region = targetRegion;
     else S.region = regionForDepth(S.depth).id;
+    if (hero) {
+      hero.deep = Math.max(hero.deep || 1, S.depth);
+      if (S.depth > (save.best || 0)) save.best = S.depth;
+    }
     if (!hasU('hungry')) P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.5);
     refillFlasks();
     enterRoom();
+    broadcastCoopProgress();
     closeMenu();
   }
   function returnFromTrial() {
@@ -7774,6 +8085,309 @@ export function mountGearAndGrave(elements: {
             }
           });
         }
+      } else if (id === 'shadow_stab') {
+        const dashDist = 110;
+        const nx = clamp(P.x + Math.cos(aimAng) * dashDist, 22, WW - 22);
+        const ny = clamp(P.y + Math.sin(aimAng) * dashDist * 0.45, 36, curFloor);
+        fx.push({ line: [P.x, P.y - 10, nx, ny - 10], c: '#34d399', t: 0.22, maxT: 0.22 });
+        P.x = nx;
+        P.y = ny;
+        P.inv = Math.max(P.inv || 0, 0.28);
+        P.shadowT = 2.6;
+        markStatsDirty();
+        spawnSlash(P.x, P.y - 10, Math.round(52 * aoeScale), aimAng, '#34d399', 5, 0.2);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 68 * aoeScale) {
+            strike(f, 1.95 * multScale, false, false, { ...(sup || {}), critChanceBonus: (sup?.critChanceBonus || 0) + 45 } as any);
+          }
+        });
+      } else if (id === 'fan_of_knives') {
+        const total = 7 + extraProj;
+        const spread = 0.95;
+        sfx('shoot');
+        for (let i = 0; i < total; i++) {
+          const a = aimAng + (i - (total - 1) / 2) * (spread / Math.max(1, total - 1));
+          shots.push({
+            x: P.x + Math.cos(a) * 8,
+            y: P.y - 10 + Math.sin(a) * 8,
+            vx: Math.cos(a) * 390,
+            vy: Math.sin(a) * 390,
+            ang: a,
+            mine: true,
+            mult: 1.05 * multScale,
+            t: 1.1,
+            hits: [],
+            pierce: 1 + bonusPierce,
+            chainLeft: bonusChain,
+            sup,
+            col: '#a3e635'
+          });
+        }
+      } else if (id === 'scimitar_whirl') {
+        const rad = Math.round(62 * aoeScale);
+        spawnSlash(P.x, P.y - 10, rad, aimAng, '#fbbf24', 5, 0.22);
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#fbbf24', t: 0.24, maxT: 0.24 });
+        blast(P.x, P.y - 10, rad, 1.75 * multScale, '#fbbf24', undefined, sup);
+        shots.push({
+          x: P.x + Math.cos(aimAng) * 10,
+          y: P.y - 10 + Math.sin(aimAng) * 10,
+          vx: Math.cos(aimAng) * 310,
+          vy: Math.sin(aimAng) * 310,
+          ang: aimAng,
+          mine: true,
+          wave: true,
+          mult: 1.25 * multScale,
+          t: 0.85,
+          hits: [],
+          pierce: 99,
+          sup,
+          col: '#fbbf24'
+        });
+      } else if (id === 'boltcaster_burst') {
+        const total = 5 + extraProj;
+        for (let i = 0; i < total; i++) {
+          delayedActions.push({
+            t: i * 0.055,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const a = aimAng + rnd(-0.04, 0.04);
+              sfx('shoot');
+              shots.push({
+                x: P.x + Math.cos(a) * 10,
+                y: P.y - 10 + Math.sin(a) * 10,
+                vx: Math.cos(a) * 480,
+                vy: Math.sin(a) * 480,
+                ang: a,
+                mine: true,
+                mult: 0.92 * multScale,
+                t: 1.25,
+                hits: [],
+                pierce: 2 + bonusPierce,
+                chainLeft: bonusChain,
+                sup,
+                col: '#f59e0b'
+              });
+            }
+          });
+        }
+      } else if (id === 'smoke_bomb') {
+        const rad = Math.round(78 * aoeScale);
+        P.smokeBuffT = 4.0; // Strict 1-stack cap (+40% Increased Evasion Rating)
+        markStatsDirty();
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#6366f1', t: 0.36, maxT: 0.36 });
+        clouds.push({ x: P.x, y: P.y, r: rad, t: 4.5, tick: 0, mult: 0.45 * multScale });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad) {
+            f.st.wither = { t: 4.5 };
+            addPoisonStack(f, ST.damage * 0.25 * multScale, 2, 4);
+            strike(f, 1.75 * multScale, false, false, sup);
+          }
+        });
+        say(P.x, P.y - 32, 'SMOKE VEIL (+40% EVASION)', '#818cf8');
+      } else if (id === 'crimson_garrote') {
+        const reach = Math.round(54 * aoeScale);
+        for (let hitIdx = 0; hitIdx < 2; hitIdx++) {
+          delayedActions.push({
+            t: hitIdx * 0.1,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              spawnSlash(P.x, P.y - 10, reach, aimAng + (hitIdx === 0 ? -0.18 : 0.18), '#fb7185', 4, 0.16);
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+                  addPoisonStack(f, ST.damage * 0.18 * multScale, 2, 4.5);
+                  strike(f, 1.25 * multScale, false, false, sup);
+                }
+              });
+            }
+          });
+        }
+      } else if (id === 'explosive_quarrel') {
+        const count = 1 + extraProj;
+        for (let i = 0; i < count; i++) {
+          const a = aimAng + (i - (count - 1) / 2) * 0.12;
+          shots.push({
+            x: P.x + Math.cos(a) * 10,
+            y: P.y - 10 + Math.sin(a) * 10,
+            vx: Math.cos(a) * 430,
+            vy: Math.sin(a) * 430,
+            ang: a,
+            mine: true,
+            mult: 1.7 * multScale,
+            t: 1.3,
+            hits: [],
+            pierce: bonusPierce,
+            chainLeft: bonusChain,
+            explodeR: Math.round(74 * aoeScale),
+            explodeMult: 2.2 * multScale,
+            sup,
+            col: '#ff7a3d'
+          });
+        }
+      } else if (id === 'corsair_riposte') {
+        const dashDist = 96;
+        const nx = clamp(P.x + Math.cos(aimAng) * dashDist, 22, WW - 22);
+        fx.push({ line: [P.x, P.y - 10, nx, P.y - 10], c: '#38bdf8', t: 0.22, maxT: 0.22 });
+        P.x = nx;
+        P.inv = Math.max(P.inv || 0, 0.24);
+        for (let i = 0; i < 3; i++) {
+          const a = aimAng + (i - 1) * 0.24;
+          spawnSlash(P.x, P.y - 10, Math.round(58 * aoeScale), a, '#38bdf8', 4, 0.18);
+          shots.push({
+            x: P.x,
+            y: P.y - 10,
+            vx: Math.cos(a) * 340,
+            vy: Math.sin(a) * 340,
+            ang: a,
+            mine: true,
+            magic: true,
+            mult: 1.45 * multScale,
+            t: 0.55,
+            hits: [],
+            pierce: 1 + bonusPierce,
+            chainLeft: 2 + bonusChain,
+            sup,
+            col: '#38bdf8'
+          });
+        }
+      } else if (id === 'phantom_blades') {
+        const total = 10 + extraProj;
+        fx.push({ ring: [P.x, P.y - 10, Math.round(62 * aoeScale)], c: '#10b981', t: 0.3, maxT: 0.3 });
+        for (let i = 0; i < total; i++) {
+          const a = (Math.PI * 2 * i) / total;
+          shots.push({
+            x: P.x + Math.cos(a) * 18,
+            y: P.y - 10 + Math.sin(a) * 18,
+            vx: Math.cos(a) * 370,
+            vy: Math.sin(a) * 370,
+            ang: a,
+            mine: true,
+            mult: 1.35 * multScale,
+            t: 1.15,
+            hits: [],
+            pierce: 1 + bonusPierce,
+            chainLeft: bonusChain,
+            sup: { ...(sup || {}), critChanceBonus: (sup?.critChanceBonus || 0) + 25 } as any,
+            col: '#10b981'
+          });
+        }
+      } else if (id === 'siege_railbolt') {
+        addShake(5.5, 0.2);
+        const total = 1 + extraProj;
+        for (let i = 0; i < total; i++) {
+          const a = aimAng + (i - (total - 1) / 2) * 0.08;
+          fx.push({ line: [P.x, P.y - 10, P.x + Math.cos(a) * 340, P.y - 10 + Math.sin(a) * 340], c: '#fde047', t: 0.22, maxT: 0.22 });
+          shots.push({
+            x: P.x + Math.cos(a) * 10,
+            y: P.y - 10 + Math.sin(a) * 10,
+            vx: Math.cos(a) * 640,
+            vy: Math.sin(a) * 640,
+            ang: a,
+            mine: true,
+            mult: 3.6 * multScale,
+            t: 1.2,
+            hits: [],
+            pierce: 99,
+            chainLeft: bonusChain,
+            sup: { ...(sup || {}), shockChance: 1 } as any,
+            col: '#fde047'
+          });
+        }
+      } else if (id === 'shadow_clone_barrage') {
+        const tx = clamp(P.x + Math.cos(aimAng) * 120, 28, WW - 28);
+        const ty = clamp(P.y + Math.sin(aimAng) * 60, 40, curFloor);
+        const rad = Math.round(74 * aoeScale);
+        for (let step = 0; step < 4; step++) {
+          delayedActions.push({
+            t: step * 0.11,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const ox = tx + rnd(-26, 26);
+              const oy = ty - 10 + rnd(-16, 16);
+              spawnSlash(ox, oy, rad, rnd(-Math.PI, Math.PI), '#2dd4bf', 5, 0.18);
+              fx.push({ ring: [ox, oy, rad * 0.7], c: '#2dd4bf', t: 0.2, maxT: 0.2 });
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - tx, f.y - f.h / 2 - (ty - 10)) < rad + f.w / 2) {
+                  const execBonus = f.hp < f.max * 0.35 ? 1.35 : 1;
+                  strike(f, 1.45 * multScale * execBonus, false, false, { ...(sup || {}), critChanceBonus: (sup?.critChanceBonus || 0) + 60 } as any);
+                }
+              });
+            }
+          });
+        }
+      } else if (id === 'ballista_barrage') {
+        const total = 9 + extraProj;
+        addShake(5.0, 0.25);
+        for (let i = 0; i < total; i++) {
+          delayedActions.push({
+            t: i * 0.045,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const a = aimAng + (i - (total - 1) / 2) * 0.065;
+              sfx('shoot');
+              shots.push({
+                x: P.x + Math.cos(a) * 10,
+                y: P.y - 10 + Math.sin(a) * 10,
+                vx: Math.cos(a) * 490,
+                vy: Math.sin(a) * 490,
+                ang: a,
+                mine: true,
+                mult: 1.3 * multScale,
+                t: 1.3,
+                hits: [],
+                pierce: 2 + bonusPierce,
+                chainLeft: bonusChain,
+                explodeR: Math.round(46 * aoeScale),
+                explodeMult: 0.75 * multScale,
+                sup,
+                col: '#ff9a47'
+              });
+            }
+          });
+        }
+      } else if (id === 'sunder_quake') {
+        addShake(5.2, 0.25);
+        const dir = Math.cos(aimAng) >= 0 ? 1 : -1;
+        for (let i = 0; i < 4; i++) {
+          delayedActions.push({
+            t: i * 0.09,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const fxX = clamp(P.x + dir * (48 + i * 54), 24, WW - 24);
+              const rad = Math.round(48 * aoeScale);
+              fx.push({ ring: [fxX, P.y - 6, rad], c: '#f97316', t: 0.26, maxT: 0.26 });
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - fxX, f.y - P.y) < rad + f.w / 2) {
+                  if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.freeze = { t: 0.65 };
+                  strike(f, 1.6 * multScale, false, false, sup);
+                }
+              });
+            }
+          });
+        }
+      } else if (id === 'prismatic_nova') {
+        const rings: [string, number, string][] = [
+          ['#ff7a3d', 68, 'burn'],
+          ['#7fe0ff', 102, 'chill'],
+          ['#fde047', 136, 'shock']
+        ];
+        rings.forEach(([col, baseR, ail], idx) => {
+          delayedActions.push({
+            t: idx * 0.12,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const rad = Math.round(baseR * aoeScale);
+              fx.push({ ring: [P.x, P.y - 10, rad], c: col, t: 0.3, maxT: 0.3 });
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
+                  if (ail === 'burn') f.st.burn = { t: 3.5, d: ST.damage * 0.45 * multScale };
+                  else if (ail === 'chill') f.st.chill = { t: 3.2, n: 2 };
+                  else if (ail === 'shock') f.st.shock = { t: 3.5 };
+                  strike(f, 1.35 * multScale, false, false, sup);
+                }
+              });
+            }
+          });
+        });
       }
     };
 
@@ -8361,7 +8975,10 @@ export function mountGearAndGrave(elements: {
     P.shotCount = (P.shotCount || 0) + 1;
     const deadeyeCrit = ST.deadeye3rd && P.shotCount % 3 === 0;
     const effCritChance = ST.crit + (sup ? sup.critChanceBonus : 0);
-    const crit = !hasU('dull') && !ST.noCrit && (Math.random() * 100 < effCritChance || P.open > 0 || deadeyeCrit);
+    const usedRollCrit = P.open > 0;
+    const crit = !hasU('dull') && !ST.noCrit && (Math.random() * 100 < effCritChance || usedRollCrit || deadeyeCrit);
+    // Roll-crit is a single-stack buff: consume on first crit strike so rapid multi-hits cannot abuse infinite crits!
+    if (crit && usedRollCrit && !chained) P.open = 0;
 
     if (hero.cls === 'melee' && isMelee(ST.weapon)) d *= 1.25;
     if (isProj && ST.projPct) d *= 1 + ST.projPct / 100;
@@ -8520,9 +9137,12 @@ export function mountGearAndGrave(elements: {
       }
       const sangRk = boonRank('boon_sanguine_crit');
       if (sangRk > 0) {
-        P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.015 * sangRk);
+        if ((P.sangCd || 0) <= 0) {
+          P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.015 * sangRk);
+          P.sangCd = 0.35;
+        }
         const prevFr = P.frenzy || 0;
-        P.frenzy = Math.min(9, prevFr + 1);
+        P.frenzy = 1; // Strict 1-stack cap (timer refresh only)
         P.frenzyT = 4;
         if (P.frenzy !== prevFr) markStatsDirty();
       }
@@ -8530,7 +9150,7 @@ export function mountGearAndGrave(elements: {
 
     if (ST.frenzyOnHit) {
       const prevFr = P.frenzy || 0;
-      P.frenzy = Math.min(9, prevFr + 1);
+      P.frenzy = 1; // Strict 1-stack cap (timer refresh only)
       P.frenzyT = 4;
       if (P.frenzy !== prevFr) markStatsDirty();
     }
@@ -8737,10 +9357,10 @@ export function mountGearAndGrave(elements: {
       clouds.push({ x: e.x, y: e.y, r: 58, t: 4.5, tick: 0, mult: 0.45 * venRk });
       fx.push({ ring: [e.x, e.y - e.h / 2, 54], c: '#8ee05a', t: 0.22 });
     }
-    // Draft Boon: Reaper Momentum (On Kill stackable attack & move speed)
+    // Draft Boon: Reaper Momentum (On Kill speed burst — strict 1-stack cap, timer refresh only)
     if (boonRank('boon_kill_tempo') > 0) {
       const prevRp = P.reaperStacks || 0;
-      P.reaperStacks = Math.min(5, prevRp + 1);
+      P.reaperStacks = 1;
       P.reaperT = 4.5;
       if (P.reaperStacks !== prevRp) markStatsDirty();
     }
@@ -8908,18 +9528,23 @@ export function mountGearAndGrave(elements: {
       }
       hero.shards = (hero.shards || 0) + Math.round((ri(2, 4) + (e.secretBossId ? 3 : 0)) * craftMult);
       hero.craft.awake = (hero.craft.awake || 0) + (Math.random() < mMod.craftBonus / 100 ? 2 : 1);
+      if (Math.random() < 0.72 * craftMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
+      if (alCur >= 18 && Math.random() < 0.42 * craftMult) {
+        hero.craft.sovereign = (hero.craft.sovereign || 0) + 1;
+        say(dropOriginX, curFloor - 30, '+1 Gilded Sovereign Orb', '#facc15');
+      }
       if (Math.random() < 0.72 * craftMult) hero.craft.aug = (hero.craft.aug || 0) + 1;
-      if (alCur >= 25 && Math.random() < 0.34 * craftMult) {
+      if (alCur >= 20 && Math.random() < 0.36 * craftMult) {
         hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
-        say(dropOriginX, curFloor - 38, '+1 Greater Augment', '#7fa8ff');
+        say(dropOriginX, curFloor - 38, '+1 Cobalt Augment (Blue)', '#7fa8ff');
       }
-      if (alCur >= 55 && Math.random() < 0.12 * craftMult) {
+      if (alCur >= 52 && Math.random() < 0.14 * craftMult) {
         hero.craft.augExalted = (hero.craft.augExalted || 0) + 1;
-        say(dropOriginX, curFloor - 50, '+1 Exalted Augment!', '#ff9a47');
+        say(dropOriginX, curFloor - 50, '+1 Exalted Augment (Yellow)!', '#ff9a47');
       }
-      if (alCur >= 85 && Math.random() < 0.025 * craftMult) {
+      if (alCur >= 85 && Math.random() < 0.03 * craftMult) {
         hero.craft.augMythic = (hero.craft.augMythic || 0) + 1;
-        say(dropOriginX, curFloor - 62, '+1 MYTHIC AUGMENT!', '#ffe066');
+        say(dropOriginX, curFloor - 62, '+1 APEX AUGMENT!', '#ffe066');
       }
       if (alCur >= 45 && Math.random() < 0.1 * craftMult) {
         hero.craft.annul = (hero.craft.annul || 0) + 1;
@@ -8955,6 +9580,7 @@ export function mountGearAndGrave(elements: {
         save.storyAct = 8;
         justUnlockedOverflow = true;
       }
+      broadcastCoopProgress({ deep: Math.max(hero.deep || 1, d + 1), best: Math.max(save.best || 1, d), bossKilled: e.bossId || e.name });
 
       // Extremely rare Pinnacle Key Drops from Endgame Bosses (D18+), Juiced Maps & Endless Spire Wardens
       if (!e.pinnacleBossId && !S.trial) {
@@ -9202,17 +9828,22 @@ export function mountGearAndGrave(elements: {
         const sh = ri(2, 4);
         hero.shards = (hero.shards || 0) + sh;
         hero.craft.aug = (hero.craft.aug || 0) + 1;
-        if (alMob >= 28 && Math.random() < 0.16 * shardMult) {
-          hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
-          say(e.x, e.y - 44, '+1 Greater Augment', '#7fa8ff');
+        if (Math.random() < 0.45 * shardMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
+        if (alMob >= 20 && Math.random() < 0.18 * shardMult) {
+          hero.craft.sovereign = (hero.craft.sovereign || 0) + 1;
+          say(e.x, e.y - 38, '+1 Gilded Sovereign Orb', '#facc15');
         }
-        if (alMob >= 60 && Math.random() < 0.045 * shardMult) {
+        if (alMob >= 24 && Math.random() < 0.18 * shardMult) {
+          hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
+          say(e.x, e.y - 44, '+1 Cobalt Augment', '#7fa8ff');
+        }
+        if (alMob >= 56 && Math.random() < 0.055 * shardMult) {
           hero.craft.augExalted = (hero.craft.augExalted || 0) + 1;
           say(e.x, e.y - 52, '+1 Exalted Augment!', '#ff9a47');
         }
-        if (alMob >= 90 && Math.random() < 0.008 * shardMult) {
+        if (alMob >= 90 && Math.random() < 0.01 * shardMult) {
           hero.craft.augMythic = (hero.craft.augMythic || 0) + 1;
-          say(e.x, e.y - 60, '+1 MYTHIC AUGMENT!', '#ffe066');
+          say(e.x, e.y - 60, '+1 APEX AUGMENT!', '#ffe066');
         }
         if (alMob >= 50 && Math.random() < 0.035 * shardMult) {
           hero.craft.annul = (hero.craft.annul || 0) + 1;
@@ -9227,7 +9858,7 @@ export function mountGearAndGrave(elements: {
           say(e.x, e.y - 56, '+1 Linker Prism', '#54d17a');
         }
         if (Math.random() < 0.42 * shardMult) hero.craft.reforge = (hero.craft.reforge || 0) + 1;
-        say(e.x, e.y - 34, `Rare Loot! +${sh} Shards · +Augment`, '#ffe066');
+        say(e.x, e.y - 34, `Rare Loot! +${sh} Shards · +Verdant Aug`, '#ffe066');
         if (Math.random() < Math.min(0.95, 0.72 * astQtyMult)) {
           dropOnFloor(makeItem(d, { minRarity: 2, rarity: Math.random() < Math.min(0.032, 0.01 * Math.min(2.5, lootBoost)) ? 4 : 3 }), e.x, e.y);
         } else {
@@ -9251,15 +9882,19 @@ export function mountGearAndGrave(elements: {
           if (Math.random() < (rar === 2 ? 0.78 : 0.45) * shardMult) hero.shards = (hero.shards || 0) + 1;
           if (Math.random() < (rar === 2 ? 0.32 : 0.16) * shardMult) {
             hero.craft.awake = (hero.craft.awake || 0) + 1;
-            say(e.x, e.y - 28, '+1 Awakening Stone', '#7fa8ff');
+            say(e.x, e.y - 28, '+1 Sprout Transmute Orb', '#54d17a');
+          }
+          if (rar === 2 && Math.random() < 0.22 * shardMult) {
+            hero.craft.regal = (hero.craft.regal || 0) + 1;
+            say(e.x, e.y - 32, '+1 Sapphire Ascension Orb', '#60a5fa');
           }
           if (rar === 2 && Math.random() < 0.18 * shardMult) {
             hero.craft.aug = (hero.craft.aug || 0) + 1;
-            say(e.x, e.y - 36, '+1 Lesser Augment', '#ffe066');
+            say(e.x, e.y - 36, '+1 Verdant Augment', '#86efac');
           }
-          if (rar === 2 && alMob >= 35 && Math.random() < 0.04 * shardMult) {
+          if (rar === 2 && alMob >= 30 && Math.random() < 0.06 * shardMult) {
             hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
-            say(e.x, e.y - 44, '+1 Greater Augment', '#7fa8ff');
+            say(e.x, e.y - 44, '+1 Cobalt Augment', '#7fa8ff');
           }
         }
         // Toned-down raw loot spam so meaningful drops stand out cleanly (T1 nerfed, T10 classic-map peak)
@@ -9268,7 +9903,7 @@ export function mountGearAndGrave(elements: {
         else if (Math.random() < 0.025) dropOnFloor(makeFlask(d), e.x, e.y);
         else if (Math.random() < 0.025 * shardMult) {
           hero.craft.awake = (hero.craft.awake || 0) + 1;
-          say(P.x, P.y - 36, '+1 Awakening Stone', '#7fa8ff');
+          say(P.x, P.y - 36, '+1 Sprout Transmute Orb', '#54d17a');
         }
         if (Math.random() < (rar === 2 ? 0.06 : 0.018)) rune();
         if (Math.random() < (rar === 2 ? 0.04 : 0.014)) dropSkillTome(d);
@@ -9277,22 +9912,14 @@ export function mountGearAndGrave(elements: {
     }
   }
   function dropSkillTome(d: number) {
-    const al = areaLevel(d),
-      elig = Object.keys(SKILLS).filter((k) => SKILLS[k].req <= al + 5);
-    if (!elig.length) return;
-    const sk = pick(elig);
-    hero.skills = hero.skills || {};
-    hero.skills[sk] = (hero.skills[sk] || 0) + 1;
-    if (!hero.eqSkills) hero.eqSkills = [null, null, null];
-    const wOk = checkSkillWeapon(SKILLS[sk].weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok;
-    if (wOk && hero.lvl >= SKILLS[sk].req) {
-      for (let i = 0; i < 3; i++)
-        if (!hero.eqSkills[i] && hero.eqSkills.indexOf(sk) < 0) {
-          hero.eqSkills[i] = sk;
-          break;
-        }
-    }
-    say(P.x, P.y - 52, '+ Skill Gem: ' + SKILLS[sk].name + ' (Rk ' + hero.skills[sk] + ')', '#d9a8ff');
+    // Active Skills are learned exclusively from Scribe Lyra (Skill Merchant) in Dry Harbor!
+    // Dropped tomes instead yield Shards + Gold to spend at the Skill Merchant.
+    const sh = ri(2, 4);
+    const goldGain = Math.round(18 + d * 8);
+    hero.shards = (hero.shards || 0) + sh;
+    hero.gold = (hero.gold || 0) + goldGain;
+    if (Math.random() < 0.4) dropSupportGem(d);
+    say(P.x, P.y - 52, `+${sh} Skill Shards & ${goldGain}g (Learn Skills at Scribe Lyra)`, '#d9a8ff');
   }
   function dropSupportGem(d: number) {
     const al = areaLevel(d);
@@ -9383,10 +10010,10 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 22, 'GOD', '#7fe0ff');
       return;
     }
-    // Combined Evasion: Flat Evade + Evasion Rating (converted to %) vs Enemy Accuracy scaling with area/prestige level
+    // Strict Evasion Rating math: evasion probability derives ONLY from flat Evasion Rating scaled by % Evasion vs Enemy Accuracy!
     const alEv = areaLevel(S.depth || 1);
     const evRatingChance = ST.evasionRating > 0 ? calcEvasionChanceFromRating(ST.evasionRating, calcEnemyAccuracy(alEv, hero.prestige || 0)) * 100 : 0;
-    const totalEvade = Math.min(82, (ST.evadeChance || 0) + evRatingChance);
+    const totalEvade = Math.min(82, evRatingChance);
     if (totalEvade > 0 && Math.random() * 100 < totalEvade) {
       P.inv = 0.28;
       if (hasU('zephyrskin')) {
@@ -9508,6 +10135,20 @@ export function mountGearAndGrave(elements: {
     burstParticles(P.x, P.y - 10, 14, '#ff5d6c', 55, 165, { grav: 240, altCol: '#ffe066', size: 2.6 });
     say(P.x, P.y - 22, `-${Math.round(remDmg)}${tag}`, col);
     if (P.hp <= 0) {
+      // Co-op Exclusive Downed System: enter Downed state instead of losing a life unless ENTIRE party wipes!
+      if (mpClient.inRoom && mpClient.playerCount > 1 && S.mode === 'run') {
+        P.downed = true;
+        P.hp = 1;
+        P.vx = 0;
+        P.vy = 0;
+        P.inv = 1.0;
+        cancelRecall();
+        sfx('deny');
+        say(P.x, P.y - 38, 'DOWNED! Waiting for ally revive...', '#ff5d6c');
+        forceEmitLocalMovement();
+        checkCoopPartyWipe();
+        return;
+      }
       die();
       return;
     }
@@ -9534,7 +10175,7 @@ export function mountGearAndGrave(elements: {
     const fullVal = Math.round(charSpiteValue(h) * spiteMult);
 
     if (h.lives > 0) {
-      const partialSpite = Math.max(5, Math.round(fullVal * 0.25));
+      const partialSpite = fullVal > 0 ? Math.floor(fullVal * 0.2) : 0;
       save.spite = (save.spite || 0) + partialSpite;
       save.totalSpite = (save.totalSpite || 0) + partialSpite;
       S = { mode: 'dead' };
@@ -9542,7 +10183,7 @@ export function mountGearAndGrave(elements: {
       show(
         `<h1>${h.name} fell in ${locStr}</h1>` +
           `<p>Lost 1 Life · <b class="lives-pips">${'♥'.repeat(h.lives)}${'♡'.repeat(Math.max(0, h.maxLives - h.lives))}</b> (${h.lives}/${h.maxLives} remaining).</p>` +
-          `<p class="spite-tag">Harvested <b>+${partialSpite} Spite</b> (Total: ${save.spite} Spite). Full Grave Value on final death: ${fullVal} Spite.</p>`,
+          `<p class="spite-tag">${partialSpite > 0 ? `Harvested <b>+${partialSpite} Spite</b> (Total: ${save.spite} Spite). Full Grave Value on final death: ${fullVal} Spite.` : 'No Spite harvested (reach Level 5, Depth 2, or slay a Boss to build Grave Value).' }</p>`,
         [
           ['Return to Hub', toHub],
           [`Altar of Spite (${save.spite} Spite)`, () => spiteMenu(toHub)],
@@ -9583,41 +10224,199 @@ export function mountGearAndGrave(elements: {
     joyMag: 0
   };
   let forceTouchHud = false;
-  const MAP: Record<string, string> = {
-    a: 'left',
-    arrowleft: 'left',
-    d: 'right',
-    arrowright: 'right',
-    s: 'down',
-    arrowdown: 'down',
-    w: 'jump',
-    arrowup: 'jump',
-    ' ': 'jump',
-    j: 'attack',
-    k: 'dodge',
-    shift: 'dodge',
-    e: 'use',
-    i: 'bag',
-    escape: 'esc',
-    q: 'flask',
-    f: 'flask',
-    '1': 'f1',
-    '2': 'f2',
-    '3': 'f3',
-    '4': 'f4',
-    '5': 'f5',
-    z: 's1',
-    x: 's2',
-    c: 's3',
-    r: 'spectral',
-    p: 'draft',
-    m: 'map',
-    b: 'recall',
-    t: 'sandbox'
-  };
+  let MAP: Record<string, string> = {};
+  const REMAPPABLE_ACTIONS: { id: RemappableActionId; label: string }[] = [
+    { id: 'left', label: 'Move Left' },
+    { id: 'right', label: 'Move Right' },
+    { id: 'jump', label: 'Jump' },
+    { id: 'down', label: 'Drop Through Platform' },
+    { id: 'attack', label: 'Basic Attack' },
+    { id: 'dodge', label: 'Dodge Roll' },
+    { id: 'use', label: 'Interact / Revive / Use' },
+    { id: 'flask', label: 'Drink Flask' },
+    { id: 's1', label: 'Active Skill 1' },
+    { id: 's2', label: 'Active Skill 2' },
+    { id: 's3', label: 'Active Skill 3' },
+    { id: 'bag', label: 'Inventory / Bag' },
+    { id: 'map', label: 'World Map' },
+    { id: 'spectral', label: 'Soul Form Toggle' },
+    { id: 'recall', label: 'Hub Recall Channel' },
+    { id: 'draft', label: 'Claim Pending Draft' }
+  ];
+  function fmtKeyLabel(k: string): string {
+    if (!k) return '?';
+    if (k === ' ') return 'Space';
+    if (k.length === 1) return k.toUpperCase();
+    return k.replace(/^arrow/i, 'Arrow ');
+  }
+  function rebuildKeyMap() {
+    const kb = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
+    const next: Record<string, string> = {
+      arrowleft: 'left',
+      arrowright: 'right',
+      arrowdown: 'down',
+      arrowup: 'jump',
+      ' ': 'jump',
+      shift: 'dodge',
+      escape: 'esc',
+      f: 'flask',
+      '1': 'f1',
+      '2': 'f2',
+      '3': 'f3',
+      '4': 'f4',
+      '5': 'f5',
+      t: 'sandbox'
+    };
+    (Object.keys(kb) as RemappableActionId[]).forEach((act) => {
+      const k = String(kb[act] || '').toLowerCase();
+      if (k) next[k] = act;
+    });
+    MAP = next;
+    HINTS.keys =
+      `Move ${fmtKeyLabel(kb.left)}/${fmtKeyLabel(kb.right)} · Jump ${fmtKeyLabel(kb.jump)}/Space · ` +
+      `Aim+Click/${fmtKeyLabel(kb.attack)} · Dodge ${fmtKeyLabel(kb.dodge)} · ` +
+      `Skills ${fmtKeyLabel(kb.s1)}/${fmtKeyLabel(kb.s2)}/${fmtKeyLabel(kb.s3)} · ` +
+      `Flask ${fmtKeyLabel(kb.flask)}/1-5 · Soul [${fmtKeyLabel(kb.spectral)}] · Recall [${fmtKeyLabel(kb.recall)}] · ` +
+      `Use ${fmtKeyLabel(kb.use)} · Bag ${fmtKeyLabel(kb.bag)} · Map ${fmtKeyLabel(kb.map)}`;
+    LABEL.keys = { use: fmtKeyLabel(kb.use), bag: fmtKeyLabel(kb.bag) };
+    if (device === 'keys') hint.textContent = HINTS.keys;
+  }
 
   const musicEngine = new SoundtrackEngine();
   const padCursor = new ControllerMenuCursor();
+  let touchLayoutEditMode = false;
+  let touchEditBanner: HTMLElement | null = null;
+  function getTouchDraggableEls(): { key: string; el: HTMLElement }[] {
+    const out: { key: string; el: HTMLElement }[] = [];
+    const jm = document.getElementById('joy-move');
+    const ja = document.getElementById('joy-aim');
+    if (jm) out.push({ key: 'joy-move', el: jm });
+    if (ja) out.push({ key: 'joy-aim', el: ja });
+    touchPad.querySelectorAll('.pad-btn[data-k]').forEach((node) => {
+      const h = node as HTMLElement;
+      const k = h.getAttribute('data-k');
+      if (k) out.push({ key: 'btn-' + k, el: h });
+    });
+    return out;
+  }
+  function applyTouchLayout() {
+    const lay = settings.touchLayout || {};
+    getTouchDraggableEls().forEach(({ key, el: elem }) => {
+      const off = lay[key];
+      if (off && (off.dx || off.dy)) {
+        elem.style.transform = `translate(${Math.round(off.dx)}px, ${Math.round(off.dy)}px)`;
+      } else {
+        elem.style.transform = '';
+      }
+    });
+  }
+  function enterTouchLayoutEditor(onDone: () => void) {
+    touchLayoutEditMode = true;
+    menu.hidden = true;
+    touchPad.hidden = false;
+    touchPad.classList.add('touch-layout-editing');
+    const soulBtn = document.getElementById('pad-soul-btn');
+    const recBtn = document.getElementById('pad-recall-btn');
+    if (soulBtn) soulBtn.hidden = false;
+    if (recBtn) recBtn.hidden = false;
+    applyTouchLayout();
+
+    const dragState: { key: string; el: HTMLElement; sx: number; sy: number; ox: number; oy: number }[] = [];
+    const items = getTouchDraggableEls();
+    const cleanups: (() => void)[] = [];
+
+    items.forEach(({ key, el: elem }) => {
+      elem.style.outline = '2px dashed #ffe066';
+      elem.style.cursor = 'grab';
+      const onDown = (ev: PointerEvent) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          elem.setPointerCapture(ev.pointerId);
+        } catch {
+          /* ignore */
+        }
+        const cur = (settings.touchLayout && settings.touchLayout[key]) || { dx: 0, dy: 0 };
+        dragState.length = 0;
+        dragState.push({ key, el: elem, sx: ev.clientX, sy: ev.clientY, ox: cur.dx || 0, oy: cur.dy || 0 });
+      };
+      const onMove = (ev: PointerEvent) => {
+        if (!dragState.length || dragState[0].el !== elem) return;
+        ev.preventDefault();
+        const st = dragState[0];
+        const nx = clamp(Math.round(st.ox + (ev.clientX - st.sx)), -260, 260);
+        const ny = clamp(Math.round(st.oy + (ev.clientY - st.sy)), -220, 220);
+        settings.touchLayout = { ...(settings.touchLayout || {}), [key]: { dx: nx, dy: ny } };
+        elem.style.transform = `translate(${nx}px, ${ny}px)`;
+      };
+      const onUp = () => {
+        if (dragState.length && dragState[0].el === elem) {
+          dragState.length = 0;
+          saveSettings(settings);
+        }
+      };
+      elem.addEventListener('pointerdown', onDown);
+      elem.addEventListener('pointermove', onMove);
+      elem.addEventListener('pointerup', onUp);
+      elem.addEventListener('pointercancel', onUp);
+      cleanups.push(() => {
+        elem.style.outline = '';
+        elem.style.cursor = '';
+        elem.removeEventListener('pointerdown', onDown);
+        elem.removeEventListener('pointermove', onMove);
+        elem.removeEventListener('pointerup', onUp);
+        elem.removeEventListener('pointercancel', onUp);
+      });
+    });
+
+    const exitEditor = () => {
+      touchLayoutEditMode = false;
+      touchPad.classList.remove('touch-layout-editing');
+      cleanups.forEach((fn) => fn());
+      if (touchEditBanner && touchEditBanner.parentElement) {
+        touchEditBanner.parentElement.removeChild(touchEditBanner);
+      }
+      touchEditBanner = null;
+      saveSettings(settings);
+      applyTouchLayout();
+      syncPad();
+      onDone();
+    };
+
+    if (touchEditBanner && touchEditBanner.parentElement) {
+      touchEditBanner.parentElement.removeChild(touchEditBanner);
+    }
+    const bar = document.createElement('div');
+    bar.style.position = 'fixed';
+    bar.style.top = '10px';
+    bar.style.left = '50%';
+    bar.style.transform = 'translateX(-50%)';
+    bar.style.zIndex = '9999';
+    bar.style.background = 'rgba(14,18,30,0.95)';
+    bar.style.border = '1px solid #f2c14e';
+    bar.style.borderRadius = '8px';
+    bar.style.padding = '8px 12px';
+    bar.style.display = 'flex';
+    bar.style.alignItems = 'center';
+    bar.style.gap = '10px';
+    bar.style.color = '#eef2ff';
+    bar.style.fontSize = '12px';
+    const lbl = document.createElement('span');
+    lbl.textContent = 'Touch Layout Editor · Drag any joystick or button';
+    bar.appendChild(lbl);
+    bar.appendChild(
+      btn('Reset Layout', () => {
+        settings = { ...settings, touchLayout: {} };
+        saveSettings(settings);
+        applyTouchLayout();
+      })
+    );
+    const doneB = btn('Save & Done', exitEditor);
+    doneB.className = 'primary-btn';
+    bar.appendChild(doneB);
+    document.body.appendChild(bar);
+    touchEditBanner = bar;
+  }
 
   let device: 'keys' | 'touch' | 'pad' = 'keys',
     touchAt = 0,
@@ -9750,9 +10549,12 @@ export function mountGearAndGrave(elements: {
     cv.style.imageRendering = smoothOn ? 'auto' : 'pixelated';
     muted = settings.muted;
     musicEngine.setConfig(settings.musicVolume, settings.musicEnabled, settings.muted, isHushActive());
+    padCursor.setCursorSpeed(typeof settings.cursorSpeed === 'number' ? settings.cursorSpeed : 1);
+    rebuildKeyMap();
     refreshPadPrompts();
     const tOp = clamp(typeof settings.touchOpacity === 'number' ? settings.touchOpacity : 0.48, 0.15, 1);
     touchPad.style.setProperty('--touch-opacity', String(tOp));
+    applyTouchLayout();
     if (settings.touchHud === 'on') {
       forceTouchHud = true;
       setDevice('touch', true, 'Settings: Touch HUD Always On');
@@ -9766,6 +10568,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function syncPad() {
+    if (touchLayoutEditMode) return;
     const hide = settings.touchHud === 'off' || (settings.touchHud !== 'on' && device !== 'touch') || !menu.hidden;
     if (touchPad.hidden !== hide) {
       touchPad.hidden = hide;
@@ -9862,6 +10665,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function touches(e: TouchEvent) {
+    if (touchLayoutEditMode) return;
     if (e.cancelable) e.preventDefault();
     const joyMoveEl = document.getElementById('joy-move');
     const joyAimEl = document.getElementById('joy-aim');
@@ -10121,6 +10925,7 @@ export function mountGearAndGrave(elements: {
     const rax = p.axes[2] || 0,
       ray = p.axes[3] || 0;
 
+    const pb = { ...DEFAULT_PAD_BINDINGS, ...(settings.padBindings || {}) };
     const now: Record<string, boolean> = {
       left: ax < -0.42 || b(14),
       right: ax > 0.42 || b(15),
@@ -10130,16 +10935,18 @@ export function mountGearAndGrave(elements: {
       dpadRight: b(15),
       dpadUp: b(12),
       dpadDown: b(13),
-      jump: b(0),
-      dodge: b(1),
-      attack: b(2),
-      use: b(3),
-      flask: b(4),
-      s1: b(5),
-      s2: b(6),
-      s3: b(7),
-      recall: b(8),
-      bag: b(9)
+      jump: b(pb.jump ?? 0),
+      dodge: b(pb.dodge ?? 1),
+      attack: b(pb.attack ?? 2),
+      use: b(pb.use ?? 3),
+      flask: b(pb.flask ?? 4),
+      s1: b(pb.s1 ?? 5),
+      s2: b(pb.s2 ?? 6),
+      s3: b(pb.s3 ?? 7),
+      recall: b(pb.recall ?? 8),
+      bag: b(pb.bag ?? 9),
+      spectral: b(pb.spectral ?? 10),
+      map: b(pb.map ?? 11)
     };
     const fresh: Record<string, boolean> = {};
     const released: Record<string, boolean> = {};
@@ -10520,13 +11327,15 @@ export function mountGearAndGrave(elements: {
       P.swingAngle = ang;
       sfx('shoot');
       burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 5, trCol, 35, 95, { ang, spread: 0.7, grav: 35, life: 0.2 });
-      let arrowCount = 1;
-      if (extraProj > 0) {
-        const total = 1 + extraProj;
-        arrowCount = total;
-        for (let i = 0; i < total; i++) {
-          const off = (i - (total - 1) / 2) * 0.13;
-          shoot(off, 0.82);
+      const isRepeater = ST.weapon === 'repeater_crossbow';
+      const baseShots = isRepeater ? 2 : 1;
+      let arrowCount = baseShots + extraProj;
+      if (arrowCount > 1) {
+        const spreadStep = isRepeater ? 0.08 : 0.13;
+        const dmgMult = isRepeater ? 0.66 : 0.82;
+        for (let i = 0; i < arrowCount; i++) {
+          const off = (i - (arrowCount - 1) / 2) * spreadStep;
+          shoot(off, dmgMult);
         }
       } else {
         shoot(0, 1);
@@ -10544,21 +11353,21 @@ export function mountGearAndGrave(elements: {
           ang,
           color: trCol,
           count: arrowCount,
-          spread: 0.13,
-          spd: B.spd || 350
+          spread: isRepeater ? 0.08 : 0.13,
+          spd: B.spd || (isCrossbow(ST.weapon) ? 440 : 350)
         });
       }
     }
   }
   function shoot(angleOffset: number, mult: number, magic?: boolean, wave?: boolean, smallMagic?: boolean) {
     const B = BASES[ST.weapon] || {};
-    const spd = wave ? 260 : B.spd || (magic ? 210 : 350);
+    const spd = wave ? 260 : B.spd || (magic ? 210 : isCrossbow(ST.weapon) ? 440 : 350);
     const baseAng = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
     const ang = baseAng + angleOffset;
     let pierce = wave ? 99 : 0;
     if (!magic && !wave) {
       if (hasU('pierce') || hasU('siege') || hasU('eclipsefeather')) pierce = 99;
-      else pierce = (B.pierce || 0) + (hero.cls === 'ranger' ? 1 : 0) + (ST.bonusPierce || 0);
+      else pierce = (B.pierce || 0) + (hero.cls === 'ranger' ? 1 : 0) + (ST.weapon === 'heavy_crossbow' ? 2 : 0) + (ST.bonusPierce || 0);
     }
     shots.push({
       x: P.x + Math.cos(ang) * 6,
@@ -10608,11 +11417,14 @@ export function mountGearAndGrave(elements: {
       ST = stats();
       say(sc.x, sc.y - 26, 'Secret Shrine! Full Heal +35% Dmg', '#54d17a');
     } else if (sc.kind === 'spite_echo') {
-      const spGain = Math.round((ri(6, 12) + d * 1.5) * (1 + (ST.spiteGainPct || 0) / 100));
-      save.spite = (save.spite || 0) + spGain;
-      save.totalSpite = (save.totalSpite || 0) + spGain;
+      // Spite is earned exclusively from character death; Echo caches now reward Shards, Gold & Crafting Orbs!
+      const shGain = ri(2, 4);
+      const gGain = Math.round(25 + d * 10);
+      hero.shards = (hero.shards || 0) + shGain;
+      hero.gold = (hero.gold || 0) + gGain;
+      hero.craft.regal = (hero.craft.regal || 0) + 1;
       persist();
-      say(sc.x, sc.y - 26, `Spite Echo! +${spGain} Spite`, '#d9a8ff');
+      say(sc.x, sc.y - 26, `Abyssal Cache! +${shGain} Shards · +${gGain}g · +1 Sapphire Orb`, '#60a5fa');
     } else {
       const gGain = Math.round(ri(28, 48) + d * 12);
       hero.gold = (hero.gold || 0) + gGain;
@@ -10662,6 +11474,44 @@ export function mountGearAndGrave(elements: {
       if (S.cinematic.t <= 0) {
         S.cinematic = null;
         if (P) P.inv = Math.max(P.inv, 0.75);
+      }
+      return;
+    }
+
+    // Co-op Downed State: player kneels in place awaiting revive; check party wipe continuously
+    if (P.downed) {
+      P.vx = 0;
+      P.vy = Math.min(480, (P.vy || 0) + 900 * dt);
+      P.y = Math.min(curFloor, P.y + P.vy * dt);
+      if (P.y >= curFloor) {
+        P.y = curFloor;
+        P.vy = 0;
+        P.onGround = true;
+      }
+      if (mpClient.inRoom && hero) {
+        mpClient.emitMovement({
+          x: P.x,
+          y: P.y,
+          vx: 0,
+          vy: 0,
+          face: (P.face >= 0 ? 1 : -1) as -1 | 1,
+          aimAngle: P.aimAngle,
+          onGround: !!P.onGround,
+          roll: 0,
+          swing: 0,
+          hp: 1,
+          maxHp: ST.maxLife,
+          es: 0,
+          maxEs: ST.maxES || 0,
+          spectral: false,
+          downed: true,
+          minions: serializeLocalMinions(),
+          zoneId: currentZoneId(),
+          lvl: hero.lvl || 1,
+          prestige: hero.prestige || 0,
+          rarityLuck: ST.rarityPct || 0
+        });
+        checkCoopPartyWipe();
       }
       return;
     }
@@ -10753,6 +11603,11 @@ export function mountGearAndGrave(elements: {
       P.aegisT -= dt;
       if (P.aegisT <= 0) buffExpired = true;
     }
+    if (P.smokeBuffT > 0) {
+      P.smokeBuffT -= dt;
+      if (P.smokeBuffT <= 0) buffExpired = true;
+    }
+    if (P.sangCd > 0) P.sangCd -= dt;
     if (P.flaskBuffs) {
       for (const fk in P.flaskBuffs) {
         if (P.flaskBuffs[fk] > 0) {
@@ -10954,7 +11809,7 @@ export function mountGearAndGrave(elements: {
       });
     }
 
-    // Multiplayer Real-Time Movement Broadcast (~20Hz smooth sync with aim, ground, roll & swing)
+    // Multiplayer Real-Time Movement & Minions Broadcast (~20Hz smooth sync with aim, ground, roll, swing, downed & summons)
     if (mpClient.inRoom && hero && P) {
       mpClient.emitMovement({
         x: P.x,
@@ -10971,6 +11826,8 @@ export function mountGearAndGrave(elements: {
         es: P.es || 0,
         maxEs: ST.maxES || 0,
         spectral: !!P.spectral,
+        downed: !!P.downed,
+        minions: serializeLocalMinions(),
         zoneId: currentZoneId(),
         lvl: hero.lvl || 1,
         prestige: hero.prestige || 0,
@@ -11029,10 +11886,11 @@ export function mountGearAndGrave(elements: {
     if (pressed.lockon) toggleMobileLockOn();
     if (pressed.recall) startOrToggleRecall();
 
-    // Tick 3.0s Hub Recall channel (blocked in boss rooms, cancels on movement/combat/damage)
+    // Tick 3.0s Hub Recall OR Channeled Friend Teleport (blocked in boss rooms, cancels on movement/combat/damage)
     if (recallActive) {
-      if (S.mode !== 'run' || isInBossRoom() || S.trans) {
-        cancelRecall('Cannot recall in a boss room!', true);
+      const isFriendTp = !!recallTargetPeer;
+      if ((!isFriendTp && S.mode !== 'run') || (S.mode === 'run' && isInBossRoom()) || S.trans) {
+        cancelRecall(isFriendTp ? 'Cannot teleport during a boss fight!' : 'Cannot recall in a boss room!', true);
       } else if (
         keys.left ||
         keys.right ||
@@ -11045,7 +11903,7 @@ export function mountGearAndGrave(elements: {
         pressed.s3 ||
         Math.hypot(P.x - recallStartX, P.y - recallStartY) > 18
       ) {
-        cancelRecall('Recall cancelled');
+        cancelRecall(isFriendTp ? 'Friend Teleport cancelled' : 'Recall cancelled');
       } else {
         recallChannelT += dt;
         recallFxTick += dt;
@@ -11055,45 +11913,27 @@ export function mountGearAndGrave(elements: {
           const r = 10 + Math.random() * 10;
           fx.push({
             p: [P.x + Math.cos(ang) * r, P.y - 2, -Math.cos(ang) * 14, -48 - Math.random() * 44],
-            c: Math.random() < 0.45 ? '#ffe066' : '#7fe0ff',
+            c: isFriendTp ? (Math.random() < 0.45 ? '#ffe066' : '#c084fc') : Math.random() < 0.45 ? '#ffe066' : '#7fe0ff',
             t: 0.45,
             grav: -35
           });
           if (Math.random() < 0.45) {
-            fx.push({ ring: [P.x, P.y - 2, 16 + (recallChannelT / RECALL_DURATION) * 14], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+            fx.push({ ring: [P.x, P.y - 2, 16 + (recallChannelT / RECALL_DURATION) * 14], c: isFriendTp ? '#c084fc' : '#7fe0ff', t: 0.24, maxT: 0.24 });
           }
         }
         if (recallChannelT >= RECALL_DURATION) {
+          const targetPeer = recallTargetPeer;
           recallActive = false;
           recallChannelT = 0;
           recallFxTick = 0;
+          recallTargetPeer = null;
           sfx('seal_open');
-          leaveRun();
-          if (mpClient.inRoom && P && hero) {
-            mpClient.emitMovement(
-              {
-                x: P.x,
-                y: P.y,
-                vx: 0,
-                vy: 0,
-                face: P.face >= 0 ? 1 : -1,
-                aimAngle: P.aimAngle,
-                onGround: P.onGround,
-                roll: 0,
-                swing: 0,
-                hp: P.hp,
-                maxHp: ST ? ST.maxLife : P.hp,
-                es: P.es || 0,
-                maxEs: ST ? ST.maxES || 0 : 0,
-                spectral: !!P.spectral,
-                zoneId: 'hub',
-                lvl: hero.lvl || 1,
-                prestige: hero.prestige || 0,
-                rarityLuck: ST ? ST.rar || 0 : 0
-              },
-              true
-            );
+          if (targetPeer) {
+            teleportToPartyMember(targetPeer, true);
+            return;
           }
+          leaveRun();
+          forceEmitLocalMovement();
           if (P) {
             fx.push({ ring: [P.x, P.y - 10, 34], c: '#ffe066', t: 0.42, maxT: 0.42 });
             burstParticles(P.x, P.y - 12, 18, '#7fe0ff', 50, 160, { grav: -50, altCol: '#ffe066', size: 2.6 });
@@ -11166,7 +12006,7 @@ export function mountGearAndGrave(elements: {
       P._momBuild = (P._momBuild || 0) + dt;
       if (P._momBuild >= 0.75) {
         P._momBuild = 0;
-        const nextMom = Math.min(5, (P.momentum || 0) + 1);
+        const nextMom = 1; // Strict 1-stack cap (timer refresh only)
         if (nextMom !== P.momentum) {
           P.momentum = nextMom;
           ST = stats();
@@ -11243,7 +12083,7 @@ export function mountGearAndGrave(elements: {
         P.jumps = Math.max(P.jumps, 1);
         P.wallSlide = false;
         P.jumpBuf = 0;
-        P.momentum = Math.min(5, (P.momentum || 0) + 1);
+        P.momentum = 1; // Strict 1-stack cap
         P.momentumT = 3.0;
         sfx('walljump');
         fx.push({ ring: [P.x - pushDir * 5, P.y - 9, 14], c: '#7fe0ff', t: 0.2, maxT: 0.2 });
@@ -11286,7 +12126,7 @@ export function mountGearAndGrave(elements: {
       const dreadCdMult = dreadVault > 0 ? 1 + dreadVault * 0.4 : 1;
       P.rollCd = sbFlags().noCooldowns ? 0 : (0.7 * dreadCdMult) / Math.max(0.35, 1 + ST.dodgeCd / 100);
       P.open = ST.shadowDance ? 1.4 : 1.0;
-      P.momentum = Math.min(5, (P.momentum || 0) + 1);
+      P.momentum = 1; // Strict 1-stack cap
       P.momentumT = 2.6;
       sfx('dodge');
       if (!P.spectral) chargeCastOnMeter('cast_on_evade', 28);
@@ -11363,6 +12203,21 @@ export function mountGearAndGrave(elements: {
     clouds = clouds.filter((cl) => cl.t > 0);
 
     if (pressed.use) {
+      // Priority 0: Revive a nearby downed co-op teammate!
+      if (mpClient.inRoom && S.mode === 'run') {
+        const curZ = currentZoneId();
+        const downedAlly = Object.values(mpClient.remotePlayers).find(
+          (rp) => rp.zoneId === curZ && rp.downed && Math.hypot(P.x - rp.x, P.y - rp.y) < 52
+        );
+        if (downedAlly) {
+          mpClient.emitRevive(downedAlly.playerId);
+          downedAlly.downed = false;
+          sfx('heal');
+          fx.push({ ring: [downedAlly.x, downedAlly.y - 10, 34], c: '#54d17a', t: 0.34, maxT: 0.34 });
+          say(downedAlly.x, downedAlly.y - 38, `Revived ${downedAlly.name}!`, '#54d17a');
+          return;
+        }
+      }
       if (drops.length) {
         for (let di = drops.length - 1; di >= 0; di--) {
           if (Math.hypot(P.x - drops[di].x, P.y - drops[di].y) < 44) {
@@ -14074,11 +14929,19 @@ export function mountGearAndGrave(elements: {
       }
     });
 
-    // Remote Multiplayer Party Members in same zone (100ms buffered interpolation + dead reckoning)
+    // Remote Multiplayer Party Members & their Synced Summons in same zone
     if (mpClient.inRoom) {
       const curZone = currentZoneId();
       Object.values(mpClient.remotePlayers).forEach((rp) => {
         if (rp.zoneId !== curZone) return;
+        const pCol = rp.partyColor || '#38bdf8';
+        // Draw remote player's synced summons with their partyColor ring!
+        if (Array.isArray(rp.minions) && rp.minions.length) {
+          rp.minions.forEach((rm) => {
+            const bp = MINION_BLUEPRINTS[rm.archId as MinionArchetypeId];
+            drawMinion(g, { ...rm, id: rm.archId, color: bp?.color, glow: bp?.glow, ownerColor: pCol }, S.t + (rm.seed || 0));
+          });
+        }
         const sm = mpClient.sampleRemotePlayer(rp.playerId, lastFrameDt);
         const rx = sm ? sm.x : rp.x;
         const ry = sm ? sm.y : rp.y;
@@ -14090,6 +14953,7 @@ export function mountGearAndGrave(elements: {
           face: rFace,
           walkT: sm ? sm.walkT : 0,
           spectral: rp.spectral,
+          downed: !!rp.downed,
           roll: sm ? sm.roll : 0,
           swing: sm ? sm.swing : 0,
           swingAngle: rAim,
@@ -14098,12 +14962,16 @@ export function mountGearAndGrave(elements: {
         };
         const fakeH = { cls: rp.cls, race: rp.race, appearance: rp.appearance, gear: {} };
         drawDetailedHero(g, fakeP, fakeH, S, curFloor);
-        // Remote player HP bar & name tag
+        // Remote player HP bar & distinct party-colored name tag
         const hpRatio = clamp((rp.hp || 0) / Math.max(1, rp.maxHp || 100), 0, 1);
         box(rx - 14, ry - 30, 28, 3, '#101421');
-        box(rx - 13, ry - 29, Math.round(26 * hpRatio), 1.5, '#54d17a');
+        box(rx - 13, ry - 29, Math.round(26 * hpRatio), 1.5, rp.downed ? '#ff5d6c' : pCol);
         const isLeader = mpClient.leaderId === rp.playerId;
-        text(`${isLeader ? '★ ' : ''}${rp.name} (Lv${rp.lvl})`, rx, ry - 35, '#7fe0ff', 'center');
+        text(`${isLeader ? '★ ' : ''}${rp.name} (Lv${rp.lvl})`, rx, ry - 35, pCol, 'center');
+        if (rp.downed) {
+          const near = Math.hypot(P.x - rx, P.y - ry) < 58;
+          text(near ? `REVIVE ${rp.name.toUpperCase()} [${label('use')}]` : 'DOWNED — REVIVE!', rx, ry - 46, '#ff5d6c', 'center');
+        }
       });
     }
 
@@ -14257,7 +15125,13 @@ export function mountGearAndGrave(elements: {
       g.strokeStyle = '#7fe0ff';
       g.lineWidth = 1;
       g.strokeRect(bx - 0.5, by - 0.5, bw + 1, 6);
-      text(`RECALL ${rem.toFixed(1)}s`, P.x, by - 4, '#ffe066', 'center');
+      text(
+        recallTargetPeer ? `TP -> ${recallTargetPeer.name} ${rem.toFixed(1)}s` : `RECALL ${rem.toFixed(1)}s`,
+        P.x,
+        by - 4,
+        recallTargetPeer ? '#e879f9' : '#ffe066',
+        'center'
+      );
     }
 
     if (lockOnActive && lockedFoe && !lockedFoe.dead && menu.hidden) {
@@ -14891,6 +15765,16 @@ export function mountGearAndGrave(elements: {
             box(mx + e.x * sx - 1, my + e.y * sy - 2, 2, 2, e.rarity === 3 ? '#ffe066' : '#ff5d6c');
           }
         });
+        // Draw Co-op Party Members on Minimap in distinct distinguishable party colors!
+        if (mpClient.inRoom) {
+          const curZ = currentZoneId();
+          Object.values(mpClient.remotePlayers).forEach((rp) => {
+            if (rp.zoneId !== curZ) return;
+            const rCol = rp.downed ? (Math.floor(S.t * 8) % 2 ? '#ff5d6c' : '#ffffff') : rp.partyColor || '#38bdf8';
+            box(mx + rp.x * sx - 2, my + rp.y * sy - 3, 4, 4, '#090b12');
+            box(mx + rp.x * sx - 1.5, my + rp.y * sy - 2.5, 3, 3, rCol);
+          });
+        }
         box(mx + P.x * sx - 1.5, my + P.y * sy - 2.5, 3, 3, '#54d17a');
       }
     } else {
@@ -15463,6 +16347,7 @@ export function mountGearAndGrave(elements: {
   let drag: any = null,
     pending: any = null,
     selectedRef: any = null,
+    pinnedCompareItem: any = null,
     bagHandlers: any = null,
     bagTab = 'gear',
     skillFilter: 'all' | 'usable' | '1' | '2' | '3' | '4' = 'all',
@@ -15674,11 +16559,11 @@ export function mountGearAndGrave(elements: {
       },
       boonTotalRks > 0 ? String(boonTotalRks) : undefined
     );
-    if (egUnl || sandboxActive || setEqCount > 0) {
+    if (egUnl || sandboxActive || setEqCount > 0 || (hero?.colorShards?.length || 0) > 0) {
       addTab(
         left,
         'endgame',
-        'Sets',
+        'Sets & Shards',
         () => {
           bagTab = 'endgame';
           bagMenu();
@@ -16359,7 +17244,7 @@ export function mountGearAndGrave(elements: {
 
       const clsRow = el('div', 'sandbox-row');
       clsRow.appendChild(el('label', null, 'Class:'));
-      ['melee', 'ranger', 'mage', 'summoner'].forEach((cid) => {
+      ['melee', 'ranger', 'mage', 'summoner', 'thief'].forEach((cid) => {
         clsRow.appendChild(
           btn(hero.cls === cid ? `[${CLASSES[cid].name}]` : CLASSES[cid].name, () => {
             hero.cls = cid;
@@ -16402,6 +17287,8 @@ export function mountGearAndGrave(elements: {
       r1.appendChild(btn('+100 Shards', () => { hero.shards = (hero.shards || 0) + 100; refreshHero('+100 Shards'); }));
       r1.appendChild(btn('+20 All Currencies', () => {
         hero.craft.awake = (hero.craft.awake || 0) + 20;
+        hero.craft.regal = (hero.craft.regal || 0) + 20;
+        hero.craft.sovereign = (hero.craft.sovereign || 0) + 15;
         hero.craft.aug = (hero.craft.aug || 0) + 20;
         hero.craft.augGreater = (hero.craft.augGreater || 0) + 15;
         hero.craft.augExalted = (hero.craft.augExalted || 0) + 10;
@@ -16411,7 +17298,7 @@ export function mountGearAndGrave(elements: {
         hero.craft.lock = (hero.craft.lock || 0) + 6;
         hero.craft.linker = (hero.craft.linker || 0) + 9;
         hero.craft.corrupt = (hero.craft.corrupt || 0) + 15;
-        refreshHero('+All Tiered Augments, Annul, Lock Seals, Linker Prisms & Corruption Orbs');
+        refreshHero('+All Rarity Orbs, Tiered Augments, Annul, Lock Seals, Linker Prisms & Corruption Orbs');
       }));
       r1.appendChild(btn('+10 Prestige Pts', () => {
         hero.lvl = MAX_LEVEL;
@@ -17078,8 +17965,11 @@ export function mountGearAndGrave(elements: {
     const newBtn = btn(canCreate ? `+ New Character (${save.chars.length}/${MAX_CHAR_SLOTS})` : `Slots Full (${MAX_CHAR_SLOTS}/${MAX_CHAR_SLOTS})`, () => classMenu());
     if (!canCreate) newBtn.disabled = true;
     topAct.appendChild(newBtn);
+    topAct.appendChild(btn('Import Hero', () => openImportCharacterModal(() => title())));
     topAct.appendChild(btn(`Altar of Spite (${save.spite || 0} Spite)`, () => spiteMenu(title)));
     topAct.appendChild(btn('Settings', () => settingsMenu(() => title())));
+    topAct.appendChild(btn('Tutorial', () => openTutorialModal('basic', 0, () => title())));
+    topAct.appendChild(btn('Donate ($BraedenPobursky)', () => openDonateModal(() => title())));
     topAct.appendChild(btn(`Release Notes (${APP_VERSION})`, () => openReleaseNotesModal(() => title())));
     if (!sandboxActive) {
       if (testerAuthorized) {
@@ -17199,23 +18089,23 @@ export function mountGearAndGrave(elements: {
         });
         coopBtn.title = 'Enter Dry Harbor and open Multiplayer Co-op Setup';
         row.appendChild(coopBtn);
+        row.appendChild(
+          btn('Export', () => {
+            exportCharacterJson(c);
+          })
+        );
         if (retireConfirm === c) {
           row.appendChild(
-            btn(`Confirm Retire (+${sVal} Spite)`, () => {
-              const eff = aggregateSpiteEffects(save.spiteWeb || {});
-              const gained = Math.round(sVal * (1 + (eff.spiteGainPct || 0) / 100));
-              save.spite = (save.spite || 0) + gained;
-              save.totalSpite = (save.totalSpite || 0) + gained;
-              save.fallen = (save.fallen || 0) + 1;
+            btn('Confirm Retire (0 Spite)', () => {
               save.chars = save.chars.filter((x: any) => x !== c);
-              noticeMsg = `${c.name} claimed by the Altar for +${gained} Spite.`;
+              noticeMsg = `${c.name} retired (0 Spite — Spite is only earned by dying in the depths).`;
               persist();
               title();
             })
           );
           row.appendChild(btn('Cancel', () => title()));
         } else {
-          row.appendChild(btn(`Retire (+${sVal} Spite)`, () => title(c)));
+          row.appendChild(btn('Retire (0 Spite)', () => title(c)));
         }
         card.appendChild(row);
         grid.appendChild(card);
@@ -17782,6 +18672,39 @@ export function mountGearAndGrave(elements: {
     );
     ctrlCard.appendChild(kbRow);
 
+    // Controller Cursor Speed Slider (40%–220%)
+    const curSpd = clamp(typeof settings.cursorSpeed === 'number' ? settings.cursorSpeed : 1, 0.4, 2.2);
+    const spdWrap = el('div', 'touch-opacity-row');
+    spdWrap.appendChild(el('span', 'dim', 'Controller Cursor Speed:'));
+    const spdSl = document.createElement('input');
+    spdSl.type = 'range';
+    spdSl.min = '40';
+    spdSl.max = '220';
+    spdSl.step = '10';
+    spdSl.value = String(Math.round(curSpd * 100));
+    const spdVal = el('span', '', `${Math.round(curSpd * 100)}%`);
+    spdSl.oninput = () => {
+      const v = clamp(Number(spdSl.value) / 100, 0.4, 2.2);
+      spdVal.textContent = `${Math.round(v * 100)}%`;
+      settings = { ...settings, cursorSpeed: v };
+      saveSettings(settings);
+      padCursor.setCursorSpeed(v);
+    };
+    spdWrap.appendChild(spdSl);
+    spdWrap.appendChild(spdVal);
+    ctrlCard.appendChild(spdWrap);
+
+    // Remap Keys/Controller & Movable Touch Buttons
+    const remapRow = el('div', 'cust-row');
+    remapRow.appendChild(btn('Remap Keyboard & Controller', () => openRemapModal(() => settingsMenu(onBack))));
+    remapRow.appendChild(btn('Edit Touch Button Layout', () => enterTouchLayoutEditor(() => settingsMenu(onBack))));
+    remapRow.appendChild(
+      btn('Reset Touch Layout', () => {
+        updateSetting({ touchLayout: {} });
+      })
+    );
+    ctrlCard.appendChild(remapRow);
+
     // Controller Prompt Style (Auto-detects PlayStation / Xbox / Nintendo, or manual override)
     const promptRow = el('div', 'cust-row');
     (
@@ -17895,6 +18818,13 @@ export function mountGearAndGrave(elements: {
     const saveActRow = el('div', 'cust-row');
     saveActRow.style.marginTop = '8px';
 
+    if (hero) {
+      saveActRow.appendChild(btn('Export Active Hero (.json)', () => exportCharacterJson(hero)));
+    }
+    saveActRow.appendChild(btn('Import Hero (.json)', () => openImportCharacterModal(() => settingsMenu(onBack))));
+    saveActRow.appendChild(btn('Tutorial Guide (Basic / Advanced)', () => openTutorialModal('basic', 0, () => settingsMenu(onBack))));
+    saveActRow.appendChild(btn('Support / Donate ($BraedenPobursky)', () => openDonateModal(() => settingsMenu(onBack))));
+
     saveActRow.appendChild(
       btn('Export Save (.json)', () => {
         try {
@@ -17975,6 +18905,645 @@ export function mountGearAndGrave(elements: {
     grid.appendChild(verCard);
 
     menu.appendChild(grid);
+  }
+
+  function formatPadButtonIndex(idx: number): string {
+    const p = currentPadPrompts;
+    switch (idx) {
+      case 0:
+        return `${p.confirm} (Btn 0)`;
+      case 1:
+        return `${p.cancel} (Btn 1)`;
+      case 2:
+        return `${p.attack} (Btn 2)`;
+      case 3:
+        return `${p.use} (Btn 3)`;
+      case 4:
+        return `${p.lb} (Btn 4)`;
+      case 5:
+        return `${p.rb} (Btn 5)`;
+      case 6:
+        return `${p.lt} (Btn 6)`;
+      case 7:
+        return `${p.rt} (Btn 7)`;
+      case 8:
+        return `${p.select} (Btn 8)`;
+      case 9:
+        return `${p.start} (Btn 9)`;
+      case 10:
+        return 'L3 (Btn 10)';
+      case 11:
+        return 'R3 (Btn 11)';
+      case 12:
+        return 'D-Pad Up (Btn 12)';
+      case 13:
+        return 'D-Pad Down (Btn 13)';
+      case 14:
+        return 'D-Pad Left (Btn 14)';
+      case 15:
+        return 'D-Pad Right (Btn 15)';
+      default:
+        return `Button ${idx}`;
+    }
+  }
+
+  function openRemapModal(onBack?: () => void) {
+    const inGame = !!hero && (S.mode === 'hub' || S.mode === 'run');
+    const backFn = onBack || (inGame ? closeMenu : () => title());
+    let activeKeyCleanup: (() => void) | null = null;
+    let activePadRaf = 0;
+
+    const cleanupCapture = () => {
+      if (activeKeyCleanup) {
+        activeKeyCleanup();
+        activeKeyCleanup = null;
+      }
+      if (activePadRaf) {
+        cancelAnimationFrame(activePadRaf);
+        activePadRaf = 0;
+      }
+    };
+
+    const safeBack = () => {
+      cleanupCapture();
+      backFn();
+    };
+
+    S.closable = inGame;
+    show(
+      `<h2>Remap Keyboard &amp; Controller</h2>` +
+        `<p class="dim">Click any action below and press a new Keyboard key or Controller button to rebind it immediately. Changes save automatically.</p>`,
+      [
+        [
+          'Reset All Defaults',
+          () => {
+            cleanupCapture();
+            settings.keyBindings = { ...DEFAULT_KEY_BINDINGS };
+            settings.padBindings = { ...DEFAULT_PAD_BINDINGS };
+            saveSettings(settings);
+            rebuildKeyMap();
+            openRemapModal(onBack);
+          }
+        ],
+        ['Back', safeBack]
+      ],
+      inGame ? 'settings' : undefined
+    );
+
+    const statusLine = document.createElement('div');
+    statusLine.className = 'dim';
+    statusLine.style.fontSize = '12px';
+    statusLine.style.marginBottom = '10px';
+    statusLine.style.minHeight = '18px';
+    statusLine.textContent = 'Select a binding below to rebind. Press Escape to cancel keyboard capture.';
+    menu.appendChild(statusLine);
+
+    const grid = el('div', 'grid');
+
+    // Keyboard Bindings Card
+    const kbCard = el('div', 'item', `<b>Keyboard Bindings</b><small class="dim">Click any button, then press your desired key.</small>`);
+    const kbList = document.createElement('div');
+    kbList.style.display = 'flex';
+    kbList.style.flexDirection = 'column';
+    kbList.style.gap = '6px';
+    kbList.style.marginTop = '8px';
+
+    const kbCur = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
+    REMAPPABLE_ACTIONS.forEach(({ id, label }) => {
+      const row = document.createElement('div');
+      row.style.display = 'flex';
+      row.style.justifyContent = 'space-between';
+      row.style.alignItems = 'center';
+      row.style.gap = '8px';
+      const lbl = document.createElement('span');
+      lbl.style.fontSize = '12px';
+      lbl.textContent = label;
+      const bindBtn = btn(fmtKeyLabel(kbCur[id] || DEFAULT_KEY_BINDINGS[id]), () => {
+        cleanupCapture();
+        bindBtn.textContent = 'Press key...';
+        statusLine.style.color = '#f2c14e';
+        statusLine.textContent = `Listening for keyboard key for "${label}" — press Escape to cancel.`;
+        const onCapKey = (ev: KeyboardEvent) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const k = (ev.key || '').toLowerCase();
+          cleanupCapture();
+          if (k === 'escape') {
+            openRemapModal(onBack);
+            return;
+          }
+          if (!k || k === 'unidentified' || k === 'meta' || k === 'control' || k === 'alt') {
+            statusLine.style.color = '#ff5d6c';
+            statusLine.textContent = 'Unsupported modifier key. Try a letter, number, Space, Shift, or Tab.';
+            openRemapModal(onBack);
+            return;
+          }
+          settings.keyBindings = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}), [id]: k };
+          saveSettings(settings);
+          rebuildKeyMap();
+          openRemapModal(onBack);
+        };
+        window.addEventListener('keydown', onCapKey, true);
+        activeKeyCleanup = () => window.removeEventListener('keydown', onCapKey, true);
+      });
+      bindBtn.style.minWidth = '96px';
+      row.appendChild(lbl);
+      row.appendChild(bindBtn);
+      kbList.appendChild(row);
+    });
+    kbCard.appendChild(kbList);
+    grid.appendChild(kbCard);
+
+    // Controller Bindings Card
+    const padCard = el(
+      'div',
+      'item',
+      `<b>Controller Bindings (${currentPadPrompts.brandName})</b><small class="dim">Left Stick &amp; D-Pad always steer. Click any action, then press a controller button.</small>`
+    );
+    const padList = document.createElement('div');
+    padList.style.display = 'flex';
+    padList.style.flexDirection = 'column';
+    padList.style.gap = '6px';
+    padList.style.marginTop = '8px';
+
+    const padCur: Record<string, number> = { ...DEFAULT_PAD_BINDINGS, ...(settings.padBindings || {}) };
+    const padActions = REMAPPABLE_ACTIONS.filter(
+      (a) => a.id !== 'left' && a.id !== 'right' && a.id !== 'down' && a.id !== 'draft'
+    );
+    padActions.forEach(({ id, label }) => {
+      const row = document.createElement('div');
+      row.style.display = 'flex';
+      row.style.justifyContent = 'space-between';
+      row.style.alignItems = 'center';
+      row.style.gap = '8px';
+      const lbl = document.createElement('span');
+      lbl.style.fontSize = '12px';
+      lbl.textContent = label;
+      const curIdx = typeof padCur[id] === 'number' ? padCur[id] : (DEFAULT_PAD_BINDINGS as Record<string, number>)[id];
+      const bindBtn = btn(formatPadButtonIndex(curIdx), () => {
+        cleanupCapture();
+        bindBtn.textContent = 'Press pad btn...';
+        statusLine.style.color = '#7fe0ff';
+        statusLine.textContent = `Listening for controller button for "${label}" — press any button on your gamepad (or Escape to cancel).`;
+        const prevPressed: boolean[] = [];
+        const initPads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const activeGp =
+          (activePadIndex !== null && initPads[activePadIndex]) ||
+          Array.from(initPads).find((g) => g && g.connected) ||
+          null;
+        if (activeGp) {
+          for (let i = 0; i < Math.min(17, activeGp.buttons.length); i++) {
+            const gb = activeGp.buttons[i];
+            prevPressed[i] = !!(gb && (gb.pressed || gb.value > 0.5));
+          }
+        }
+        const onCancelEsc = (ev: KeyboardEvent) => {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            cleanupCapture();
+            openRemapModal(onBack);
+          }
+        };
+        window.addEventListener('keydown', onCancelEsc, true);
+        activeKeyCleanup = () => window.removeEventListener('keydown', onCancelEsc, true);
+
+        const pollPad = () => {
+          const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          const gp =
+            (activePadIndex !== null && pads[activePadIndex]) ||
+            Array.from(pads).find((g) => g && g.connected) ||
+            null;
+          if (gp) {
+            for (let i = 0; i < Math.min(17, gp.buttons.length); i++) {
+              const gb = gp.buttons[i];
+              const isDown = !!(gb && (gb.pressed || gb.value > 0.5));
+              if (isDown && !prevPressed[i]) {
+                cleanupCapture();
+                settings.padBindings = { ...DEFAULT_PAD_BINDINGS, ...(settings.padBindings || {}), [id]: i };
+                saveSettings(settings);
+                openRemapModal(onBack);
+                return;
+              }
+              prevPressed[i] = isDown;
+            }
+          }
+          activePadRaf = requestAnimationFrame(pollPad);
+        };
+        activePadRaf = requestAnimationFrame(pollPad);
+      });
+      bindBtn.style.minWidth = '126px';
+      row.appendChild(lbl);
+      row.appendChild(bindBtn);
+      padList.appendChild(row);
+    });
+    padCard.appendChild(padList);
+    grid.appendChild(padCard);
+
+    menu.appendChild(grid);
+  }
+
+  function openDonateModal(onBack?: () => void) {
+    const inGame = !!hero && (S.mode === 'hub' || S.mode === 'run');
+    const backFn = onBack || (inGame ? closeMenu : () => title());
+    S.closable = inGame;
+    show(
+      `<h2>Support Gear &amp; Grave</h2>` +
+        `<p class="dim">Gear &amp; Grave is completely free to play with zero pay-to-win mechanics. If you are enjoying the climb through the Seven Rains and want to support ongoing development, tips are deeply appreciated!</p>`,
+      [['Back', backFn]],
+      inGame ? 'settings' : undefined
+    );
+
+    const card = el('div', 'item');
+    card.style.maxWidth = '520px';
+    card.style.margin = '12px auto';
+    card.style.padding = '18px';
+    card.style.textAlign = 'center';
+    card.style.borderColor = '#54d17a';
+
+    const badge = document.createElement('div');
+    badge.style.fontSize = '11px';
+    badge.style.textTransform = 'uppercase';
+    badge.style.letterSpacing = '0.14em';
+    badge.style.color = '#54d17a';
+    badge.style.fontWeight = '700';
+    badge.textContent = 'Cash App';
+    card.appendChild(badge);
+
+    const tag = document.createElement('div');
+    tag.style.fontSize = '28px';
+    tag.style.fontWeight = '800';
+    tag.style.color = '#f2c14e';
+    tag.style.margin = '8px 0 6px';
+    tag.style.letterSpacing = '0.02em';
+    tag.textContent = '$BraedenPobursky';
+    card.appendChild(tag);
+
+    const desc = document.createElement('p');
+    desc.className = 'dim';
+    desc.style.fontSize = '12px';
+    desc.style.marginBottom = '14px';
+    desc.textContent =
+      'Copy the CashTag below and paste it directly into Cash App on your phone or browser. Every contribution helps fund server hosting and new bosses, classes, and endgame content.';
+    card.appendChild(desc);
+
+    const copyStatus = document.createElement('div');
+    copyStatus.style.fontSize = '12px';
+    copyStatus.style.minHeight = '18px';
+    copyStatus.style.marginTop = '10px';
+    copyStatus.style.color = '#9bb0c9';
+
+    const copyBtn = btn('Copy $BraedenPobursky', () => {
+      const cashTag = '$BraedenPobursky';
+      const markCopied = () => {
+        copyStatus.style.color = '#54d17a';
+        copyStatus.textContent = 'Copied $BraedenPobursky to clipboard — thank you for your support!';
+      };
+      const fallbackCopy = () => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = cashTag;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          markCopied();
+        } catch {
+          copyStatus.style.color = '#f2c14e';
+          copyStatus.textContent = 'CashTag: $BraedenPobursky (highlight and copy manually).';
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cashTag).then(markCopied, fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    });
+    copyBtn.style.borderColor = '#54d17a';
+    copyBtn.style.color = '#54d17a';
+    copyBtn.style.fontWeight = '700';
+
+    card.appendChild(copyBtn);
+    card.appendChild(copyStatus);
+    menu.appendChild(card);
+  }
+
+  function exportCharacterJson(c: any) {
+    if (!c || typeof c !== 'object') return;
+    try {
+      const cloned = JSON.parse(JSON.stringify(c));
+      const envelope = {
+        format: 'gear-and-grave-character',
+        appVersion: APP_VERSION,
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
+        character: cloned
+      };
+      const payload = JSON.stringify(envelope, null, 2);
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const safeName = String(c.name || 'hero')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 32) || 'hero';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gear-and-grave-hero-${safeName}-${APP_VERSION}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payload).catch(() => {});
+      }
+      noticeMsg = `Exported hero "${c.name || 'Gleaner'}" (.json) and copied JSON to clipboard.`;
+      if (S.mode === 'title') {
+        title();
+      } else if (P) {
+        say(P.x, P.y - 36, `Exported ${c.name || 'Hero'}!`, '#54d17a');
+      }
+    } catch {
+      noticeMsg = 'Could not export character on this browser.';
+      if (S.mode === 'title') title();
+    }
+  }
+
+  function openImportCharacterModal(onBack?: () => void) {
+    const inGame = !!hero && (S.mode === 'hub' || S.mode === 'run');
+    const backFn = onBack || (inGame ? closeMenu : () => title());
+    S.closable = inGame;
+    show(
+      `<h2>Import Character (.json)</h2>` +
+        `<p class="dim">Import a single exported Gear &amp; Grave hero file or paste Hero JSON below. Imported heroes are automatically validated and updated to schema <b>${SAVE_SCHEMA_VERSION}</b>. Available slots: <b>${save.chars.length}/${MAX_CHAR_SLOTS}</b>.</p>`,
+      [['Back', backFn]],
+      inGame ? 'settings' : undefined
+    );
+
+    const card = el('div', 'item');
+    const status = document.createElement('div');
+    status.className = 'dim';
+    status.style.fontSize = '12px';
+    status.style.marginBottom = '10px';
+    status.style.minHeight = '18px';
+    status.textContent =
+      save.chars.length >= MAX_CHAR_SLOTS
+        ? `All ${MAX_CHAR_SLOTS} character slots are full — retire a character before importing.`
+        : 'Choose a .json hero file or paste exported JSON text below.';
+    card.appendChild(status);
+
+    const importFromRawText = (raw: string) => {
+      if (save.chars.length >= MAX_CHAR_SLOTS) {
+        status.style.color = '#ff5d6c';
+        status.textContent = `All ${MAX_CHAR_SLOTS} character slots are full. Free a slot first.`;
+        return;
+      }
+      let parsed: any;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        status.style.color = '#ff5d6c';
+        status.textContent = 'Invalid JSON format. Check that you copied the full hero JSON.';
+        return;
+      }
+      const candidate =
+        parsed && typeof parsed === 'object' && parsed.format === 'gear-and-grave-character' && parsed.character
+          ? parsed.character
+          : parsed;
+      if (!candidate || typeof candidate !== 'object' || typeof candidate.cls !== 'string' || !(candidate.cls in CLASSES)) {
+        status.style.color = '#ff5d6c';
+        status.textContent = 'Not a valid Gear & Grave character file (missing or unknown class).';
+        return;
+      }
+      const imported = JSON.parse(JSON.stringify(candidate));
+      imported.id = `imp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const baseName = String(imported.name || 'Imported Hero').trim().slice(0, 24) || 'Imported Hero';
+      const existingNames = new Set(save.chars.map((x: any) => String(x.name || '').toLowerCase()));
+      let finalName = baseName;
+      let suffix = 2;
+      while (existingNames.has(finalName.toLowerCase())) {
+        finalName = `${baseName.slice(0, 20)} #${suffix++}`;
+      }
+      imported.name = finalName;
+      ensureCharShape(imported);
+      save.chars.push(imported);
+      persist();
+      status.style.color = '#54d17a';
+      status.textContent = `Imported Lv.${imported.lvl || 1} ${CLASSES[imported.cls]?.name || imported.cls} "${imported.name}"!`;
+      noticeMsg = `Imported hero "${imported.name}" (Lv.${imported.lvl || 1}).`;
+      setTimeout(() => backFn(), 650);
+    };
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,application/json';
+    fileInput.style.display = 'none';
+    fileInput.onchange = () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => importFromRawText(String(reader.result || ''));
+      reader.readAsText(f);
+      fileInput.value = '';
+    };
+    card.appendChild(fileInput);
+
+    const fileRow = el('div', 'cust-row');
+    fileRow.appendChild(
+      btn('Choose Hero .json File', () => {
+        fileInput.click();
+      })
+    );
+    card.appendChild(fileRow);
+
+    const ta = document.createElement('textarea');
+    ta.placeholder = 'Or paste exported Hero JSON here...';
+    ta.rows = 7;
+    ta.style.width = '100%';
+    ta.style.marginTop = '10px';
+    ta.style.background = '#0d1018';
+    ta.style.color = '#e6edf7';
+    ta.style.border = '1px solid #2a3347';
+    ta.style.borderRadius = '6px';
+    ta.style.padding = '8px';
+    ta.style.fontFamily = 'monospace';
+    ta.style.fontSize = '11px';
+    ta.style.boxSizing = 'border-box';
+    card.appendChild(ta);
+
+    const actRow = el('div', 'cust-row');
+    actRow.style.marginTop = '8px';
+    const doImpBtn = btn('Import Pasted Hero JSON', () => {
+      const val = ta.value.trim();
+      if (!val) {
+        status.style.color = '#ff5d6c';
+        status.textContent = 'Paste a character JSON string or pick a .json file first.';
+        return;
+      }
+      importFromRawText(val);
+    });
+    doImpBtn.style.borderColor = '#54d17a';
+    doImpBtn.style.color = '#54d17a';
+    actRow.appendChild(doImpBtn);
+    card.appendChild(actRow);
+
+    menu.appendChild(card);
+  }
+
+  function openTutorialModal(mode: 'basic' | 'advanced' = 'basic', chapterIdx = 0, onDone?: () => void) {
+    const inGame = !!hero && (S.mode === 'hub' || S.mode === 'run');
+    const finishTutorial = () => {
+      if (!save.seenBasicTutorial) {
+        save.seenBasicTutorial = true;
+        persist();
+      }
+      if (onDone) {
+        onDone();
+      } else if (inGame) {
+        closeMenu();
+      } else {
+        title();
+      }
+    };
+
+    const chapters: TutorialChapter[] = mode === 'basic' ? BASIC_TUTORIAL_CHAPTERS : ADVANCED_TUTORIAL_CHAPTERS;
+    const idx = Math.max(0, Math.min(chapters.length - 1, chapterIdx));
+    const ch = chapters[idx];
+
+    S.closable = inGame;
+    const headerTitle =
+      mode === 'basic'
+        ? `Basic Tutorial (${idx + 1}/${chapters.length}) · ${ch.title}`
+        : `Advanced Systems Guide (${idx + 1}/${chapters.length}) · ${ch.title}`;
+
+    show(
+      `<h2>${headerTitle}</h2><p class="dim">${ch.subtitle}</p>`,
+      [['Close / Skip', finishTutorial]],
+      inGame ? 'settings' : undefined
+    );
+
+    // Top section switcher (Basic vs Advanced)
+    const modeRow = el('div', 'cust-row');
+    modeRow.style.marginBottom = '10px';
+    const bTab = btn(`Basic Controls (${BASIC_TUTORIAL_CHAPTERS.length})`, () =>
+      openTutorialModal('basic', 0, onDone)
+    );
+    const aTab = btn(`Advanced Systems (${ADVANCED_TUTORIAL_CHAPTERS.length})`, () =>
+      openTutorialModal('advanced', 0, onDone)
+    );
+    if (mode === 'basic') bTab.classList.add('active');
+    else aTab.classList.add('active');
+    modeRow.appendChild(bTab);
+    modeRow.appendChild(aTab);
+    menu.appendChild(modeRow);
+
+    // Chapter jump bar for Advanced (or Basic)
+    const chapRow = el('div', 'cust-row');
+    chapRow.style.marginBottom = '10px';
+    chapRow.style.flexWrap = 'wrap';
+    chapters.forEach((cItem, cIdx) => {
+      const cBtn = btn(`${cIdx + 1}. ${cItem.title}`, () => openTutorialModal(mode, cIdx, onDone));
+      cBtn.style.fontSize = '11px';
+      if (cIdx === idx) {
+        cBtn.classList.add('active');
+        cBtn.style.borderColor = cItem.accent;
+      }
+      chapRow.appendChild(cBtn);
+    });
+    menu.appendChild(chapRow);
+
+    // Chapter Content Card
+    const card = el('div', 'item');
+    card.style.borderLeft = `4px solid ${ch.accent}`;
+    card.style.padding = '14px 16px';
+
+    ch.bullets.forEach((b) => {
+      const row = document.createElement('div');
+      row.style.marginBottom = '10px';
+      const head = document.createElement('div');
+      head.style.fontWeight = '700';
+      head.style.fontSize = '13px';
+      head.style.color = ch.accent;
+      head.style.marginBottom = '2px';
+      head.textContent = b.label;
+      const body = document.createElement('div');
+      body.className = 'dim';
+      body.style.fontSize = '12px';
+      body.style.lineHeight = '1.45';
+      body.textContent = b.body;
+      row.appendChild(head);
+      row.appendChild(body);
+      card.appendChild(row);
+    });
+
+    const tipBox = document.createElement('div');
+    tipBox.style.marginTop = '12px';
+    tipBox.style.padding = '8px 10px';
+    tipBox.style.borderRadius = '6px';
+    tipBox.style.background = 'rgba(242, 193, 78, 0.08)';
+    tipBox.style.border = '1px solid rgba(242, 193, 78, 0.28)';
+    tipBox.style.fontSize = '12px';
+    tipBox.style.color = '#f2c14e';
+    tipBox.textContent = `Tip: ${ch.tip}`;
+    card.appendChild(tipBox);
+    menu.appendChild(card);
+
+    // Bottom Navigation & Branching Choice
+    const navRow = el('div', 'cust-row');
+    navRow.style.marginTop = '12px';
+    navRow.style.justifyContent = 'space-between';
+
+    if (idx > 0) {
+      navRow.appendChild(btn('← Previous', () => openTutorialModal(mode, idx - 1, onDone)));
+    } else if (mode === 'advanced') {
+      navRow.appendChild(
+        btn('← Back to Basic Tutorial', () =>
+          openTutorialModal('basic', BASIC_TUTORIAL_CHAPTERS.length - 1, onDone)
+        )
+      );
+    }
+
+    if (mode === 'basic' && idx < chapters.length - 1) {
+      const nextBtn = btn('Next: Rooms, Pathways & Dying →', () => openTutorialModal('basic', idx + 1, onDone));
+      nextBtn.style.borderColor = '#f2c14e';
+      nextBtn.style.color = '#f2c14e';
+      navRow.appendChild(nextBtn);
+    } else if (mode === 'basic' && idx === chapters.length - 1) {
+      const advBtn = btn('Continue to Advanced Tutorial (All Systems) →', () => {
+        if (!save.seenBasicTutorial) {
+          save.seenBasicTutorial = true;
+          persist();
+        }
+        openTutorialModal('advanced', 0, onDone);
+      });
+      advBtn.style.borderColor = '#7fe0ff';
+      advBtn.style.color = '#7fe0ff';
+      advBtn.style.fontWeight = '700';
+
+      const playBtn = btn('Head Into the Game', finishTutorial);
+      playBtn.style.borderColor = '#54d17a';
+      playBtn.style.color = '#54d17a';
+      playBtn.style.fontWeight = '700';
+
+      navRow.appendChild(advBtn);
+      navRow.appendChild(playBtn);
+    } else if (mode === 'advanced' && idx < chapters.length - 1) {
+      const nextBtn = btn(`Next: ${chapters[idx + 1].title} →`, () =>
+        openTutorialModal('advanced', idx + 1, onDone)
+      );
+      nextBtn.style.borderColor = ch.accent;
+      nextBtn.style.color = ch.accent;
+      navRow.appendChild(nextBtn);
+    } else {
+      const doneBtn = btn('Finish Tutorial & Head Into the Game', finishTutorial);
+      doneBtn.style.borderColor = '#54d17a';
+      doneBtn.style.color = '#54d17a';
+      doneBtn.style.fontWeight = '700';
+      navRow.appendChild(doneBtn);
+    }
+
+    menu.appendChild(navRow);
   }
 
   function openReleaseNotesModal(onBack?: () => void) {
@@ -18563,7 +20132,7 @@ export function mountGearAndGrave(elements: {
   function openDraftModal(titleStr: string, choiceCount = 3) {
     if (!hero) return;
     ensureCharShape(hero);
-    const choices = rollDraftChoices(hero.boons || {}, choiceCount);
+    const choices = rollDraftChoices(hero.boons || {}, choiceCount, hero.lvl || 1);
     if (!choices.length) return;
     S.closable = false;
     hideItemPopover();
@@ -18575,12 +20144,13 @@ export function mountGearAndGrave(elements: {
 
     const wrapAnim = el('div', 'draft-modal-anim');
     const totalBoons = Object.values(hero.boons || {}).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+    const pendRem = (hero.pendingDrafts || []).length;
     wrapAnim.appendChild(
       el(
         'div',
         'draft-header-anim',
         `<h2>${titleStr}</h2>` +
-          `<p class="dim">Choose 1 of ${choices.length} randomized upgrades. Stack ranks & combine synergy triggers to snowball past the normal power cap, or accept a crimson <b>Corrupted Decree</b> for massive risk-reward power. Active ranks: <b>${totalBoons}</b>.</p>`
+          `<p class="dim">Choose 1 of ${choices.length} level-gated upgrades (Lv ${hero.lvl || 1} pool · higher-tier drafts unlock at Lv 12, 24, 38 & 55). Triggered buffs are capped at 1 stack. Active ranks: <b>${totalBoons}</b>${pendRem > 0 ? ` · <b style="color:#ffe066">${pendRem} more draft(s) queued</b>` : ''}.</p>`
       )
     );
 
@@ -18591,10 +20161,11 @@ export function mountGearAndGrave(elements: {
       const card = el('div', 'draft-card draft-card-deal' + (boon.corrupted ? ' corrupted' : ''));
       card.style.setProperty('--card-i', String(idx));
       const tagsHtml = boon.tags.map((tg) => `<span class="draft-tag">${tg.toUpperCase()}</span>`).join('');
+      const lvlBadge = boon.minLvl && boon.minLvl > 1 ? `<span class="draft-tag" style="color:#ffe066">LV ${boon.minLvl}+</span>` : '';
       card.innerHTML =
         `<div class="draft-head"><b style="color:${boon.color}">${boon.corrupted ? '☠ ' : '✦ '}${boon.name}</b>` +
         `<span class="draft-rank">Rank ${curRk} → ${nextRk}/${boon.maxRank}</span></div>` +
-        `<div class="draft-tags">${tagsHtml}</div>` +
+        `<div class="draft-tags">${lvlBadge}${tagsHtml}</div>` +
         `<p class="draft-desc">${boon.summary(nextRk)}</p>` +
         (boon.penalty ? `<p class="draft-penalty"><b>Curse Penalty:</b> ${boon.penalty}</p>` : '');
       const pickBtn = btn(boon.corrupted ? `Accept Decree (Rank ${nextRk})` : `Draft Upgrade (Rank ${nextRk})`, () => {
@@ -18604,9 +20175,13 @@ export function mountGearAndGrave(elements: {
         if (P) P.hp = Math.min(ST.maxLife, P.hp);
         sfx('level');
         persist();
+        if (P) say(P.x, P.y - 34, `${boon.name} (R${nextRk})!`, boon.color);
+        if ((hero.pendingDrafts || []).length > 0) {
+          claimNextPendingDraft();
+          return;
+        }
         S.closable = true;
         closeMenu();
-        if (P) say(P.x, P.y - 34, `${boon.name} (R${nextRk})!`, boon.color);
       });
       card.appendChild(pickBtn);
       grid.appendChild(card);
@@ -18619,6 +20194,10 @@ export function mountGearAndGrave(elements: {
       btn(`Skip Draft (+${skipGold} Gold)`, () => {
         hero.gold = (hero.gold || 0) + skipGold;
         persist();
+        if ((hero.pendingDrafts || []).length > 0) {
+          claimNextPendingDraft();
+          return;
+        }
         S.closable = true;
         closeMenu();
       })
@@ -19408,21 +20987,34 @@ export function mountGearAndGrave(elements: {
         `<g transform="translate(912,48)" opacity="0.65"><circle r="18" fill="none" stroke="${zReg.palette.accent}" stroke-width="1"/><polygon points="0,-16 3.5,-3 0,-6 -3.5,-3" fill="#ffe066"/><polygon points="0,16 3.5,3 0,6 -3.5,3" fill="${zReg.palette.accent}"/><text x="0" y="-21" fill="#ffe066" font-size="8" text-anchor="middle" font-weight="bold">N</text></g>`;
       svg.insertAdjacentHTML('beforeend', zBgMarkup);
 
-      // Zone Sub-Map Fog-of-War: Hide Secret Bosses completely & hide unvisited pathways until discovered!
+      // Zone Sub-Map Fog-of-War: Reveal every room/POI explored on foot or reached via pathways (fixes Cured Orchard showing nothing!)
       const visitedPoiMap = hero.visitedPois || {};
-      const visiblePois = zPois.filter((p, idx) => idx === 0 || !!visitedPoiMap[`${zReg.id}:${p.kind}`] || !!visitedPoiMap[p.id]);
+      const regionPathList: string[] = (hero.exploredPathways && hero.exploredPathways[zReg.id]) || [];
+      const regionBeenVisited = visitedSet.has(zReg.id) || (S.mode === 'run' && S.region === zReg.id);
+      const visiblePois = zPois.filter(
+        (p, idx) =>
+          idx === 0 ||
+          (regionBeenVisited && idx <= Math.max(1, regionPathList.length)) ||
+          regionPathList.includes(p.id) ||
+          !!visitedPoiMap[`${zReg.id}:${p.kind}`] ||
+          !!visitedPoiMap[p.id] ||
+          sandboxActive
+      );
 
-      // Connect ONLY discovered POIs with dashed trails (no unvisited pathways shown!)
+      // Connect discovered POIs with real room-to-room pathways (solid for traversed routes, dashed for frontier)
       for (let i = 0; i < visiblePois.length - 1; i++) {
+        const aPoi = visiblePois[i];
+        const bPoi = visiblePois[i + 1];
+        const traversed = regionPathList.includes(aPoi.id) && regionPathList.includes(bPoi.id);
         const ln = document.createElementNS(svgNS, 'line');
-        ln.setAttribute('x1', String(visiblePois[i].mapX));
-        ln.setAttribute('y1', String(visiblePois[i].mapY));
-        ln.setAttribute('x2', String(visiblePois[i + 1].mapX));
-        ln.setAttribute('y2', String(visiblePois[i + 1].mapY));
-        ln.setAttribute('stroke', zReg.palette.accent);
-        ln.setAttribute('stroke-opacity', '0.52');
-        ln.setAttribute('stroke-width', '2.5');
-        ln.setAttribute('stroke-dasharray', '6 5');
+        ln.setAttribute('x1', String(aPoi.mapX));
+        ln.setAttribute('y1', String(aPoi.mapY));
+        ln.setAttribute('x2', String(bPoi.mapX));
+        ln.setAttribute('y2', String(bPoi.mapY));
+        ln.setAttribute('stroke', traversed ? '#ffe066' : zReg.palette.accent);
+        ln.setAttribute('stroke-opacity', traversed ? '0.82' : '0.52');
+        ln.setAttribute('stroke-width', traversed ? '3' : '2.2');
+        if (!traversed) ln.setAttribute('stroke-dasharray', '6 5');
         svg.appendChild(ln);
       }
 
@@ -21392,31 +22984,37 @@ export function mountGearAndGrave(elements: {
       'div',
       'item',
       `<b>Runes & Forging Pouch</b>` +
+        `<div class="dim" style="font-size:11px;margin-top:3px">` +
+        `<span style="color:#54d17a">Sprout (Grey→Green): <b>${cr.awake || 0}</b></span> · ` +
+        `<span style="color:#60a5fa">Sapphire (Green→Blue): <b>${cr.regal || 0}</b></span> · ` +
+        `<span style="color:#facc15">Sovereign (Blue→Yellow): <b>${cr.sovereign || 0}</b></span>` +
+        `</div>` +
         `<div class="dim" style="font-size:11px;margin-top:2px">` +
-        `Awaken: <b>${cr.awake || 0}</b> · ` +
-        `<span style="color:#cfd6eb">Lesser Aug (T1–2): <b>${cr.aug || 0}</b></span> · ` +
-        `<span style="color:#7fa8ff">Greater Aug (T2–4): <b>${cr.augGreater || 0}</b></span> · ` +
-        `<span style="color:#ff9a47">Exalted Aug (T4–6): <b>${cr.augExalted || 0}</b></span> · ` +
-        `<span style="color:#ffe066">Mythic Aug (T6–10): <b>${cr.augMythic || 0}</b></span>` +
+        `<span style="color:#86efac">Verdant Aug (Green): <b>${cr.aug || 0}</b></span> · ` +
+        `<span style="color:#7fa8ff">Cobalt Aug (Blue): <b>${cr.augGreater || 0}</b></span> · ` +
+        `<span style="color:#ff9a47">Exalted Aug (Yellow T4–6): <b>${cr.augExalted || 0}</b></span> · ` +
+        `<span style="color:#ffe066">Apex Aug (Yellow T6–10): <b>${cr.augMythic || 0}</b></span>` +
         `</div>` +
         `<div class="dim" style="font-size:11px;margin-top:2px">` +
         `Reforge: <b>${cr.reforge || 0}</b> · ` +
         `<span style="color:#ff5d6c">Annulment: <b>${cr.annul || 0}</b></span> · ` +
-        `<span style="color:#ffe066">Fracturing Seal (Lock): <b>${cr.lock || 0}</b></span> · ` +
+        `<span style="color:#ffe066">Fracturing Seal: <b>${cr.lock || 0}</b></span> · ` +
         `<span style="color:#54d17a">Linker Prism: <b>${cr.linker || 0}</b></span> · ` +
-        `<span style="color:#ff3b5c">Orb of Corruption: <b>${cr.corrupt || 0}</b></span>` +
+        `<span style="color:#ff3b5c">Corruption Orb: <b>${cr.corrupt || 0}</b></span>` +
         `</div>`
     );
     if (!have.length) rp.appendChild(el('div', 'dim', 'No runes yet.'));
     else
       have.forEach((k) => {
-        rp.appendChild(el('span', 'rune-pill', `<svg viewBox="0 0 16 16" width="13" height="13">${RUNES[k].svg}</svg>${RUNES[k].name} x${hero.runes[k]}`));
+        const pill = el('span', 'rune-pill', `<svg viewBox="0 0 16 16" width="13" height="13">${RUNES[k].svg}</svg>${RUNES[k].name} x${hero.runes[k]}`);
+        pill.title = RUNES[k].text;
+        rp.appendChild(pill);
       });
     rp.appendChild(
       el(
         'div',
         'dim',
-        `<small>Synergies: ${SYN.map((x) => (s.runes[x[0]] && s.runes[x[1]] ? '<b style="color:#54d17a">[ACTIVE]</b> ' : '') + x[2]).join(' · ')}</small>`
+        `<small>Hover any Rune to inspect its full effect. Synergies: ${SYN.map((x) => (s.runes[x[0]] && s.runes[x[1]] ? '<b style="color:#54d17a">[ACTIVE]</b> ' : '') + x[2]).join(' · ')}</small>`
       )
     );
     bagArea.appendChild(rp);
@@ -21438,6 +23036,82 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    function openCompareModal(itemA: any, itemB: any, labelA: string, labelB: string, onBack: () => void) {
+      hideItemPopover();
+      S.closable = true;
+      show(
+        `<h2>Item Comparison</h2><p class="dim">Comparing <b>${labelA}</b> (Left) vs <b>${labelB}</b> (Right).</p>`,
+        [['Back to Bag', onBack]]
+      );
+      const gridCmp = el('div', 'two');
+      const colL = el('div', 'item');
+      colL.appendChild(el('div', 'dim', `<small style="color:#7fe0ff;font-weight:700">${labelA}</small>`));
+      colL.appendChild(itemCard(itemA));
+      const colR = el('div', 'item');
+      colR.appendChild(el('div', 'dim', `<small style="color:#ffe066;font-weight:700">${labelB}</small>`));
+      colR.appendChild(itemCard(itemB));
+      gridCmp.appendChild(colL);
+      gridCmp.appendChild(colR);
+      menu.appendChild(gridCmp);
+
+      // Compute clean side-by-side stat delta summary (Right minus Left)
+      const extractSummary = (it: any) => {
+        const out: Record<string, number> = {
+          'Weapon DPS': 0,
+          Armor: 0,
+          Evasion: 0,
+          'Energy Shield': 0,
+          'Max Life': 0,
+          'Crit Chance %': 0,
+          'Crit Dmg %': 0,
+          'Attack Speed %': 0,
+          'Move Speed %': 0,
+          'All/Elem Res %': 0
+        };
+        const ws = weaponStats(it);
+        if (ws) {
+          out['Weapon DPS'] = Math.round(((ws.phys + ws.elem) / Math.max(0.15, ws.cd)) * 10) / 10;
+          out['Crit Chance %'] += Math.round((ws.crit || 0) * 10) / 10;
+          out['Crit Dmg %'] += Math.round(ws.critDmg || 0);
+        }
+        const B = BASES[it.base] || {};
+        if (B.def) out.Armor += Math.round(it.uqDef || B.def * (1 + (it.ilvl - 1) * 0.08));
+        if (B.evasion) out.Evasion += Math.round(B.evasion * (1 + (it.ilvl - 1) * 0.08));
+        if (B.es) out['Energy Shield'] += Math.round(B.es * (1 + (it.ilvl - 1) * 0.08));
+        (it.mods || []).forEach((m: any) => {
+          const [k, v] = m;
+          if (k === 'armor') out.Armor += v;
+          else if (k === 'evasion') out.Evasion += v;
+          else if (k === 'maxES') out['Energy Shield'] += v;
+          else if (k === 'life') out['Max Life'] += v;
+          else if (k === 'crit') out['Crit Chance %'] += v;
+          else if (k === 'critDmg') out['Crit Dmg %'] += v;
+          else if (k === 'haste') out['Attack Speed %'] += v;
+          else if (k === 'move') out['Move Speed %'] += v;
+          else if (k === 'resAll') out['All/Elem Res %'] += v * 4;
+          else if (k === 'resFire' || k === 'resCold' || k === 'resLight' || k === 'resVoid' || k === 'resChaos') out['All/Elem Res %'] += v;
+        });
+        return out;
+      };
+      const sL = extractSummary(itemA);
+      const sR = extractSummary(itemB);
+      const rows = Object.keys(sL)
+        .filter((k) => sL[k] !== 0 || sR[k] !== 0)
+        .map((k) => {
+          const diff = Math.round((sR[k] - sL[k]) * 10) / 10;
+          const col = diff > 0 ? '#54d17a' : diff < 0 ? '#ff5d6c' : '#9aa6c4';
+          const sign = diff > 0 ? '+' : '';
+          return `<span style="display:inline-block;margin:3px 8px 3px 0"><b>${k}:</b> ${sL[k]} → ${sR[k]} (<b style="color:${col}">${sign}${diff}</b>)</span>`;
+        });
+      menu.appendChild(
+        el(
+          'div',
+          'item',
+          `<b>Stat Difference (${labelB} vs ${labelA})</b><div style="margin-top:4px;font-size:12px">${rows.length ? rows.join('') : '<span class="dim">No overlapping base stats.</span>'}</div>`
+        )
+      );
+    }
+
     function openItemPopoverForRef(ref: any, anchorEl: HTMLElement | null) {
       // Hides any previously displayed item overlay immediately when another item is fetched
       hideItemPopover();
@@ -21456,6 +23130,35 @@ export function mountGearAndGrave(elements: {
       if (!sel) return;
 
       const acts: [string, () => void][] = [];
+      // Side-by-side Compare QoL button (auto-compares vs Equipped slot OR any Pinned item!)
+      const bSlot = (BASES[sel.base] || {}).slot;
+      const eqMatch =
+        !selSlot && selFlask < 0 && bSlot
+          ? bSlot === 'ring'
+            ? hero.gear.ring1
+            : hero.gear[bSlot]
+          : null;
+      if (eqMatch && eqMatch !== sel) {
+        acts.push([
+          'Compare vs Equipped',
+          () => openCompareModal(eqMatch, sel, `Equipped (${bSlot})`, sel.name, () => bagMenu())
+        ]);
+      }
+      if (pinnedCompareItem && pinnedCompareItem !== sel) {
+        acts.push([
+          `Compare vs ${String(pinnedCompareItem.name || 'Pinned').slice(0, 14)}`,
+          () => openCompareModal(pinnedCompareItem, sel, pinnedCompareItem.name, sel.name, () => bagMenu())
+        ]);
+      }
+      acts.push([
+        pinnedCompareItem === sel ? 'Unpin Compare' : 'Pin to Compare',
+        () => {
+          pinnedCompareItem = pinnedCompareItem === sel ? null : sel;
+          noticeMsg = pinnedCompareItem ? `Pinned "${sel.name}" — select any other item and click Compare!` : 'Cleared comparison pin.';
+          redo();
+        }
+      ]);
+
       if (selSlot) {
         acts.push([
           'Unequip',
@@ -21544,7 +23247,7 @@ export function mountGearAndGrave(elements: {
       if (!sel.corrupted && sel.sock && sel.runes.length < sel.sock)
         have.forEach((k) => {
           acts.push([
-            'Socket ' + RUNES[k].name,
+            `Socket ${RUNES[k].name} — ${RUNES[k].text.slice(0, 38)}`,
             () => {
               sel.runes.push(k);
               hero.runes[k]--;
@@ -21554,67 +23257,28 @@ export function mountGearAndGrave(elements: {
           ]);
         });
       if (!sel.corrupted && sel.rar !== 4) {
-        if ((cr.awake || 0) > 0 && (sel.rar === 0 || sel.rar === 1))
-          acts.push([
-            `Awaken (${cr.awake})`,
-            () => {
-              const r = applyCraft(sel, 'awake');
-              if (r.ok) {
-                cr.awake--;
-                sfx('craft');
-                redo();
-              } else {
-                noticeMsg = r.msg;
-                sfx('deny');
-                bagMenu();
-              }
-            }
-          ]);
-        if (sel.rar === 2 || sel.rar === 3) {
-          const augSpecs: [string, string][] = [
-            ['aug', `Lesser Aug T1–2 (${cr.aug || 0})`],
-            ['augGreater', `Greater Aug T2–4 (${cr.augGreater || 0})`],
-            ['augExalted', `Exalted Aug T4–6 (${cr.augExalted || 0})`],
-            ['augMythic', `Mythic Aug T6–10 (${cr.augMythic || 0})`]
-          ];
-          augSpecs.forEach(([ak, lbl]) => {
-            if ((cr[ak] || 0) > 0) {
-              acts.push([
-                lbl,
-                () => {
-                  const r = applyCraft(sel, ak);
-                  if (r.ok) {
-                    cr[ak]--;
-                    noticeMsg = r.msg;
-                    sfx('craft');
-                    redo();
-                  } else {
-                    noticeMsg = r.msg;
-                    sfx('deny');
-                    bagMenu();
-                  }
-                }
-              ]);
-            }
-          });
-        }
-        if ((cr.reforge || 0) > 0 && (sel.rar === 2 || sel.rar === 3))
-          acts.push([
-            `Reforge (${cr.reforge})`,
-            () => {
-              const r = applyCraft(sel, 'reforge');
-              if (r.ok) {
-                cr.reforge--;
-                noticeMsg = r.msg;
-                sfx('craft');
-                redo();
-              } else {
-                noticeMsg = r.msg;
-                sfx('deny');
-                bagMenu();
-              }
-            }
-          ]);
+        const runCraft = (ck: string) => {
+          const r = applyCraft(sel, ck);
+          if (r.ok) {
+            cr[ck]--;
+            noticeMsg = r.msg;
+            sfx('craft');
+            redo();
+          } else {
+            noticeMsg = r.msg;
+            sfx('deny');
+            bagMenu();
+          }
+        };
+        if (sel.rar === 0 && (cr.awake || 0) > 0) acts.push([`Transmute Grey→Green (${cr.awake})`, () => runCraft('awake')]);
+        if (sel.rar === 1 && (cr.regal || 0) > 0) acts.push([`Ascend Green→Blue (${cr.regal})`, () => runCraft('regal')]);
+        if (sel.rar === 2 && (cr.sovereign || 0) > 0) acts.push([`Sovereign Blue→Yellow (${cr.sovereign})`, () => runCraft('sovereign')]);
+        if (sel.rar === 1 && (cr.aug || 0) > 0) acts.push([`Verdant Aug [Green T1–2] (${cr.aug})`, () => runCraft('aug')]);
+        if (sel.rar === 2 && (cr.augGreater || 0) > 0) acts.push([`Cobalt Aug [Blue T2–4] (${cr.augGreater})`, () => runCraft('augGreater')]);
+        if (sel.rar === 3 && (cr.augExalted || 0) > 0) acts.push([`Exalted Aug [Yellow T4–6] (${cr.augExalted})`, () => runCraft('augExalted')]);
+        if (sel.rar === 3 && (cr.augMythic || 0) > 0) acts.push([`Apex Aug [Yellow T6–10] (${cr.augMythic})`, () => runCraft('augMythic')]);
+        if ((cr.reforge || 0) > 0 && (sel.rar === 1 || sel.rar === 2 || sel.rar === 3))
+          acts.push([`Reforge (${cr.reforge})`, () => runCraft('reforge')]);
         // Targeted Annulment & Permanent Fracturing Seal Lock per unlocked affix
         if (sel.mods && sel.mods.length > 0 && ((cr.annul || 0) > 0 || (cr.lock || 0) > 0)) {
           sel.mods.forEach((m: any, mi: number) => {
@@ -22080,12 +23744,15 @@ export function mountGearAndGrave(elements: {
       ];
     }
 
-    const crBox = el('div', 'item', '<b>Forging Stones</b><small class="dim">Add mods to items in your Bag.</small>');
+    const crBox = el('div', 'item', '<b>Forging Orbs</b><small class="dim">Upgrade rarity step-by-step & augment items in your Bag.</small>');
     (
       [
-        ['Awakening Stone (White->Green->Blue)', 25, 'awake'],
-        ['Augment Orb (+Mod / ->Rare)', 55, 'aug'],
-        ['Reforge Stone (Reroll mods)', 45, 'reforge']
+        ['Sprout Transmute (Grey→Green)', 25, 'awake'],
+        ['Sapphire Ascension (Green→Blue)', 65, 'regal'],
+        ['Gilded Sovereign (Blue→Yellow)', 160, 'sovereign'],
+        ['Verdant Augment (Green only)', 45, 'aug'],
+        ['Cobalt Augment (Blue only)', 110, 'augGreater'],
+        ['Reforge Stone (Reroll mods)', 50, 'reforge']
       ] as [string, number, string][]
     ).forEach((st) => {
       crBox.appendChild(
@@ -22991,25 +24658,34 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(grid);
 
-    // Quick Rune Socket Service
-    menu.appendChild(el('h2', null, 'Forge Services'));
+    // Forge Orb Services
+    menu.appendChild(el('h2', null, 'Forge Currency Services'));
     const svc = el('div', 'cust-row');
-    svc.appendChild(
-      btn('Buy Iron Whetstone / Augmentation Orb (160g)', () => {
-        if ((hero.gold || 0) < 160) {
-          noticeMsg = 'Need 160g.';
+    (
+      [
+        ['Sprout Transmute (Grey→Green) · 30g', 30, 'awake', 'Sprout Transmute Orb'],
+        ['Sapphire Ascension (Green→Blue) · 75g', 75, 'regal', 'Sapphire Ascension Orb'],
+        ['Gilded Sovereign (Blue→Yellow) · 180g', 180, 'sovereign', 'Gilded Sovereign Orb'],
+        ['Verdant Augment (Green) · 55g', 55, 'aug', 'Verdant Augment Orb'],
+        ['Cobalt Augment (Blue) · 130g', 130, 'augGreater', 'Cobalt Augment Orb']
+      ] as [string, number, string, string][]
+    ).forEach(([lbl, cost, key, name]) => {
+      svc.appendChild(
+        btn(lbl, () => {
+          if ((hero.gold || 0) < cost) {
+            noticeMsg = `Need ${cost}g.`;
+            openBlacksmithModal();
+            return;
+          }
+          hero.gold -= cost;
+          hero.craft[key] = (hero.craft[key] || 0) + 1;
+          sfx('loot');
+          persist();
+          noticeMsg = `Purchased +1 ${name}!`;
           openBlacksmithModal();
-          return;
-        }
-        hero.gold -= 160;
-        hero.augOrbs = hero.augOrbs || { t1: 0, t2: 0, t3: 0, t4: 0 };
-        hero.augOrbs.t1 = (hero.augOrbs.t1 || 0) + 1;
-        sfx('loot');
-        persist();
-        noticeMsg = 'Purchased +1 Lesser Augmentation Orb (T1)!';
-        openBlacksmithModal();
-      })
-    );
+        })
+      );
+    });
     menu.appendChild(svc);
   }
 
@@ -23840,9 +25516,9 @@ export function mountGearAndGrave(elements: {
       remotes.forEach((rp) => {
         const pr = el('div', 'item');
         const pb = document.createElement('b');
-        pb.style.color = '#7fe0ff';
+        pb.style.color = rp.partyColor || '#7fe0ff';
         const isLeader = mpClient.leaderId === rp.playerId;
-        pb.textContent = `${isLeader ? '★ ' : ''}${rp.name} · Lv ${rp.lvl}${rp.prestige ? `+P${rp.prestige}` : ''}`;
+        pb.textContent = `${isLeader ? '★ ' : ''}${rp.name}${rp.downed ? ' [DOWNED]' : ''} · Lv ${rp.lvl}${rp.prestige ? `+P${rp.prestige}` : ''}`;
         pr.appendChild(pb);
         const ps = document.createElement('small');
         ps.className = 'dim';
@@ -23858,21 +25534,9 @@ export function mountGearAndGrave(elements: {
           sameTag.textContent = 'Same Zone (Synced)';
           actRow.appendChild(sameTag);
         } else {
-          const tpChk = canTeleportToZone(rp.zoneId);
-          const tpBtn = btn(tpChk.ok ? `Teleport to ${rp.name}` : 'Zone Locked', () => teleportToPartyMember(rp));
-          if (!tpChk.ok) {
-            tpBtn.disabled = true;
-            tpBtn.title = tpChk.reason || 'Zone locked';
-          }
+          const tpBtn = btn(`Channel Teleport to ${rp.name} (3s)`, () => startFriendTeleportChannel(rp));
+          tpBtn.title = `Channel for 3.0s to warp directly to ${rp.name} at ${formatZoneLabel(rp.zoneId)}`;
           actRow.appendChild(tpBtn);
-          if (!tpChk.ok && tpChk.reason) {
-            const lockNote = document.createElement('small');
-            lockNote.style.color = '#ff8fa3';
-            lockNote.style.display = 'block';
-            lockNote.style.marginTop = '4px';
-            lockNote.textContent = tpChk.reason;
-            pr.appendChild(lockNote);
-          }
         }
 
         const trBtn = btn('Trade Items / Gold', () => {
@@ -24370,6 +26034,10 @@ export function mountGearAndGrave(elements: {
       touchPad.removeEventListener(n, touches as EventListener);
     });
     touchPad.removeEventListener('contextmenu', onPadContext);
+    if (touchEditBanner) {
+      touchEditBanner.remove();
+      touchEditBanner = null;
+    }
     padCursor.destroy();
     musicEngine.destroy();
     aaPass.destroy();

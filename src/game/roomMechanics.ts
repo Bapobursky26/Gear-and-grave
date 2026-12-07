@@ -434,8 +434,11 @@ export function generateRoomEnvironment(
   curFloor: number,
   PLATS: any[],
   SOLIDS: any[],
-  trapMult = 1
+  trapMult = 1,
+  rng?: () => number
 ): RoomEnvObject[] {
+  const rand = rng || Math.random;
+  const rIntLoc = (a: number, b: number) => Math.floor(rand() * (b - a + 1)) + a;
   const env: RoomEnvObject[] = [];
   const scale = Math.max(0.85, Math.min(2.6, trapMult || 1));
 
@@ -448,31 +451,32 @@ export function generateRoomEnvironment(
   const maxMoving = Math.round(4 * scale);
   PLATS.forEach((p, idx) => {
     if (movedCount >= maxMoving || idx === 0) return;
-    if (p.w <= 175 && Math.random() < moveChance) {
-      const vertical = p.tier === 'mid' && Math.random() < 0.46;
+    if (p.w <= 175 && rand() < moveChance) {
+      const vertical = p.tier === 'mid' && rand() < 0.46;
       p.moving = true;
       p.baseX = p.x;
       p.baseY = p.y;
       p.moveAxis = vertical ? 'y' : 'x';
-      p.moveAmp = vertical ? rInt(34, 56) : rInt(54, 96);
-      p.moveSpd = (vertical ? 1.15 : 1.08) * (0.85 + Math.random() * 0.35);
-      p.movePhase = Math.random() * Math.PI * 2;
+      p.moveAmp = vertical ? rIntLoc(34, 56) : rIntLoc(54, 96);
+      p.moveSpd = (vertical ? 1.15 : 1.08) * (0.85 + rand() * 0.35);
+      p.movePhase = rand() * Math.PI * 2;
       p.dx = 0;
       p.dy = 0;
       movedCount++;
     }
   });
 
-  // Helper to ensure floor hazards don't overlap spawn edges, solid terrain blocks, or existing floor hazards
-  const overlapsSolidAtFloor = (x: number, w: number) => {
+  // Strict AABB overlap test against ALL solid wall/terrain blocks
+  const overlapsAnySolid = (x: number, y: number, w: number, h: number, pad = 2) => {
     for (let i = 0; i < SOLIDS.length; i++) {
       const b = SOLIDS[i];
-      if (x + w + 4 > b.x && x - 4 < b.x + b.w && curFloor > b.y + 2 && curFloor - 26 < b.y + b.h) {
+      if (x + w - pad > b.x && x + pad < b.x + b.w && y + h - pad > b.y && y + pad < b.y + b.h) {
         return true;
       }
     }
     return false;
   };
+  const overlapsSolidAtFloor = (x: number, w: number) => overlapsAnySolid(x - 4, curFloor - 26, w + 8, 26, 0);
   const overlapsEnvRect = (x: number, y: number, w: number, h: number, pad = 6) => {
     for (let i = 0; i < env.length; i++) {
       const e = env[i];
@@ -486,7 +490,7 @@ export function generateRoomEnvironment(
     const lo = Math.max(150, minX);
     const hi = Math.max(lo + 20, Math.min(WW - 170 - w, maxX));
     for (let tries = 0; tries < 18; tries++) {
-      const cand = rInt(lo, hi);
+      const cand = rIntLoc(lo, hi);
       if (!overlapsSolidAtFloor(cand, w) && !overlapsEnvRect(cand, curFloor - 18, w, 18, 8)) return cand;
     }
     for (let cx = lo; cx <= hi; cx += 22) {
@@ -500,20 +504,18 @@ export function generateRoomEnvironment(
 
   // Helper: Spawn variable-length floor/platform AND wall-growing Green Spike Mats (poison_bush)
   const spawnGreenSpikeMats = (floorCount: number, wallCount: number, elem: ElementType) => {
-    // 2a. Floor & Platform Green Spike Mats with dramatic length variety (short clumps, medium mats, long creeping carpets)
     for (let i = 0; i < floorCount; i++) {
-      const lenRoll = Math.random();
-      const targetW = lenRoll < 0.3 ? rInt(24, 42) : lenRoll < 0.72 ? rInt(48, 84) : rInt(92, 146);
-      const onPlat = PLATS.length > 1 && Math.random() < 0.48;
+      const lenRoll = rand();
+      const targetW = lenRoll < 0.3 ? rIntLoc(24, 42) : lenRoll < 0.72 ? rIntLoc(48, 84) : rIntLoc(92, 146);
+      const onPlat = PLATS.length > 1 && rand() < 0.48;
       if (onPlat) {
         const eligiblePlats = PLATS.filter((pl) => !pl.moving && pl.w >= 58);
         if (eligiblePlats.length) {
-          const pl = eligiblePlats[rInt(0, eligiblePlats.length - 1)];
-          // Leave landing space on platform edges while still varying length widely
+          const pl = eligiblePlats[rIntLoc(0, eligiblePlats.length - 1)];
           const maxFit = Math.max(24, Math.floor(pl.w * 0.68));
           const bw = Math.min(targetW, maxFit);
-          const bx = Math.round(pl.x + rInt(10, Math.max(11, Math.floor(pl.w - bw - 10))));
-          if (!overlapsEnvRect(bx, pl.y - 15, bw, 15, 6)) {
+          const bx = Math.round(pl.x + rIntLoc(10, Math.max(11, Math.floor(pl.w - bw - 10))));
+          if (!overlapsAnySolid(bx, pl.y - 14, bw, 14, 1) && !overlapsEnvRect(bx, pl.y - 15, bw, 15, 6)) {
             env.push({
               kind: 'poison_bush',
               x: bx,
@@ -521,18 +523,18 @@ export function generateRoomEnvironment(
               w: bw,
               h: 14,
               isWall: false,
-              cd: 0.7 + Math.random() * 2.1,
+              cd: 0.7 + rand() * 2.1,
               maxCd: Math.max(1.7, 3.0 / Math.sqrt(scale)),
               activeT: 0,
               elem,
-              phase: Math.random() * 6.28
+              phase: rand() * 6.28
             });
             continue;
           }
         }
       }
       const fx = safeX(170, WW - 180 - targetW, targetW);
-      if (fx >= 0) {
+      if (fx >= 0 && !overlapsAnySolid(fx, curFloor - 15, targetW, 15, 1)) {
         env.push({
           kind: 'poison_bush',
           x: fx,
@@ -540,42 +542,37 @@ export function generateRoomEnvironment(
           w: targetW,
           h: 15,
           isWall: false,
-          cd: 0.8 + Math.random() * 2.1,
+          cd: 0.8 + rand() * 2.1,
           maxCd: Math.max(1.8, 3.2 / Math.sqrt(scale)),
           activeT: 0,
           elem,
-          phase: Math.random() * 6.28
+          phase: rand() * 6.28
         });
       }
     }
 
-    // 2b. Vertical Wall-Growing Green Spike Mats on SOLIDS faces & room perimeter walls!
     const wallCandidates: { x: number; y: number; h: number; wallSide: 'left' | 'right' }[] = [];
     SOLIDS.forEach((b) => {
       if (b.h < 42) return;
-      // Left-facing exterior of solid (wall is on mat's right -> wallSide: 'right', spikes point left)
       if (b.x > 130 && b.x < WW - 130) {
-        const mh = Math.min(b.h - 10, rInt(34, 110));
-        const my = Math.round(b.y + rInt(4, Math.max(5, Math.floor(b.h - mh - 4))));
+        const mh = Math.min(b.h - 10, rIntLoc(34, 110));
+        const my = Math.round(b.y + rIntLoc(4, Math.max(5, Math.floor(b.h - mh - 4))));
         wallCandidates.push({ x: b.x - 13, y: my, h: mh, wallSide: 'right' });
       }
-      // Right-facing exterior of solid (wall is on mat's left -> wallSide: 'left', spikes point right)
       if (b.x + b.w > 130 && b.x + b.w < WW - 130) {
-        const mh = Math.min(b.h - 10, rInt(34, 110));
-        const my = Math.round(b.y + rInt(4, Math.max(5, Math.floor(b.h - mh - 4))));
+        const mh = Math.min(b.h - 10, rIntLoc(34, 110));
+        const my = Math.round(b.y + rIntLoc(4, Math.max(5, Math.floor(b.h - mh - 4))));
         wallCandidates.push({ x: b.x + b.w, y: my, h: mh, wallSide: 'left' });
       }
     });
-    // Also allow elevated creeping wall-briar mats on left/right chamber outer walls (well above entry doorways!)
     if (curFloor > 170) {
-      const h1 = rInt(46, 116);
+      const h1 = rIntLoc(46, 116);
       wallCandidates.push({ x: 6, y: Math.max(38, curFloor - 115 - h1), h: h1, wallSide: 'left' });
-      const h2 = rInt(46, 116);
+      const h2 = rIntLoc(46, 116);
       wallCandidates.push({ x: WW - 19, y: Math.max(38, curFloor - 115 - h2), h: h2, wallSide: 'right' });
     }
-    // Shuffle candidates & place up to wallCount non-overlapping vertical spike mats
     for (let i = wallCandidates.length - 1; i > 0; i--) {
-      const j = rInt(0, i);
+      const j = rIntLoc(0, i);
       const tmp = wallCandidates[i];
       wallCandidates[i] = wallCandidates[j];
       wallCandidates[j] = tmp;
@@ -584,16 +581,7 @@ export function generateRoomEnvironment(
     for (let i = 0; i < wallCandidates.length && wallPlaced < wallCount; i++) {
       const c = wallCandidates[i];
       if (overlapsEnvRect(c.x, c.y, 13, c.h, 6)) continue;
-      // Ensure the mat doesn't sit inside another solid block
-      let insideSolid = false;
-      for (let si = 0; si < SOLIDS.length; si++) {
-        const s = SOLIDS[si];
-        if (c.x + 11 > s.x && c.x + 2 < s.x + s.w && c.y + c.h - 2 > s.y && c.y + 2 < s.y + s.h) {
-          insideSolid = true;
-          break;
-        }
-      }
-      if (insideSolid) continue;
+      if (overlapsAnySolid(c.x, c.y, 13, c.h, 2)) continue;
       env.push({
         kind: 'poison_bush',
         x: c.x,
@@ -602,22 +590,23 @@ export function generateRoomEnvironment(
         h: c.h,
         isWall: true,
         wallSide: c.wallSide,
-        cd: 1.0 + Math.random() * 2.2,
+        cd: 1.0 + rand() * 2.2,
         maxCd: Math.max(2.0, 3.4 / Math.sqrt(scale)),
         activeT: 0,
         elem,
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
       wallPlaced++;
     }
   };
 
-  // Helper: Spawn Hanging / Falling Ceiling Shards (salt spires, glass prisms, icicles, obsidian spikes)
+  // Helper: Spawn Hanging / Falling Ceiling Shards — strictly verified clear of ceiling SOLIDS
   const spawnFallingShards = (count: number, elem: ElementType) => {
     const segW = (WW - 360) / Math.max(1, count);
     for (let i = 0; i < count; i++) {
-      const sx = Math.round(180 + i * segW + rInt(16, Math.max(18, Math.floor(segW - 24))));
-      const baseY = rInt(20, 44);
+      const sx = Math.round(180 + i * segW + rIntLoc(16, Math.max(18, Math.floor(segW - 24))));
+      const baseY = rIntLoc(20, 44);
+      if (overlapsAnySolid(sx - 2, baseY - 2, 18, 28, 0)) continue;
       env.push({
         kind: 'falling_shard',
         x: sx,
@@ -627,22 +616,21 @@ export function generateRoomEnvironment(
         dropVy: 0,
         w: 14,
         h: 22,
-        cd: 0, // 0 = armed on ceiling, >0 = telegraph/respawn timer
+        cd: 0,
         maxCd: Math.max(2.4, 3.8 / Math.sqrt(scale)),
-        activeT: 0, // 0 = idle hanging, >0 = telegraph shaking (0..0.48), <0 = falling!
+        activeT: 0,
         elem,
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
     }
   };
 
-  // 2. Region-specific Environmental Hazards & Features (richer density & variety across ALL 7 biomes!)
+  // 2. Region-specific Environmental Hazards & Features
   if (regionId === 'ashen_citadel' || regionId === 'obsidian_vault') {
-    // Lava Flows along floor trenches
     const lavaCnt = Math.round((regionId === 'ashen_citadel' ? 5 : 4) * scale);
     for (let i = 0; i < lavaCnt; i++) {
       const segW = (WW - 340) / Math.max(1, lavaCnt);
-      const lw = rInt(68, 132);
+      const lw = rIntLoc(68, 132);
       const segStart = Math.round(170 + i * segW);
       const lx = safeX(segStart, Math.round(segStart + segW - lw), lw);
       if (lx < 0) continue;
@@ -656,10 +644,9 @@ export function generateRoomEnvironment(
         maxCd: 0,
         activeT: 1,
         elem: 'fire',
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
     }
-    // Periodic Erupting Magma Geysers
     const geyCnt = Math.round((regionId === 'ashen_citadel' ? 4 : 3) * scale);
     for (let i = 0; i < geyCnt; i++) {
       const gx = safeX(200, WW - 210, 24);
@@ -669,20 +656,19 @@ export function generateRoomEnvironment(
         x: gx,
         y: curFloor,
         w: 22,
-        h: rInt(92, 120),
-        cd: 1.4 + Math.random() * 2.2,
+        h: rIntLoc(92, 120),
+        cd: 1.4 + rand() * 2.2,
         maxCd: Math.max(1.8, 3.2 / Math.sqrt(scale)),
         activeT: 0,
         elem: 'fire',
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
     }
-    // Scorched Rust/Obsidian Falling Spires + Updraft Thermal Vents
     spawnFallingShards(Math.round(3 * scale), 'fire');
     const thermCnt = Math.round(2 * scale);
     for (let i = 0; i < thermCnt; i++) {
       const vx = safeX(210, WW - 210, 28);
-      if (vx >= 0) {
+      if (vx >= 0 && !overlapsAnySolid(vx, curFloor - 125, 28, 125, 2)) {
         env.push({
           kind: 'updraft_vent',
           x: vx,
@@ -693,25 +679,21 @@ export function generateRoomEnvironment(
           maxCd: 0,
           activeT: 1,
           elem: 'fire',
-          phase: Math.random() * 6.28
+          phase: rand() * 6.28
         });
       }
     }
   }
 
   if (regionId === 'whisperwood' || regionId === 'thornmire') {
-    // Rich Variable-Length Floor/Platform + Wall-Growing Green Spike Mats!
     const floorBriars = Math.round((regionId === 'thornmire' ? 7 : 5) * scale);
     const wallBriars = Math.round((regionId === 'thornmire' ? 5 : 4) * scale);
     spawnGreenSpikeMats(floorBriars, wallBriars, regionId === 'thornmire' ? 'chaos' : 'void');
-    // Hanging Calcified Salt Spires / Wax Stalactites
     spawnFallingShards(Math.round(3 * scale), regionId === 'thornmire' ? 'fire' : 'phys');
   }
 
   if (regionId === 'moss_crypt' || regionId === 'sunken_aqueduct') {
-    // Creeping Moss/Glass-Briar Green Spike Mats (both variable-length floor & wall mats!)
     spawnGreenSpikeMats(Math.round(3 * scale), Math.round(3 * scale), regionId === 'moss_crypt' ? 'void' : 'cold');
-    // Falling Prism Glass Shards / Drowned Archive Icicles
     spawnFallingShards(Math.round(4 * scale), regionId === 'moss_crypt' ? 'light' : 'cold');
   }
 
@@ -722,15 +704,15 @@ export function generateRoomEnvironment(
     regionId === 'ashen_citadel' ||
     regionId === 'thornmire'
   ) {
-    // Wall & Pillar Dart Traps
     const dartCnt = Math.round((regionId === 'moss_crypt' ? 6 : regionId === 'thornmire' ? 3 : 4) * scale);
     let placed = 0;
     SOLIDS.forEach((b) => {
       if (placed >= dartCnt || b.h < 34) return;
-      const dir: -1 | 1 = Math.random() < 0.5 ? 1 : -1;
-      const dx = dir > 0 ? b.x + b.w : b.x - 10;
+      const dir: -1 | 1 = rand() < 0.5 ? 1 : -1;
+      const dx = dir > 0 ? b.x + b.w + 1 : b.x - 11;
       const dy = Math.min(curFloor - 20, Math.round(b.y + b.h * 0.52));
-      if (overlapsEnvRect(dx, dy, 10, 12, 4)) return;
+      if (dx < 24 || dx > WW - 34) return;
+      if (overlapsAnySolid(dx, dy, 10, 12, 1) || overlapsEnvRect(dx, dy, 10, 12, 4)) return;
       env.push({
         kind: 'dart_trap',
         x: dx,
@@ -738,11 +720,11 @@ export function generateRoomEnvironment(
         w: 10,
         h: 12,
         dir,
-        cd: 1.0 + Math.random() * 1.8,
+        cd: 1.0 + rand() * 1.8,
         maxCd: Math.max(1.4, 2.6 / Math.sqrt(scale)),
         activeT: 0,
         elem: regionId === 'elder_sanctum' ? 'void' : regionId === 'ashen_citadel' ? 'fire' : 'phys',
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
       placed++;
     });
@@ -750,29 +732,30 @@ export function generateRoomEnvironment(
       const dir: -1 | 1 = placed % 2 === 0 ? -1 : 1;
       const dx = safeX(230, WW - 230, 14);
       if (dx < 0) break;
-      env.push({
-        kind: 'dart_trap',
-        x: dx,
-        y: curFloor - 20,
-        w: 12,
-        h: 20,
-        dir,
-        cd: 1.1 + Math.random() * 1.8,
-        maxCd: Math.max(1.5, 2.7 / Math.sqrt(scale)),
-        activeT: 0,
-        elem: regionId === 'elder_sanctum' ? 'void' : 'phys',
-        phase: Math.random() * 6.28
-      });
+      if (!overlapsAnySolid(dx, curFloor - 20, 12, 20, 1)) {
+        env.push({
+          kind: 'dart_trap',
+          x: dx,
+          y: curFloor - 20,
+          w: 12,
+          h: 20,
+          dir,
+          cd: 1.1 + rand() * 1.8,
+          maxCd: Math.max(1.5, 2.7 / Math.sqrt(scale)),
+          activeT: 0,
+          elem: regionId === 'elder_sanctum' ? 'void' : 'phys',
+          phase: rand() * 6.28
+        });
+      }
       placed++;
     }
   }
 
   if (regionId === 'sunken_aqueduct') {
-    // Surging Water Updraft Vents + Icy Frost Patches
     const ventCnt = Math.round(4 * scale);
     for (let i = 0; i < ventCnt; i++) {
       const vx = safeX(190, WW - 190, 28);
-      if (vx < 0) continue;
+      if (vx < 0 || overlapsAnySolid(vx, curFloor - 120, 28, 120, 2)) continue;
       env.push({
         kind: 'updraft_vent',
         x: vx,
@@ -783,12 +766,12 @@ export function generateRoomEnvironment(
         maxCd: 0,
         activeT: 1,
         elem: 'cold',
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
     }
     const frostCnt = Math.round(5 * scale);
     for (let i = 0; i < frostCnt; i++) {
-      const fw = rInt(68, 130);
+      const fw = rIntLoc(68, 130);
       const fx = safeX(170, WW - 170 - fw, fw);
       if (fx < 0) continue;
       env.push({
@@ -801,42 +784,40 @@ export function generateRoomEnvironment(
         maxCd: 0,
         activeT: 1,
         elem: 'cold',
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
     }
   }
 
   if (regionId === 'elder_sanctum' || regionId === 'thornmire' || regionId === 'moss_crypt' || regionId === 'obsidian_vault') {
-    // Crackling Arcane / Chaos / Prism Shock Pylons
     const pylCnt = Math.round((regionId === 'elder_sanctum' ? 5 : 3) * scale);
     for (let i = 0; i < pylCnt; i++) {
-      const onPlat = PLATS.length > 1 && Math.random() < 0.55;
-      const pl = onPlat ? PLATS[rInt(0, PLATS.length - 1)] : null;
+      const onPlat = PLATS.length > 1 && rand() < 0.55;
+      const pl = onPlat ? PLATS[rIntLoc(0, PLATS.length - 1)] : null;
       const px = pl && !pl.moving ? Math.round(pl.x + pl.w * 0.5 - 7) : safeX(210, WW - 210, 16);
       if (px < 0) continue;
       const py = pl && !pl.moving ? pl.y - 24 : curFloor - 24;
-      if (overlapsEnvRect(px, py, 14, 24, 6)) continue;
+      if (overlapsAnySolid(px, py, 14, 24, 1) || overlapsEnvRect(px, py, 14, 24, 6)) continue;
       env.push({
         kind: 'shock_pylon',
         x: px,
         y: py,
         w: 14,
         h: 24,
-        cd: 1.2 + Math.random() * 2.0,
+        cd: 1.2 + rand() * 2.0,
         maxCd: Math.max(1.8, 3.2 / Math.sqrt(scale)),
         activeT: 0,
         elem: regionId === 'thornmire' ? 'chaos' : 'light',
-        phase: Math.random() * 6.28
+        phase: rand() * 6.28
       });
     }
   }
 
   if (regionId === 'elder_sanctum') {
-    // Silent Void Falling Shards & Frost Patches in Hush Sanctum
     spawnFallingShards(Math.round(3 * scale), 'void');
     const frostCnt = Math.round(2 * scale);
     for (let i = 0; i < frostCnt; i++) {
-      const fw = rInt(64, 110);
+      const fw = rIntLoc(64, 110);
       const fx = safeX(190, WW - 190 - fw, fw);
       if (fx >= 0) {
         env.push({
@@ -849,18 +830,17 @@ export function generateRoomEnvironment(
           maxCd: 0,
           activeT: 1,
           elem: 'cold',
-          phase: Math.random() * 6.28
+          phase: rand() * 6.28
         });
       }
     }
   }
 
-  // Updraft Vents in Whisperwood canopy & Thornmire for vertical traversal
   if (regionId === 'whisperwood' || regionId === 'thornmire') {
     const vCnt = regionId === 'whisperwood' ? 3 : 2;
     for (let i = 0; i < vCnt; i++) {
       const vx = safeX(Math.round(WW * (0.2 + i * 0.28)), Math.round(WW * (0.34 + i * 0.28)), 28);
-      if (vx >= 0) {
+      if (vx >= 0 && !overlapsAnySolid(vx, curFloor - 130, 28, 130, 2)) {
         env.push({
           kind: 'updraft_vent',
           x: vx,
@@ -871,11 +851,15 @@ export function generateRoomEnvironment(
           maxCd: 0,
           activeT: 1,
           elem: 'phys',
-          phase: Math.random() * 6.28
+          phase: rand() * 6.28
         });
       }
     }
   }
 
-  return env;
+  // Final safety sweep: guarantee NO hazard (other than exterior wall-mounted briars checked above) sits inside any solid block
+  return env.filter((e) => {
+    if (e.kind === 'magma_geyser') return !overlapsAnySolid(e.x, e.y - 24, e.w, 22, 1);
+    return !overlapsAnySolid(e.x, e.y, e.w, e.h, 2);
+  });
 }

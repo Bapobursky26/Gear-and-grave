@@ -1060,16 +1060,18 @@ export function flaskTypeSVG(kind: FlaskKind, px = 22): string {
    ============================================================================ */
 
 export type CraftCurrencyId =
-  | 'awake'
-  | 'aug' // Lesser Augment (T1–T2 only)
-  | 'augGreater' // Greater Augment (T2–T4)
-  | 'augExalted' // Exalted Augment (T4–T5, rare)
-  | 'augMythic' // Mythic Cistern Augment (T5–T7+, ultra rare)
+  | 'awake'      // Grey (Common) -> Green (Uncommon) ONLY
+  | 'regal'      // Green (Uncommon) -> Blue (Magic) ONLY
+  | 'sovereign'  // Blue (Magic) -> Yellow (Rare) ONLY
+  | 'aug'        // Lesser Augment: Green (Uncommon) items ONLY (T1-T2)
+  | 'augGreater' // Greater Augment: Blue (Magic) items ONLY (T2-T4)
+  | 'augExalted' // Exalted Augment: Yellow (Rare) items ONLY (T4-T6)
+  | 'augMythic'  // Cistern Apex Augment: Yellow (Rare) items ONLY (T6-T10)
   | 'reforge'
-  | 'annul' // Removes a chosen/random unlocked affix
-  | 'lock' // Permanently fractures/locks a chosen affix
-  | 'linker' // Expands skill support sockets up to 6!
-  | 'corrupt'; // Vaal-style corruption: push past limits or brick permanently
+  | 'annul'
+  | 'lock'
+  | 'linker'
+  | 'corrupt';
 
 export interface CraftCurrencyDef {
   id: CraftCurrencyId;
@@ -1085,51 +1087,67 @@ export interface CraftCurrencyDef {
 export const CRAFT_CURRENCIES: Record<CraftCurrencyId, CraftCurrencyDef> = {
   awake: {
     id: 'awake',
-    name: 'Awakening Stone',
-    short: 'Awaken',
-    color: '#7fa8ff',
+    name: 'Sprout Transmute Orb',
+    short: 'Grey→Green',
+    color: '#54d17a',
     rarityNote: 'Common',
-    desc: 'Upgrades a Normal or Uncommon item to Magic with fresh affixes.'
+    desc: 'Upgrades a Grey (Common) item to Green (Uncommon) with 1 fresh affix.'
+  },
+  regal: {
+    id: 'regal',
+    name: 'Sapphire Ascension Orb',
+    short: 'Green→Blue',
+    color: '#60a5fa',
+    rarityNote: 'Uncommon',
+    desc: 'Upgrades a Green (Uncommon) item to Blue (Magic) and adds +1 new affix.'
+  },
+  sovereign: {
+    id: 'sovereign',
+    name: 'Gilded Sovereign Orb',
+    short: 'Blue→Yellow',
+    color: '#ffe066',
+    rarityNote: 'Rare',
+    desc: 'Upgrades a Blue (Magic) item to Yellow (Rare) and adds +1 high-tier affix.'
   },
   aug: {
     id: 'aug',
-    name: 'Lesser Augment Orb',
-    short: 'Aug T1-2',
+    name: 'Verdant Augment Orb',
+    short: 'Green Aug',
     color: '#a8f288',
     minTier: 1,
     maxTier: 2,
     rarityNote: 'Common',
-    desc: 'Adds a Tier 1–2 affix to a Magic or Rare item (capped at low tiers).'
+    desc: 'GREEN ITEMS ONLY: Adds a Tier 1–2 affix to an Uncommon (Green) item (up to 2 affixes).'
   },
   augGreater: {
     id: 'augGreater',
-    name: 'Greater Augment Orb',
-    short: 'Aug T2-4',
+    name: 'Cobalt Augment Orb',
+    short: 'Blue Aug',
     color: '#7fa8ff',
     minTier: 2,
     maxTier: 4,
     rarityNote: 'Uncommon',
-    desc: 'Adds a Tier 2–4 affix to a Magic or Rare item.'
+    desc: 'BLUE ITEMS ONLY: Adds a Tier 2–4 affix to a Magic (Blue) item (up to 4 affixes).'
   },
   augExalted: {
     id: 'augExalted',
     name: 'Exalted Augment Orb',
-    short: 'Aug T4-6',
-    color: '#ffe066',
+    short: 'Yellow Aug',
+    color: '#f2c14e',
     minTier: 4,
     maxTier: 6,
     rarityNote: 'Rare',
-    desc: 'Adds a high-tier (T4–T6) affix to a Rare item. Rare drop in late zones & Astrolabes.'
+    desc: 'YELLOW ITEMS ONLY: Adds a high-tier (T4–T6) affix to a Rare (Yellow) item (up to 6 affixes).'
   },
   augMythic: {
     id: 'augMythic',
     name: 'Cistern Apex Augment',
-    short: 'Aug T6-10',
+    short: 'Apex Aug',
     color: '#ff9a47',
     minTier: 6,
     maxTier: 10,
     rarityNote: 'Ultra Rare',
-    desc: 'Adds a guaranteed top-tier (T6–T10) affix! Extremely rare drop from high Astrolabes & Pinnacles.'
+    desc: 'YELLOW ITEMS ONLY: Adds a guaranteed top-tier (T6–T10) affix to a Rare (Yellow) item!'
   },
   reforge: {
     id: 'reforge',
@@ -1137,7 +1155,7 @@ export const CRAFT_CURRENCIES: Record<CraftCurrencyId, CraftCurrencyDef> = {
     short: 'Reforge',
     color: '#d9a8ff',
     rarityNote: 'Uncommon',
-    desc: 'Rerolls all UNLOCKED affixes on a Magic/Rare item or Astrolabe. Locked affixes stay!'
+    desc: 'Rerolls all UNLOCKED affixes on a Green, Blue, or Yellow item/Astrolabe. Locked affixes stay!'
   },
   annul: {
     id: 'annul',

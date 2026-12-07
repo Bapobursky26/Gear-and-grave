@@ -99,6 +99,27 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
       if (!Array.isArray(sv.stash)) sv.stash = [];
       sv.stash = sv.stash.filter((it: any) => it && typeof it === 'object');
     }
+  },
+  {
+    from: '1.0.0',
+    to: '1.1.0',
+    description: 'Initialize tiered crafting orbs (regal/sovereign), Scribe Lyra unlock, explored pathways & tutorial flag',
+    apply: (sv: any) => {
+      if (!sv.rescuedNpcs || typeof sv.rescuedNpcs !== 'object') sv.rescuedNpcs = {};
+      sv.rescuedNpcs.scribe = true;
+      if (sv.seenBasicTutorial === undefined) {
+        sv.seenBasicTutorial = Array.isArray(sv.chars) && sv.chars.length > 0;
+      }
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (!c.craft || typeof c.craft !== 'object') c.craft = {};
+          if (typeof c.craft.regal !== 'number') c.craft.regal = 0;
+          if (typeof c.craft.sovereign !== 'number') c.craft.sovereign = 0;
+          if (!Array.isArray(c.exploredPathways)) c.exploredPathways = [];
+        });
+      }
+    }
   }
 ];
 

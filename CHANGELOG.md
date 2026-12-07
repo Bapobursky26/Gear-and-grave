@@ -7,6 +7,28 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.1.0] - 2026-12-07
+- **App Version**: `1.1.0`
+- **Save Schema Version**: `1.1.0`
+- **Co-op Protocol Version**: `1.1.0`
+
+### Added
+- **Thief Class**: Playable Thief class with 3 Ascendancies, Daggers, Scimitars, Crossbows, 14 new Active Skills, 10 new Support Gems, 16 new Uniques, and 12 new regional enemies.
+- **Expanded Skill Web**: Over 220 new interconnected outer nodes across all five class sectors.
+- **Co-op Overhaul**: Co-op-only Downed & Revive state (lives lost only on full party wipe), synced Co-op Summons, distinct Party Member colors on the world/room map, 3.0-second Channeled Friend Teleport to any depth/zone, and shared Co-op Depth/Boss progression.
+- **Tiered Crafting Currencies**: Separate rarity upgrade currencies (Sprout Transmute Grey→Green, Sapphire Ascension Green→Blue, Gilded Sovereign Blue→Yellow) and strictly rarity-locked Augment Orbs.
+- **QoL, Controls & Tutorial**: Side-by-side Gear Compare modal, Keyboard & Controller button remapping, Controller Cursor Speed slider, draggable Touch Controls Layout Editor, single-character JSON Export/Import, Cash App Support modal, and Basic + 8-chapter Advanced Systems Tutorial.
+
+### Changed
+- **Evasion Rating Math**: All `% Increased Evasion` bonuses now scale off Flat Evasion Rating rather than flat additive dodge chance.
+- **Drafts & Spite Economy**: Level-gated powerful drafts, rebalanced OP drafts, added 20+ new drafts, capped triggered buffs cleanly to 1 stack, auto-chained pending draft picks, scaled Spite Web costs, and closed low-level Spite farming exploits.
+- **Minions, Runes & Cosmetics**: Redesigned all 6 passive minion sprites with owner rings, added 6 hairstyles and 6 face details, clarified Rune descriptions, and moved skill unlocks exclusively to Scribe Lyra.
+
+### Fixed
+- Seeded room hazards deterministically for Co-op consistency and filtered solid wall overlaps so traps never spawn inside walls.
+- Prevented Rescue NPCs from spawning floating in boss arenas and distributed rescue targets across Acts I–V.
+- Tied room exits and Cured Orchard map pathways to distinct branching destinations with safe spawn spacing.
+
 ## [1.0.0] - 2026-12-06
 - **App Version**: `1.0.0`
 - **Save Schema Version**: `1.0.0`
