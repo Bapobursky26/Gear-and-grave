@@ -8,7 +8,9 @@ import {
   type CoopProgressPayload,
   type EnemyAttackPayload,
   type EnemyKilledPayload,
+  type NetEnemyDelta,
   type NetEnemyState,
+  type NetMinionDelta,
   type NetMinionState,
   type PlayerPresence,
   type RoomStateSnapshot,
@@ -79,6 +81,33 @@ function normalizeServerHttpBase(raw: string): string {
   }
 }
 
+interface LastSentPlayerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  face: -1 | 1;
+  aimAngle: number;
+  onGround: boolean;
+  roll: number;
+  swing: number;
+  hp: number;
+  maxHp: number;
+  es: number;
+  maxEs: number;
+  spectral: boolean;
+  downed: boolean;
+  zoneId: string;
+  lvl: number;
+  prestige: number;
+  rarityLuck: number;
+}
+
+const PLAYER_SYNC_INTERVAL_MS = 200; // 5 Hz steady sync (0 Hz when idle!)
+const PLAYER_URGENT_INTERVAL_MS = 65; // Immediate edge flush on transitions (stop/start, roll, swing, zone, damage)
+const ENEMY_SYNC_INTERVAL_MS = 200; // 5 Hz delta enemy sync (0 Hz when unchanged!)
+const ENEMY_URGENT_INTERVAL_MS = 100; // Batched delta flush on hit (max 10 Hz burst)
+
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private seenEvents = new Set<string>();
@@ -87,6 +116,15 @@ export class MultiplayerClient {
   private lastEnemySyncAt = 0;
   private customServerBase = '';
   private motionTracks = new Map<string, RemoteMotionTrack>();
+  private remoteMinionRender = new Map<string, { x: number; y: number }>();
+
+  // Delta-diffing caches so unchanged fields & static metadata are never re-sent
+  private lastSentPlayer: LastSentPlayerState | null = null;
+  private lastSentMinions = new Map<string, NetMinionState>();
+  private lastEnemyZone = '';
+  private lastEnemyMeta: { kills: number; need: number; door: boolean; roomCleared: boolean } | null = null;
+  private lastSentEnemies = new Map<string, NetEnemyState>();
+  private lastSentProgressKey = '';
 
   public connected = false;
   public connecting = false;
@@ -325,6 +363,7 @@ export class MultiplayerClient {
         this.leaderId = '';
         this.remotePlayers = {};
         this.motionTracks.clear();
+        this.resetDeltaCaches();
         this.activeTrade = null;
         this.playerCount = 1;
         this.minPlayerLvl = 1;
@@ -401,6 +440,16 @@ export class MultiplayerClient {
     });
   }
 
+  private resetDeltaCaches(): void {
+    this.lastSentPlayer = null;
+    this.lastSentMinions.clear();
+    this.lastEnemyZone = '';
+    this.lastEnemyMeta = null;
+    this.lastSentEnemies.clear();
+    this.lastSentProgressKey = '';
+    this.remoteMinionRender.clear();
+  }
+
   public leaveRoom(): void {
     if (this.inRoom && this.connected) {
       this.send({ type: 'room:leave', eventId: `lv_${Date.now()}` });
@@ -412,6 +461,7 @@ export class MultiplayerClient {
     this.snapshot = null;
     this.remotePlayers = {};
     this.motionTracks.clear();
+    this.resetDeltaCaches();
     this.sharedDrops = {};
     this.activeTrade = null;
     this.playerCount = 1;
@@ -490,8 +540,9 @@ export class MultiplayerClient {
   }
 
   /**
-   * Sample smoothly interpolated remote player position ~100ms in the past,
-   * using velocity dead reckoning for brief gaps and gentle correction easing.
+   * Sample smoothly interpolated remote player position (~210ms buffer matched to 5Hz sync),
+   * using damped velocity dead reckoning for brief gaps and smooth exponential correction.
+   * When an idle peer stops sending packets (0Hz), velocity is 0 and position settles cleanly.
    */
   public sampleRemotePlayer(playerId: string, dt: number): InterpolatedRemoteState | null {
     const rp = this.remotePlayers[playerId];
@@ -513,7 +564,7 @@ export class MultiplayerClient {
     }
 
     const now = performance.now();
-    const renderTime = now - 100; // 100ms interpolation buffer
+    const renderTime = now - 210; // 210ms interpolation buffer tuned for 5Hz delta sync
     const list = tr.samples;
     let targetX = list[list.length - 1].x;
     let targetY = list[list.length - 1].y;
@@ -532,39 +583,59 @@ export class MultiplayerClient {
       const a = list[idx];
       const b = list[idx + 1];
       const span = Math.max(1, b.at - a.at);
-      const t = Math.max(0, Math.min(1, (renderTime - a.at) / span));
-      targetX = a.x + (b.x - a.x) * t;
-      targetY = a.y + (b.y - a.y) * t;
-      vx = a.vx + (b.vx - a.vx) * t;
-      vy = a.vy + (b.vy - a.vy) * t;
-      face = t < 0.5 ? a.face : b.face;
-      // Shortest-angle interpolation for aim
-      let dAng = b.aimAngle - a.aimAngle;
-      while (dAng > Math.PI) dAng -= Math.PI * 2;
-      while (dAng < -Math.PI) dAng += Math.PI * 2;
-      aimAngle = a.aimAngle + dAng * t;
-      onGround = t < 0.5 ? a.onGround : b.onGround;
-      roll = Math.max(a.roll, b.roll);
-      swing = Math.max(a.swing, b.swing);
+      // If peer was idle for > 450ms between samples, jump interpolation toward the fresh movement
+      if (span > 450) {
+        const recentT = Math.max(0, Math.min(1, (now - b.at) / 140));
+        targetX = a.x + (b.x - a.x) * recentT;
+        targetY = a.y + (b.y - a.y) * recentT;
+        vx = b.vx;
+        vy = b.vy;
+        face = b.face;
+        aimAngle = b.aimAngle;
+        onGround = b.onGround;
+        roll = b.roll;
+        swing = b.swing;
+      } else {
+        const t = Math.max(0, Math.min(1, (renderTime - a.at) / span));
+        targetX = a.x + (b.x - a.x) * t;
+        targetY = a.y + (b.y - a.y) * t;
+        vx = a.vx + (b.vx - a.vx) * t;
+        vy = a.vy + (b.vy - a.vy) * t;
+        face = t < 0.5 ? a.face : b.face;
+        // Shortest-angle interpolation for aim
+        let dAng = b.aimAngle - a.aimAngle;
+        while (dAng > Math.PI) dAng -= Math.PI * 2;
+        while (dAng < -Math.PI) dAng += Math.PI * 2;
+        aimAngle = a.aimAngle + dAng * t;
+        onGround = t < 0.5 ? a.onGround : b.onGround;
+        roll = Math.max(a.roll, b.roll);
+        swing = Math.max(a.swing, b.swing);
+      }
     } else {
-      // Short network gap: dead-reckon using velocity (clamped to 240ms max extrapolation)
+      // Past latest sample: smoothly extrapolate with damped velocity (idle peers have vx=vy=0 so zero drift!)
       const last = list[list.length - 1];
-      const gapSec = Math.max(0, Math.min(0.24, (renderTime - last.at) / 1000));
-      targetX = last.x + last.vx * gapSec;
-      targetY = last.y + last.vy * gapSec;
-      vx = last.vx;
-      vy = last.vy;
+      const rawGap = Math.max(0, (renderTime - last.at) / 1000);
+      const gapSec = Math.min(0.26, rawGap);
+      const damp = Math.max(0.45, 1 - gapSec * 1.1);
+      targetX = last.x + last.vx * gapSec * damp;
+      targetY = last.y + last.vy * gapSec * damp;
+      vx = rawGap > 0.3 ? 0 : last.vx;
+      vy = rawGap > 0.3 ? 0 : last.vy;
+      if (rawGap > 0.25) {
+        roll = 0;
+        swing = 0;
+      }
     }
 
-    // Ease smoothly toward target instead of snapping (snap only on huge teleports > 220px)
+    // Ease smoothly toward target instead of snapping (snap only on huge teleports > 240px)
     const dist = Math.hypot(targetX - tr.renderX, targetY - tr.renderY);
-    if (!tr.initialized || dist > 220) {
+    if (!tr.initialized || dist > 240) {
       tr.renderX = targetX;
       tr.renderY = targetY;
       tr.renderAim = aimAngle;
       tr.initialized = true;
     } else {
-      const smooth = 1 - Math.exp(-Math.max(0.001, dt) * 20);
+      const smooth = 1 - Math.exp(-Math.max(0.001, dt) * 16);
       tr.renderX += (targetX - tr.renderX) * smooth;
       tr.renderY += (targetY - tr.renderY) * smooth;
       let dA = aimAngle - tr.renderAim;
@@ -600,6 +671,21 @@ export class MultiplayerClient {
     };
   }
 
+  /** Smooth 60 FPS client-side visual interpolation for remote party summons between 5 Hz delta ticks */
+  public sampleRemoteMinion(playerId: string, minion: NetMinionState, dt: number): { x: number; y: number } {
+    const key = `${playerId}:${minion.id}`;
+    const prev = this.remoteMinionRender.get(key);
+    if (!prev || Math.hypot(minion.x - prev.x, minion.y - prev.y) > 180) {
+      const next = { x: minion.x, y: minion.y };
+      this.remoteMinionRender.set(key, next);
+      return next;
+    }
+    const alpha = 1 - Math.exp(-Math.max(0.001, dt) * 14);
+    prev.x += (minion.x - prev.x) * alpha;
+    prev.y += (minion.y - prev.y) * alpha;
+    return prev;
+  }
+
   public emitMovement(
     payload: {
       x: number;
@@ -627,37 +713,285 @@ export class MultiplayerClient {
   ): void {
     this.localZoneId = payload.zoneId;
     if (!this.connected || !this.inRoom) return;
-    const now = performance.now();
-    if (!force && now - this.lastMoveEmitAt < 50) return; // Steady ~20Hz
-    this.lastMoveEmitAt = now;
-    this.send({
-      type: 'player:move',
-      seq: ++this.seq,
-      x: Math.round(payload.x * 10) / 10,
-      y: Math.round(payload.y * 10) / 10,
+
+    const prev = this.lastSentPlayer;
+    const q: LastSentPlayerState = {
+      x: Math.round(payload.x),
+      y: Math.round(payload.y),
       vx: Math.round(payload.vx),
       vy: Math.round(payload.vy),
       face: payload.face,
-      aimAngle: payload.aimAngle !== undefined ? Math.round(payload.aimAngle * 1000) / 1000 : undefined,
-      onGround: payload.onGround,
+      aimAngle:
+        payload.aimAngle !== undefined
+          ? Math.round(payload.aimAngle * 100) / 100
+          : payload.face > 0
+            ? 0
+            : 3.14,
+      onGround: payload.onGround !== false,
       roll: payload.roll ? Math.round(payload.roll * 100) / 100 : 0,
       swing: payload.swing ? Math.round(payload.swing * 100) / 100 : 0,
       hp: Math.round(payload.hp),
       maxHp: Math.round(payload.maxHp),
       es: Math.round(payload.es),
       maxEs: Math.round(payload.maxEs),
-      spectral: payload.spectral,
+      spectral: Boolean(payload.spectral),
       downed: Boolean(payload.downed),
-      minions: payload.minions,
       zoneId: payload.zoneId,
       lvl: payload.lvl,
       prestige: payload.prestige,
       rarityLuck: Math.round(payload.rarityLuck)
-    });
+    };
+
+    const metaChanged =
+      !prev ||
+      q.zoneId !== prev.zoneId ||
+      q.lvl !== prev.lvl ||
+      q.prestige !== prev.prestige ||
+      q.rarityLuck !== prev.rarityLuck ||
+      q.downed !== prev.downed ||
+      q.spectral !== prev.spectral;
+
+    // Solo in room: only send when zone/level/rarity/downed/spectral metadata changes (0 bytes idle!)
+    if (!force && this.playerCount <= 1 && !metaChanged) return;
+
+    const hasSameZonePeer = this.hasRemotePeerInZone(q.zoneId);
+    const crossZoneVitalChanged = !prev || q.hp !== prev.hp || q.maxHp !== prev.maxHp;
+
+    // Peers exist, but none in our current zone: skip x/y/vx/vy/aim/minion ticks unless meta/vitals changed!
+    if (!force && this.playerCount > 1 && !hasSameZonePeer && !metaChanged && !crossZoneVitalChanged) {
+      return;
+    }
+
+    const now = performance.now();
+    const urgentTransition =
+      !prev ||
+      q.zoneId !== prev.zoneId ||
+      q.downed !== prev.downed ||
+      q.spectral !== prev.spectral ||
+      (q.roll > 0 && prev.roll === 0) ||
+      (q.swing > 0 && prev.swing === 0) ||
+      (q.vx === 0) !== (prev.vx === 0) ||
+      (q.vy === 0) !== (prev.vy === 0) ||
+      q.hp < prev.hp;
+
+    const minInterval = force ? 0 : urgentTransition ? PLAYER_URGENT_INTERVAL_MS : PLAYER_SYNC_INTERVAL_MS;
+    if (now - this.lastMoveEmitAt < minInterval) return;
+
+    const msg: Extract<ClientNetMessage, { type: 'player:move' }> = {
+      type: 'player:move',
+      seq: ++this.seq
+    };
+    let changed = false;
+
+    const fullSend = force || !prev || q.zoneId !== prev.zoneId;
+    if (fullSend) {
+      msg.x = q.x;
+      msg.y = q.y;
+      msg.vx = q.vx;
+      msg.vy = q.vy;
+      msg.face = q.face;
+      msg.aimAngle = q.aimAngle;
+      msg.onGround = q.onGround;
+      msg.roll = q.roll;
+      msg.swing = q.swing;
+      msg.hp = q.hp;
+      msg.maxHp = q.maxHp;
+      msg.es = q.es;
+      msg.maxEs = q.maxEs;
+      msg.spectral = q.spectral;
+      msg.downed = q.downed;
+      msg.zoneId = q.zoneId;
+      msg.lvl = q.lvl;
+      msg.prestige = q.prestige;
+      msg.rarityLuck = q.rarityLuck;
+      const curMinions = Array.isArray(payload.minions) ? payload.minions.slice(0, 12) : [];
+      if (curMinions.length > 0 || this.lastSentMinions.size > 0) {
+        msg.minions = curMinions;
+      }
+      this.lastSentMinions.clear();
+      curMinions.forEach((m) => this.lastSentMinions.set(m.id, { ...m }));
+      changed = true;
+    } else {
+      // Sparse delta: include ONLY fields that changed beyond quantization deadbands!
+      if (hasSameZonePeer) {
+        if (Math.abs(q.x - prev.x) >= 1) {
+          msg.x = q.x;
+          changed = true;
+        }
+        if (Math.abs(q.y - prev.y) >= 1) {
+          msg.y = q.y;
+          changed = true;
+        }
+        if (Math.abs(q.vx - prev.vx) >= 4 || (q.vx === 0) !== (prev.vx === 0)) {
+          msg.vx = q.vx;
+          changed = true;
+        }
+        if (Math.abs(q.vy - prev.vy) >= 4 || (q.vy === 0) !== (prev.vy === 0)) {
+          msg.vy = q.vy;
+          changed = true;
+        }
+        if (q.face !== prev.face) {
+          msg.face = q.face;
+          changed = true;
+        }
+        if (Math.abs(q.aimAngle - prev.aimAngle) >= 0.06) {
+          msg.aimAngle = q.aimAngle;
+          changed = true;
+        }
+        if (q.onGround !== prev.onGround) {
+          msg.onGround = q.onGround;
+          changed = true;
+        }
+        if (q.roll !== prev.roll) {
+          msg.roll = q.roll;
+          changed = true;
+        }
+        if (q.swing !== prev.swing) {
+          msg.swing = q.swing;
+          changed = true;
+        }
+        if (q.es !== prev.es) {
+          msg.es = q.es;
+          changed = true;
+        }
+        if (q.maxEs !== prev.maxEs) {
+          msg.maxEs = q.maxEs;
+          changed = true;
+        }
+
+        // Sparse minion diffing: static archId/maxHp/seed sent only once on spawn!
+        const curMinions = Array.isArray(payload.minions) ? payload.minions.slice(0, 12) : [];
+        const curIds = new Set<string>();
+        const spawnedM: NetMinionState[] = [];
+        const deltaM: NetMinionDelta[] = [];
+        const removedM: string[] = [];
+
+        for (const m of curMinions) {
+          curIds.add(m.id);
+          const pm = this.lastSentMinions.get(m.id);
+          if (!pm || pm.archId !== m.archId) {
+            spawnedM.push(m);
+            this.lastSentMinions.set(m.id, { ...m });
+          } else {
+            const md: NetMinionDelta = { id: m.id };
+            let mChanged = false;
+            if (Math.abs(m.x - pm.x) >= 2) {
+              md.x = m.x;
+              pm.x = m.x;
+              mChanged = true;
+            }
+            if (Math.abs(m.y - pm.y) >= 2) {
+              md.y = m.y;
+              pm.y = m.y;
+              mChanged = true;
+            }
+            if (m.face !== pm.face) {
+              md.face = m.face;
+              pm.face = m.face;
+              mChanged = true;
+            }
+            if (m.hp !== pm.hp) {
+              md.hp = m.hp;
+              pm.hp = m.hp;
+              mChanged = true;
+            }
+            if (m.maxHp !== pm.maxHp) {
+              md.maxHp = m.maxHp;
+              pm.maxHp = m.maxHp;
+              mChanged = true;
+            }
+            if (mChanged) deltaM.push(md);
+          }
+        }
+        this.lastSentMinions.forEach((_v, id) => {
+          if (!curIds.has(id)) {
+            removedM.push(id);
+            this.lastSentMinions.delete(id);
+          }
+        });
+
+        if (spawnedM.length > 0) {
+          msg.minions = spawnedM;
+          changed = true;
+        }
+        if (deltaM.length > 0) {
+          msg.minionDeltas = deltaM;
+          changed = true;
+        }
+        if (removedM.length > 0) {
+          msg.minionsRemoved = removedM;
+          changed = true;
+        }
+      }
+
+      if (q.hp !== prev.hp) {
+        msg.hp = q.hp;
+        changed = true;
+      }
+      if (q.maxHp !== prev.maxHp) {
+        msg.maxHp = q.maxHp;
+        changed = true;
+      }
+      if (q.spectral !== prev.spectral) {
+        msg.spectral = q.spectral;
+        changed = true;
+      }
+      if (q.downed !== prev.downed) {
+        msg.downed = q.downed;
+        changed = true;
+      }
+      if (q.lvl !== prev.lvl) {
+        msg.lvl = q.lvl;
+        changed = true;
+      }
+      if (q.prestige !== prev.prestige) {
+        msg.prestige = q.prestige;
+        changed = true;
+      }
+      if (q.rarityLuck !== prev.rarityLuck) {
+        msg.rarityLuck = q.rarityLuck;
+        changed = true;
+      }
+    }
+
+    if (!changed) {
+      this.seq--;
+      return;
+    }
+
+    this.lastMoveEmitAt = now;
+    // Update cached state ONLY for fields we actually sent so deadband accumulation stays accurate!
+    if (fullSend || !this.lastSentPlayer) {
+      this.lastSentPlayer = q;
+    } else {
+      const lp = this.lastSentPlayer;
+      if (msg.x !== undefined) lp.x = msg.x;
+      if (msg.y !== undefined) lp.y = msg.y;
+      if (msg.vx !== undefined) lp.vx = msg.vx;
+      if (msg.vy !== undefined) lp.vy = msg.vy;
+      if (msg.face !== undefined) lp.face = msg.face;
+      if (msg.aimAngle !== undefined) lp.aimAngle = msg.aimAngle;
+      if (msg.onGround !== undefined) lp.onGround = msg.onGround;
+      if (msg.roll !== undefined) lp.roll = msg.roll;
+      if (msg.swing !== undefined) lp.swing = msg.swing;
+      if (msg.hp !== undefined) lp.hp = msg.hp;
+      if (msg.maxHp !== undefined) lp.maxHp = msg.maxHp;
+      if (msg.es !== undefined) lp.es = msg.es;
+      if (msg.maxEs !== undefined) lp.maxEs = msg.maxEs;
+      if (msg.spectral !== undefined) lp.spectral = msg.spectral;
+      if (msg.downed !== undefined) lp.downed = msg.downed;
+      if (msg.zoneId !== undefined) lp.zoneId = msg.zoneId;
+      if (msg.lvl !== undefined) lp.lvl = msg.lvl;
+      if (msg.prestige !== undefined) lp.prestige = msg.prestige;
+      if (msg.rarityLuck !== undefined) lp.rarityLuck = msg.rarityLuck;
+    }
+
+    this.send(msg);
   }
 
   public emitCombatAction(action: CombatActionPayload): void {
     if (!this.connected || !this.inRoom) return;
+    if (!this.hasRemotePeerInZone(action.zoneId)) return;
     this.send({
       type: 'combat:action',
       eventId: `ca_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -667,6 +1001,7 @@ export class MultiplayerClient {
 
   public emitCombatHit(zoneId: string, enemyId: string, dmg: number, crit: boolean, color?: string, status?: string): void {
     if (!this.connected || !this.inRoom || !enemyId || dmg <= 0) return;
+    if (!this.hasRemotePeerInZone(zoneId)) return;
     this.send({
       type: 'combat:hit',
       eventId: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -686,21 +1021,171 @@ export class MultiplayerClient {
     door: boolean,
     roomCleared: boolean,
     enemies: NetEnemyState[],
-    force = false
+    fullResync = false,
+    urgent = false
   ): void {
     if (!this.connected || !this.inRoom) return;
+    if (!fullResync && !this.hasRemotePeerInZone(zoneId)) return;
+
     const now = performance.now();
-    if (!force && now - this.lastEnemySyncAt < 72) return; // ~14Hz authoritative enemy snapshots
-    this.lastEnemySyncAt = now;
-    this.send({
+    const minInterval = fullResync ? 0 : urgent ? ENEMY_URGENT_INTERVAL_MS : ENEMY_SYNC_INTERVAL_MS;
+    if (now - this.lastEnemySyncAt < minInterval) return;
+
+    const zoneReset = fullResync || this.lastEnemyZone !== zoneId || !this.lastEnemyMeta;
+    if (zoneReset) {
+      this.lastEnemySyncAt = now;
+      this.lastEnemyZone = zoneId;
+      this.lastEnemyMeta = { kills, need, door, roomCleared };
+      this.lastSentEnemies.clear();
+      const quantized: NetEnemyState[] = enemies.map((e) => {
+        const qe: NetEnemyState = {
+          ...e,
+          x: Math.round(e.x),
+          y: Math.round(e.y),
+          vx: Math.round(e.vx),
+          vy: Math.round(e.vy),
+          hp: Math.round(e.hp),
+          max: Math.round(e.max)
+        };
+        this.lastSentEnemies.set(qe.id, qe);
+        return qe;
+      });
+      this.send({
+        type: 'enemies:sync',
+        zoneId,
+        full: true,
+        kills,
+        need,
+        door,
+        roomCleared,
+        enemies: quantized
+      });
+      return;
+    }
+
+    // Strict delta sync: send static enemy metadata ONLY for newly spawned enemies,
+    // send compact dynamic diffs ONLY for enemies that changed, and IDs for removed enemies!
+    const msg: Extract<ClientNetMessage, { type: 'enemies:sync' }> = {
       type: 'enemies:sync',
-      zoneId,
-      kills,
-      need,
-      door,
-      roomCleared,
-      enemies
+      zoneId
+    };
+    let hasChanges = false;
+    const prevMeta = this.lastEnemyMeta!;
+    if (kills !== prevMeta.kills) {
+      msg.kills = kills;
+      prevMeta.kills = kills;
+      hasChanges = true;
+    }
+    if (need !== prevMeta.need) {
+      msg.need = need;
+      prevMeta.need = need;
+      hasChanges = true;
+    }
+    if (door !== prevMeta.door) {
+      msg.door = door;
+      prevMeta.door = door;
+      hasChanges = true;
+    }
+    if (roomCleared !== prevMeta.roomCleared) {
+      msg.roomCleared = roomCleared;
+      prevMeta.roomCleared = roomCleared;
+      hasChanges = true;
+    }
+
+    const curIds = new Set<string>();
+    const spawned: NetEnemyState[] = [];
+    const updated: NetEnemyDelta[] = [];
+    const removed: string[] = [];
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      const qx = Math.round(e.x);
+      const qy = Math.round(e.y);
+      const qvx = Math.round(e.vx);
+      const qvy = Math.round(e.vy);
+      const qhp = Math.round(e.hp);
+      const qmax = Math.round(e.max);
+      curIds.add(e.id);
+      const prev = this.lastSentEnemies.get(e.id);
+      if (!prev) {
+        const qe: NetEnemyState = { ...e, x: qx, y: qy, vx: qvx, vy: qvy, hp: qhp, max: qmax };
+        spawned.push(qe);
+        this.lastSentEnemies.set(e.id, qe);
+      } else {
+        const d: NetEnemyDelta = { id: e.id };
+        let eChanged = false;
+        if (Math.abs(qx - prev.x) >= 2) {
+          d.x = qx;
+          prev.x = qx;
+          eChanged = true;
+        }
+        if (Math.abs(qy - prev.y) >= 2) {
+          d.y = qy;
+          prev.y = qy;
+          eChanged = true;
+        }
+        if (Math.abs(qvx - prev.vx) >= 8 || (qvx === 0) !== (prev.vx === 0)) {
+          d.vx = qvx;
+          prev.vx = qvx;
+          eChanged = true;
+        }
+        if (Math.abs(qvy - prev.vy) >= 8 || (qvy === 0) !== (prev.vy === 0)) {
+          d.vy = qvy;
+          prev.vy = qvy;
+          eChanged = true;
+        }
+        if (qhp !== prev.hp) {
+          d.hp = qhp;
+          prev.hp = qhp;
+          eChanged = true;
+        }
+        if (qmax !== prev.max) {
+          d.max = qmax;
+          prev.max = qmax;
+          eChanged = true;
+        }
+        if (e.face !== prev.face) {
+          d.face = e.face;
+          prev.face = e.face;
+          eChanged = true;
+        }
+        if (Boolean(e.spiritShield) !== Boolean(prev.spiritShield)) {
+          d.spiritShield = Boolean(e.spiritShield);
+          prev.spiritShield = Boolean(e.spiritShield);
+          eChanged = true;
+        }
+        if (Boolean(e.phaseInvuln) !== Boolean(prev.phaseInvuln)) {
+          d.phaseInvuln = Boolean(e.phaseInvuln);
+          prev.phaseInvuln = Boolean(e.phaseInvuln);
+          eChanged = true;
+        }
+        if (eChanged) updated.push(d);
+      }
+    }
+
+    this.lastSentEnemies.forEach((_v, id) => {
+      if (!curIds.has(id)) {
+        removed.push(id);
+        this.lastSentEnemies.delete(id);
+      }
     });
+
+    if (spawned.length > 0) {
+      msg.spawned = spawned;
+      hasChanges = true;
+    }
+    if (updated.length > 0) {
+      msg.updated = updated;
+      hasChanges = true;
+    }
+    if (removed.length > 0) {
+      msg.removed = removed;
+      hasChanges = true;
+    }
+
+    if (!hasChanges) return; // Nothing changed -> 0 bytes sent!
+    this.lastEnemySyncAt = now;
+    this.send(msg);
   }
 
   public requestEnemiesSync(zoneId: string): void {
@@ -710,6 +1195,7 @@ export class MultiplayerClient {
 
   public emitEnemyAttack(attack: EnemyAttackPayload): void {
     if (!this.connected || !this.inRoom) return;
+    if (!this.hasRemotePeerInZone(attack.zoneId)) return;
     this.send({
       type: 'enemy:attack',
       eventId: `ea_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -719,6 +1205,7 @@ export class MultiplayerClient {
 
   public emitEnemyKilled(kill: EnemyKilledPayload): void {
     if (!this.connected || !this.inRoom) return;
+    if (!this.hasRemotePeerInZone(kill.zoneId)) return;
     this.send({
       type: 'enemy:killed',
       eventId: `ek_${kill.enemyId}_${Date.now()}`,
@@ -745,7 +1232,10 @@ export class MultiplayerClient {
   }
 
   public emitProgressSync(progress: CoopProgressPayload): void {
-    if (!this.connected || !this.inRoom) return;
+    if (!this.connected || !this.inRoom || this.playerCount <= 1) return;
+    const key = `${progress.deep}|${progress.region}|${progress.storyAct}|${progress.best}|${progress.overflowUnlocked ? 1 : 0}|${progress.bossKilled || ''}`;
+    if (!progress.bossKilled && key === this.lastSentProgressKey) return;
+    this.lastSentProgressKey = key;
     this.send({
       type: 'coop:progress',
       eventId: `prog_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -861,6 +1351,7 @@ export class MultiplayerClient {
       }
       this.remotePlayers = {};
       this.motionTracks.clear();
+      this.resetDeltaCaches();
       allP.forEach((p) => {
         if (p.playerId !== this.localPlayerId) {
           this.remotePlayers[p.playerId] = p;
@@ -877,6 +1368,9 @@ export class MultiplayerClient {
       this.minPlayerLvl = msg.minPlayerLvl || 1;
       this.combinedRarity = msg.combinedRarity || 0;
       if (msg.leaderId) this.leaderId = msg.leaderId;
+      // Clear local delta cache so our next movement tick syncs cleanly to the newly joined teammate
+      this.lastSentPlayer = null;
+      this.lastSentMinions.clear();
       if (msg.player.playerId !== this.localPlayerId) {
         this.remotePlayers[msg.player.playerId] = msg.player;
         this.pushRemoteSample(
@@ -900,43 +1394,111 @@ export class MultiplayerClient {
       if (msg.leaderId) this.leaderId = msg.leaderId;
       delete this.remotePlayers[msg.playerId];
       this.motionTracks.delete(msg.playerId);
+      const prefix = `${msg.playerId}:`;
+      this.remoteMinionRender.forEach((_v, k) => {
+        if (k.startsWith(prefix)) this.remoteMinionRender.delete(k);
+      });
     } else if (msg.type === 'player:delta') {
       const rp = this.remotePlayers[msg.playerId];
       if (rp) {
-        rp.x = msg.x;
-        rp.y = msg.y;
-        rp.vx = msg.vx;
-        rp.vy = msg.vy;
-        rp.face = msg.face;
-        rp.aimAngle = msg.aimAngle;
-        rp.onGround = msg.onGround;
-        rp.roll = msg.roll;
-        rp.swing = msg.swing;
-        rp.hp = msg.hp;
-        rp.maxHp = msg.maxHp;
-        rp.es = msg.es;
-        rp.maxEs = msg.maxEs;
-        rp.spectral = msg.spectral;
-        rp.downed = Boolean(msg.downed);
-        if (Array.isArray(msg.minions)) rp.minions = msg.minions;
-        rp.zoneId = msg.zoneId;
-        rp.lvl = msg.lvl;
-        rp.prestige = msg.prestige;
-        rp.rarityLuck = msg.rarityLuck;
+        let spatialChanged = false;
+        if (msg.x !== undefined) {
+          rp.x = msg.x;
+          spatialChanged = true;
+        }
+        if (msg.y !== undefined) {
+          rp.y = msg.y;
+          spatialChanged = true;
+        }
+        if (msg.vx !== undefined) {
+          rp.vx = msg.vx;
+          spatialChanged = true;
+        }
+        if (msg.vy !== undefined) {
+          rp.vy = msg.vy;
+          spatialChanged = true;
+        }
+        if (msg.face !== undefined) {
+          rp.face = msg.face;
+          spatialChanged = true;
+        }
+        if (msg.aimAngle !== undefined) {
+          rp.aimAngle = msg.aimAngle;
+          spatialChanged = true;
+        }
+        if (msg.onGround !== undefined) {
+          rp.onGround = msg.onGround;
+          spatialChanged = true;
+        }
+        if (msg.roll !== undefined) {
+          rp.roll = msg.roll;
+          spatialChanged = true;
+        }
+        if (msg.swing !== undefined) {
+          rp.swing = msg.swing;
+          spatialChanged = true;
+        }
+        if (msg.hp !== undefined) rp.hp = msg.hp;
+        if (msg.maxHp !== undefined) rp.maxHp = msg.maxHp;
+        if (msg.es !== undefined) rp.es = msg.es;
+        if (msg.maxEs !== undefined) rp.maxEs = msg.maxEs;
+        if (msg.spectral !== undefined) rp.spectral = msg.spectral;
+        if (msg.downed !== undefined) rp.downed = Boolean(msg.downed);
+
+        // Apply sparse minion updates (spawned / deltas / removed) onto cached remote minions
+        if (Array.isArray(msg.minions)) {
+          if (Array.isArray(msg.minionDeltas) || Array.isArray(msg.minionsRemoved)) {
+            const cur = Array.isArray(rp.minions) ? [...rp.minions] : [];
+            msg.minions.forEach((nm) => {
+              const idx = cur.findIndex((cm) => cm.id === nm.id);
+              if (idx >= 0) cur[idx] = nm;
+              else cur.push(nm);
+            });
+            rp.minions = cur;
+          } else {
+            rp.minions = msg.minions;
+          }
+        }
+        if (Array.isArray(msg.minionDeltas) && Array.isArray(rp.minions)) {
+          for (const md of msg.minionDeltas) {
+            const existing = rp.minions.find((m) => m.id === md.id);
+            if (!existing) continue;
+            if (md.x !== undefined) existing.x = md.x;
+            if (md.y !== undefined) existing.y = md.y;
+            if (md.face !== undefined) existing.face = md.face;
+            if (md.hp !== undefined) existing.hp = md.hp;
+            if (md.maxHp !== undefined) existing.maxHp = md.maxHp;
+          }
+        }
+        if (Array.isArray(msg.minionsRemoved) && Array.isArray(rp.minions)) {
+          const remSet = new Set(msg.minionsRemoved);
+          rp.minions = rp.minions.filter((m) => !remSet.has(m.id));
+          remSet.forEach((mid) => this.remoteMinionRender.delete(`${msg.playerId}:${mid}`));
+        }
+
+        if (msg.zoneId !== undefined) {
+          if (msg.zoneId !== rp.zoneId) spatialChanged = true;
+          rp.zoneId = msg.zoneId;
+        }
+        if (msg.lvl !== undefined) rp.lvl = msg.lvl;
+        if (msg.prestige !== undefined) rp.prestige = msg.prestige;
+        if (msg.rarityLuck !== undefined) rp.rarityLuck = msg.rarityLuck;
         rp.updatedAt = Date.now();
-        this.pushRemoteSample(
-          msg.playerId,
-          msg.zoneId,
-          msg.x,
-          msg.y,
-          msg.vx,
-          msg.vy,
-          msg.face,
-          msg.aimAngle,
-          msg.onGround,
-          msg.roll,
-          msg.swing
-        );
+        if (spatialChanged) {
+          this.pushRemoteSample(
+            msg.playerId,
+            rp.zoneId,
+            rp.x,
+            rp.y,
+            rp.vx || 0,
+            rp.vy || 0,
+            rp.face,
+            rp.aimAngle,
+            rp.onGround,
+            rp.roll,
+            rp.swing
+          );
+        }
       }
     } else if (msg.type === 'coop:revived') {
       const rp = this.remotePlayers[msg.targetPlayerId];

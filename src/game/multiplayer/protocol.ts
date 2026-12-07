@@ -191,6 +191,28 @@ export interface EnemyKilledPayload {
   door: boolean;
 }
 
+export interface NetMinionDelta {
+  id: string;
+  x?: number;
+  y?: number;
+  face?: -1 | 1;
+  hp?: number;
+  maxHp?: number;
+}
+
+export interface NetEnemyDelta {
+  id: string;
+  x?: number;
+  y?: number;
+  vx?: number;
+  vy?: number;
+  hp?: number;
+  max?: number;
+  face?: -1 | 1;
+  spiritShield?: boolean;
+  phaseInvuln?: boolean;
+}
+
 export interface RoomStateSnapshot {
   roomId: string;
   name: string;
@@ -234,26 +256,28 @@ export type ClientNetMessage =
   | {
       type: 'player:move';
       seq: number;
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      face: -1 | 1;
+      x?: number;
+      y?: number;
+      vx?: number;
+      vy?: number;
+      face?: -1 | 1;
       aimAngle?: number;
       onGround?: boolean;
       roll?: number;
       swing?: number;
-      hp: number;
-      maxHp: number;
+      hp?: number;
+      maxHp?: number;
       es?: number;
       maxEs?: number;
       spectral?: boolean;
       downed?: boolean;
       minions?: NetMinionState[];
-      zoneId: string;
-      lvl: number;
-      prestige: number;
-      rarityLuck: number;
+      minionDeltas?: NetMinionDelta[];
+      minionsRemoved?: string[];
+      zoneId?: string;
+      lvl?: number;
+      prestige?: number;
+      rarityLuck?: number;
     }
   | { type: 'combat:action'; eventId: string; action: CombatActionPayload }
   | {
@@ -269,11 +293,15 @@ export type ClientNetMessage =
   | {
       type: 'enemies:sync';
       zoneId: string;
-      kills: number;
-      need: number;
-      door: boolean;
-      roomCleared: boolean;
-      enemies: NetEnemyState[];
+      full?: boolean;
+      kills?: number;
+      need?: number;
+      door?: boolean;
+      roomCleared?: boolean;
+      enemies?: NetEnemyState[];
+      spawned?: NetEnemyState[];
+      updated?: NetEnemyDelta[];
+      removed?: string[];
     }
   | { type: 'enemies:request'; zoneId: string }
   | { type: 'enemy:attack'; eventId: string; attack: EnemyAttackPayload }
@@ -301,27 +329,29 @@ export type ServerNetMessage =
   | {
       type: 'player:delta';
       playerId: string;
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      face: -1 | 1;
+      x?: number;
+      y?: number;
+      vx?: number;
+      vy?: number;
+      face?: -1 | 1;
       aimAngle?: number;
       onGround?: boolean;
       roll?: number;
       swing?: number;
-      hp: number;
-      maxHp: number;
+      hp?: number;
+      maxHp?: number;
       es?: number;
       maxEs?: number;
       spectral?: boolean;
       downed?: boolean;
       minions?: NetMinionState[];
-      zoneId: string;
-      lvl: number;
-      prestige: number;
-      rarityLuck: number;
-      serverAt: number;
+      minionDeltas?: NetMinionDelta[];
+      minionsRemoved?: string[];
+      zoneId?: string;
+      lvl?: number;
+      prestige?: number;
+      rarityLuck?: number;
+      serverAt?: number;
     }
   | { type: 'combat:action_broadcast'; eventId: string; playerId: string; action: CombatActionPayload }
   | {
@@ -339,12 +369,16 @@ export type ServerNetMessage =
       type: 'enemies:sync_broadcast';
       hostId: string;
       zoneId: string;
-      kills: number;
-      need: number;
-      door: boolean;
-      roomCleared: boolean;
-      enemies: NetEnemyState[];
-      serverAt: number;
+      full?: boolean;
+      kills?: number;
+      need?: number;
+      door?: boolean;
+      roomCleared?: boolean;
+      enemies?: NetEnemyState[];
+      spawned?: NetEnemyState[];
+      updated?: NetEnemyDelta[];
+      removed?: string[];
+      serverAt?: number;
     }
   | { type: 'enemies:request_broadcast'; requesterId: string; zoneId: string }
   | { type: 'enemy:attack_broadcast'; eventId: string; hostId: string; attack: EnemyAttackPayload }

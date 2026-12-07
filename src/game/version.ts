@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '1.6.0';
 export const SAVE_SCHEMA_VERSION = '1.3.0';
-export const COOP_PROTOCOL_VERSION = '1.3.0';
+export const COOP_PROTOCOL_VERSION = '1.4.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,24 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.6.0',
+    date: '2026-12-07',
+    title: 'WebSocket Bandwidth Overhaul: Delta Sync, Compression, 5 Hz Cadence & Metadata Caching',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.4.0',
+    changes: {
+      added: [
+        'WebSocket permessage-deflate Compression: Enabled tuned RFC 7692 zlib compression on the multiplayer WebSocket server (128-byte threshold, low-CPU level 3) so repetitive JSON payloads shrink dramatically over the wire.',
+        'Zone-Scoped Broadcasts & Smooth 60 FPS Summon Interpolation: Combat actions, enemy updates, and movement ticks now route strictly to party members in the same zone, while remote players, enemies, and summons glide smoothly at 60 FPS via client-side interpolation.'
+      ],
+      changed: [
+        'Strict Delta-Only Syncing: Players, summons, and enemies now diff against last-sent snapshots with integer/angle quantization and send ONLY changed fields (0 bytes transmitted while idle, solo in a room, or when nothing moved).',
+        'Static Metadata Caching: Static/infrequently changing player profiles, summon archetypes, and enemy descriptors (names, affixes, modifiers, sprites, sizes, colors) are now sent once on join/spawn and cached instead of repeated every tick.',
+        'Reduced Sync Cadence (20 Hz / 14 Hz → 5 Hz): Lowered steady player and enemy synchronization intervals to 5 Hz (200 ms) with immediate edge-triggered flushes on discrete state transitions (rolls, swings, stop/start, zone changes, and hits), decoupled from smooth 60 FPS rendering.'
+      ]
+    }
+  },
   {
     version: '1.5.1',
     date: '2026-12-07',

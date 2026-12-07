@@ -7,6 +7,20 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.6.0] - 2026-12-07
+- **App Version**: `1.6.0`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.4.0`
+
+### Added
+- **WebSocket `permessage-deflate` Compression**: Enabled tuned zlib compression on `/ws/party` (128-byte threshold, level 3, no context takeover) to compress JSON payloads on the wire without changing game data.
+- **Zone-Scoped Co-op Broadcasting & 60 FPS Minion Interpolation**: Restricted high-frequency movement, combat VFX, and enemy traffic to party members in the same zone and added client-side interpolation for remote summons.
+
+### Changed
+- **Strict Delta-Only Synchronization**: Players, summons, and enemies now diff against cached last-sent snapshots and transmit only changed properties (zero bytes sent while idle, solo in a room, or unchanged).
+- **Static Metadata Caching**: Sent static player profiles, summon blueprints, and enemy descriptors (names, sprites, affixes, mods, dimensions, colors) only once on join/spawn and reused cached values on delta ticks.
+- **Reduced Network Update Frequency (5 Hz)**: Lowered steady player and enemy sync rates from 20 Hz / 14 Hz down to 5 Hz (200 ms) with edge-triggered flushes on discrete state changes and tuned 60 FPS client-side extrapolation/interpolation.
+
 ## [1.5.1] - 2026-12-07
 - **App Version**: `1.5.1`
 - **Save Schema Version**: `1.3.0`

@@ -2,6 +2,10 @@
 import crypto from 'crypto';
 import type {
   ClientNetMessage,
+  NetEnemyDelta,
+  NetEnemyState,
+  NetMinionDelta,
+  NetMinionState,
   PlayerPresence,
   RoomStateSnapshot,
   RoomSummary,
@@ -191,73 +195,360 @@ export class AuthoritativePartyHub {
     if (msg.type === 'player:move') {
       const prevLvl = sender.lvl;
       const prevRarity = sender.rarityLuck;
-      sender.x = clampNum(msg.x, -200, 6000, sender.x);
-      sender.y = clampNum(msg.y, -200, 3000, sender.y);
-      sender.vx = clampNum(msg.vx, -1200, 1200, 0);
-      sender.vy = clampNum(msg.vy, -1200, 1200, 0);
-      sender.face = msg.face === -1 ? -1 : 1;
-      sender.aimAngle = clampNum(msg.aimAngle, -Math.PI * 2, Math.PI * 2, sender.face > 0 ? 0 : Math.PI);
-      sender.onGround = msg.onGround !== false;
-      sender.roll = clampNum(msg.roll, 0, 2, 0);
-      sender.swing = clampNum(msg.swing, 0, 2, 0);
-      sender.hp = clampNum(msg.hp, 0, 1_000_000, sender.hp);
-      sender.maxHp = clampNum(msg.maxHp, 1, 1_000_000, sender.maxHp);
-      sender.es = clampNum(msg.es, 0, 1_000_000, 0);
-      sender.maxEs = clampNum(msg.maxEs, 0, 1_000_000, 0);
-      sender.spectral = Boolean(msg.spectral);
-      sender.downed = Boolean(msg.downed);
+      const prevZone = sender.zoneId;
+      const sameZoneDelta: Extract<ServerNetMessage, { type: 'player:delta' }> = {
+        type: 'player:delta',
+        playerId: sender.playerId
+      };
+      const crossZoneDelta: Extract<ServerNetMessage, { type: 'player:delta' }> = {
+        type: 'player:delta',
+        playerId: sender.playerId
+      };
+      let hasSameZoneChange = false;
+      let hasCrossZoneChange = false;
+
+      if (msg.x !== undefined) {
+        const nx = Math.round(clampNum(msg.x, -200, 6000, sender.x));
+        if (nx !== sender.x) {
+          sender.x = nx;
+          sameZoneDelta.x = nx;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.y !== undefined) {
+        const ny = Math.round(clampNum(msg.y, -200, 3000, sender.y));
+        if (ny !== sender.y) {
+          sender.y = ny;
+          sameZoneDelta.y = ny;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.vx !== undefined) {
+        const nvx = Math.round(clampNum(msg.vx, -1200, 1200, 0));
+        if (nvx !== sender.vx) {
+          sender.vx = nvx;
+          sameZoneDelta.vx = nvx;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.vy !== undefined) {
+        const nvy = Math.round(clampNum(msg.vy, -1200, 1200, 0));
+        if (nvy !== sender.vy) {
+          sender.vy = nvy;
+          sameZoneDelta.vy = nvy;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.face !== undefined) {
+        const nf: -1 | 1 = msg.face === -1 ? -1 : 1;
+        if (nf !== sender.face) {
+          sender.face = nf;
+          sameZoneDelta.face = nf;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.aimAngle !== undefined) {
+        const na = Math.round(clampNum(msg.aimAngle, -Math.PI * 2, Math.PI * 2, sender.face > 0 ? 0 : Math.PI) * 100) / 100;
+        if (na !== sender.aimAngle) {
+          sender.aimAngle = na;
+          sameZoneDelta.aimAngle = na;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.onGround !== undefined) {
+        const nog = msg.onGround !== false;
+        if (nog !== sender.onGround) {
+          sender.onGround = nog;
+          sameZoneDelta.onGround = nog;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.roll !== undefined) {
+        const nr = Math.round(clampNum(msg.roll, 0, 2, 0) * 100) / 100;
+        if (nr !== (sender.roll || 0)) {
+          sender.roll = nr;
+          sameZoneDelta.roll = nr;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.swing !== undefined) {
+        const ns = Math.round(clampNum(msg.swing, 0, 2, 0) * 100) / 100;
+        if (ns !== (sender.swing || 0)) {
+          sender.swing = ns;
+          sameZoneDelta.swing = ns;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.hp !== undefined) {
+        const nhp = Math.round(clampNum(msg.hp, 0, 1_000_000, sender.hp));
+        if (nhp !== sender.hp) {
+          sender.hp = nhp;
+          sameZoneDelta.hp = nhp;
+          crossZoneDelta.hp = nhp;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.maxHp !== undefined) {
+        const nmax = Math.round(clampNum(msg.maxHp, 1, 1_000_000, sender.maxHp));
+        if (nmax !== sender.maxHp) {
+          sender.maxHp = nmax;
+          sameZoneDelta.maxHp = nmax;
+          crossZoneDelta.maxHp = nmax;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.es !== undefined) {
+        const nes = Math.round(clampNum(msg.es, 0, 1_000_000, 0));
+        if (nes !== (sender.es || 0)) {
+          sender.es = nes;
+          sameZoneDelta.es = nes;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.maxEs !== undefined) {
+        const nmes = Math.round(clampNum(msg.maxEs, 0, 1_000_000, 0));
+        if (nmes !== (sender.maxEs || 0)) {
+          sender.maxEs = nmes;
+          sameZoneDelta.maxEs = nmes;
+          hasSameZoneChange = true;
+        }
+      }
+      if (msg.spectral !== undefined) {
+        const nsp = Boolean(msg.spectral);
+        if (nsp !== Boolean(sender.spectral)) {
+          sender.spectral = nsp;
+          sameZoneDelta.spectral = nsp;
+          crossZoneDelta.spectral = nsp;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.downed !== undefined) {
+        const ndn = Boolean(msg.downed);
+        if (ndn !== Boolean(sender.downed)) {
+          sender.downed = ndn;
+          sameZoneDelta.downed = ndn;
+          crossZoneDelta.downed = ndn;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+
+      // Sparse minion updates: full spawn list, per-minion position/hp deltas, or removals
       if (Array.isArray(msg.minions)) {
-        sender.minions = msg.minions.slice(0, 12).map((m) => ({
+        const cleanMinions: NetMinionState[] = msg.minions.slice(0, 12).map((m) => ({
           id: sanitizeText(m?.id, 32) || 'm',
           archId: sanitizeText(m?.archId, 28) || 'skel_vanguard',
-          x: clampNum(m?.x, -200, 6000, sender.x),
-          y: clampNum(m?.y, -200, 3000, sender.y),
+          x: Math.round(clampNum(m?.x, -200, 6000, sender.x)),
+          y: Math.round(clampNum(m?.y, -200, 3000, sender.y)),
           face: (m?.face === -1 ? -1 : 1) as -1 | 1,
-          hp: clampNum(m?.hp, 0, 1_000_000, 10),
-          maxHp: clampNum(m?.maxHp, 1, 1_000_000, 10),
+          hp: Math.round(clampNum(m?.hp, 0, 1_000_000, 10)),
+          maxHp: Math.round(clampNum(m?.maxHp, 1, 1_000_000, 10)),
           seed: clampNum(m?.seed, 0, 1000, 0)
         }));
-      } else {
-        sender.minions = [];
+        // If minionDeltas or minionsRemoved also exist, treat msg.minions as spawned additions; otherwise full replace
+        if (Array.isArray(msg.minionDeltas) || Array.isArray(msg.minionsRemoved)) {
+          const cur = Array.isArray(sender.minions) ? [...sender.minions] : [];
+          cleanMinions.forEach((cm) => {
+            const idx = cur.findIndex((em) => em.id === cm.id);
+            if (idx >= 0) cur[idx] = cm;
+            else if (cur.length < 12) cur.push(cm);
+          });
+          sender.minions = cur;
+        } else {
+          sender.minions = cleanMinions;
+        }
+        sameZoneDelta.minions = cleanMinions;
+        hasSameZoneChange = true;
       }
-      sender.zoneId = sanitizeText(msg.zoneId, 48) || sender.zoneId;
-      sender.lvl = Math.floor(clampNum(msg.lvl, 1, 100, sender.lvl));
-      sender.prestige = Math.floor(clampNum(msg.prestige, 0, 99999, sender.prestige));
-      sender.rarityLuck = Math.floor(clampNum(msg.rarityLuck, 0, 10000, sender.rarityLuck));
+      if (Array.isArray(msg.minionDeltas) && msg.minionDeltas.length > 0) {
+        const cur = Array.isArray(sender.minions) ? sender.minions : [];
+        const safeDeltas: NetMinionDelta[] = [];
+        for (const md of msg.minionDeltas.slice(0, 12)) {
+          const id = sanitizeText(md?.id, 32);
+          if (!id) continue;
+          const existing = cur.find((m) => m.id === id);
+          const outD: NetMinionDelta = { id };
+          let anyField = false;
+          if (md.x !== undefined) {
+            outD.x = Math.round(clampNum(md.x, -200, 6000, existing?.x ?? sender.x));
+            if (existing) existing.x = outD.x;
+            anyField = true;
+          }
+          if (md.y !== undefined) {
+            outD.y = Math.round(clampNum(md.y, -200, 3000, existing?.y ?? sender.y));
+            if (existing) existing.y = outD.y;
+            anyField = true;
+          }
+          if (md.face !== undefined) {
+            outD.face = (md.face === -1 ? -1 : 1) as -1 | 1;
+            if (existing) existing.face = outD.face;
+            anyField = true;
+          }
+          if (md.hp !== undefined) {
+            outD.hp = Math.round(clampNum(md.hp, 0, 1_000_000, existing?.hp ?? 10));
+            if (existing) existing.hp = outD.hp;
+            anyField = true;
+          }
+          if (md.maxHp !== undefined) {
+            outD.maxHp = Math.round(clampNum(md.maxHp, 1, 1_000_000, existing?.maxHp ?? 10));
+            if (existing) existing.maxHp = outD.maxHp;
+            anyField = true;
+          }
+          if (anyField) safeDeltas.push(outD);
+        }
+        if (safeDeltas.length > 0) {
+          sameZoneDelta.minionDeltas = safeDeltas;
+          hasSameZoneChange = true;
+        }
+      }
+      if (Array.isArray(msg.minionsRemoved) && msg.minionsRemoved.length > 0) {
+        const remSet = new Set(msg.minionsRemoved.slice(0, 16).map((s) => sanitizeText(s, 32)).filter(Boolean));
+        if (remSet.size > 0) {
+          sender.minions = (sender.minions || []).filter((m) => !remSet.has(m.id));
+          sameZoneDelta.minionsRemoved = Array.from(remSet);
+          hasSameZoneChange = true;
+        }
+      }
+
+      if (msg.zoneId !== undefined) {
+        const nz = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+        if (nz !== sender.zoneId) {
+          sender.zoneId = nz;
+          sameZoneDelta.zoneId = nz;
+          crossZoneDelta.zoneId = nz;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.lvl !== undefined) {
+        const nlvl = Math.floor(clampNum(msg.lvl, 1, 100, sender.lvl));
+        if (nlvl !== sender.lvl) {
+          sender.lvl = nlvl;
+          sameZoneDelta.lvl = nlvl;
+          crossZoneDelta.lvl = nlvl;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.prestige !== undefined) {
+        const npr = Math.floor(clampNum(msg.prestige, 0, 99999, sender.prestige));
+        if (npr !== sender.prestige) {
+          sender.prestige = npr;
+          sameZoneDelta.prestige = npr;
+          crossZoneDelta.prestige = npr;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.rarityLuck !== undefined) {
+        const nrl = Math.floor(clampNum(msg.rarityLuck, 0, 10000, sender.rarityLuck));
+        if (nrl !== sender.rarityLuck) {
+          sender.rarityLuck = nrl;
+          sameZoneDelta.rarityLuck = nrl;
+          crossZoneDelta.rarityLuck = nrl;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+
+      const zoneChanged = prevZone !== sender.zoneId;
       sender.updatedAt = Date.now();
       if (sender.playerId === room.leaderId) {
         room.zoneId = sender.zoneId;
       }
 
-      this.broadcast(
-        roomId,
-        {
-          type: 'player:delta',
-          playerId: sender.playerId,
-          x: sender.x,
-          y: sender.y,
-          vx: sender.vx,
-          vy: sender.vy,
-          face: sender.face,
-          aimAngle: sender.aimAngle,
-          onGround: sender.onGround,
-          roll: sender.roll,
-          swing: sender.swing,
-          hp: sender.hp,
-          maxHp: sender.maxHp,
-          es: sender.es,
-          maxEs: sender.maxEs,
-          spectral: sender.spectral,
-          downed: sender.downed,
-          minions: sender.minions,
-          zoneId: sender.zoneId,
-          lvl: sender.lvl,
-          prestige: sender.prestige,
-          rarityLuck: sender.rarityLuck,
-          serverAt: sender.updatedAt
-        },
-        sender.playerId
-      );
+      const peers = this.socketsByRoom.get(roomId);
+      if (peers && (hasSameZoneChange || hasCrossZoneChange || zoneChanged)) {
+        if (zoneChanged) {
+          // Entering a zone: give peers in destination zone a full dynamic state snapshot of sender,
+          // and hydrate sender with cached dynamic state of peers already in that zone!
+          const fullEnterDelta: Extract<ServerNetMessage, { type: 'player:delta' }> = {
+            type: 'player:delta',
+            playerId: sender.playerId,
+            x: sender.x,
+            y: sender.y,
+            vx: sender.vx,
+            vy: sender.vy,
+            face: sender.face,
+            aimAngle: sender.aimAngle,
+            onGround: sender.onGround,
+            roll: sender.roll,
+            swing: sender.swing,
+            hp: sender.hp,
+            maxHp: sender.maxHp,
+            es: sender.es,
+            maxEs: sender.maxEs,
+            spectral: sender.spectral,
+            downed: sender.downed,
+            minions: sender.minions || [],
+            zoneId: sender.zoneId,
+            lvl: sender.lvl,
+            prestige: sender.prestige,
+            rarityLuck: sender.rarityLuck
+          };
+          const fullEnterRaw = JSON.stringify(fullEnterDelta);
+          const crossRaw = JSON.stringify(crossZoneDelta);
+          peers.forEach((p, id) => {
+            if (id === sender.playerId) return;
+            const other = room.players[id];
+            if (!other) return;
+            if (other.zoneId === sender.zoneId) {
+              try {
+                p.send(fullEnterRaw);
+              } catch {
+                /* ignore */
+              }
+              // Hydrate the entering player with this peer's cached position & summons in the destination zone
+              this.sendTo(peer, {
+                type: 'player:delta',
+                playerId: other.playerId,
+                x: other.x,
+                y: other.y,
+                vx: other.vx,
+                vy: other.vy,
+                face: other.face,
+                aimAngle: other.aimAngle,
+                onGround: other.onGround,
+                roll: other.roll,
+                swing: other.swing,
+                hp: other.hp,
+                maxHp: other.maxHp,
+                es: other.es,
+                maxEs: other.maxEs,
+                spectral: other.spectral,
+                downed: other.downed,
+                minions: other.minions || [],
+                zoneId: other.zoneId
+              });
+            } else {
+              try {
+                p.send(crossRaw);
+              } catch {
+                /* ignore */
+              }
+            }
+          });
+        } else {
+          const sameRaw = hasSameZoneChange ? JSON.stringify(sameZoneDelta) : '';
+          const crossRaw = hasCrossZoneChange ? JSON.stringify(crossZoneDelta) : '';
+          peers.forEach((p, id) => {
+            if (id === sender.playerId) return;
+            const other = room.players[id];
+            if (!other) return;
+            const raw = other.zoneId === sender.zoneId ? sameRaw : crossRaw;
+            if (raw) {
+              try {
+                p.send(raw);
+              } catch {
+                /* ignore */
+              }
+            }
+          });
+        }
+      }
 
       if (prevLvl !== sender.lvl || prevRarity !== sender.rarityLuck) {
         const meta = this.recomputeMeta(room);
@@ -269,31 +560,33 @@ export class AuthoritativePartyHub {
     if (msg.type === 'combat:action' && msg.action && typeof msg.action === 'object') {
       const a = msg.action;
       const kind = a.kind === 'melee' || a.kind === 'shoot' || a.kind === 'skill' ? a.kind : 'melee';
-      this.broadcast(
+      const targetZone = sanitizeText(a.zoneId, 48) || sender.zoneId;
+      this.broadcastZone(
         roomId,
+        targetZone,
         {
           type: 'combat:action_broadcast',
           eventId: sanitizeText(msg.eventId, 48) || `act_${Date.now()}`,
           playerId: sender.playerId,
           action: {
             kind,
-            zoneId: sanitizeText(a.zoneId, 48) || sender.zoneId,
-            x: clampNum(a.x, -200, 6000, sender.x),
-            y: clampNum(a.y, -200, 3000, sender.y),
-            ang: clampNum(a.ang, -Math.PI * 2, Math.PI * 2, 0),
+            zoneId: targetZone,
+            x: Math.round(clampNum(a.x, -200, 6000, sender.x)),
+            y: Math.round(clampNum(a.y, -200, 3000, sender.y)),
+            ang: Math.round(clampNum(a.ang, -Math.PI * 2, Math.PI * 2, 0) * 100) / 100,
             color: sanitizeText(a.color, 24) || '#ffffff',
             weapon: sanitizeText(a.weapon, 32) || undefined,
             skillId: sanitizeText(a.skillId, 40) || undefined,
-            reach: clampNum(a.reach, 8, 220, 24),
-            twoHand: Boolean(a.twoHand),
-            magic: Boolean(a.magic),
-            wave: Boolean(a.wave),
-            smallMagic: Boolean(a.smallMagic),
-            sceptreMark: Boolean(a.sceptreMark),
-            count: Math.floor(clampNum(a.count, 1, 12, 1)),
-            spread: clampNum(a.spread, 0, 2, 0.14),
-            spd: clampNum(a.spd, 60, 750, 320),
-            aoe: clampNum(a.aoe, 0.35, 3.5, 1)
+            reach: a.reach !== undefined ? Math.round(clampNum(a.reach, 8, 220, 24)) : undefined,
+            twoHand: a.twoHand ? true : undefined,
+            magic: a.magic ? true : undefined,
+            wave: a.wave ? true : undefined,
+            smallMagic: a.smallMagic ? true : undefined,
+            sceptreMark: a.sceptreMark ? true : undefined,
+            count: a.count && a.count > 1 ? Math.floor(clampNum(a.count, 1, 12, 1)) : undefined,
+            spread: a.spread !== undefined ? Math.round(clampNum(a.spread, 0, 2, 0.14) * 100) / 100 : undefined,
+            spd: a.spd !== undefined ? Math.round(clampNum(a.spd, 60, 750, 320)) : undefined,
+            aoe: a.aoe !== undefined && a.aoe !== 1 ? Math.round(clampNum(a.aoe, 0.35, 3.5, 1) * 100) / 100 : undefined
           }
         },
         sender.playerId
@@ -302,16 +595,18 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'combat:hit') {
-      const dmg = clampNum(msg.dmg, 0, 1_000_000_000, 0);
+      const dmg = Math.round(clampNum(msg.dmg, 0, 1_000_000_000, 0));
       const enemyId = sanitizeText(msg.enemyId, 40);
       if (!enemyId || dmg <= 0) return;
-      this.broadcast(
+      const targetZone = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      this.broadcastZone(
         roomId,
+        targetZone,
         {
           type: 'combat:hit_broadcast',
           eventId: sanitizeText(msg.eventId, 48) || `hit_${Date.now()}`,
           playerId: sender.playerId,
-          zoneId: sanitizeText(msg.zoneId, 48) || sender.zoneId,
+          zoneId: targetZone,
           enemyId,
           dmg,
           crit: Boolean(msg.crit),
@@ -323,56 +618,143 @@ export class AuthoritativePartyHub {
       return;
     }
 
-    if (msg.type === 'enemies:sync' && Array.isArray(msg.enemies)) {
-      const safeEnemies = msg.enemies.slice(0, 36).map((e) => ({
+    if (msg.type === 'enemies:sync') {
+      const targetZone = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      const sanitizeFullEnemy = (e: any): NetEnemyState => ({
         id: sanitizeText(e?.id, 32),
         t: sanitizeText(e?.t, 32) || 'slime',
         name: sanitizeText(e?.name, 48) || 'Foe',
         rar: Math.floor(clampNum(e?.rar, 0, 4, 0)),
-        x: clampNum(e?.x, -200, 6000, 120),
-        y: clampNum(e?.y, -200, 3000, 220),
-        vx: clampNum(e?.vx, -1000, 1000, 0),
-        vy: clampNum(e?.vy, -1000, 1000, 0),
-        w: clampNum(e?.w, 8, 120, 16),
-        h: clampNum(e?.h, 8, 140, 20),
-        hp: clampNum(e?.hp, 0, 1e12, 1),
-        max: clampNum(e?.max, 1, 1e12, 1),
+        x: Math.round(clampNum(e?.x, -200, 6000, 120)),
+        y: Math.round(clampNum(e?.y, -200, 3000, 220)),
+        vx: Math.round(clampNum(e?.vx, -1000, 1000, 0)),
+        vy: Math.round(clampNum(e?.vy, -1000, 1000, 0)),
+        w: Math.round(clampNum(e?.w, 8, 120, 16)),
+        h: Math.round(clampNum(e?.h, 8, 140, 20)),
+        hp: Math.round(clampNum(e?.hp, 0, 1e12, 1)),
+        max: Math.round(clampNum(e?.max, 1, 1e12, 1)),
         face: (e?.face === -1 ? -1 : 1) as -1 | 1,
         col: sanitizeText(e?.col, 24) || undefined,
         elem: sanitizeText(e?.elem, 20) || undefined,
-        boss: Boolean(e?.boss),
+        boss: e?.boss ? true : undefined,
         bossId: sanitizeText(e?.bossId, 40) || undefined,
-        affixes: Array.isArray(e?.affixes) ? e.affixes.slice(0, 6).map((x) => sanitizeText(x, 24)) : undefined,
-        mods: Array.isArray(e?.mods) ? e.mods.slice(0, 6).map((x) => sanitizeText(x, 32)) : undefined,
-        st: Array.isArray(e?.st) ? e.st.slice(0, 6).map((x) => sanitizeText(x, 16)) : undefined,
-        spiritShield: Boolean(e?.spiritShield),
-        phaseInvuln: Boolean(e?.phaseInvuln)
-      })).filter((e) => e.id);
-      this.broadcast(
-        roomId,
-        {
-          type: 'enemies:sync_broadcast',
-          hostId: sender.playerId,
-          zoneId: sanitizeText(msg.zoneId, 48) || sender.zoneId,
-          kills: Math.floor(clampNum(msg.kills, 0, 9999, 0)),
-          need: Math.floor(clampNum(msg.need, 1, 9999, 1)),
-          door: Boolean(msg.door),
-          roomCleared: Boolean(msg.roomCleared),
-          enemies: safeEnemies,
-          serverAt: Date.now()
-        },
-        sender.playerId
-      );
+        affixes: Array.isArray(e?.affixes) && e.affixes.length ? e.affixes.slice(0, 6).map((x: any) => sanitizeText(x, 24)) : undefined,
+        mods: Array.isArray(e?.mods) && e.mods.length ? e.mods.slice(0, 6).map((x: any) => sanitizeText(x, 32)) : undefined,
+        st: Array.isArray(e?.st) && e.st.length ? e.st.slice(0, 6).map((x: any) => sanitizeText(x, 16)) : undefined,
+        spiritShield: e?.spiritShield ? true : undefined,
+        phaseInvuln: e?.phaseInvuln ? true : undefined
+      });
+
+      const outMsg: Extract<ServerNetMessage, { type: 'enemies:sync_broadcast' }> = {
+        type: 'enemies:sync_broadcast',
+        hostId: sender.playerId,
+        zoneId: targetZone
+      };
+      let hasPayload = false;
+
+      if (msg.kills !== undefined) {
+        outMsg.kills = Math.floor(clampNum(msg.kills, 0, 9999, 0));
+        hasPayload = true;
+      }
+      if (msg.need !== undefined) {
+        outMsg.need = Math.floor(clampNum(msg.need, 1, 9999, 1));
+        hasPayload = true;
+      }
+      if (msg.door !== undefined) {
+        outMsg.door = Boolean(msg.door);
+        hasPayload = true;
+      }
+      if (msg.roomCleared !== undefined) {
+        outMsg.roomCleared = Boolean(msg.roomCleared);
+        hasPayload = true;
+      }
+
+      if (msg.full || Array.isArray(msg.enemies)) {
+        outMsg.full = true;
+        outMsg.enemies = (msg.enemies || []).slice(0, 36).map(sanitizeFullEnemy).filter((e) => e.id);
+        hasPayload = true;
+      } else {
+        if (Array.isArray(msg.spawned) && msg.spawned.length > 0) {
+          const sp = msg.spawned.slice(0, 36).map(sanitizeFullEnemy).filter((e) => e.id);
+          if (sp.length > 0) {
+            outMsg.spawned = sp;
+            hasPayload = true;
+          }
+        }
+        if (Array.isArray(msg.updated) && msg.updated.length > 0) {
+          const up: NetEnemyDelta[] = [];
+          for (const d of msg.updated.slice(0, 36)) {
+            const id = sanitizeText(d?.id, 32);
+            if (!id) continue;
+            const clean: NetEnemyDelta = { id };
+            let anyField = false;
+            if (d.x !== undefined) {
+              clean.x = Math.round(clampNum(d.x, -200, 6000, 120));
+              anyField = true;
+            }
+            if (d.y !== undefined) {
+              clean.y = Math.round(clampNum(d.y, -200, 3000, 220));
+              anyField = true;
+            }
+            if (d.vx !== undefined) {
+              clean.vx = Math.round(clampNum(d.vx, -1000, 1000, 0));
+              anyField = true;
+            }
+            if (d.vy !== undefined) {
+              clean.vy = Math.round(clampNum(d.vy, -1000, 1000, 0));
+              anyField = true;
+            }
+            if (d.hp !== undefined) {
+              clean.hp = Math.round(clampNum(d.hp, 0, 1e12, 0));
+              anyField = true;
+            }
+            if (d.max !== undefined) {
+              clean.max = Math.round(clampNum(d.max, 1, 1e12, 1));
+              anyField = true;
+            }
+            if (d.face !== undefined) {
+              clean.face = (d.face === -1 ? -1 : 1) as -1 | 1;
+              anyField = true;
+            }
+            if (d.spiritShield !== undefined) {
+              clean.spiritShield = Boolean(d.spiritShield);
+              anyField = true;
+            }
+            if (d.phaseInvuln !== undefined) {
+              clean.phaseInvuln = Boolean(d.phaseInvuln);
+              anyField = true;
+            }
+            if (anyField) up.push(clean);
+          }
+          if (up.length > 0) {
+            outMsg.updated = up;
+            hasPayload = true;
+          }
+        }
+        if (Array.isArray(msg.removed) && msg.removed.length > 0) {
+          const rem = msg.removed.slice(0, 36).map((s) => sanitizeText(s, 32)).filter(Boolean);
+          if (rem.length > 0) {
+            outMsg.removed = rem;
+            hasPayload = true;
+          }
+        }
+      }
+
+      if (hasPayload) {
+        this.broadcastZone(roomId, targetZone, outMsg, sender.playerId);
+      }
       return;
     }
 
     if (msg.type === 'enemies:request') {
-      this.broadcast(
+      const targetZone = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      this.broadcastZone(
         roomId,
+        targetZone,
         {
           type: 'enemies:request_broadcast',
           requesterId: sender.playerId,
-          zoneId: sanitizeText(msg.zoneId, 48) || sender.zoneId
+          zoneId: targetZone
         },
         sender.playerId
       );
@@ -381,24 +763,26 @@ export class AuthoritativePartyHub {
 
     if (msg.type === 'enemy:attack' && msg.attack && typeof msg.attack === 'object') {
       const atk = msg.attack;
-      this.broadcast(
+      const targetZone = sanitizeText(atk.zoneId, 48) || sender.zoneId;
+      this.broadcastZone(
         roomId,
+        targetZone,
         {
           type: 'enemy:attack_broadcast',
           eventId: sanitizeText(msg.eventId, 48) || `eatk_${Date.now()}`,
           hostId: sender.playerId,
           attack: {
-            zoneId: sanitizeText(atk.zoneId, 48) || sender.zoneId,
+            zoneId: targetZone,
             kind: atk.kind === 'hazard' ? 'hazard' : 'shot',
-            x: clampNum(atk.x, -200, 6000, 120),
-            y: clampNum(atk.y, -200, 3000, 220),
-            vx: clampNum(atk.vx, -900, 900, 0),
-            vy: clampNum(atk.vy, -900, 900, 0),
-            dmg: clampNum(atk.dmg, 1, 10_000_000, 10),
+            x: Math.round(clampNum(atk.x, -200, 6000, 120)),
+            y: Math.round(clampNum(atk.y, -200, 3000, 220)),
+            vx: atk.vx !== undefined ? Math.round(clampNum(atk.vx, -900, 900, 0)) : undefined,
+            vy: atk.vy !== undefined ? Math.round(clampNum(atk.vy, -900, 900, 0)) : undefined,
+            dmg: Math.round(clampNum(atk.dmg, 1, 10_000_000, 10)),
             col: sanitizeText(atk.col, 24) || '#ff6b7a',
             elem: sanitizeText(atk.elem, 20) || 'phys',
-            elemRatio: clampNum(atk.elemRatio, 0, 1, 0),
-            t: clampNum(atk.t, 0.1, 4, 0.8)
+            elemRatio: atk.elemRatio !== undefined ? Math.round(clampNum(atk.elemRatio, 0, 1, 0) * 100) / 100 : undefined,
+            t: atk.t !== undefined ? Math.round(clampNum(atk.t, 0.1, 4, 0.8) * 100) / 100 : undefined
           }
         },
         sender.playerId
@@ -410,17 +794,19 @@ export class AuthoritativePartyHub {
       const kl = msg.kill;
       const eid = sanitizeText(kl.enemyId, 40);
       if (!eid) return;
-      this.broadcast(
+      const targetZone = sanitizeText(kl.zoneId, 48) || sender.zoneId;
+      this.broadcastZone(
         roomId,
+        targetZone,
         {
           type: 'enemy:killed_broadcast',
           eventId: sanitizeText(msg.eventId, 48) || `ek_${eid}`,
           hostId: sender.playerId,
           kill: {
-            zoneId: sanitizeText(kl.zoneId, 48) || sender.zoneId,
+            zoneId: targetZone,
             enemyId: eid,
-            x: clampNum(kl.x, -200, 6000, 120),
-            y: clampNum(kl.y, -200, 3000, 220),
+            x: Math.round(clampNum(kl.x, -200, 6000, 120)),
+            y: Math.round(clampNum(kl.y, -200, 3000, 220)),
             boss: Boolean(kl.boss),
             rarity: Math.floor(clampNum(kl.rarity, 0, 4, 0)),
             col: sanitizeText(kl.col, 24) || '#c9cde0',
@@ -813,6 +1199,24 @@ export class AuthoritativePartyHub {
         } catch {
           /* ignore */
         }
+      }
+    });
+  }
+
+  private broadcastZone(roomId: string, zoneId: string, msg: ServerNetMessage, excludeId?: string): void {
+    const room = this.rooms.get(roomId);
+    const peers = this.socketsByRoom.get(roomId);
+    if (!room || !peers) return;
+    let raw: string | null = null;
+    peers.forEach((p, id) => {
+      if (id === excludeId) return;
+      const pl = room.players[id];
+      if (!pl || pl.zoneId !== zoneId) return;
+      if (raw === null) raw = JSON.stringify(msg);
+      try {
+        p.send(raw);
+      } catch {
+        /* ignore */
       }
     });
   }

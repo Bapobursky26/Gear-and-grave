@@ -102,7 +102,22 @@ async function startServer() {
   // WebSocket Multiplayer Party Server on /ws/party (noServer so other upgrade paths never collide)
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 32 * 1024 // 32KB max message cap
+    maxPayload: 32 * 1024, // 32KB max message cap
+    perMessageDeflate: {
+      zlibDeflateOptions: {
+        chunkSize: 1024,
+        memLevel: 7,
+        level: 3
+      },
+      zlibInflateOptions: {
+        chunkSize: 10 * 1024
+      },
+      clientNoContextTakeover: true,
+      serverNoContextTakeover: true,
+      serverMaxWindowBits: 10,
+      concurrencyLimit: 10,
+      threshold: 128
+    }
   });
 
   server.on('upgrade', (req, socket, head) => {

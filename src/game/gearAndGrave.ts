@@ -3424,8 +3424,9 @@ export function mountGearAndGrave(elements: {
     mpClient.requestEnemiesSync(currentZoneId());
   }
 
-  function emitZoneEnemiesSync(force = false): void {
+  function emitZoneEnemiesSync(fullResync = false, urgent = false): void {
     if (!isNetEnemyHost()) return;
+    if (!fullResync && !mpClient.hasRemotePeerInZone(currentZoneId())) return;
     mpClient.emitEnemiesSync(
       currentZoneId(),
       S.kills || 0,
@@ -3433,7 +3434,8 @@ export function mountGearAndGrave(elements: {
       !!S.door,
       !!S.roomCleared,
       serializeEnemiesForNet(),
-      force
+      fullResync,
+      urgent
     );
   }
 
@@ -3784,120 +3786,203 @@ export function mountGearAndGrave(elements: {
         t: e.defId || e.sprite || e.spr || e.type || 'crypt_shambler',
         name: e.bossDef?.name || e.name || 'Foe',
         rar: Number(e.rarity) || 0,
-        x: Math.round(e.x * 10) / 10,
-        y: Math.round(e.y * 10) / 10,
-        vx: Math.round((e.vx || 0) * 10) / 10,
-        vy: Math.round((e.vy || 0) * 10) / 10,
-        w: e.w || 16,
-        h: e.h || 20,
+        x: Math.round(e.x),
+        y: Math.round(e.y),
+        vx: Math.round(e.vx || 0),
+        vy: Math.round(e.vy || 0),
+        w: Math.round(e.w || 16),
+        h: Math.round(e.h || 20),
         hp: Math.max(0, Math.round(e.hp)),
         max: Math.max(1, Math.round(e.max)),
         face: (e.vx || 0) < 0 ? -1 : 1,
         col: e.color || '#c9cde0',
         elem: e.elem || 'phys',
-        boss: isBoss,
+        boss: isBoss || undefined,
         bossId: e.pinnacleBossId || e.secretBossId || e.kind || undefined,
-        affixes: Array.isArray(e.affixes) ? e.affixes.slice(0, 4) : [],
-        mods: Array.isArray(e.mods) ? e.mods.slice(0, 4) : [],
-        spiritShield: !!e.spiritShield,
-        phaseInvuln: (e.phaseInvuln || 0) > 0
+        affixes: Array.isArray(e.affixes) && e.affixes.length ? e.affixes.slice(0, 4) : undefined,
+        mods: Array.isArray(e.mods) && e.mods.length ? e.mods.slice(0, 4) : undefined,
+        spiritShield: e.spiritShield ? true : undefined,
+        phaseInvuln: (e.phaseInvuln || 0) > 0 ? true : undefined
       });
     }
     return out;
   }
 
-  function applyRemoteEnemiesSnapshot(list: NetEnemyState[], kills: number, need: number, doorOpen: boolean, roomCleared: boolean): void {
-    if (!S || S.mode !== 'run') return;
-    S.kills = Math.max(S.kills || 0, kills || 0);
-    if (need > 0) S.need = need;
-    if (doorOpen) S.door = true;
-    if (roomCleared) S.roomCleared = true;
+  let lastMissingEnemyResyncAt = 0;
 
+  function buildGuestEnemyFromNet(ne: NetEnemyState, baseDmg: number): any {
+    const isBoss = !!ne.boss;
+    const def = ENEMY_TYPES[ne.t];
+    const pb = ne.bossId && PINNACLE_BOSS_BY_ID[ne.bossId] ? PINNACLE_BOSS_BY_ID[ne.bossId] : null;
+    const sb = ne.bossId && SECRET_BOSS_BY_ID[ne.bossId] ? SECRET_BOSS_BY_ID[ne.bossId] : null;
+    const bKey = ne.bossId && BOSSES[ne.bossId] ? ne.bossId : 'gate';
+    const bDef = isBoss
+      ? { ...(pb || sb || BOSSES[bKey] || BOSSES.gate), name: ne.name || 'BOSS', color: ne.col || '#d9534f' }
+      : undefined;
+    const spr = pb ? pb.spr : sb ? sb.spr : def ? def.sprite : bDef?.spr || 'walker';
+    const el = (ne.elem || def?.elem || 'phys') as ElementType;
+    return {
+      netId: ne.id,
+      isRemoteSynced: true,
+      type: isBoss ? 'boss' : def?.behavior || 'walker',
+      defId: def ? def.id : ne.t || 'crypt_shambler',
+      kind: ne.bossId || undefined,
+      bossDef: bDef,
+      pinnacleBossId: pb ? pb.id : null,
+      secretBossId: sb ? sb.id : null,
+      sprite: spr,
+      spr,
+      name: ne.name || def?.name || 'Foe',
+      color: ne.col || def?.color || '#c9cde0',
+      projColor: def?.projColor || (el !== 'phys' ? ELEM_META[el]?.color : '#ff6b6b'),
+      elem: el,
+      elemRatio: el !== 'phys' ? 0.7 : 0,
+      rarity: ne.rar || 0,
+      affixes: ne.affixes || [],
+      mods: ne.mods || [],
+      res: ne.affixes && ne.affixes[0] ? ne.affixes[0] : null,
+      x: ne.x,
+      y: ne.y,
+      netTargetX: ne.x,
+      netTargetY: ne.y,
+      netVx: ne.vx,
+      netVy: ne.vy,
+      netUpdatedAt: performance.now(),
+      vx: ne.vx,
+      vy: ne.vy,
+      w: ne.w || 16,
+      h: ne.h || 20,
+      hp: ne.hp,
+      max: Math.max(1, ne.max),
+      dmg: isBoss ? baseDmg * 2 : baseDmg,
+      cd: 1,
+      st: {},
+      born: 0,
+      wind: 0,
+      dash: 0,
+      aggro: true,
+      phase: 1,
+      phaseInvuln: ne.phaseInvuln ? 0.5 : 0,
+      spiritShield: !!ne.spiritShield
+    };
+  }
+
+  function applyRemoteEnemiesSnapshot(msg: {
+    full?: boolean;
+    enemies?: NetEnemyState[];
+    spawned?: NetEnemyState[];
+    updated?: {
+      id: string;
+      x?: number;
+      y?: number;
+      vx?: number;
+      vy?: number;
+      hp?: number;
+      max?: number;
+      face?: -1 | 1;
+      spiritShield?: boolean;
+      phaseInvuln?: boolean;
+    }[];
+    removed?: string[];
+    kills?: number;
+    need?: number;
+    door?: boolean;
+    roomCleared?: boolean;
+  }): void {
+    if (!S || S.mode !== 'run') return;
+    if (msg.kills !== undefined) S.kills = Math.max(S.kills || 0, msg.kills || 0);
+    if (msg.need !== undefined && msg.need > 0) S.need = msg.need;
+    if (msg.door) S.door = true;
+    if (msg.roomCleared) S.roomCleared = true;
+
+    const now = performance.now();
     const existingById = new Map<string, any>();
     for (let i = 0; i < foes.length; i++) {
       if (foes[i].netId) existingById.set(foes[i].netId, foes[i]);
     }
-    const nextFoes: any[] = [];
     const baseDmg = Math.max(8, Math.round(14 * dmgScale(S.depth || 1)));
 
-    for (let i = 0; i < list.length; i++) {
-      const ne = list[i];
-      const prev = existingById.get(ne.id);
-      if (prev) {
-        prev.netTargetX = ne.x;
-        prev.netTargetY = ne.y;
-        prev.netVx = ne.vx;
-        prev.netVy = ne.vy;
-        prev.netUpdatedAt = performance.now();
-        // Snap only on large teleports, otherwise interpolate smoothly in update()
-        if (Math.hypot(prev.x - ne.x, prev.y - ne.y) > 130) {
-          prev.x = ne.x;
-          prev.y = ne.y;
+    // Full snapshot path (initial zone entry or explicit resync): caches all static metadata once
+    if (msg.full || Array.isArray(msg.enemies)) {
+      const list = msg.enemies || [];
+      const nextFoes: any[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const ne = list[i];
+        const prev = existingById.get(ne.id);
+        if (prev) {
+          prev.netTargetX = ne.x;
+          prev.netTargetY = ne.y;
+          prev.netVx = ne.vx;
+          prev.netVy = ne.vy;
+          prev.netUpdatedAt = now;
+          if (Math.hypot(prev.x - ne.x, prev.y - ne.y) > 150) {
+            prev.x = ne.x;
+            prev.y = ne.y;
+          }
+          prev.hp = ne.hp;
+          prev.max = Math.max(1, ne.max);
+          prev.phaseInvuln = ne.phaseInvuln ? 0.5 : 0;
+          prev.spiritShield = !!ne.spiritShield;
+          nextFoes.push(prev);
+        } else {
+          nextFoes.push(buildGuestEnemyFromNet(ne, baseDmg));
         }
-        prev.hp = ne.hp;
-        prev.max = Math.max(1, ne.max);
-        prev.phaseInvuln = ne.phaseInvuln ? 0.5 : 0;
-        prev.spiritShield = !!ne.spiritShield;
-        nextFoes.push(prev);
-      } else {
-        const isBoss = !!ne.boss;
-        const def = ENEMY_TYPES[ne.t];
-        const pb = ne.bossId && PINNACLE_BOSS_BY_ID[ne.bossId] ? PINNACLE_BOSS_BY_ID[ne.bossId] : null;
-        const sb = ne.bossId && SECRET_BOSS_BY_ID[ne.bossId] ? SECRET_BOSS_BY_ID[ne.bossId] : null;
-        const bKey = ne.bossId && BOSSES[ne.bossId] ? ne.bossId : 'gate';
-        const bDef = isBoss
-          ? { ...(pb || sb || BOSSES[bKey] || BOSSES.gate), name: ne.name || 'BOSS', color: ne.col || '#d9534f' }
-          : undefined;
-        const spr = pb ? pb.spr : sb ? sb.spr : def ? def.sprite : bDef?.spr || 'walker';
-        const el = (ne.elem || def?.elem || 'phys') as ElementType;
-        nextFoes.push({
-          netId: ne.id,
-          isRemoteSynced: true,
-          type: isBoss ? 'boss' : def?.behavior || 'walker',
-          defId: def ? def.id : ne.t || 'crypt_shambler',
-          kind: ne.bossId || undefined,
-          bossDef: bDef,
-          pinnacleBossId: pb ? pb.id : null,
-          secretBossId: sb ? sb.id : null,
-          sprite: spr,
-          spr,
-          name: ne.name || def?.name || 'Foe',
-          color: ne.col || def?.color || '#c9cde0',
-          projColor: def?.projColor || (el !== 'phys' ? ELEM_META[el]?.color : '#ff6b6b'),
-          elem: el,
-          elemRatio: el !== 'phys' ? 0.7 : 0,
-          rarity: ne.rar || 0,
-          affixes: ne.affixes || [],
-          mods: ne.mods || [],
-          res: ne.affixes && ne.affixes[0] ? ne.affixes[0] : null,
-          x: ne.x,
-          y: ne.y,
-          netTargetX: ne.x,
-          netTargetY: ne.y,
-          netVx: ne.vx,
-          netVy: ne.vy,
-          netUpdatedAt: performance.now(),
-          vx: ne.vx,
-          vy: ne.vy,
-          w: ne.w || 16,
-          h: ne.h || 20,
-          hp: ne.hp,
-          max: Math.max(1, ne.max),
-          dmg: isBoss ? baseDmg * 2 : baseDmg,
-          cd: 1,
-          st: {},
-          born: 0,
-          wind: 0,
-          dash: 0,
-          aggro: true,
-          phase: 1,
-          phaseInvuln: ne.phaseInvuln ? 0.5 : 0,
-          spiritShield: !!ne.spiritShield
-        });
+      }
+      const dummies = foes.filter((f) => f.type === 'dummy');
+      foes = [...dummies, ...nextFoes];
+      return;
+    }
+
+    // Sparse delta path: apply only newly spawned enemies, changed dynamic properties, and removed IDs!
+    if (Array.isArray(msg.removed) && msg.removed.length > 0) {
+      const remSet = new Set(msg.removed);
+      foes = foes.filter((f) => f.type === 'dummy' || !f.netId || !remSet.has(f.netId));
+      remSet.forEach((id) => existingById.delete(id));
+    }
+
+    if (Array.isArray(msg.spawned) && msg.spawned.length > 0) {
+      for (let i = 0; i < msg.spawned.length; i++) {
+        const ne = msg.spawned[i];
+        if (!existingById.has(ne.id)) {
+          const created = buildGuestEnemyFromNet(ne, baseDmg);
+          foes.push(created);
+          existingById.set(ne.id, created);
+        }
       }
     }
-    const dummies = foes.filter((f) => f.type === 'dummy');
-    foes = [...dummies, ...nextFoes];
+
+    if (Array.isArray(msg.updated) && msg.updated.length > 0) {
+      let missingUnknown = false;
+      for (let i = 0; i < msg.updated.length; i++) {
+        const d = msg.updated[i];
+        const prev = existingById.get(d.id);
+        if (!prev) {
+          missingUnknown = true;
+          continue;
+        }
+        if (d.x !== undefined) {
+          prev.netTargetX = d.x;
+          if (Math.abs(prev.x - d.x) > 150) prev.x = d.x;
+        }
+        if (d.y !== undefined) {
+          prev.netTargetY = d.y;
+          if (Math.abs(prev.y - d.y) > 150) prev.y = d.y;
+        }
+        if (d.vx !== undefined) prev.netVx = d.vx;
+        if (d.vy !== undefined) prev.netVy = d.vy;
+        if (d.x !== undefined || d.y !== undefined || d.vx !== undefined || d.vy !== undefined) {
+          prev.netUpdatedAt = now;
+        }
+        if (d.hp !== undefined) prev.hp = d.hp;
+        if (d.max !== undefined) prev.max = Math.max(1, d.max);
+        if (d.phaseInvuln !== undefined) prev.phaseInvuln = d.phaseInvuln ? 0.5 : 0;
+        if (d.spiritShield !== undefined) prev.spiritShield = !!d.spiritShield;
+      }
+      if (missingUnknown && now - lastMissingEnemyResyncAt > 1000) {
+        lastMissingEnemyResyncAt = now;
+        mpClient.requestEnemiesSync(currentZoneId());
+      }
+    }
   }
 
   function applyRemoteEnemyAttack(att: EnemyAttackPayload): void {
@@ -4028,13 +4113,13 @@ export function mountGearAndGrave(elements: {
           if (target.hp <= 0) {
             kill(target);
           } else {
-            emitZoneEnemiesSync(true);
+            emitZoneEnemiesSync(false, true);
           }
         }
       }
     } else if (msg.type === 'enemies:sync_broadcast') {
       if (isNetEnemyGuest() && msg.zoneId === currentZoneId()) {
-        applyRemoteEnemiesSnapshot(msg.enemies, msg.kills, msg.need, msg.door, msg.roomCleared);
+        applyRemoteEnemiesSnapshot(msg);
       }
     } else if (msg.type === 'enemies:request_broadcast') {
       if (isNetEnemyHost() && msg.zoneId === currentZoneId()) {
@@ -4138,7 +4223,7 @@ export function mountGearAndGrave(elements: {
       if (msg.type === 'room:init' || msg.type === 'user:joined') {
         if (msg.type === 'room:init') hydrateZoneSharedDrops();
         if (S && S.mode === 'run') {
-          if (isNetEnemyHost()) {
+          if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
             emitZoneEnemiesSync(true);
           } else if (isNetEnemyGuest()) {
             mpClient.requestEnemiesSync(currentZoneId());
@@ -6294,7 +6379,7 @@ export function mountGearAndGrave(elements: {
       } else {
         spawnBoss(S.forcedBoss);
       }
-      if (isNetEnemyHost()) {
+      if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
         emitZoneEnemiesSync(true);
       }
       // Despawn & reload all active summons right beside the player in Boss / Trial / Pinnacle Arenas!
@@ -6817,7 +6902,7 @@ export function mountGearAndGrave(elements: {
         spawnFoe(undefined, { x: fPos.x, y: fPos.y });
         if (foes.length) foes[foes.length - 1].born = 0;
       }
-      if (isNetEnemyHost()) {
+      if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
         emitZoneEnemiesSync(true);
       }
     }
@@ -12574,7 +12659,7 @@ export function mountGearAndGrave(elements: {
       });
     }
 
-    // Multiplayer Real-Time Movement & Minions Broadcast (~20Hz smooth sync with aim, ground, roll, swing, downed & summons)
+    // Multiplayer Delta Movement & Minions Broadcast (5Hz active / 0Hz idle, edge-flushed on transitions)
     if (mpClient.inRoom && hero && P) {
       mpClient.emitMovement({
         x: P.x,
@@ -13443,13 +13528,14 @@ export function mountGearAndGrave(elements: {
       }
       if (e.type === 'dummy' || S.mode !== 'run' || (!isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))) return;
       if (isNetEnemyGuest()) {
-        // Guest smoothly interpolates enemy position & dead-reckons between host snapshots
+        // Guest smoothly interpolates enemy position & damped dead-reckons between 5Hz host deltas
         const tx = e.netTargetX !== undefined ? e.netTargetX : e.x;
         const ty = e.netTargetY !== undefined ? e.netTargetY : e.y;
-        const ageSec = Math.min(0.22, Math.max(0, (performance.now() - (e.netUpdatedAt || performance.now())) / 1000));
-        const predX = clamp(tx + (e.netVx || 0) * ageSec * 0.65, 16, WW - 16);
-        const predY = clamp(ty + (e.netVy || 0) * ageSec * 0.65, 24, curFloor);
-        const alpha = 1 - Math.exp(-16 * dt);
+        const ageSec = Math.min(0.26, Math.max(0, (performance.now() - (e.netUpdatedAt || performance.now())) / 1000));
+        const damp = Math.max(0.45, 1 - ageSec * 1.15);
+        const predX = clamp(tx + (e.netVx || 0) * ageSec * damp, 16, WW - 16);
+        const predY = clamp(ty + (e.netVy || 0) * ageSec * damp, 24, curFloor);
+        const alpha = 1 - Math.exp(-13 * dt);
         e.x += (predX - e.x) * alpha;
         e.y += (predY - e.y) * alpha;
         e.vx = e.netVx || 0;
@@ -15375,11 +15461,12 @@ export function mountGearAndGrave(elements: {
       Object.values(mpClient.remotePlayers).forEach((rp) => {
         if (rp.zoneId !== curZone) return;
         const pCol = rp.partyColor || '#38bdf8';
-        // Draw remote player's synced summons with their partyColor ring!
+        // Draw remote player's synced summons smoothly interpolated at 60 FPS with their partyColor ring!
         if (Array.isArray(rp.minions) && rp.minions.length) {
           rp.minions.forEach((rm) => {
             const bp = MINION_BLUEPRINTS[rm.archId as MinionArchetypeId];
-            drawMinion(g, { ...rm, id: rm.archId, color: bp?.color, glow: bp?.glow, ownerColor: pCol }, S.t + (rm.seed || 0));
+            const mPos = mpClient.sampleRemoteMinion(rp.playerId, rm, lastFrameDt);
+            drawMinion(g, { ...rm, x: mPos.x, y: mPos.y, id: rm.archId, color: bp?.color, glow: bp?.glow, ownerColor: pCol }, S.t + (rm.seed || 0));
           });
         }
         const sm = mpClient.sampleRemotePlayer(rp.playerId, lastFrameDt);
