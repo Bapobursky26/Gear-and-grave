@@ -120,6 +120,46 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
         });
       }
     }
+  },
+  {
+    from: '1.1.0',
+    to: '1.2.0',
+    description: 'Initialize expanded appearance options (backStyle, trimColor, auraStyle) for v1.2.0 customization',
+    apply: (sv: any) => {
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (c.appearance && typeof c.appearance === 'object') {
+            if (!c.appearance.backStyle) c.appearance.backStyle = 'cloak';
+            if (!c.appearance.trimColor) c.appearance.trimColor = '#f2c14e';
+            if (!c.appearance.auraStyle) c.appearance.auraStyle = 'none';
+          }
+        });
+      }
+    }
+  },
+  {
+    from: '1.2.0',
+    to: '1.3.0',
+    description: 'Upgrade Smuggler Bandolier base to Shadow-Blade Utility Belt & sanitize Thief/Crossbow item metadata',
+    apply: (sv: any) => {
+      const fixItem = (it: any) => {
+        if (!it || typeof it !== 'object') return;
+        if (it.u === 'smuggler_bandolier' && it.base === 'belt') {
+          it.base = 'belt_cutthroat';
+        }
+      };
+      if (Array.isArray(sv.stash)) sv.stash.forEach(fixItem);
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (Array.isArray(c.bag)) c.bag.forEach(fixItem);
+          if (c.gear && typeof c.gear === 'object') {
+            Object.values(c.gear).forEach(fixItem);
+          }
+        });
+      }
+    }
   }
 ];
 

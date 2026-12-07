@@ -425,8 +425,18 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     maxRank: 5,
     tags: ['crit', 'momentum'],
     color: '#fbbf24',
-    summary: (r) => `+${10 * r}% Bow & Crossbow Damage, +${6 * r}% Attack Speed & +${Math.ceil(r / 2)} Arrow/Bolt Pierce.`,
-    statPerRank: { projPct: 10, haste: 6, bonusPierce: 1 }
+    summary: (r) => `+${10 * r}% Bow & Crossbow Damage, +${14 * r}% Reload Speed, +${6 * r}% Attack Speed & +${Math.ceil(r / 2)} Arrow/Bolt Pierce.`,
+    statPerRank: { projPct: 10, reloadSpeed: 14, haste: 6, bonusPierce: 1 }
+  },
+  {
+    id: 'boon_clockwork_winch',
+    name: 'Clockwork Winch',
+    minLvl: 3,
+    maxRank: 5,
+    tags: ['momentum', 'dodge'],
+    color: '#f59e0b',
+    summary: (r) => `+${22 * r}% Crossbow Reload Speed, +${7 * r}% Attack Speed & +${8 * r}% Crit Damage. Reloading triggers a speed pulse.`,
+    statPerRank: { reloadSpeed: 22, haste: 7, critDmg: 8 }
   },
   {
     id: 'boon_gilded_pockets',

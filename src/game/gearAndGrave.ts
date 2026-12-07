@@ -104,6 +104,8 @@ import {
   SCEPTRE_INNATE_MINIONS,
   calcEnemyAccuracy,
   calcEvasionChanceFromRating,
+  calcArmorPhysDR,
+  isBeltBase,
   ES_RECHARGE_DELAY,
   ES_BASE_RECHARGE_RATE,
   EXTRA_ITEM_BASES,
@@ -176,10 +178,13 @@ import {
   RACE_ORDER,
   HAIR_STYLES,
   FACE_DETAILS,
+  BACK_STYLES,
+  AURA_STYLES,
   SKIN_PALETTE,
   HAIR_PALETTE,
   EYE_PALETTE,
   CLOAK_PALETTE,
+  TRIM_PALETTE,
   defaultAppearanceForRace,
   normalizeAppearance,
   randomAppearance,
@@ -561,6 +566,14 @@ export function mountGearAndGrave(elements: {
         tone('triangle', 680, 240, 0.08, 0.08);
         noise('highpass', 2400, 1.4, 0.055, 0.09, 0, 900);
         tone('sine', 290, 170, 0.09, 0.06);
+      } else if (type === 'reload_start') {
+        tone('square', 420, 260, 0.045, 0.06, 0);
+        noise('bandpass', 2200, 2.5, 0.055, 0.08, 0.02, 1200);
+        tone('triangle', 310, 480, 0.05, 0.05, 0.06);
+      } else if (type === 'reload_done') {
+        tone('triangle', 580, 920, 0.065, 0.08, 0);
+        noise('highpass', 3200, 2.2, 0.045, 0.075, 0.02, 1800);
+        tone('sine', 960, 1280, 0.07, 0.055, 0.04);
       } else if (type === 'magic') {
         tone('sine', 520, 1180, 0.11, 0.08);
         tone('triangle', 780, 380, 0.13, 0.06, 0.02);
@@ -744,21 +757,41 @@ export function mountGearAndGrave(elements: {
     ring: { slot: 'ring', name: 'Ring', mult: 0.55, weight: 14, sock: 0, w: 1, h: 1 },
     flask: { slot: 'flask', name: 'Health Flask', mult: 0.65, weight: 0, sock: 0, w: 1, h: 1 }
   };
-  // Merge Sceptres, Essence Balls, and Evasion / Energy Shield / Hybrid Armor Bases
+  // Merge Sceptres, Essence Balls, Thief Weapons, Class Belts, and Evasion / Energy Shield / Hybrid Armor Bases
   Object.keys(EXTRA_ITEM_BASES).forEach((bk) => {
     const eb = EXTRA_ITEM_BASES[bk];
     const normSlot = eb.slot === 'chest' ? 'armor' : eb.slot;
     const rawDmg = Array.isArray(eb.dmg) ? Math.round((eb.dmg[0] + eb.dmg[1]) / 2) : eb.dmg;
     const normCd = eb.cd ?? (eb.spd && eb.spd < 5 ? Number((0.36 / eb.spd).toFixed(2)) : undefined);
-    const normSpd = eb.spd && eb.spd < 5 ? 420 : eb.spd;
+    const normSpd = eb.spd && eb.spd < 5 ? (eb.wClass === 'crossbow' ? 460 : 420) : eb.spd;
+    const inferredKind =
+      eb.kind ||
+      (eb.wClass === 'crossbow'
+        ? 'bow'
+        : eb.wClass === 'dagger' || eb.wClass === 'scimitar'
+          ? 'melee'
+          : eb.wClass === 'sceptre'
+            ? 'sceptre'
+            : normSlot === 'off'
+              ? 'off'
+              : normSlot === 'belt'
+                ? 'belt'
+                : 'armor');
     BASES[bk] = {
       slot: normSlot,
-      kind: eb.kind || (normSlot === 'off' ? 'off' : 'armor'),
+      kind: inferredKind,
+      wClass: eb.wClass,
+      beltClass: eb.beltClass,
+      two: !!(eb.two || eb.twoHand || eb.twoH),
       name: eb.name,
       dmg: rawDmg,
       cd: normCd,
       spd: normSpd,
       reach: eb.reach,
+      pierce: eb.pierce,
+      magSize: eb.magSize,
+      reloadSec: eb.reloadSec,
+      implicit: eb.implicit,
       crit: eb.crit || 6,
       def: eb.def ?? eb.armor,
       evasion: eb.evasion,
@@ -770,8 +803,8 @@ export function mountGearAndGrave(elements: {
       mult: eb.mult || 0.85,
       weight: eb.weight || 4,
       sock: eb.sock ?? 2,
-      w: eb.w || (normSlot === 'armor' ? 2 : normSlot === 'main' ? 1 : 2),
-      h: eb.h || (normSlot === 'armor' ? 3 : normSlot === 'main' ? 3 : 2)
+      w: eb.w || (normSlot === 'armor' ? 2 : normSlot === 'main' ? (eb.wClass === 'crossbow' ? 2 : 1) : normSlot === 'belt' ? 2 : 2),
+      h: eb.h || (normSlot === 'armor' ? 3 : normSlot === 'main' ? (eb.wClass === 'dagger' ? 2 : 3) : normSlot === 'belt' ? 1 : 2)
     };
   });
   const SLOTS = ['main', 'off', 'helm', 'amulet', 'armor', 'gloves', 'belt', 'greaves', 'boots', 'ring1', 'ring2', 'ring3', 'ring4', 'ring5', 'ring6', 'ring7', 'ring8', 'ring9', 'ring10'];
@@ -785,7 +818,7 @@ export function mountGearAndGrave(elements: {
     if (base === 'quiver') return ['Fletching', 'Strap'];
     if (base === 'focus' || base.startsWith('ball_')) return ['Vessel', 'Binding'];
     if (base === 'shield') return ['Boss', 'Rim'];
-    if (base === 'belt') return ['Strap', 'Buckle'];
+    if (isBeltBase(base)) return ['Strap', 'Buckle'];
     if (base === 'ring' || base === 'amulet') return ['Band', 'Setting'];
     if (base === 'flask') return ['Draft', 'Vial'];
     return ['Plate', 'Lining'];
@@ -979,10 +1012,27 @@ export function mountGearAndGrave(elements: {
     essenceFlat: ['Hollow-Well', 6, 10, 3, ' Base Essence', false, false, 1, 30],
     maxES: ['Glimmering', 10, 20, 9, ' Energy Shield', true, false]
   };
+  const XBOW_SUF: Record<string, any[]> = {
+    ...WEP_SUF,
+    reloadSpeed: ['of Quickload', 10, 18, 6, '% crossbow reload speed', false, false]
+  };
+  const EXTRA_MOD_META: Record<string, any[]> = {
+    reloadSpeed: ['of Quickload', 10, 18, 6, '% crossbow reload speed', false, false],
+    triggerEnergyPct: ['of Dynamo', 12, 22, 6, '% trigger energy gain', false, false],
+    triggerDmgPct: ['of Resonance', 12, 22, 6, '% trigger spell damage', false, false],
+    poisonChance: ['of Nightshade', 10, 18, 5, '% poison chance', false, false],
+    essenceResEffPct: ['of Binding', 6, 12, 3, '% essence reservation efficiency', false, false],
+    flatBaseCrit: ['of Shatterpoint', 0.4, 0.8, 0.25, '% base weapon crit chance', false, true],
+    doubleHitChance: ['of Echoing', 6, 12, 4, '% double-hit chance', false, false],
+    bonusPierce: ['of Piercing', 1, 2, 0, ' arrow & bolt pierce', false, false],
+    flaskFillPct: ['of Flowing', 10, 18, 5, '% flask charge gained', false, false],
+    rarityPct: ['of Fortune', 8, 16, 4, '% magic find', false, false]
+  };
   const ALL_MODS: Record<string, any[]> = {};
   [
     WEP_PRE,
     WEP_SUF,
+    XBOW_SUF,
     ARM_PRE,
     ARM_SUF,
     OFF_PRE,
@@ -997,7 +1047,8 @@ export function mountGearAndGrave(elements: {
     SCEPTRE_SUF,
     BALL_PRE,
     BALL_SUF,
-    AMULET_PRE
+    AMULET_PRE,
+    EXTRA_MOD_META
   ].forEach((p) => {
     Object.keys(p).forEach((k) => {
       ALL_MODS[k] = p[k];
@@ -1099,62 +1150,149 @@ export function mountGearAndGrave(elements: {
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30
   ];
 
+  // Terraria-inspired high-detail pixel-crisp item silhouettes with dark outlines, multi-tone shading & class flourishes
   const BASE_SVG: Record<string, string> = {
-    shortsword: '<path d="M19 5L21 7L11 17L9 15Z" fill="#d9e0f2"/><path d="M7 13L11 17L9 19L5 15Z" fill="#f2c14e"/><path d="M6 18L4 20" stroke="#8a6a4a" stroke-width="2.5"/>',
-    sword: '<path d="M20 3L22 5L10 17L8 15Z" fill="#eef0f7"/><path d="M6 13L11 18L9 19L5 15Z" fill="#f2c14e"/><path d="M6 18L3 21" stroke="#8a6a4a" stroke-width="2.5"/>',
-    longsword: '<path d="M21 2L22.5 3.5L9 17L7.5 15.5Z" fill="#eef0f7"/><path d="M5 13L11 19" stroke="#f2c14e" stroke-width="2.2"/><path d="M6 18L2.5 21.5" stroke="#8a6a4a" stroke-width="2.5"/>',
-    greatsword: '<path d="M20 1L23 4L10 17L7 14Z" fill="#cfd6eb"/><path d="M18 4L9 13" stroke="#9aa3bf" stroke-width="1.2"/><path d="M4 12L12 20" stroke="#f2c14e" stroke-width="2.8"/><path d="M6 18L2 22" stroke="#8a6a4a" stroke-width="3"/>',
-    hammer: '<rect x="11" y="3" width="10" height="7" rx="1" transform="rotate(45 16 6.5)" fill="#9aa3bf" stroke="#eef0f7" stroke-width="1.2"/><line x1="15" y1="8" x2="3" y2="20" stroke="#8a6a4a" stroke-width="3" stroke-linecap="round"/>',
-    shortbow: '<path d="M15 4C8 7 8 17 15 20" fill="none" stroke="#c48a54" stroke-width="2.4"/><line x1="15" y1="4" x2="15" y2="20" stroke="#ddd" stroke-width="1"/><line x1="6" y1="12" x2="20" y2="12" stroke="#f2c14e" stroke-width="1.4"/>',
-    bow: '<path d="M16 2C7 6 7 18 16 22" fill="none" stroke="#a66c3e" stroke-width="2.6"/><line x1="16" y1="2" x2="16" y2="22" stroke="#ddd" stroke-width="1.2"/><line x1="5" y1="12" x2="21" y2="12" stroke="#f2c14e" stroke-width="1.5"/>',
-    heavybow: '<path d="M17 2C6 5 6 19 17 22" fill="none" stroke="#7882a4" stroke-width="3.4"/><path d="M17 2C11 6 11 18 17 22" fill="none" stroke="#f2c14e" stroke-width="1"/><line x1="17" y1="2" x2="17" y2="22" stroke="#fff" stroke-width="1.2"/><line x1="4" y1="12" x2="22" y2="12" stroke="#ff9a47" stroke-width="2"/>',
-    wand: '<line x1="5" y1="19" x2="17" y2="7" stroke="#b07a4f" stroke-width="2.6" stroke-linecap="round"/><circle cx="18" cy="6" r="3" fill="#7fe0ff"/><circle cx="18" cy="6" r="1.3" fill="#fff"/>',
-    staff: '<line x1="4" y1="21" x2="17" y2="8" stroke="#8a5a3c" stroke-width="2.6" stroke-linecap="round"/><path d="M16 4L21 4L20 9L15 8Z" fill="#f2c14e"/><circle cx="18.5" cy="6" r="2.2" fill="#d9a8ff"/>',
-    quiver: '<path d="M9 7L16 5L14 20L8 19Z" fill="#9c6844"/><line x1="10" y1="7" x2="10" y2="3" stroke="#fff" stroke-width="1.4"/><line x1="13" y1="6" x2="14" y2="2.5" stroke="#ff6b6b" stroke-width="1.4"/><line x1="15" y1="6" x2="17" y2="3.5" stroke="#fff" stroke-width="1.4"/>',
-    focus: '<rect x="6" y="4" width="12" height="16" rx="1.5" fill="#5e438f" stroke="#b99cff" stroke-width="1.5"/><path d="M12 8L14.5 12L12 16L9.5 12Z" fill="#7fe0ff"/><line x1="8" y1="4" x2="8" y2="20" stroke="#f2c14e" stroke-width="1.5"/>',
-    shield: '<path d="M5 4H19V12C19 17 12 21 12 21C12 21 5 17 5 12Z" fill="#6b759c" stroke="#cfd6eb" stroke-width="1.5"/><path d="M12 6V18M7 10H17" stroke="#f2c14e" stroke-width="1.6"/>',
-    helm: '<path d="M6 14C6 7 9 5 12 5C15 5 18 7 18 14V19H14V14H10V19H6Z" fill="#8b95b8" stroke="#cfd6eb" stroke-width="1.2"/><rect x="8" y="10" width="8" height="2" fill="#161925"/>',
-    armor: '<path d="M6 5L10 4L12 6L14 4L18 5L20 9L17 11V20H7V11L4 9Z" fill="#6d789e" stroke="#cfd6eb" stroke-width="1.2"/><path d="M12 7V19" stroke="#f2c14e" stroke-width="1.3"/>',
-    gloves: '<path d="M6 10H10V6H14V10H18V18H6Z" fill="#8a6a4a" stroke="#d8b26e" stroke-width="1.2"/>',
-    belt: '<rect x="3" y="8" width="18" height="7" rx="1" fill="#8a5a3c" stroke="#c48a54" stroke-width="1.2"/><rect x="9" y="7" width="6" height="9" fill="none" stroke="#f2c14e" stroke-width="1.8"/>',
-    greaves: '<path d="M6 4H18V12L16 20H13V11H11V20H8L6 12Z" fill="#6b759c" stroke="#cfd6eb" stroke-width="1.2"/>',
-    boots: '<path d="M7 5H13V14H19V19H7Z" fill="#7a563b" stroke="#c48a54" stroke-width="1.2"/>',
-    amulet: '<path d="M7 5C7 10 17 10 17 5" fill="none" stroke="#f2c14e" stroke-width="1.6"/><circle cx="12" cy="14" r="4.5" fill="#d9a8ff" stroke="#f2c14e" stroke-width="1.6"/>',
-    ring: '<circle cx="12" cy="13" r="6" fill="none" stroke="#f2c14e" stroke-width="2.6"/><circle cx="12" cy="6.5" r="2.2" fill="#7fe0ff"/>',
-    flask: '<rect x="9" y="3" width="6" height="3" fill="#c48a54"/><path d="M10 6H14V9L18 14V20H6V14L10 9Z" fill="#b83244" stroke="#eef0f7" stroke-width="1.3"/><rect x="8" y="14" width="8" height="4" fill="#ff5d6c"/>',
-    // Distinct Pure ES (Robes, Silk Circlets, Velvet Gloves, Satin Slippers)
-    es_circlet: '<path d="M4 15C5 10 8 8 12 8C16 8 19 10 20 15" fill="none" stroke="#c98aff" stroke-width="2.2"/><path d="M6 15C8 12 16 12 18 15" fill="none" stroke="#f2c14e" stroke-width="1.2"/><polygon points="12,4 14.5,9 12,13 9.5,9" fill="#7fe0ff" stroke="#fff" stroke-width="1"/>',
-    es_vestment: '<path d="M8 4L12 7L16 4L19 8L16 11L19 21H5L8 11L5 8Z" fill="#2b265c" stroke="#9bf2ea" stroke-width="1.2"/><path d="M10 7L12 10L14 7V21H10Z" fill="#4f3d8f"/><path d="M12 10V20" stroke="#7fe0ff" stroke-width="1.4"/><path d="M6 19H18" stroke="#f2c14e" stroke-width="1.2"/>',
-    es_silk: '<path d="M7 11C7 7 9 6 11 6H14C16 6 17 8 17 11V19H7Z" fill="#3b2f6e" stroke="#9bf2ea" stroke-width="1.2"/><path d="M7 16H17" stroke="#f2c14e" stroke-width="1.5"/><circle cx="12" cy="12" r="1.6" fill="#7fe0ff"/>',
-    es_slippers: '<path d="M7 9H12V14C15 14 19 13 20 16C20 18.5 18 19 15 19H7Z" fill="#3a2f6b" stroke="#9bf2ea" stroke-width="1.2"/><circle cx="14" cy="16" r="1.4" fill="#7fe0ff"/>',
-    // Distinct Pure Evasion (Hooded Cloaks, Buckled Leather Jerkins, Leather Bracers, Swift Striders)
-    ev_hood: '<path d="M5 18L7 8C8 5 10 4 12 4C15 4 17 6 18 10L19 18L15 16L12 18L9 16Z" fill="#254032" stroke="#54d17a" stroke-width="1.2"/><path d="M9 10C10 8 14 8 15 10C15 13 13.5 15 12 15C10.5 15 9 13 9 10Z" fill="#10141f"/>',
-    ev_garb: '<path d="M4 7L9 4L12 6L15 4L20 7L18 19L15 17V20H9V17L6 19Z" fill="#243d30" stroke="#54d17a" stroke-width="1.2"/><path d="M8 6L16 17" stroke="#c48a54" stroke-width="2"/><rect x="11" y="10.5" width="3" height="3" fill="#f2c14e"/>',
-    ev_wraps: '<path d="M7 8H17V18H7Z" fill="#5e3e28" stroke="#54d17a" stroke-width="1.2"/><line x1="7" y1="11" x2="17" y2="11" stroke="#c48a54" stroke-width="1.5"/><line x1="7" y1="15" x2="17" y2="15" stroke="#c48a54" stroke-width="1.5"/><rect x="10.5" y="10" width="3" height="2" fill="#f2c14e"/>',
-    ev_striders: '<path d="M7 6H13V14H19V19H7Z" fill="#385442" stroke="#54d17a" stroke-width="1.2"/><rect x="7" y="6" width="6" height="3" fill="#8a5a3c"/><path d="M5 13L7 12V15L4 15Z" fill="#a8f288"/>',
-    // Distinct Hybrids (Brigandine AR+EV, Templar Saintplate AR+ES, Shadowsilk EV+ES)
-    hy_ar_ev_helm: '<path d="M6 14C6 7 9 5 12 5C15 5 18 7 18 14V18H6Z" fill="#5e687d" stroke="#54d17a" stroke-width="1.2"/><path d="M7 11H17" stroke="#10131e" stroke-width="2"/><circle cx="9" cy="8" r="0.9" fill="#f2c14e"/><circle cx="15" cy="8" r="0.9" fill="#f2c14e"/>',
-    hy_ar_ev_chest: '<path d="M6 5L12 6L18 5L19 10L16 12V20H8V12L5 10Z" fill="#5c4e41" stroke="#9aa8bf" stroke-width="1.3"/><line x1="8" y1="10" x2="16" y2="10" stroke="#cfd6eb" stroke-width="1.4"/><line x1="8" y1="14" x2="16" y2="14" stroke="#cfd6eb" stroke-width="1.4"/><circle cx="10" cy="12" r="0.9" fill="#f2c14e"/><circle cx="14" cy="12" r="0.9" fill="#f2c14e"/>',
-    hy_ar_ev_gloves: '<path d="M6 10H10V7H14V10H18V18H6Z" fill="#5c5145" stroke="#54d17a" stroke-width="1.2"/><rect x="8" y="12" width="8" height="2" fill="#9aa8bf"/>',
-    hy_ar_ev_boots: '<path d="M7 5H13V14H19V19H7Z" fill="#5c5145" stroke="#54d17a" stroke-width="1.2"/><rect x="7" y="11" width="6" height="2.5" fill="#9aa8bf"/>',
-    hy_ar_es_helm: '<path d="M5 17V9L8 12L12 5L16 12L19 9V17Z" fill="#7a88ad" stroke="#f2c14e" stroke-width="1.2"/><circle cx="12" cy="12" r="2" fill="#7fe0ff"/>',
-    hy_ar_es_chest: '<path d="M6 5L10 4L12 6L14 4L18 5L20 9L17 11V20H7V11L4 9Z" fill="#6d789e" stroke="#7fe0ff" stroke-width="1.2"/><path d="M10 8H14V20L12 18L10 20Z" fill="#2c3d75" stroke="#f2c14e" stroke-width="1"/><circle cx="12" cy="12" r="1.4" fill="#7fe0ff"/>',
-    hy_ar_es_gloves: '<path d="M6 10H10V6H14V10H18V18H6Z" fill="#6b759c" stroke="#7fe0ff" stroke-width="1.2"/><circle cx="12" cy="14" r="1.6" fill="#7fe0ff"/>',
-    hy_ar_es_boots: '<path d="M7 5H13V14H19V19H7Z" fill="#6b759c" stroke="#7fe0ff" stroke-width="1.2"/><path d="M8 9H12" stroke="#f2c14e" stroke-width="1.4"/>',
-    hy_ev_es_helm: '<path d="M5 18L7 8C8 5 10 4 12 4C15 4 17 6 18 10L19 18L12 16Z" fill="#211d3a" stroke="#7fe0ff" stroke-width="1.2"/><path d="M8 12H16V15L12 16L8 15Z" fill="#3a2f6b"/><line x1="9" y1="11" x2="15" y2="11" stroke="#7fe0ff" stroke-width="1.3"/>',
-    hy_ev_es_chest: '<path d="M5 6L10 4L12 7L14 4L19 6L17 20L14 18V21H10V18L7 20Z" fill="#1e2238" stroke="#c98aff" stroke-width="1.2"/><path d="M11 7H13V19H11Z" fill="#7fe0ff"/>',
-    hy_ev_es_gloves: '<path d="M7 9H17V18H7Z" fill="#23203d" stroke="#c98aff" stroke-width="1.2"/><path d="M9 12L12 10L15 12L12 15Z" fill="#7fe0ff"/>',
-    hy_ev_es_boots: '<path d="M7 6H13V14H19V19H7Z" fill="#23203d" stroke="#c98aff" stroke-width="1.2"/><line x1="7" y1="15" x2="18" y2="15" stroke="#7fe0ff" stroke-width="1.2"/>',
-    // Distinct Summoner Sceptres & Essence Orbs
-    sceptre_bone: '<line x1="5" y1="20" x2="15" y2="10" stroke="#c9bfa8" stroke-width="2.6" stroke-linecap="round"/><path d="M13 6C13 3.5 18.5 3.5 19.5 7C20.5 10 16 12 14 10Z" fill="#e8eef5" stroke="#9bf2ea" stroke-width="1.3"/><circle cx="16.5" cy="7.5" r="1.5" fill="#7fe0ff"/>',
-    sceptre_prism: '<line x1="5" y1="20" x2="15" y2="10" stroke="#7a8eb8" stroke-width="2.6" stroke-linecap="round"/><polygon points="17,3 21,7.5 17,12 13,7.5" fill="#7fe0ff" stroke="#ffffff" stroke-width="1.2"/><circle cx="17" cy="7.5" r="1.6" fill="#d9a8ff"/>',
-    sceptre_storm: '<line x1="5" y1="20" x2="14" y2="11" stroke="#4f5f8c" stroke-width="2.6" stroke-linecap="round"/><path d="M13 8L18 3L16 8L21 7L15 13Z" fill="#ffe066" stroke="#7fe0ff" stroke-width="1"/>',
-    sceptre_tallow: '<line x1="5" y1="20" x2="15" y2="10" stroke="#8a5a3c" stroke-width="2.6" stroke-linecap="round"/><circle cx="17" cy="7" r="4" fill="#d99a4e" stroke="#ffe066" stroke-width="1.3"/><circle cx="17" cy="7" r="1.8" fill="#ff7a3d"/>',
-    sceptre_hollow: '<line x1="4" y1="20" x2="15" y2="9" stroke="#3b2654" stroke-width="2.8" stroke-linecap="round"/><circle cx="17" cy="7" r="4.5" fill="#181028" stroke="#e056fd" stroke-width="1.5"/><circle cx="17" cy="7" r="1.8" fill="#9bf2ea"/>',
-    ball_glass: '<circle cx="12" cy="12" r="7.5" fill="#18324a" stroke="#9bf2ea" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="#58d4d4"/><circle cx="10" cy="9.5" r="1.6" fill="#fff"/>',
-    ball_ink: '<circle cx="12" cy="12" r="7.5" fill="#1f1636" stroke="#c98aff" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="#7c4dff"/><circle cx="10" cy="9.5" r="1.6" fill="#e0b3ff"/>',
-    ball_tallow: '<circle cx="12" cy="12" r="7.5" fill="#3a2314" stroke="#ffe066" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="#ff9a47"/><circle cx="10" cy="9.5" r="1.6" fill="#fff2b0"/>',
-    ball_abyss: '<circle cx="12" cy="12" r="7.5" fill="#120b21" stroke="#e056fd" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="#9bf2ea"/><circle cx="12" cy="12" r="2" fill="#1a0d2e"/>'
+    // === WARRIOR / MELEE WEAPONS ===
+    shortsword:
+      '<path d="M19 4L21.5 6.5L11.5 16.5L9 14Z" fill="#a8b5d4" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M19.2 4.8L20.4 6L11.2 15.2L10 14Z" fill="#eef4ff"/><path d="M17.5 6.5L11.5 12.5" stroke="#5a6585" stroke-width="0.9"/><path d="M6.5 12.5L11.5 17.5L9.8 19.2L4.8 14.2Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M6.5 17.5L3.5 20.5" stroke="#5e3b24" stroke-width="2.6" stroke-linecap="round"/><circle cx="3.2" cy="20.8" r="1.4" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
+    sword:
+      '<path d="M20.5 2.5L22.5 4.5L10.5 16.5L8 14Z" fill="#9fb0d6" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.5 3.3L21.6 4.4L10.2 15.8L9.1 14.7Z" fill="#f4f8ff"/><path d="M18.5 5.5L10.8 13.2" stroke="#4f5c82" stroke-width="1"/><path d="M5.5 12L12 18.5L10.5 20L4 13.5Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><circle cx="8.2" cy="15.8" r="1.2" fill="#ff5d6c"/><path d="M6.2 17.8L2.8 21.2" stroke="#6b4228" stroke-width="2.6" stroke-linecap="round"/><circle cx="2.6" cy="21.4" r="1.5" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/>',
+    longsword:
+      '<path d="M21.5 1.5L23 3L9.5 16.5L7.5 14.5Z" fill="#8b9cc4" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M21.4 2.2L22.3 3.1L9.2 16.2L8.3 15.3Z" fill="#ffffff"/><path d="M19.5 4.5L10 14" stroke="#3c476b" stroke-width="1"/><path d="M4.5 11.5L12.5 19.5L11 21L3 13Z" fill="#d9a432" stroke="#0b0d16" stroke-width="1"/><circle cx="8" cy="16" r="1.3" fill="#7fe0ff"/><path d="M6 18L2.2 21.8" stroke="#5e3a22" stroke-width="2.8" stroke-linecap="round"/><polygon points="1,22 3,20 4,21 2,23" fill="#ffe066"/>',
+    greatsword:
+      '<path d="M20 1L23.5 4.5L10.5 17.5L6.5 13.5Z" fill="#7c8db5" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M20.2 2L22.2 4L10 16.2L8 14.2Z" fill="#dce6ff"/><path d="M19.5 3.5L9.5 13.5" stroke="#303957" stroke-width="1.4"/><path d="M15.5 6.5L17.5 8.5M12.5 9.5L14.5 11.5" stroke="#ffe066" stroke-width="1"/><path d="M3.5 10.5L13.5 20.5L11.8 22L2 12.2Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="8.2" cy="15.8" r="1.6" fill="#ff5d6c" stroke="#0b0d16" stroke-width="0.7"/><path d="M6.2 17.8L2 22" stroke="#54331e" stroke-width="3.2" stroke-linecap="round"/><circle cx="1.9" cy="22.1" r="1.6" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
+    hammer:
+      '<line x1="15" y1="9" x2="2.8" y2="21.2" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="15" y1="9" x2="2.8" y2="21.2" stroke="#7d5333" stroke-width="2.4" stroke-linecap="round"/><g transform="rotate(45 16.5 7.5)"><rect x="10.5" y="3.5" width="12" height="8" rx="1" fill="#707ea6" stroke="#0b0d16" stroke-width="1.3"/><rect x="11.5" y="4.5" width="10" height="2.6" fill="#cfd9f2"/><rect x="14.5" y="3.5" width="4" height="8" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/><circle cx="16.5" cy="7.5" r="1.3" fill="#ff7a3d"/></g><circle cx="2.6" cy="21.4" r="1.5" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/>',
+    // === THIEF WEAPONS (DAGGERS, SCIMITARS & CROSSBOWS) ===
+    dagger:
+      '<path d="M18.5 5.5L20 7L12 15L10.5 13.5Z" fill="#b8c4e0" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M18.6 6.2L19.4 7L12 14.4L11.2 13.6Z" fill="#ffffff"/><path d="M8.5 11.5L13.5 16.5L12 18L7 13Z" fill="#525b78" stroke="#0b0d16" stroke-width="1"/><path d="M8.8 15.2L5 19" stroke="#2d2638" stroke-width="2.4" stroke-linecap="round"/><circle cx="4.8" cy="19.2" r="1.3" fill="#34d399" stroke="#0b0d16" stroke-width="0.8"/>',
+    stiletto:
+      '<path d="M21 2.5L21.8 3.3L10.8 15.5L9.5 14.2Z" fill="#dce6ff" stroke="#0b0d16" stroke-width="1.1" stroke-linejoin="round"/><line x1="20.6" y1="3.4" x2="10.8" y2="14.2" stroke="#ffffff" stroke-width="1"/><path d="M6.5 12L12.5 18L11.3 19.2L5.3 13.2Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.9"/><path d="M8 16L3.8 20.2" stroke="#1e2436" stroke-width="2.2" stroke-linecap="round"/><circle cx="3.5" cy="20.5" r="1.3" fill="#7fe0ff" stroke="#0b0d16" stroke-width="0.8"/>',
+    kris:
+      '<path d="M20.5 3.5C19 5 20.5 7 18 9C15.5 11 17 12.5 14.5 14.5L11.5 15.5L10 14C12 12 11 10 13.5 8C16 6 15 4.5 18 3Z" fill="#5eead4" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M19 4.5C17.5 6.5 15 8 12.5 12.5" fill="none" stroke="#ffffff" stroke-width="0.9"/><path d="M8 12.5L13 17.5L11.4 19L6.4 14Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M8 16L4 20" stroke="#3b1f30" stroke-width="2.4" stroke-linecap="round"/><circle cx="3.8" cy="20.2" r="1.4" fill="#f472b6" stroke="#0b0d16" stroke-width="0.8"/>',
+    kukri:
+      '<path d="M19 3.5C22 6 21 10.5 17 13L11.5 16L9.5 14L14 10.5C16.5 8.5 17 5.5 19 3.5Z" fill="#9fb0d6" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M19 4.8C20.5 7 19.5 10 16 12" fill="none" stroke="#ffffff" stroke-width="1.1"/><path d="M8 13.5L12 17.5" stroke="#f2c14e" stroke-width="2.2" stroke-linecap="round"/><path d="M9 15.5L4.2 20.2" stroke="#5e3a22" stroke-width="2.6" stroke-linecap="round"/><circle cx="4" cy="20.5" r="1.3" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/>',
+    scimitar:
+      '<path d="M20.5 2C23 6 21.5 12.5 15 16.5L10 18.5L8.5 16.5L13 14C17.5 11.2 19 6.5 19 3Z" fill="#b8c8e8" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.2 3.8C21.6 7.4 19.5 12 14.5 15.2" fill="none" stroke="#ffffff" stroke-width="1.2"/><path d="M6.5 14.5L11.8 19.8" stroke="#f2c14e" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 17.5L3.5 21.5" stroke="#4a2c24" stroke-width="2.6" stroke-linecap="round"/><circle cx="3.3" cy="21.7" r="1.4" fill="#f472b6" stroke="#0b0d16" stroke-width="0.8"/>',
+    cutlass:
+      '<path d="M21 2.5C23 7 20.5 13 13.5 16.5L9.5 18L8 15.5L12 13.5C17 11 19 6.5 19.2 3.2Z" fill="#cbd5e1" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.5 4.2C21.5 8 19 12 13.5 14.8" fill="none" stroke="#ffffff" stroke-width="1.2"/><path d="M7.5 14.5C11 15 11.5 20 6 21.5L3.5 21" fill="none" stroke="#f2c14e" stroke-width="2" stroke-linecap="round"/><path d="M7.5 17.2L3.8 20.8" stroke="#5e3824" stroke-width="2.5" stroke-linecap="round"/>',
+    hand_crossbow:
+      '<path d="M6 17L16 7" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><path d="M6 17L16 7" stroke="#7d4f2f" stroke-width="2.4" stroke-linecap="round"/><path d="M10 4.5C13 6.5 17.5 11 19.5 14" fill="none" stroke="#0b0d16" stroke-width="3.6" stroke-linecap="round"/><path d="M10 4.5C13 6.5 17.5 11 19.5 14" fill="none" stroke="#9aa8c7" stroke-width="1.8" stroke-linecap="round"/><line x1="10" y1="4.5" x2="19.5" y2="14" stroke="#e2e8f0" stroke-width="0.9"/><line x1="10" y1="13" x2="20" y2="3" stroke="#ffe066" stroke-width="1.6"/><polygon points="18.5,2.2 21.5,1.5 20.8,4.5" fill="#ffffff"/>',
+    heavy_crossbow:
+      '<path d="M4 20L17 7" stroke="#0b0d16" stroke-width="5" stroke-linecap="round"/><path d="M4 20L17 7" stroke="#664028" stroke-width="3" stroke-linecap="round"/><path d="M8.5 3C13 5.5 18.5 11 21 15.5" fill="none" stroke="#0b0d16" stroke-width="4.2" stroke-linecap="round"/><path d="M8.5 3C13 5.5 18.5 11 21 15.5" fill="none" stroke="#707ea6" stroke-width="2.4" stroke-linecap="round"/><path d="M9.5 4.2C13 6.2 17.8 11 19.8 14.5" fill="none" stroke="#f2c14e" stroke-width="0.9"/><line x1="8.5" y1="3" x2="21" y2="15.5" stroke="#ffffff" stroke-width="1"/><line x1="9" y1="15" x2="21.5" y2="2.5" stroke="#ff9a47" stroke-width="2"/><polygon points="19,2 22.5,1.5 22,5" fill="#ffe066"/>',
+    repeater_crossbow:
+      '<path d="M4.5 19.5L17 7" stroke="#0b0d16" stroke-width="4.8" stroke-linecap="round"/><path d="M4.5 19.5L17 7" stroke="#475569" stroke-width="2.8" stroke-linecap="round"/><rect x="8.5" y="8.5" width="6" height="4.5" transform="rotate(-45 11.5 10.7)" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M10 3.5C14 6 18 10 20.5 14" fill="none" stroke="#0b0d16" stroke-width="3.8" stroke-linecap="round"/><path d="M10 3.5C14 6 18 10 20.5 14" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/><line x1="10" y1="3.5" x2="20.5" y2="14" stroke="#e2e8f0" stroke-width="0.9"/><line x1="11" y1="13" x2="21.5" y2="2.5" stroke="#ffe066" stroke-width="1.8"/><circle cx="11.5" cy="11" r="1.2" fill="#7fe0ff"/>',
+    // === RANGER BOWS & QUIVER ===
+    shortbow:
+      '<path d="M15.5 3.5C8 6.5 8 17.5 15.5 20.5" fill="none" stroke="#0b0d16" stroke-width="4.2" stroke-linecap="round"/><path d="M15.5 3.5C8 6.5 8 17.5 15.5 20.5" fill="none" stroke="#c48a54" stroke-width="2.3" stroke-linecap="round"/><path d="M13 6C10.2 8.5 10.2 15.5 13 18" fill="none" stroke="#f2c14e" stroke-width="0.9"/><line x1="15.5" y1="3.5" x2="15.5" y2="20.5" stroke="#eef0f7" stroke-width="1"/><line x1="5.5" y1="12" x2="20" y2="12" stroke="#f2c14e" stroke-width="1.6"/><polygon points="18.5,10 22,12 18.5,14" fill="#eef4ff" stroke="#0b0d16" stroke-width="0.7"/>',
+    bow:
+      '<path d="M16.5 2C6.5 5.5 6.5 18.5 16.5 22" fill="none" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><path d="M16.5 2C6.5 5.5 6.5 18.5 16.5 22" fill="none" stroke="#8f5b32" stroke-width="2.5" stroke-linecap="round"/><path d="M15 3.5C9.5 7 9.5 17 15 20.5" fill="none" stroke="#54d17a" stroke-width="1"/><line x1="16.5" y1="2" x2="16.5" y2="22" stroke="#e2e8f0" stroke-width="1.1"/><line x1="4.5" y1="12" x2="21" y2="12" stroke="#f2c14e" stroke-width="1.7"/><polygon points="19,9.6 22.8,12 19,14.4" fill="#a8f288" stroke="#0b0d16" stroke-width="0.7"/>',
+    heavybow:
+      '<path d="M17.5 1.8C5.5 5 5.5 19 17.5 22.2" fill="none" stroke="#0b0d16" stroke-width="5.2" stroke-linecap="round"/><path d="M17.5 1.8C5.5 5 5.5 19 17.5 22.2" fill="none" stroke="#6d7aa0" stroke-width="3.2" stroke-linecap="round"/><path d="M17.5 2.4C10 6 10 18 17.5 21.6" fill="none" stroke="#f2c14e" stroke-width="1.2"/><line x1="17.5" y1="2" x2="17.5" y2="22" stroke="#ffffff" stroke-width="1.1"/><line x1="4" y1="12" x2="21.5" y2="12" stroke="#ff9a47" stroke-width="2.1"/><polygon points="19,9.2 23.2,12 19,14.8" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
+    quiver:
+      '<path d="M8.5 7L16.5 5L14.5 20.5L7.5 19.5Z" fill="#7d4f2f" stroke="#0b0d16" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.5 10.5L15.8 9" stroke="#f2c14e" stroke-width="1.5"/><path d="M8 15.5L15 14.5" stroke="#c48a54" stroke-width="1.4"/><line x1="10" y1="7" x2="9.5" y2="2.5" stroke="#ffffff" stroke-width="1.5"/><line x1="12.8" y1="6" x2="13.5" y2="1.8" stroke="#ff5d6c" stroke-width="1.6"/><line x1="15.2" y1="5.6" x2="17.2" y2="2.5" stroke="#54d17a" stroke-width="1.5"/>',
+    // === MAGE WAND, STAFF & GRIMOIRE ===
+    wand:
+      '<line x1="4.2" y1="19.8" x2="16.5" y2="7.5" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.2" y1="19.8" x2="16.5" y2="7.5" stroke="#9e673d" stroke-width="2.4" stroke-linecap="round"/><path d="M13 8L16 11" stroke="#f2c14e" stroke-width="1.6"/><polygon points="18.2,2.2 21.8,5.8 18.2,9.4 14.6,5.8" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1"/><circle cx="18.2" cy="5.8" r="1.4" fill="#ffffff"/>',
+    staff:
+      '<line x1="3.5" y1="21" x2="16.2" y2="8.3" stroke="#0b0d16" stroke-width="4.5" stroke-linecap="round"/><line x1="3.5" y1="21" x2="16.2" y2="8.3" stroke="#7d4f2f" stroke-width="2.5" stroke-linecap="round"/><path d="M14.5 9.5C13 6 15.5 2.5 19.5 2.5C21.5 5 20.5 9.5 17 10.5Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="17.8" cy="6.2" r="2.7" fill="#a855f7" stroke="#0b0d16" stroke-width="0.9"/><circle cx="17.2" cy="5.5" r="1.1" fill="#ffffff"/>',
+    focus:
+      '<rect x="5" y="3.5" width="14" height="17" rx="1.5" fill="#4c307d" stroke="#0b0d16" stroke-width="1.3"/><rect x="7" y="4.5" width="11" height="15" fill="#5e3e99"/><line x1="7.5" y1="3.8" x2="7.5" y2="20.2" stroke="#f2c14e" stroke-width="2"/><polygon points="13,7.5 16,12 13,16.5 10,12" fill="#7fe0ff" stroke="#0b0d16" stroke-width="0.9"/><circle cx="13" cy="12" r="1.2" fill="#ffffff"/>',
+    // === WARRIOR SHIELD & PLATE ARMOR ===
+    shield:
+      '<path d="M4.5 3.5H19.5V12C19.5 17.2 12 21.5 12 21.5C12 21.5 4.5 17.2 4.5 12Z" fill="#5d6991" stroke="#0b0d16" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.2 5H17.8V11.8C17.8 15.8 12 19.2 12 19.2C12 19.2 6.2 15.8 6.2 11.8Z" fill="#7b8ab8"/><path d="M12 5.5V19M6.5 10.5H17.5" stroke="#f2c14e" stroke-width="2"/><circle cx="12" cy="10.5" r="1.8" fill="#ffe066" stroke="#0b0d16" stroke-width="0.8"/>',
+    helm:
+      '<path d="M5.5 14C5.5 6.8 8.5 4.2 12 4.2C15.5 4.2 18.5 6.8 18.5 14V19.5H14.5V14.5H9.5V19.5H5.5Z" fill="#7b89b0" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7 13C7 8 9.2 5.8 12 5.8C14.8 5.8 17 8 17 13" fill="#aebce0"/><path d="M11 2.2H13V6.5H11Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/><rect x="7.5" y="10.2" width="9" height="2.2" fill="#0b0d16"/><rect x="9" y="10.7" width="6" height="1" fill="#ff5d6c"/>',
+    armor:
+      '<path d="M5.5 4.5L10 3.5L12 6L14 3.5L18.5 4.5L21 9.5L17.5 11.5V20.5H6.5V11.5L3 9.5Z" fill="#637199" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7.5 6.5H16.5V12.5H7.5Z" fill="#8b9bc7"/><path d="M12 6.5V19.5" stroke="#f2c14e" stroke-width="1.8"/><path d="M4.5 9L7 6.5M19.5 9L17 6.5" stroke="#dce6ff" stroke-width="1.4"/><rect x="8.5" y="15.5" width="7" height="2" fill="#3a4361"/>',
+    gloves:
+      '<path d="M5.5 10H9.5V5.5H14.5V10H18.5V19H5.5Z" fill="#6c799e" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><rect x="7" y="10.5" width="10" height="3" fill="#9fb0d6"/><rect x="6.5" y="15.5" width="11" height="2.2" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.7"/>',
+    greaves:
+      '<path d="M5.5 3.5H18.5V12.5L16.5 20.5H12.8V11.5H11.2V20.5H7.5L5.5 12.5Z" fill="#637199" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><rect x="6.8" y="4.8" width="10.4" height="3" fill="#9fb0d6"/><rect x="7" y="11" width="3.5" height="3" fill="#f2c14e"/><rect x="13.5" y="11" width="3.5" height="3" fill="#f2c14e"/>',
+    boots:
+      '<path d="M6.5 4.5H13.5V13.5H19.5V19.5H6.5Z" fill="#6b4a33" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><rect x="7.5" y="5.5" width="5" height="3" fill="#9fb0d6"/><rect x="7.5" y="15.5" width="11" height="2.8" fill="#4a3121"/><rect x="13.5" y="13.5" width="4.5" height="2" fill="#f2c14e"/>',
+    // === CLASSIC BELT + 5 CLASS-SPECIFIC BELT VARIANTS ===
+    belt:
+      '<rect x="2.5" y="8" width="19" height="8" rx="1.2" fill="#7a4c2d" stroke="#0b0d16" stroke-width="1.3"/><rect x="3.5" y="9.2" width="17" height="2.2" fill="#a86d43"/><rect x="8.5" y="6.8" width="7" height="10.4" rx="1" fill="#202536" stroke="#f2c14e" stroke-width="1.8"/><rect x="11" y="9.5" width="2" height="5" fill="#ffe066"/>',
+    belt_vanguard:
+      '<rect x="2" y="7.5" width="20" height="9" rx="1" fill="#5a678f" stroke="#0b0d16" stroke-width="1.3"/><rect x="3.2" y="8.6" width="17.6" height="2.5" fill="#9fb0d6"/><polygon points="12,5.5 16.5,12 12,18.5 7.5,12" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="12" cy="12" r="2" fill="#ff5d6c"/>',
+    belt_stalker:
+      '<rect x="2" y="8" width="20" height="8" rx="1.2" fill="#294a38" stroke="#0b0d16" stroke-width="1.3"/><rect x="4" y="9" width="3.5" height="6" fill="#7d4f2f" stroke="#c48a54" stroke-width="0.9"/><rect x="16.5" y="9" width="3.5" height="6" fill="#7d4f2f" stroke="#c48a54" stroke-width="0.9"/><polygon points="12,6.5 15.5,12 12,17.5 8.5,12" fill="#54d17a" stroke="#0b0d16" stroke-width="1"/><circle cx="12" cy="12" r="1.5" fill="#ffe066"/>',
+    belt_arcanist:
+      '<path d="M2 8.5H22V15.5H15L12 20L9 15.5H2Z" fill="#3b2b70" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><line x1="3" y1="10.2" x2="21" y2="10.2" stroke="#f2c14e" stroke-width="1.3"/><polygon points="12,6.8 15,12 12,17.2 9,12" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1"/><circle cx="12" cy="12" r="1.3" fill="#ffffff"/>',
+    belt_shepherd:
+      '<rect x="2" y="8" width="20" height="8" rx="1" fill="#2c2440" stroke="#0b0d16" stroke-width="1.3"/><circle cx="6.5" cy="12" r="2.2" fill="#e2e8f0" stroke="#0b0d16" stroke-width="0.9"/><circle cx="17.5" cy="12" r="2.2" fill="#e2e8f0" stroke="#0b0d16" stroke-width="0.9"/><circle cx="12" cy="12" r="4" fill="#18324a" stroke="#9bf2ea" stroke-width="1.4"/><circle cx="12" cy="12" r="1.8" fill="#c98aff"/>',
+    belt_cutthroat:
+      '<rect x="2" y="8.2" width="20" height="7.6" rx="1" fill="#1f2030" stroke="#0b0d16" stroke-width="1.3"/><rect x="4.2" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><rect x="17.4" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><path d="M8.5 7.5L12 16.5L15.5 7.5L12 10.5Z" fill="#f472b6" stroke="#0b0d16" stroke-width="1"/><circle cx="12" cy="12" r="1.3" fill="#ffffff"/>',
+    // === JEWELRY & FLASKS ===
+    amulet:
+      '<path d="M6.5 4.5C6.5 10 17.5 10 17.5 4.5" fill="none" stroke="#0b0d16" stroke-width="3.2"/><path d="M6.5 4.5C6.5 10 17.5 10 17.5 4.5" fill="none" stroke="#f2c14e" stroke-width="1.6"/><polygon points="12,8.5 17,14.5 12,20.5 7,14.5" fill="#a855f7" stroke="#0b0d16" stroke-width="1.3"/><polygon points="12,10.5 15,14.5 12,18.5 9,14.5" fill="#d9a8ff"/><circle cx="11.2" cy="13.2" r="1.2" fill="#ffffff"/>',
+    ring:
+      '<circle cx="12" cy="13.5" r="6" fill="none" stroke="#0b0d16" stroke-width="4.2"/><circle cx="12" cy="13.5" r="6" fill="none" stroke="#f2c14e" stroke-width="2.4"/><polygon points="12,3.5 15.2,7 12,10 8.8,7" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1"/><circle cx="11.5" cy="6.2" r="1" fill="#ffffff"/>',
+    flask:
+      '<rect x="8.8" y="2.5" width="6.4" height="3.2" fill="#c48a54" stroke="#0b0d16" stroke-width="1"/><path d="M9.5 5.8H14.5V9L18.5 14V20.5H5.5V14L9.5 9Z" fill="#8f1e2e" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7 14.2H17V19H7Z" fill="#ff5d6c"/><rect x="8.2" y="14.5" width="2.2" height="3.5" fill="#ffb3be"/>',
+    // === PURE ES ARMOR (ROBES, CIRCLET, SILK GLOVES, SLIPPERS) ===
+    es_circlet:
+      '<path d="M3.5 15.5C4.5 9.8 8 7.5 12 7.5C16 7.5 19.5 9.8 20.5 15.5" fill="none" stroke="#0b0d16" stroke-width="3.8" stroke-linecap="round"/><path d="M3.5 15.5C4.5 9.8 8 7.5 12 7.5C16 7.5 19.5 9.8 20.5 15.5" fill="none" stroke="#c98aff" stroke-width="2.1" stroke-linecap="round"/><path d="M6 15.5C8 12.2 16 12.2 18 15.5" fill="none" stroke="#f2c14e" stroke-width="1.3"/><polygon points="12,3 15.2,9 12,14 8.8,9" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1.1"/><circle cx="11.5" cy="7.8" r="1.2" fill="#ffffff"/>',
+    es_vestment:
+      '<path d="M7.5 3.5L12 7L16.5 3.5L20 8L16.5 11.5L19.5 21.5H4.5L7.5 11.5L4 8Z" fill="#2c2463" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 6.8L12 10L14.5 6.8V21H9.5Z" fill="#523d9e"/><path d="M12 10V20.5" stroke="#7fe0ff" stroke-width="1.6"/><path d="M5.5 19H18.5" stroke="#f2c14e" stroke-width="1.5"/><circle cx="12" cy="12" r="1.4" fill="#ffffff"/>',
+    es_silk:
+      '<path d="M6.5 11C6.5 6.8 8.8 5.5 11 5.5H14C16.2 5.5 17.5 7.5 17.5 11V19.5H6.5Z" fill="#3a2d70" stroke="#0b0d16" stroke-width="1.3"/><path d="M7.5 16H16.5" stroke="#f2c14e" stroke-width="1.8"/><polygon points="12,9.5 14.2,12 12,14.5 9.8,12" fill="#7fe0ff"/>',
+    es_slippers:
+      '<path d="M6.5 8.5H12.5V13.8C15.5 13.8 19.5 12.8 20.5 16C20.5 18.8 18 19.5 14.5 19.5H6.5Z" fill="#3a2d70" stroke="#0b0d16" stroke-width="1.3"/><path d="M7.5 17.5H19" stroke="#f2c14e" stroke-width="1.2"/><circle cx="14" cy="15.8" r="1.5" fill="#7fe0ff"/>',
+    // === PURE EVASION ARMOR (HOOD, GARB, WRAPS, STRIDERS) ===
+    ev_hood:
+      '<path d="M4.5 18.5L6.8 7.5C7.8 4.2 10 3.2 12 3.2C15 3.2 17.2 5.2 18.2 9.5L19.5 18.5L15 16.2L12 18.5L9 16.2Z" fill="#234534" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M8.5 10C9.5 7.8 14.5 7.8 15.5 10C15.5 13.2 13.8 15.2 12 15.2C10.2 15.2 8.5 13.2 8.5 10Z" fill="#0d111c"/><circle cx="10.5" cy="11.5" r="0.9" fill="#54d17a"/><circle cx="13.5" cy="11.5" r="0.9" fill="#54d17a"/>',
+    ev_garb:
+      '<path d="M3.5 7L9 3.8L12 6.2L15 3.8L20.5 7L18.2 19.5L15 17.2V20.5H9V17.2L5.8 19.5Z" fill="#244233" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M7.8 5.8L16.2 17.2" stroke="#c48a54" stroke-width="2.4"/><rect x="10.5" y="10.2" width="3.2" height="3.2" fill="#f2c14e" stroke="#0b0d16" stroke-width="0.8"/><path d="M5.5 7.5H18.5" stroke="#54d17a" stroke-width="1"/>',
+    ev_wraps:
+      '<path d="M6.5 7.5H17.5V18.5H6.5Z" fill="#5e3e28" stroke="#0b0d16" stroke-width="1.3"/><line x1="7" y1="11" x2="17" y2="11" stroke="#c48a54" stroke-width="1.8"/><line x1="7" y1="15" x2="17" y2="15" stroke="#c48a54" stroke-width="1.8"/><rect x="10.2" y="9.8" width="3.6" height="2.4" fill="#54d17a" stroke="#0b0d16" stroke-width="0.7"/>',
+    ev_striders:
+      '<path d="M6.5 5.5H13.5V13.8H19.5V19.5H6.5Z" fill="#2d4f3d" stroke="#0b0d16" stroke-width="1.3"/><rect x="7" y="6" width="6" height="3.2" fill="#8a5a3c"/><path d="M3.5 12.5L7 11.5V15L3 14.5Z" fill="#a8f288" stroke="#0b0d16" stroke-width="0.8"/>',
+    // === HYBRID ARMORS (BRIGANDINE, SAINTPLATE, SHADOWSILK) ===
+    hy_ar_ev_helm:
+      '<path d="M5.5 14C5.5 6.8 8.5 4.5 12 4.5C15.5 4.5 18.5 6.8 18.5 14V18.5H5.5Z" fill="#576378" stroke="#0b0d16" stroke-width="1.3"/><path d="M6.5 11H17.5" stroke="#0b0d16" stroke-width="2.4"/><path d="M7.5 11H16.5" stroke="#54d17a" stroke-width="1"/><circle cx="9" cy="8" r="1.1" fill="#f2c14e"/><circle cx="15" cy="8" r="1.1" fill="#f2c14e"/>',
+    hy_ar_ev_chest:
+      '<path d="M5.5 4.5L12 6L18.5 4.5L19.5 10L16.5 12V20.5H7.5V12L4.5 10Z" fill="#5c4d3e" stroke="#0b0d16" stroke-width="1.3"/><line x1="7.8" y1="9.8" x2="16.2" y2="9.8" stroke="#aebcd6" stroke-width="1.8"/><line x1="7.8" y1="14.2" x2="16.2" y2="14.2" stroke="#aebcd6" stroke-width="1.8"/><circle cx="9.8" cy="12" r="1.1" fill="#54d17a"/><circle cx="14.2" cy="12" r="1.1" fill="#54d17a"/>',
+    hy_ar_ev_gloves:
+      '<path d="M5.5 9.5H9.5V6.5H14.5V9.5H18.5V18.5H5.5Z" fill="#5c5042" stroke="#0b0d16" stroke-width="1.3"/><rect x="7.5" y="11.5" width="9" height="2.6" fill="#9fb0d6"/><rect x="8.5" y="15.5" width="7" height="1.8" fill="#54d17a"/>',
+    hy_ar_ev_boots:
+      '<path d="M6.5 5H13.5V14H19.5V19.5H6.5Z" fill="#5c5042" stroke="#0b0d16" stroke-width="1.3"/><rect x="7" y="10.5" width="6" height="3" fill="#9fb0d6"/><line x1="7" y1="16.5" x2="18.5" y2="16.5" stroke="#54d17a" stroke-width="1.3"/>',
+    hy_ar_es_helm:
+      '<path d="M4.5 17.5V8.5L8 11.8L12 4.2L16 11.8L19.5 8.5V17.5Z" fill="#7383ab" stroke="#0b0d16" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 15.8H18" stroke="#f2c14e" stroke-width="1.6"/><polygon points="12,8 14.5,12 12,15.5 9.5,12" fill="#7fe0ff" stroke="#0b0d16" stroke-width="0.8"/>',
+    hy_ar_es_chest:
+      '<path d="M5.5 4.5L10 3.5L12 6L14 3.5L18.5 4.5L20.5 9L17.5 11.5V20.5H6.5V11.5L3.5 9Z" fill="#6b7aa3" stroke="#0b0d16" stroke-width="1.3"/><path d="M9.5 7.8H14.5V20.5L12 18.2L9.5 20.5Z" fill="#273a78" stroke="#f2c14e" stroke-width="1.1"/><circle cx="12" cy="12" r="1.6" fill="#7fe0ff"/>',
+    hy_ar_es_gloves:
+      '<path d="M5.5 10H9.5V6H14.5V10H18.5V18.5H5.5Z" fill="#6b7aa3" stroke="#0b0d16" stroke-width="1.3"/><polygon points="12,11.5 14.5,14 12,16.5 9.5,14" fill="#7fe0ff"/>',
+    hy_ar_es_boots:
+      '<path d="M6.5 5H13.5V14H19.5V19.5H6.5Z" fill="#6b7aa3" stroke="#0b0d16" stroke-width="1.3"/><path d="M7.5 9H12.5" stroke="#f2c14e" stroke-width="1.6"/><circle cx="15" cy="16.5" r="1.4" fill="#7fe0ff"/>',
+    hy_ev_es_helm:
+      '<path d="M4.5 18.5L6.8 7.5C7.8 4.2 10 3.5 12 3.5C15 3.5 17.2 5.5 18.2 9.8L19.5 18.5L12 16.2Z" fill="#201b3b" stroke="#0b0d16" stroke-width="1.3"/><path d="M8 12H16V15.2L12 16.4L8 15.2Z" fill="#3a2f6b"/><line x1="9" y1="10.8" x2="15" y2="10.8" stroke="#7fe0ff" stroke-width="1.6"/>',
+    hy_ev_es_chest:
+      '<path d="M4.5 5.8L10 3.8L12 6.8L14 3.8L19.5 5.8L17.5 20.5L14 18.2V21H10V18.2L6.5 20.5Z" fill="#1e223d" stroke="#0b0d16" stroke-width="1.3"/><path d="M10.8 7H13.2V19.2H10.8Z" fill="#7fe0ff"/><path d="M6 6.8L18 6.8" stroke="#c98aff" stroke-width="1.2"/>',
+    hy_ev_es_gloves:
+      '<path d="M6.5 8.5H17.5V18.5H6.5Z" fill="#231f40" stroke="#0b0d16" stroke-width="1.3"/><polygon points="12,10.2 15,13.2 12,16.2 9,13.2" fill="#7fe0ff" stroke="#c98aff" stroke-width="0.9"/>',
+    hy_ev_es_boots:
+      '<path d="M6.5 5.5H13.5V14H19.5V19.5H6.5Z" fill="#231f40" stroke="#0b0d16" stroke-width="1.3"/><line x1="7" y1="15.2" x2="18.5" y2="15.2" stroke="#7fe0ff" stroke-width="1.5"/>',
+    // === SUMMONER SCEPTRES & ESSENCE ORBS ===
+    sceptre_bone:
+      '<line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#cfc5ad" stroke-width="2.4" stroke-linecap="round"/><path d="M12.5 6C12.5 2.8 19 2.8 20 6.8C21 10.5 16 12.8 13.5 10.2Z" fill="#eef4ff" stroke="#0b0d16" stroke-width="1.2"/><circle cx="16.5" cy="7.2" r="2" fill="#7fe0ff"/><circle cx="16" cy="6.6" r="0.8" fill="#ffffff"/>',
+    sceptre_prism:
+      '<line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#788eb8" stroke-width="2.4" stroke-linecap="round"/><polygon points="17.2,2.2 21.8,7.2 17.2,12.2 12.6,7.2" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1.2"/><circle cx="17.2" cy="7.2" r="1.8" fill="#d9a8ff"/><circle cx="16.8" cy="6.6" r="0.8" fill="#ffffff"/>',
+    sceptre_storm:
+      '<line x1="4.5" y1="20.5" x2="14" y2="11" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="14" y2="11" stroke="#4f5f8c" stroke-width="2.4" stroke-linecap="round"/><path d="M12.5 8L18.5 2L16.2 7.8L21.5 6.8L14.8 13.5Z" fill="#ffe066" stroke="#0b0d16" stroke-width="1.1"/>',
+    sceptre_tallow:
+      '<line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><line x1="4.5" y1="20.5" x2="15" y2="10" stroke="#8a5a3c" stroke-width="2.4" stroke-linecap="round"/><circle cx="17.2" cy="6.8" r="4.4" fill="#d99a4e" stroke="#0b0d16" stroke-width="1.2"/><circle cx="17.2" cy="6.8" r="2.2" fill="#ff7a3d"/><circle cx="16.6" cy="6.2" r="0.9" fill="#ffe066"/>',
+    sceptre_hollow:
+      '<line x1="3.8" y1="20.5" x2="15" y2="9.2" stroke="#0b0d16" stroke-width="4.6" stroke-linecap="round"/><line x1="3.8" y1="20.5" x2="15" y2="9.2" stroke="#3b2654" stroke-width="2.6" stroke-linecap="round"/><circle cx="17.2" cy="6.8" r="4.8" fill="#181028" stroke="#e056fd" stroke-width="1.6"/><circle cx="17.2" cy="6.8" r="2.2" fill="#9bf2ea"/><circle cx="16.6" cy="6.2" r="0.9" fill="#ffffff"/>',
+    ball_glass:
+      '<circle cx="12" cy="12" r="8" fill="#132a40" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#9bf2ea" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="#38bdf8"/><circle cx="10" cy="9.5" r="1.8" fill="#ffffff"/>',
+    ball_ink:
+      '<circle cx="12" cy="12" r="8" fill="#1a1230" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#c98aff" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="#7c4dff"/><circle cx="10" cy="9.5" r="1.8" fill="#f3e8ff"/>',
+    ball_tallow:
+      '<circle cx="12" cy="12" r="8" fill="#331d10" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#ffe066" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="#ff7a3d"/><circle cx="10" cy="9.5" r="1.8" fill="#fff7cc"/>',
+    ball_abyss:
+      '<circle cx="12" cy="12" r="8" fill="#0f081c" stroke="#0b0d16" stroke-width="1.5"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#e056fd" stroke-width="1.5"/><circle cx="12" cy="12" r="4.2" fill="#9bf2ea"/><circle cx="12" cy="12" r="2" fill="#160a26"/>'
   };
 
   const UNIQUE_SVG: Record<string, string> = {
@@ -1203,7 +1341,20 @@ export function mountGearAndGrave(elements: {
     lensblade: '<path d="M21 2L23 4L10 17L8 15Z" fill="#7fe0ff" stroke="#ffffff" stroke-width="1.1"/><path d="M18 5L11 12" stroke="#e056fd" stroke-width="1.3"/><path d="M5 13L11 19" stroke="#ffe066" stroke-width="2.2"/>',
     archivequill: '<path d="M5 20C7 13 13 6 20 3C18 9 14 15 7 19Z" fill="#e056fd" stroke="#ffffff" stroke-width="1"/><line x1="4" y1="21" x2="18" y2="5" stroke="#ffe066" stroke-width="1.2"/>',
     wickbow: '<path d="M16 2C7 6 7 18 16 22" fill="none" stroke="#ff7a3d" stroke-width="3"/><line x1="16" y1="2" x2="16" y2="22" stroke="#ffe066" stroke-width="1.2"/><line x1="5" y1="12" x2="22" y2="12" stroke="#ff5d6c" stroke-width="1.8"/><circle cx="21" cy="12" r="2" fill="#ffe066"/>',
-    cisterncleaver: '<path d="M20 1L23 4L10 17L7 14Z" fill="#9be0ff" stroke="#ffe066" stroke-width="1.3"/><path d="M17 4L9 12" stroke="#ffffff" stroke-width="1.5"/><path d="M4 12L12 20" stroke="#ff9a47" stroke-width="3"/><path d="M6 18L2 22" stroke="#2c3e5e" stroke-width="3"/>'
+    cisterncleaver: '<path d="M20 1L23 4L10 17L7 14Z" fill="#9be0ff" stroke="#ffe066" stroke-width="1.3"/><path d="M17 4L9 12" stroke="#ffffff" stroke-width="1.5"/><path d="M4 12L12 20" stroke="#ff9a47" stroke-width="3"/><path d="M6 18L2 22" stroke="#2c3e5e" stroke-width="3"/>',
+    // === THIEF & CROSSBOW BESPOKE UNIQUE ARTWORK ===
+    alleycat_fang: '<path d="M19 4.5L20.8 6.3L12 15L10.2 13.2Z" fill="#a8f288" stroke="#0b0d16" stroke-width="1.2"/><path d="M19 5.3L11.5 12.8" stroke="#ffffff" stroke-width="1"/><path d="M8 11.5L13.5 17L12 18.5L6.5 13Z" fill="#f2c14e" stroke="#0b0d16" stroke-width="1"/><path d="M8.5 15.5L4.5 19.5" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.2" fill="#4ade80"/>',
+    whisperneedle: '<path d="M21.5 2L22.4 2.9L10.5 15.5L9.2 14.2Z" fill="#e0f2fe" stroke="#0b0d16" stroke-width="1.1"/><line x1="21" y1="3" x2="10.2" y2="14.2" stroke="#38bdf8" stroke-width="1.2"/><path d="M6.5 12L12.5 18L11.2 19.3L5.2 13.3Z" fill="#c084fc" stroke="#0b0d16" stroke-width="0.9"/><path d="M8 16L3.5 20.5" stroke="#1e1b4b" stroke-width="2.3" stroke-linecap="round"/><circle cx="3.2" cy="20.8" r="1.4" fill="#7fe0ff"/>',
+    nightshade_kris: '<path d="M20.5 3C19 5 20.8 7 18 9.2C15.2 11.4 17 13 14.2 15L11.2 15.8L9.8 14.2C11.8 12.2 10.6 10 13.2 7.8C15.8 5.6 14.8 4.2 18 2.5Z" fill="#4ade80" stroke="#0b0d16" stroke-width="1.2"/><path d="M18.8 4.2C16.8 6.5 14.8 8.2 12.2 12.6" fill="none" stroke="#d9f99d" stroke-width="1"/><path d="M7.5 12.5L13 18L11.4 19.4L6 14Z" fill="#a855f7" stroke="#0b0d16" stroke-width="1"/><path d="M8 16L4 20" stroke="#1f1630" stroke-width="2.4" stroke-linecap="round"/>',
+    gravecarver_kukri: '<path d="M19.5 3C22.5 6 21.5 11 17 13.5L11.5 16.5L9.2 14.2L14 10.5C16.8 8.2 17.2 5.2 19.5 3Z" fill="#fb7185" stroke="#0b0d16" stroke-width="1.2"/><path d="M19.2 4.5C20.8 7 19.5 10.2 15.8 12.4" fill="none" stroke="#ffe4e6" stroke-width="1.2"/><path d="M7.8 13.5L12.2 17.8" stroke="#f2c14e" stroke-width="2.3" stroke-linecap="round"/><path d="M9 15.5L4 20.5" stroke="#450a0a" stroke-width="2.6" stroke-linecap="round"/><circle cx="3.8" cy="20.7" r="1.4" fill="#ffe066"/>',
+    saltwind_scimitar: '<path d="M20.5 2C23.2 6.2 21.5 12.8 14.8 16.8L10 18.8L8.2 16.5L13 14C17.6 11 19 6.5 19 2.8Z" fill="#7fe0ff" stroke="#0b0d16" stroke-width="1.2"/><path d="M20.2 3.8C21.6 7.5 19.5 12.2 14.5 15.4" fill="none" stroke="#ffffff" stroke-width="1.3"/><path d="M6.2 14.5L11.8 20" stroke="#f2c14e" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 17.5L3.4 21.6" stroke="#334155" stroke-width="2.6" stroke-linecap="round"/>',
+    blackwake_cutlass: '<path d="M21 2.2C23.2 7 20.5 13.2 13.5 16.8L9.5 18.2L7.8 15.6L12 13.5C17 10.8 19 6.5 19.2 3Z" fill="#f59e0b" stroke="#0b0d16" stroke-width="1.2"/><path d="M20.5 4.2C21.5 8 19 12 13.5 14.8" fill="none" stroke="#fef3c7" stroke-width="1.2"/><path d="M7.5 14.5C11.2 15 11.6 20.2 5.8 21.6L3.4 21" fill="none" stroke="#ffe066" stroke-width="2.1" stroke-linecap="round"/><path d="M7.5 17.2L3.6 21" stroke="#292524" stroke-width="2.5" stroke-linecap="round"/>',
+    tidebreaker_sabre: '<path d="M21 1.8C23.5 6.8 20.8 13.5 13.5 17L9.2 18.5L7.6 15.8L12 13.5C17.2 10.8 19.2 6.2 19.4 2.5Z" fill="#38bdf8" stroke="#0b0d16" stroke-width="1.2"/><path d="M12 4.5C16.5 4.8 20 8.5 19.5 13.8" fill="none" stroke="#e0f2fe" stroke-width="1.4"/><path d="M7.5 14.5C11.2 15 11.6 20.2 5.8 21.6" fill="none" stroke="#f2c14e" stroke-width="2.1"/><path d="M7.5 17.2L3.5 21.2" stroke="#1e3a5f" stroke-width="2.6" stroke-linecap="round"/>',
+    smuggler_xbow: '<path d="M5.5 17.5L16.5 6.5" stroke="#0b0d16" stroke-width="4.6" stroke-linecap="round"/><path d="M5.5 17.5L16.5 6.5" stroke="#b45309" stroke-width="2.6" stroke-linecap="round"/><path d="M9.5 4C13 6.2 17.8 11 20 14.5" fill="none" stroke="#0b0d16" stroke-width="3.8" stroke-linecap="round"/><path d="M9.5 4C13 6.2 17.8 11 20 14.5" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/><line x1="9.5" y1="4" x2="20" y2="14.5" stroke="#ffffff" stroke-width="0.9"/><line x1="9.5" y1="13.5" x2="20.5" y2="2.5" stroke="#ffe066" stroke-width="1.8"/><polygon points="18.5,2 22,1.2 21.2,4.7" fill="#ffffff"/>',
+    bastion_arbalest: '<path d="M3.5 20.5L17.5 6.5" stroke="#0b0d16" stroke-width="5.2" stroke-linecap="round"/><path d="M3.5 20.5L17.5 6.5" stroke="#94a3b8" stroke-width="3.2" stroke-linecap="round"/><path d="M8 2.5C13 5.2 18.8 11 21.5 16" fill="none" stroke="#0b0d16" stroke-width="4.4" stroke-linecap="round"/><path d="M8 2.5C13 5.2 18.8 11 21.5 16" fill="none" stroke="#f2c14e" stroke-width="2.5" stroke-linecap="round"/><line x1="8" y1="2.5" x2="21.5" y2="16" stroke="#ffffff" stroke-width="1"/><line x1="8.5" y1="15.5" x2="22" y2="2" stroke="#ff5d6c" stroke-width="2.2"/><polygon points="19.2,1.6 22.8,1.2 22.4,4.8" fill="#ffe066"/>',
+    clockwork_barrage: '<path d="M4 20L17.5 6.5" stroke="#0b0d16" stroke-width="5" stroke-linecap="round"/><path d="M4 20L17.5 6.5" stroke="#334155" stroke-width="3" stroke-linecap="round"/><circle cx="11.2" cy="11.2" r="3.4" fill="#f2c14e" stroke="#0b0d16" stroke-width="1.1"/><circle cx="11.2" cy="11.2" r="1.4" fill="#38bdf8"/><path d="M9.5 3C13.8 5.8 18.2 10.2 21 14.5" fill="none" stroke="#0b0d16" stroke-width="4" stroke-linecap="round"/><path d="M9.5 3C13.8 5.8 18.2 10.2 21 14.5" fill="none" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/><line x1="10.5" y1="13.5" x2="22" y2="2" stroke="#7fe0ff" stroke-width="2"/>',
+    skycleaver_ballista: '<path d="M3.5 20.5L18 6" stroke="#0b0d16" stroke-width="5.4" stroke-linecap="round"/><path d="M3.5 20.5L18 6" stroke="#475569" stroke-width="3.2" stroke-linecap="round"/><path d="M7.5 2.2C13 5 19 11 21.8 16.5" fill="none" stroke="#0b0d16" stroke-width="4.6" stroke-linecap="round"/><path d="M7.5 2.2C13 5 19 11 21.8 16.5" fill="none" stroke="#ff7a3d" stroke-width="2.6" stroke-linecap="round"/><line x1="7.5" y1="2.2" x2="21.8" y2="16.5" stroke="#ffe066" stroke-width="1.1"/><line x1="8" y1="16" x2="22.2" y2="1.8" stroke="#ffe066" stroke-width="2.4"/><circle cx="20.5" cy="3.5" r="2.2" fill="#ff5d6c"/>',
+    smuggler_bandolier: '<rect x="2" y="8" width="20" height="8" rx="1.2" fill="#272038" stroke="#0b0d16" stroke-width="1.3"/><rect x="4" y="9" width="2.4" height="6" fill="#ffe066" stroke="#0b0d16" stroke-width="0.7"/><rect x="7.2" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><rect x="14.4" y="9" width="2.4" height="6" fill="#4ade80" stroke="#0b0d16" stroke-width="0.7"/><rect x="17.6" y="9" width="2.4" height="6" fill="#ffe066" stroke="#0b0d16" stroke-width="0.7"/><polygon points="12,6.5 15.2,12 12,17.5 8.8,12" fill="#f472b6" stroke="#0b0d16" stroke-width="1"/>'
   };
 
   function itemSVG(it: any, px: number) {
@@ -1212,15 +1363,26 @@ export function mountGearAndGrave(elements: {
     }
     let s = (it && it.u && UNIQUE_SVG[it.u]) || BASE_SVG[it.base];
     if (!s && it && it.base) {
+      const bDef = BASES[it.base];
       if (it.base.startsWith('sceptre_')) {
-        s = '<line x1="5" y1="20" x2="15" y2="10" stroke="#9e7a56" stroke-width="2.6" stroke-linecap="round"/><path d="M13 6C13 3.5 18.5 3.5 19.5 7C20.5 10 16 12 14 10Z" fill="#9bf2ea" stroke="#c084fc" stroke-width="1.3"/><circle cx="16.5" cy="7.5" r="1.5" fill="#fff"/>';
+        s = BASE_SVG.sceptre_bone;
       } else if (it.base.startsWith('ball_')) {
-        s = '<circle cx="12" cy="12" r="7.5" fill="#18324a" stroke="#9bf2ea" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="#58d4d4"/><circle cx="10" cy="9.5" r="1.6" fill="#fff"/>';
+        s = BASE_SVG.ball_glass;
+      } else if (it.base.includes('crossbow') || bDef?.wClass === 'crossbow') {
+        s = BASE_SVG.hand_crossbow;
+      } else if (it.base.includes('dagger') || it.base.includes('stiletto') || it.base.includes('kris') || it.base.includes('kukri') || bDef?.wClass === 'dagger') {
+        s = BASE_SVG.dagger;
+      } else if (it.base.includes('scimitar') || it.base.includes('cutlass') || bDef?.wClass === 'scimitar') {
+        s = BASE_SVG.scimitar;
+      } else if (bDef?.kind === 'melee' || bDef?.slot === 'main') {
+        s = bDef?.kind === 'bow' ? BASE_SVG.bow : bDef?.kind === 'magic' ? BASE_SVG.wand : BASE_SVG.sword;
+      } else if (isBeltBase(it.base)) {
+        s = BASE_SVG.belt;
       } else if (it.base.includes('helm') || it.base.includes('circlet') || it.base.includes('hood') || it.base.includes('mask')) {
         s = BASE_SVG.helm;
       } else if (it.base.includes('gloves') || it.base.includes('mitts') || it.base.includes('wraps')) {
         s = BASE_SVG.gloves;
-      } else if (it.base.includes('boots') || it.base.includes('slippers') || it.base.includes('treads')) {
+      } else if (it.base.includes('boots') || it.base.includes('slippers') || it.base.includes('treads') || it.base.includes('striders')) {
         s = BASE_SVG.boots;
       } else if (it.base.includes('greaves') || it.base.includes('leggings')) {
         s = BASE_SVG.greaves;
@@ -1480,25 +1642,69 @@ export function mountGearAndGrave(elements: {
     const B = BASES[base] || BASES.ring;
     if (base && base.startsWith('sceptre_')) return [SCEPTRE_PRE, SCEPTRE_SUF];
     if (base && base.startsWith('ball_')) return [BALL_PRE, BALL_SUF];
+    if (isCrossbow(base)) return [WEP_PRE, XBOW_SUF];
     if (B.slot === 'main') return [WEP_PRE, WEP_SUF];
-    if (base === 'ring') return [RING_PRE, RING_SUF];
-    if (base === 'amulet') return [AMULET_PRE, CHAOS_ARM_SUF_POOL];
-    if (base === 'quiver' || base === 'focus') return [OFF_PRE, ARM_SUF_EV_ES];
-    if (base === 'belt')
-      return [
-        { life: RING_PRE.life, armor: RING_PRE.armor, maxLifePct: ARM_PRE.maxLifePct, maxES: EV_ES_PRE.maxES },
-        {
-          flaskPct: RING_SUF.flaskPct,
-          flaskFill: RING_SUF.flaskFill,
-          dodgeCd: RING_SUF.dodgeCd,
-          resFire: RING_SUF.resFire,
-          resCold: RING_SUF.resCold,
-          resLight: RING_SUF.resLight,
-          resVoid: RING_SUF.resVoid,
-          resAll: RING_SUF.resAll
-        }
-      ];
+    if (base === 'ring') return [RING_PRE, { ...RING_SUF, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
+    if (base === 'amulet') return [AMULET_PRE, { ...CHAOS_ARM_SUF_POOL, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
+    if (base === 'quiver') return [OFF_PRE, { ...ARM_SUF_EV_ES, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
+    if (base === 'focus') return [OFF_PRE, ARM_SUF_EV_ES];
+    if (isBeltBase(base)) {
+      const baseBeltPre: Record<string, any[]> = {
+        life: RING_PRE.life,
+        armor: RING_PRE.armor,
+        armorPct: ARM_PRE.armorPct,
+        evasion: EV_ES_PRE.evasion,
+        evasionPct: EV_ES_PRE.evasionPct,
+        maxLifePct: ARM_PRE.maxLifePct,
+        maxES: EV_ES_PRE.maxES,
+        esPct: EV_ES_PRE.esPct
+      };
+      const baseBeltSuf: Record<string, any[]> = {
+        flaskPct: RING_SUF.flaskPct,
+        flaskFill: RING_SUF.flaskFill,
+        dodgeCd: RING_SUF.dodgeCd,
+        resFire: RING_SUF.resFire,
+        resCold: RING_SUF.resCold,
+        resLight: RING_SUF.resLight,
+        resVoid: RING_SUF.resVoid,
+        resAll: RING_SUF.resAll
+      };
+      if (base === 'belt_vanguard') {
+        return [
+          { ...baseBeltPre, str: RING_PRE.str, dmgReduce: ARM_PRE.dmgReduce, physDmgPct: RING_PRE.physDmgPct },
+          { ...baseBeltSuf, thornsPct: ARM_SUF.thornsPct, regen: ARM_SUF.regen }
+        ];
+      }
+      if (base === 'belt_stalker') {
+        return [
+          { ...baseBeltPre, dex: RING_PRE.dex, crit: RING_PRE.crit, projPct: OFF_PRE.projPct },
+          { ...baseBeltSuf, move: RING_SUF.move, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed }
+        ];
+      }
+      if (base === 'belt_arcanist') {
+        return [
+          { ...baseBeltPre, int: RING_PRE.int, elem: RING_PRE.elem, skillDmgPct: ARM_PRE.skillDmgPct },
+          { ...baseBeltSuf, cdr: RING_SUF.cdr, esRechargePct: EV_ES_SUF.esRechargePct }
+        ];
+      }
+      if (base === 'belt_shepherd') {
+        return [
+          { ...baseBeltPre, essenceFlat: AMULET_PRE.essenceFlat, minionDmgPct: BALL_PRE.minionDmgPct },
+          { ...baseBeltSuf, minionSpdPct: BALL_SUF.minionSpdPct, auraEffPct: EV_ES_SUF.auraEffPct }
+        ];
+      }
+      if (base === 'belt_cutthroat') {
+        return [
+          { ...baseBeltPre, dex: RING_PRE.dex, crit: RING_PRE.crit, critDmg: RING_PRE.critDmg },
+          { ...baseBeltSuf, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed, poisonPct: RING_SUF.poisonPct, move: RING_SUF.move }
+        ];
+      }
+      return [baseBeltPre, baseBeltSuf];
+    }
     if (base === 'flask') return [FLASK_PRE, FLASK_SUF];
+    if (B.slot === 'gloves' || B.slot === 'boots') {
+      return [ARM_PRE_EV_ES, { ...ARM_SUF_EV_ES, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
+    }
     if (CHAOS_SELECT_BASES.has(base)) return [ARM_PRE_EV_ES, ARM_SUF_EV_ES_CHAOS];
     return [ARM_PRE_EV_ES, ARM_SUF_EV_ES];
   }
@@ -1640,7 +1846,7 @@ export function mountGearAndGrave(elements: {
       if (uq.evasion) it.uqEv = Array.isArray(uq.evasion) ? ri(uq.evasion[0], uq.evasion[1]) : uq.evasion;
       if (uq.es) it.uqEs = Array.isArray(uq.es) ? ri(uq.es[0], uq.es[1]) : uq.es;
       if (uq.flasks) it.flasks = Array.isArray(uq.flasks) ? ri(uq.flasks[0], uq.flasks[1]) : uq.flasks;
-      if (base === 'belt' && !it.flasks) it.flasks = 3;
+      if (isBeltBase(base) && !it.flasks) it.flasks = 3;
       (uq.mods || []).forEach((m: any[]) => {
         const isFloat = !Number.isInteger(m[1]) || !Number.isInteger(m[2]);
         const v = isFloat ? Math.round(rnd(m[1], m[2]) * 10) / 10 : ri(m[1], m[2]);
@@ -1650,7 +1856,7 @@ export function mountGearAndGrave(elements: {
       return it;
     }
 
-    if (base === 'belt') {
+    if (isBeltBase(base)) {
       it.flasks = o.flasks !== undefined ? clamp(o.flasks, 1, 5) : clamp(ri(1, Math.min(5, 2 + Math.floor(ilvl / 15) + (rar >= 3 ? 1 : 0))), 1, 5);
     }
 
@@ -1970,6 +2176,67 @@ export function mountGearAndGrave(elements: {
     return { phys, elem, total: phys + elem, cd, baseCrit, crit, wCritPct, wCritFlat, critDmg: wCritDmg, aps: 1 / cd };
   }
 
+  const LOCAL_DEF_MOD_KEYS = new Set(['armor', 'armorPct', 'evasion', 'evasionPct', 'evadeChance', 'maxES', 'esPct']);
+  function isLocalArmorBase(base: string | undefined): boolean {
+    if (!base) return false;
+    const B = BASES[base];
+    if (!B) return false;
+    if (B.slot === 'helm' || B.slot === 'armor' || B.slot === 'gloves' || B.slot === 'greaves' || B.slot === 'boots') return true;
+    if (base === 'shield' || base.startsWith('ball_')) return true;
+    return false;
+  }
+
+  /** Computes local defense totals for an armor/shield/orb piece: (base + local flat) * (1 + local % / 100). */
+  function armorItemDefenses(it: any): { ar: number; ev: number; es: number; essenceFlat: number; hasLocalMod: boolean } {
+    const B = BASES[it.base] || {};
+    const n = it.ilvl || 1;
+    const scale = 1 + (n - 1) * 0.15;
+    let baseAr = B.def || it.uqDef ? (it.uqDef ? it.uqDef : Math.round(B.def * scale)) : 0;
+    let baseEv = B.evasion || it.uqEv ? (it.uqEv ? it.uqEv : Math.round(B.evasion * scale)) : 0;
+    let baseEs = B.es || it.uqEs ? (it.uqEs ? it.uqEs : Math.round(B.es * scale)) : 0;
+    const essenceFlat = B.essenceFlat || 0;
+    let locArPct = 0;
+    let locEvPct = 0;
+    let locEsPct = 0;
+    let hasLocalMod = false;
+    (it.mods || []).forEach((m: any) => {
+      if (m[0] === 'armor') {
+        baseAr += m[1];
+        hasLocalMod = true;
+      } else if (m[0] === 'armorPct') {
+        locArPct += m[1];
+        hasLocalMod = true;
+      } else if (m[0] === 'evasion') {
+        baseEv += m[1];
+        hasLocalMod = true;
+      } else if (m[0] === 'evasionPct' || m[0] === 'evadeChance') {
+        locEvPct += m[1];
+        hasLocalMod = true;
+      } else if (m[0] === 'maxES') {
+        baseEs += m[1];
+        hasLocalMod = true;
+      } else if (m[0] === 'esPct') {
+        locEsPct += m[1];
+        hasLocalMod = true;
+      }
+    });
+    const ar = baseAr > 0 ? Math.max(0, Math.round(baseAr * Math.max(0.1, 1 + locArPct / 100))) : 0;
+    const ev = baseEv > 0 ? Math.max(0, Math.round(baseEv * Math.max(0.1, 1 + locEvPct / 100))) : 0;
+    const es = baseEs > 0 ? Math.max(0, Math.round(baseEs * Math.max(0.1, 1 + locEsPct / 100))) : 0;
+    return { ar, ev, es, essenceFlat, hasLocalMod };
+  }
+
+  function crossbowConfig(it: any): { magSize: number; reloadSec: number } | null {
+    if (!it || !isCrossbow(it.base)) return null;
+    const B = BASES[it.base] || {};
+    let magSize = B.magSize || (it.base === 'heavy_crossbow' ? 2 : it.base === 'repeater_crossbow' ? 10 : 6);
+    let reloadSec = B.reloadSec || (it.base === 'heavy_crossbow' ? 1.55 : it.base === 'repeater_crossbow' ? 1.45 : 1.15);
+    if (it.u === 'smuggler_xbow') magSize = 8;
+    else if (it.u === 'clockwork_barrage') magSize = 14;
+    else if (it.u === 'skycleaver_ballista') magSize = 3;
+    return { magSize, reloadSec };
+  }
+
   function implicit(it: any) {
     if (!it) return null;
     const B = BASES[it.base],
@@ -1980,31 +2247,102 @@ export function mountGearAndGrave(elements: {
       const critStr = Number(ws.crit.toFixed(2));
       const baseNote = ws.wCritFlat > 0 ? ` (base ${Number(ws.baseCrit.toFixed(2))}%)` : '';
       const sceptreNote = it.base.startsWith('sceptre_') ? ' · Command Bolt (Marks Foes)' : '';
+      const xCfg = crossbowConfig(it);
+      const xbowNote = xCfg ? ` · Mag ${xCfg.magSize} · Reload ${xCfg.reloadSec.toFixed(2)}s` : '';
+      const baseImpParts: string[] = [];
+      if (B.implicit && typeof B.implicit === 'object') {
+        Object.keys(B.implicit).forEach((ik) => {
+          const iv = B.implicit[ik];
+          if (!iv) return;
+          if (ik === 'crit') baseImpParts.push(`+${iv}% Crit`);
+          else if (ik === 'critDmg') baseImpParts.push(`+${iv}% Crit Dmg`);
+          else if (ik === 'evasion') baseImpParts.push(`+${iv} Evasion`);
+          else if (ik === 'evasionPct') baseImpParts.push(`+${iv}% Evasion`);
+          else if (ik === 'haste') baseImpParts.push(`+${iv}% Atk Spd`);
+          else if (ik === 'reloadSpeed') baseImpParts.push(`+${iv}% Reload Spd`);
+          else if (ik === 'bonusPierce') baseImpParts.push(`+${iv} Pierce`);
+          else if (ik === 'projPct') baseImpParts.push(`+${iv}% Proj Dmg`);
+          else if (ik === 'poisonChance') baseImpParts.push(`+${iv}% Poison`);
+          else if (ik === 'poisonPct') baseImpParts.push(`+${iv}% Poison Dmg`);
+          else if (ik === 'flatBaseCrit') baseImpParts.push(`+${iv}% Base Crit`);
+        });
+      }
+      const impSuffix = baseImpParts.length ? ` · ${baseImpParts.join(', ')}` : '';
       return {
         k: 'weapon',
         v: Math.round(ws.total),
-        t: `${Math.round(ws.phys)} phys${ws.elem > 0 ? ' + ' + Math.round(ws.elem) + ' elem' : ''} · ${ws.aps.toFixed(1)}/s · ${critStr}% crit${baseNote}${B.two ? ' · 2H' : ''}${sceptreNote}`
+        effects: B.implicit && typeof B.implicit === 'object' ? B.implicit : undefined,
+        t: `${Math.round(ws.phys)} phys${ws.elem > 0 ? ' + ' + Math.round(ws.elem) + ' elem' : ''} · ${ws.aps.toFixed(1)}/s · ${critStr}% crit${baseNote}${B.two ? ' · 2H' : ''}${xbowNote}${sceptreNote}${impSuffix}`
       };
     }
-    if (B.def || B.evasion || B.es) {
+    if (isLocalArmorBase(it.base) && (B.def || B.evasion || B.es || it.uqDef || it.uqEv || it.uqEs)) {
+      const d = armorItemDefenses(it);
       const parts: string[] = [];
-      const scale = 1 + (n - 1) * 0.15;
-      const ar = B.def || it.uqDef ? (it.uqDef ? it.uqDef : Math.round(B.def * scale)) : 0;
-      const ev = B.evasion || it.uqEv ? (it.uqEv ? it.uqEv : Math.round(B.evasion * scale)) : 0;
-      const es = B.es || it.uqEs ? (it.uqEs ? it.uqEs : Math.round(B.es * scale)) : 0;
-      const ess = B.essenceFlat || 0;
-      if (ar > 0) parts.push(`${ar} Armor`);
-      if (ev > 0) parts.push(`${ev} Evasion`);
-      if (es > 0) parts.push(`${es} ES`);
-      if (ess > 0) parts.push(`+${ess} Base Essence`);
-      return { k: 'defenses', v: ar, ar, ev, es, essenceFlat: ess, t: parts.join(' · ') };
+      if (d.ar > 0) parts.push(`${d.ar} Armor`);
+      if (d.ev > 0) parts.push(`${d.ev} Evasion`);
+      if (d.es > 0) parts.push(`${d.es} ES`);
+      if (d.essenceFlat > 0) parts.push(`+${d.essenceFlat} Base Essence`);
+      const localNote = d.hasLocalMod ? ' (local)' : '';
+      return { k: 'defenses', v: d.ar, ar: d.ar, ev: d.ev, es: d.es, essenceFlat: d.essenceFlat, t: parts.join(' · ') + localNote };
     }
     if (B.essenceFlat) {
       return { k: 'essenceFlat', v: B.essenceFlat, t: `+${B.essenceFlat} Base Essence (Essence Orb)` };
     }
     if (it.base === 'belt') {
       const l = 6 + n * 2;
-      return { k: 'life', v: l, t: `+${l} max life · ${it.flasks || 1} flask slots` };
+      return { k: 'life', v: l, t: `+${l} max life (Global) · ${it.flasks || 1} flask slots` };
+    }
+    if (it.base === 'belt_vanguard') {
+      const ar = 16 + n * 5;
+      const arPct = 8 + Math.floor(n * 0.25);
+      return {
+        k: 'belt_implicits',
+        v: ar,
+        effects: { armor: ar, armorPct: arPct },
+        t: `[Warrior] +${ar} Armor · +${arPct}% Global Armor · ${it.flasks || 1} flask slots`
+      };
+    }
+    if (it.base === 'belt_stalker') {
+      const ev = 24 + n * 7;
+      const mv = 5 + Math.floor(n * 0.16);
+      const pj = 8 + Math.floor(n * 0.25);
+      return {
+        k: 'belt_implicits',
+        v: ev,
+        effects: { evasion: ev, move: mv, projPct: pj },
+        t: `[Ranger] +${ev} Evasion · +${mv}% Move · +${pj}% Proj Dmg · ${it.flasks || 1} flask slots`
+      };
+    }
+    if (it.base === 'belt_arcanist') {
+      const es = 14 + n * 4;
+      const cdr = 5 + Math.floor(n * 0.16);
+      return {
+        k: 'belt_implicits',
+        v: es,
+        effects: { maxES: es, cdr },
+        t: `[Mage] +${es} Energy Shield · +${cdr}% Skill CDR · ${it.flasks || 1} flask slots`
+      };
+    }
+    if (it.base === 'belt_shepherd') {
+      const ess = 12 + Math.floor(n * 0.35);
+      const md = 10 + Math.floor(n * 0.35);
+      return {
+        k: 'belt_implicits',
+        v: ess,
+        effects: { essenceFlat: ess, minionDmgPct: md },
+        t: `[Summoner] +${ess} Base Essence · +${md}% Minion Dmg · ${it.flasks || 1} flask slots`
+      };
+    }
+    if (it.base === 'belt_cutthroat') {
+      const cr = 12 + Math.floor(n * 0.4);
+      const dc = 8 + Math.floor(n * 0.25);
+      const rs = 10 + Math.floor(n * 0.3);
+      return {
+        k: 'belt_implicits',
+        v: cr,
+        effects: { crit: cr, dodgeCd: dc, reloadSpeed: rs },
+        t: `[Thief] +${cr}% Global Crit · +${dc}% Dodge Rec · +${rs}% Reload Spd · ${it.flasks || 1} flask slots`
+      };
     }
     if (it.base === 'quiver') {
       const q = 8 + n * 2;
@@ -2441,7 +2779,19 @@ export function mountGearAndGrave(elements: {
       if (startRar === 0) it.name = BASES[safeB].name;
       return it;
     }
-    const belt = plain('belt');
+    const startBeltBase =
+      id === 'melee'
+        ? 'belt_vanguard'
+        : id === 'ranger'
+          ? 'belt_stalker'
+          : id === 'mage'
+            ? 'belt_arcanist'
+            : id === 'summoner'
+              ? 'belt_shepherd'
+              : id === 'thief'
+                ? 'belt_cutthroat'
+                : 'belt';
+    const belt = plain(startBeltBase);
     belt.flasks = 2;
     const gear: any = { main: plain(k.weapon), belt };
     if (k.off) gear.off = plain(k.off);
@@ -3849,6 +4199,10 @@ export function mountGearAndGrave(elements: {
       armorPct: 0,
       elem: 0,
       haste: 0,
+      reloadSpeed: 0,
+      crossbowMag: 0,
+      crossbowReloadSec: 0,
+      rarityPct: 0,
       crit: 0,
       critDmg: 50,
       leech: 0,
@@ -3969,8 +4323,12 @@ export function mountGearAndGrave(elements: {
 
     worn().forEach((it) => {
       if (it.base === 'ring') ringCount++;
+      const localArm = isLocalArmorBase(it.base);
       let itemArmor = 0;
       it.mods.forEach((m: any) => {
+        // All Armor / Evasion / Energy Shield flat & % mods on armor pieces are strictly LOCAL!
+        // Global defense bonuses come only from Rings, Amulets, Belts, Skill Web, Ascendancies, Spite Web, Drafts & Runes.
+        if (localArm && LOCAL_DEF_MOD_KEYS.has(m[0])) return;
         if (s[m[0]] !== undefined) s[m[0]] += m[1];
         if (m[0] === 'armor') itemArmor += m[1];
       });
@@ -3983,6 +4341,18 @@ export function mountGearAndGrave(elements: {
         if (im.ev) s.evasion += im.ev;
         if (im.es) s.maxES += im.es;
         if (im.essenceFlat) s.essenceFlat += im.essenceFlat;
+      } else if (im && im.k === 'belt_implicits' && im.effects) {
+        const bEff = im.effects as Record<string, number | undefined>;
+        Object.keys(bEff).forEach((bk) => {
+          const val = bEff[bk];
+          if (s[bk] !== undefined && val !== undefined) s[bk] += val;
+        });
+      } else if (im && im.k === 'weapon' && im.effects) {
+        const wEff = im.effects as Record<string, number | undefined>;
+        Object.keys(wEff).forEach((wk) => {
+          const val = wEff[wk];
+          if (s[wk] !== undefined && val !== undefined) s[wk] += val;
+        });
       } else if (im && im.k !== 'weapon' && im.k !== 'flask' && s[im.k] !== undefined) {
         s[im.k] += im.v;
         if (im.k === 'armor') itemArmor += im.v;
@@ -4561,6 +4931,7 @@ export function mountGearAndGrave(elements: {
       s.crit += 20;
       s.evasionPct += 15;
       s.move += 10;
+      s.reloadSpeed += 15;
     }
     if (P) {
       if (P.warcryT > 0) {
@@ -4675,7 +5046,8 @@ export function mountGearAndGrave(elements: {
     }
 
     s.armor = Math.max(0, Math.round(s.armor * Math.max(0.1, 1 + s.armorPct / 100) * (s.halfArmor ? 0.5 : 1)));
-    // Evasion Overhaul: ALL % evasion bonuses scale off Flat Evasion Rating (never flat additive dodge chance!)
+    // Evasion Overhaul: (Flat additive Evasion from local armor + global jewelry/web) * (1 + global % Evasion)
+    // Weighed against scaling enemy Precision (Lv.1 = 100 Precision; 200 Evasion vs 100 Precision = exact 50% evade!)
     if (s.evadeChance > 0) {
       s.evasionPct = (s.evasionPct || 0) + s.evadeChance;
       s.evadeChance = 0;
@@ -4688,6 +5060,11 @@ export function mountGearAndGrave(elements: {
     }
     s.maxES = Math.max(0, Math.round(s.maxES * Math.max(0.1, 1 + (s.esPct || 0) / 100 + s.int * 0.002)));
     s.esRechargeDelaySec = Math.max(1.5, Number((ES_RECHARGE_DELAY * (1 - clamp((s.esRechargeDelayPct || 0) / 100, 0, 0.7))).toFixed(2)));
+    const estLvl = Math.max(1, S && S.mode === 'run' ? areaLevel(S.depth || 1) : hero.lvl || 1);
+    s.estEnemyLvl = estLvl;
+    s.estEnemyAcc = calcEnemyAccuracy(estLvl, hero.prestige || 0);
+    s.estEvadePct = Math.round(calcEvasionChanceFromRating(s.evasionRating, s.estEnemyAcc) * 100);
+    s.estPhysDrPct = Math.round(calcArmorPhysDR(s.armor, estLvl, 12 + estLvl * 2.2, hero.prestige || 0) * 100);
     if (s.dmgPer12Armor) s.dmgPct += Math.floor(s.armor / 12) * s.dmgPer12Armor;
     if (s.elemPer8Str) s.elem += Math.floor(s.str / 8) * s.elemPer8Str;
     if (s.elemPer18Life) s.elem += Math.floor(s.maxLife / 18) * s.elemPer18Life;
@@ -4726,6 +5103,13 @@ export function mountGearAndGrave(elements: {
     s.elemDamage = rawElem;
     s.damage = s.physDamage + s.elemDamage;
     s.cd = cd / Math.max(0.35, 1 + s.haste / 100);
+    const xCfg = main ? crossbowConfig(main) : null;
+    if (xCfg) {
+      s.crossbowMag = xCfg.magSize;
+      // Crossbow reload speed scales from BOTH +reloadSpeed% AND Attack Speed (haste)!
+      const effReloadScale = Math.max(0.35, 1 + (s.reloadSpeed || 0) / 100 + Math.max(-45, s.haste || 0) / 100);
+      s.crossbowReloadSec = Math.max(0.24, Math.round((xCfg.reloadSec / effReloadScale) * 100) / 100);
+    }
     return s;
   }
 
@@ -4967,11 +5351,25 @@ export function mountGearAndGrave(elements: {
       soulChronoT: 0,
       spectralCds: [0, 0, 0],
       cd: 0,
+      ammo: 0,
+      maxAmmo: 0,
+      reloadT: 0,
+      reloadMax: 0,
+      ammoWeaponKey: '',
       roll: 0,
       rollCd: 0,
       inv: 0,
       jumps: 2,
       swing: 0,
+      status: {
+        poison: { t: 0, dps: 0, stacks: 0 },
+        bleed: { t: 0, dps: 0 },
+        burn: { t: 0, dps: 0 },
+        chill: { t: 0 },
+        shock: { t: 0 },
+        wither: { t: 0 },
+        corrupt: { t: 0, dps: 0 }
+      },
       open: 0,
       regenTick: 0,
       walkT: 0,
@@ -6522,7 +6920,19 @@ export function mountGearAndGrave(elements: {
     const healScale = Math.max(0.25, 1 + (modPct + ST.flaskPct + instantPct * 0.4) / 100) * activeMapModStats().healMult * astHealMult;
     const amt = base > 0 ? Math.max(0, Math.round(base * healScale)) : 0;
     if (amt > 0) P.hp = Math.min(ST.maxLife, P.hp + amt);
-    if (ft.cleanses) P.chillT = 0;
+    if (ft.cleanses) {
+      P.chillT = 0;
+      if (P.status) {
+        P.status.poison = { t: 0, dps: 0, stacks: 0 };
+        P.status.bleed = { t: 0, dps: 0 };
+        P.status.burn = { t: 0, dps: 0 };
+        P.status.chill = { t: 0 };
+        P.status.shock = { t: 0 };
+        P.status.wither = { t: 0 };
+        P.status.corrupt = { t: 0, dps: 0 };
+      }
+      say(P.x, P.y - 30, 'CLEANSED', '#7fe0ff');
+    }
     if (ft.cdRefreshPct && ft.cdRefreshPct > 0) {
       for (let si = 0; si < 3; si++) {
         if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] * (1 - ft.cdRefreshPct));
@@ -10002,6 +10412,62 @@ export function mountGearAndGrave(elements: {
   function need() {
     return Math.round(45 * Math.pow(hero.lvl, 1.45));
   }
+  function ensurePlayerStatus() {
+    if (!P) return null;
+    if (!P.status) {
+      P.status = {
+        poison: { t: 0, dps: 0, stacks: 0 },
+        bleed: { t: 0, dps: 0 },
+        burn: { t: 0, dps: 0 },
+        chill: { t: 0 },
+        shock: { t: 0 },
+        wither: { t: 0 },
+        corrupt: { t: 0, dps: 0 }
+      };
+    }
+    return P.status;
+  }
+
+  function applyPlayerStatus(
+    kind: 'poison' | 'bleed' | 'burn' | 'chill' | 'shock' | 'wither' | 'corrupt',
+    dur: number,
+    dps = 0
+  ) {
+    if (!P || S.mode !== 'run' || S.done || sbFlags().godMode) return;
+    const st = ensurePlayerStatus();
+    if (!st) return;
+    const wasActive = (st[kind]?.t || 0) > 0;
+    if (kind === 'poison') {
+      const nextStacks = Math.min(5, (st.poison.t > 0 ? st.poison.stacks || 1 : 0) + 1);
+      st.poison.stacks = nextStacks;
+      st.poison.t = Math.max(st.poison.t, dur);
+      st.poison.dps = Math.max(st.poison.dps, dps);
+      if (!wasActive) say(P.x, P.y - 32, 'POISONED!', '#4ade80');
+    } else if (kind === 'bleed') {
+      st.bleed.t = Math.max(st.bleed.t, dur);
+      st.bleed.dps = Math.max(st.bleed.dps, dps);
+      if (!wasActive) say(P.x, P.y - 32, 'BLEEDING!', '#dc2626');
+    } else if (kind === 'burn') {
+      st.burn.t = Math.max(st.burn.t, dur);
+      st.burn.dps = Math.max(st.burn.dps, dps);
+      if (!wasActive) say(P.x, P.y - 32, 'BURNING!', '#fb923c');
+    } else if (kind === 'chill') {
+      st.chill.t = Math.max(st.chill.t, dur);
+      P.chillT = Math.max(P.chillT || 0, dur);
+      if (!wasActive) say(P.x, P.y - 32, 'CHILLED!', '#38bdf8');
+    } else if (kind === 'shock') {
+      st.shock.t = Math.max(st.shock.t, dur);
+      if (!wasActive) say(P.x, P.y - 32, 'SHOCKED!', '#fde047');
+    } else if (kind === 'wither') {
+      st.wither.t = Math.max(st.wither.t, dur);
+      if (!wasActive) say(P.x, P.y - 32, 'WITHERED!', '#c084fc');
+    } else if (kind === 'corrupt') {
+      st.corrupt.t = Math.max(st.corrupt.t, dur);
+      st.corrupt.dps = Math.max(st.corrupt.dps, dps);
+      if (!wasActive) say(P.x, P.y - 32, 'CORRUPTED!', '#f43f5e');
+    }
+  }
+
   function damagePlayer(v: number, src?: any, chill?: boolean, elemOverride?: ElementType, elemRatioOverride?: number) {
     if (!P || !hero || !ST || !Number.isFinite(v) || v <= 0) return;
     if (P.inv > 0 || S.mode !== 'run' || S.done) return;
@@ -10010,10 +10476,11 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 22, 'GOD', '#7fe0ff');
       return;
     }
-    // Strict Evasion Rating math: evasion probability derives ONLY from flat Evasion Rating scaled by % Evasion vs Enemy Accuracy!
-    const alEv = areaLevel(S.depth || 1);
-    const evRatingChance = ST.evasionRating > 0 ? calcEvasionChanceFromRating(ST.evasionRating, calcEnemyAccuracy(alEv, hero.prestige || 0)) * 100 : 0;
-    const totalEvade = Math.min(82, evRatingChance);
+    // Strict Evasion Rating math: (flat Evasion) * (1 + % Evasion) weighed against scaling Enemy Precision!
+    const enemyLvl = Math.max(1, (src && src.lvl) || areaLevel(S.depth || 1));
+    const enemyAcc = calcEnemyAccuracy(enemyLvl, hero.prestige || 0);
+    const evRatingChance = ST.evasionRating > 0 ? calcEvasionChanceFromRating(ST.evasionRating, enemyAcc) * 100 : 0;
+    const totalEvade = Math.min(80, evRatingChance);
     if (totalEvade > 0 && Math.random() * 100 < totalEvade) {
       P.inv = 0.28;
       if (hasU('zephyrskin')) {
@@ -10032,10 +10499,12 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // Elemental & Chaos vs Physical Damage Split: 75% Character Cap, Negatives Amplify Damage Taken!
+    // Physical-ONLY Armor DR (never mitigates Elemental or Chaos!) + Elemental/Chaos Resistance Split (75% cap)
     const elem: ElementType = elemOverride || (src && src.elem) || 'phys';
     const ratio = elem === 'phys' ? 0 : elemRatioOverride !== undefined ? elemRatioOverride : src && src.elemRatio !== undefined ? src.elemRatio : 0.65;
-    const physPart = v * (1 - ratio) * (45 / (45 + Math.max(0, ST.armor)));
+    const rawPhys = v * (1 - ratio);
+    const physDR = rawPhys > 0 ? calcArmorPhysDR(ST.armor, enemyLvl, rawPhys, hero.prestige || 0) : 0;
+    const physPart = rawPhys * (1 - physDR);
     const resKey =
       elem === 'fire'
         ? 'resFire'
@@ -10056,6 +10525,10 @@ export function mountGearAndGrave(elements: {
     }
     const elemPart = v * ratio * (1 - resVal / 100);
     let d = (physPart + elemPart) * (hero.cls === 'melee' ? 0.8 : 1) * (1 - ST.dmgReduce / 100);
+    // Active player debuffs amplify incoming damage: Shock (+18% all dmg), Wither (+14% Void/Chaos)
+    const pSt = ensurePlayerStatus();
+    if (pSt && pSt.shock.t > 0) d *= 1.18;
+    if (pSt && pSt.wither.t > 0 && (elem === 'void' || elem === 'chaos')) d *= 1.14;
     if (astS && astS.enemyCritBonus > 0 && Math.random() * 100 < astS.enemyCritBonus) {
       d *= 1.38;
     }
@@ -10095,6 +10568,44 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
+    // Enemy-inflicted Status Effects based on damage element, enemy affixes & boss type
+    const isEliteOrBoss = !!(src && (src.type === 'boss' || src.pinnacleBossId || (src.mods && src.mods.length > 0)));
+    const hasCurseSrc = !!(src && (src.pinnacleBossId || (src.mods || []).some((m: string) => ENEMY_MODIFIERS[m]?.corrupted)));
+    const inflictAilments = (dmgRef: number) => {
+      if (chill || elem === 'cold' || (src && (hasAffix(src, 'frostbound') || hasEnemyMod(src, 'em_frost_aura')))) {
+        applyPlayerStatus('chill', 2.4);
+      }
+      if (elem === 'chaos' || (src && (src.sprite === 'plaguehulk' || hasAffix(src, 'toxic') || hasEnemyMod(src, 'em_venomous')))) {
+        if (elem === 'chaos' || Math.random() < (isEliteOrBoss ? 0.65 : 0.42)) {
+          applyPlayerStatus('poison', 4.5, Math.max(2, dmgRef * 0.22));
+        }
+      }
+      if (elem === 'fire' && ratio >= 0.25) {
+        if (Math.random() < (isEliteOrBoss ? 0.68 : 0.44)) {
+          applyPlayerStatus('burn', 3.8, Math.max(2, dmgRef * 0.24));
+        }
+      }
+      if (elem === 'light' && ratio >= 0.25) {
+        if (Math.random() < (isEliteOrBoss ? 0.6 : 0.36)) {
+          applyPlayerStatus('shock', 3.4);
+        }
+      }
+      if (elem === 'void' && ratio >= 0.25) {
+        if (Math.random() < (isEliteOrBoss ? 0.6 : 0.38)) {
+          applyPlayerStatus('wither', 4.0);
+        }
+      }
+      if (rawPhys > 0 && ratio < 0.5) {
+        const bleedChance = isEliteOrBoss || (src && (hasAffix(src, 'brutal') || hasEnemyMod(src, 'em_berserker'))) ? 0.52 : 0.26;
+        if (Math.random() < bleedChance) {
+          applyPlayerStatus('bleed', 4.0, Math.max(2, physPart * 0.22));
+        }
+      }
+      if (hasCurseSrc && Math.random() < 0.36) {
+        applyPlayerStatus('corrupt', 4.2, Math.max(2.5, dmgRef * 0.2));
+      }
+    };
+
     // Energy Shield absorbs non-chaos damage first before Life!
     // Recharges after 5.0s out of combat (reducible via Skill Web & gear); Wicked Ward protects active recharge for 1.5s!
     const effEsDelay = ST.esRechargeDelaySec || ES_RECHARGE_DELAY;
@@ -10110,6 +10621,8 @@ export function mountGearAndGrave(elements: {
       }
       if (remDmg <= 0) {
         P.inv = 0.48;
+        // Elemental ailments (burn/chill/shock/wither) can still affect the player on ES hits
+        if (elem !== 'phys') inflictAilments(absorbed);
         sfx('hurt');
         addShake(4.2, 0.18);
         hitVignetteT = 0.26;
@@ -10124,7 +10637,7 @@ export function mountGearAndGrave(elements: {
 
     P.hp -= remDmg;
     P.inv = 0.58;
-    if (chill || elem === 'cold' || (src && (hasAffix(src, 'frostbound') || hasEnemyMod(src, 'em_frost_aura')))) P.chillT = 1.8;
+    inflictAilments(Math.max(remDmg, d * 0.5));
     if (src && (hasAffix(src, 'vampiric') || hasEnemyMod(src, 'em_void_leech') || (astS && astS.enemyLeech)) && !src.dead) {
       src.hp = Math.min(src.max, src.hp + Math.min(src.max * 0.12, remDmg * 0.85));
     }
@@ -10240,6 +10753,7 @@ export function mountGearAndGrave(elements: {
     { id: 'bag', label: 'Inventory / Bag' },
     { id: 'map', label: 'World Map' },
     { id: 'spectral', label: 'Soul Form Toggle' },
+    { id: 'reload', label: 'Crossbow Reload' },
     { id: 'recall', label: 'Hub Recall Channel' },
     { id: 'draft', label: 'Claim Pending Draft' }
   ];
@@ -10274,7 +10788,7 @@ export function mountGearAndGrave(elements: {
     MAP = next;
     HINTS.keys =
       `Move ${fmtKeyLabel(kb.left)}/${fmtKeyLabel(kb.right)} · Jump ${fmtKeyLabel(kb.jump)}/Space · ` +
-      `Aim+Click/${fmtKeyLabel(kb.attack)} · Dodge ${fmtKeyLabel(kb.dodge)} · ` +
+      `Aim+Click/${fmtKeyLabel(kb.attack)} · Reload [${fmtKeyLabel(kb.reload)}] · Dodge ${fmtKeyLabel(kb.dodge)} · ` +
       `Skills ${fmtKeyLabel(kb.s1)}/${fmtKeyLabel(kb.s2)}/${fmtKeyLabel(kb.s3)} · ` +
       `Flask ${fmtKeyLabel(kb.flask)}/1-5 · Soul [${fmtKeyLabel(kb.spectral)}] · Recall [${fmtKeyLabel(kb.recall)}] · ` +
       `Use ${fmtKeyLabel(kb.use)} · Bag ${fmtKeyLabel(kb.bag)} · Map ${fmtKeyLabel(kb.map)}`;
@@ -10618,6 +11132,16 @@ export function mountGearAndGrave(elements: {
         const wantLock = isLocked ? '◎ LOCK' : '◎ Lock';
         if (lockBtn.textContent !== wantLock) lockBtn.textContent = wantLock;
       }
+      const reloadBtn = document.getElementById('pad-reload-btn');
+      if (reloadBtn) {
+        const hasXbow = !!(ST && isCrossbow(ST.weapon));
+        reloadBtn.hidden = !hasXbow;
+        if (hasXbow) {
+          const wantRel =
+            P.reloadT > 0 ? `↻ ${P.reloadT.toFixed(1)}s` : `↻ ${P.ammo ?? ST.crossbowMag}/${P.maxAmmo || ST.crossbowMag}`;
+          if (reloadBtn.textContent !== wantRel) reloadBtn.textContent = wantRel;
+        }
+      }
       const recallBtn = document.getElementById('pad-recall-btn');
       if (recallBtn) {
         const inRun = S && S.mode === 'run';
@@ -10946,7 +11470,8 @@ export function mountGearAndGrave(elements: {
       recall: b(pb.recall ?? 8),
       bag: b(pb.bag ?? 9),
       spectral: b(pb.spectral ?? 10),
-      map: b(pb.map ?? 11)
+      map: b(pb.map ?? 11),
+      reload: b(pb.reload ?? 12)
     };
     const fresh: Record<string, boolean> = {};
     const released: Record<string, boolean> = {};
@@ -10981,7 +11506,7 @@ export function mountGearAndGrave(elements: {
     // Menu navigation via compact Destiny 2-style analog cursor
     if (!menu.hidden) {
       // Ensure held gameplay keys owned by pad release cleanly when a menu is open
-      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'bag'].forEach((k) => {
+      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'reload', 'bag'].forEach((k) => {
         if (padPrev[k]) keys[k] = false;
       });
       const res = padCursor.update(lastFrameDt, menu, {
@@ -11017,7 +11542,7 @@ export function mountGearAndGrave(elements: {
       P.aimActive = true;
     }
 
-    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'bag'].forEach((k) => {
+    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'reload', 'bag'].forEach((k) => {
       if (now[k] !== !!padPrev[k]) {
         keys[k] = now[k];
         if (now[k]) pressed[k] = true;
@@ -11132,6 +11657,39 @@ export function mountGearAndGrave(elements: {
     return Math.abs(a.x - b.x) < (a.w + b.w) / 2 && a.y > b.y - b.h && b.y > a.y - a.h;
   }
 
+  function syncCrossbowAmmo() {
+    if (!P || !hero || !ST) return;
+    const main = hero.gear?.main;
+    if (!main || !isCrossbow(main.base)) {
+      P.ammo = 0;
+      P.maxAmmo = 0;
+      P.reloadT = 0;
+      P.reloadMax = 0;
+      P.ammoWeaponKey = '';
+      return;
+    }
+    const wKey = `${main.id || main.base}:${ST.crossbowMag || 6}`;
+    const mag = ST.crossbowMag || crossbowConfig(main)?.magSize || 6;
+    if (P.ammoWeaponKey !== wKey || P.maxAmmo !== mag) {
+      P.ammoWeaponKey = wKey;
+      P.maxAmmo = mag;
+      P.ammo = mag;
+      P.reloadT = 0;
+      P.reloadMax = 0;
+    }
+  }
+
+  function startCrossbowReload() {
+    if (!P || !ST || !isCrossbow(ST.weapon)) return;
+    syncCrossbowAmmo();
+    if (P.reloadT > 0 || P.ammo >= P.maxAmmo) return;
+    const dur = Math.max(0.24, ST.crossbowReloadSec || 1.1);
+    P.reloadMax = dur;
+    P.reloadT = dur;
+    sfx('reload_start');
+    burstParticles(P.x, P.y - 12, 4, '#f2c14e', 18, 55, { grav: 60, size: 1.6, life: 0.22 });
+  }
+
   function attack() {
     // Disembodied Soul cannot perform weapon attacks — Soul Mode is for spirit barriers & puzzles!
     if (P.spectral) {
@@ -11142,6 +11700,15 @@ export function mountGearAndGrave(elements: {
         say(P.x, P.y - 30, 'Soul cannot attack — [R] / Mortal to snap back to body', '#9bf2ea');
       }
       return;
+    }
+    const usingXbow = isCrossbow(ST.weapon);
+    if (usingXbow) {
+      syncCrossbowAmmo();
+      if (P.reloadT > 0) return;
+      if (P.ammo <= 0) {
+        startCrossbowReload();
+        return;
+      }
     }
     P.cd = ST.cd;
     P.shotCount = (P.shotCount || 0) + 1;
@@ -11183,8 +11750,8 @@ export function mountGearAndGrave(elements: {
           angTo = Math.atan2(dy, dx);
         if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < 1.25)) strike(e, 1, false, false);
       });
-      if (hasU('wave') || hasU('tempusfang')) {
-        shoot(0, hasU('tempusfang') ? 0.72 : 0.6, false, true);
+      if (hasU('wave') || hasU('tempusfang') || hasU('tidebreaker_sabre')) {
+        shoot(0, hasU('tempusfang') ? 0.72 : hasU('tidebreaker_sabre') ? 0.68 : 0.6, false, true);
         if (mpClient.inRoom) {
           mpClient.emitCombatAction({ zoneId: currentZoneId(), kind: 'shoot', wave: true, x: P.x, y: P.y - 10, ang, color: trCol, spd: 260 });
         }
@@ -11357,6 +11924,10 @@ export function mountGearAndGrave(elements: {
           spd: B.spd || (isCrossbow(ST.weapon) ? 440 : 350)
         });
       }
+      if (usingXbow) {
+        P.ammo = Math.max(0, (P.ammo || 1) - 1);
+        if (P.ammo <= 0) startCrossbowReload();
+      }
     }
   }
   function shoot(angleOffset: number, mult: number, magic?: boolean, wave?: boolean, smallMagic?: boolean) {
@@ -11366,9 +11937,11 @@ export function mountGearAndGrave(elements: {
     const ang = baseAng + angleOffset;
     let pierce = wave ? 99 : 0;
     if (!magic && !wave) {
-      if (hasU('pierce') || hasU('siege') || hasU('eclipsefeather')) pierce = 99;
+      if (hasU('pierce') || hasU('siege') || hasU('eclipsefeather') || hasU('bastion_arbalest')) pierce = 99;
       else pierce = (B.pierce || 0) + (hero.cls === 'ranger' ? 1 : 0) + (ST.weapon === 'heavy_crossbow' ? 2 : 0) + (ST.bonusPierce || 0);
     }
+    const isStormRepeater = !magic && !wave && hasU('clockwork_barrage');
+    const isExplosiveRail = !magic && !wave && hasU('skycleaver_ballista');
     shots.push({
       x: P.x + Math.cos(ang) * 6,
       y: P.y - 10 + Math.sin(ang) * 6,
@@ -11383,7 +11956,10 @@ export function mountGearAndGrave(elements: {
       t: wave ? 0.75 : 1.6,
       hits: [],
       pierce,
-      col: weaponTrailColor()
+      chainLeft: isStormRepeater ? 2 : 0,
+      chainScale: 0.85,
+      explosiveBolt: isExplosiveRail,
+      col: isStormRepeater ? '#7fe0ff' : isExplosiveRail ? '#ffe066' : weaponTrailColor()
     });
   }
 
@@ -11529,6 +12105,103 @@ export function mountGearAndGrave(elements: {
     P.open -= dt;
     if (P.dropT > 0) P.dropT -= dt;
     if (P.chillT > 0) P.chillT -= dt;
+    // Tick enemy-inflicted player status effects (Poison, Bleed, Burn, Chill, Shock, Wither, Corrupt)
+    if (P.status && S.mode === 'run' && !S.done && !P.downed && !sbFlags().godMode) {
+      const st = P.status;
+      let dotTotal = 0;
+      const alDot = areaLevel(S.depth || 1);
+      if (st.poison.t > 0) {
+        st.poison.t = Math.max(0, st.poison.t - dt);
+        const chaosMult = 1 - Math.min(75, ST.resChaos || 0) / 100;
+        const pDmg = (st.poison.dps || 2) * Math.max(1, st.poison.stacks || 1) * 0.65 * chaosMult * dt;
+        dotTotal += pDmg;
+        if (Math.random() < dt * 7) {
+          burstParticles(P.x + (Math.random() - 0.5) * 8, P.y - 12, 1, '#4ade80', 12, 34, { grav: -55, size: 2, life: 0.4 });
+        }
+        if (st.poison.t <= 0) {
+          st.poison.stacks = 0;
+          st.poison.dps = 0;
+        }
+      }
+      if (st.bleed.t > 0) {
+        st.bleed.t = Math.max(0, st.bleed.t - dt);
+        const movingBleed = Math.abs(P.vx || 0) > 25 ? 1.45 : 1;
+        const bPhysDr = calcArmorPhysDR(ST.armor, alDot, Math.max(4, st.bleed.dps || 4), hero.prestige || 0);
+        const bDmg = (st.bleed.dps || 2) * movingBleed * (1 - bPhysDr) * dt;
+        dotTotal += bDmg;
+        if (Math.random() < dt * (movingBleed > 1 ? 10 : 6)) {
+          burstParticles(P.x + (Math.random() - 0.5) * 8, P.y - 10, 1, '#b91c1c', 10, 35, { grav: 160, size: 2, life: 0.35 });
+        }
+        if (st.bleed.t <= 0) st.bleed.dps = 0;
+      }
+      if (st.burn.t > 0) {
+        st.burn.t = Math.max(0, st.burn.t - dt);
+        const fireMult = 1 - Math.min(75, ST.resFire || 0) / 100;
+        const fDmg = (st.burn.dps || 2) * fireMult * dt;
+        dotTotal += fDmg;
+        if (Math.random() < dt * 9) {
+          burstParticles(P.x + (Math.random() - 0.5) * 8, P.y - 14, 1, '#fb923c', 16, 44, { grav: -90, altCol: '#fde047', size: 2.2, life: 0.35 });
+        }
+        if (st.burn.t <= 0) st.burn.dps = 0;
+      }
+      if (st.chill.t > 0) {
+        st.chill.t = Math.max(0, st.chill.t - dt);
+        if (Math.random() < dt * 5) {
+          burstParticles(P.x + (Math.random() - 0.5) * 10, P.y - 12, 1, '#7fe0ff', 8, 22, { grav: 20, size: 1.8, life: 0.35 });
+        }
+      }
+      if (st.shock.t > 0) {
+        st.shock.t = Math.max(0, st.shock.t - dt);
+        if (Math.random() < dt * 7) {
+          burstParticles(P.x + (Math.random() - 0.5) * 10, P.y - 12, 1, '#fde047', 24, 58, { grav: 0, altCol: '#a855f7', size: 1.8, life: 0.22 });
+        }
+      }
+      if (st.wither.t > 0) {
+        st.wither.t = Math.max(0, st.wither.t - dt);
+        if (Math.random() < dt * 6) {
+          burstParticles(P.x + (Math.random() - 0.5) * 10, P.y - 12, 1, '#a855f7', 10, 26, { grav: -35, size: 2, life: 0.4 });
+        }
+      }
+      if (st.corrupt.t > 0) {
+        st.corrupt.t = Math.max(0, st.corrupt.t - dt);
+        const corrMult = 1 - Math.min(75, ((ST.resChaos || 0) + (ST.resVoid || 0)) * 0.5) / 100;
+        const cDmg = (st.corrupt.dps || 2) * corrMult * dt;
+        dotTotal += cDmg;
+        if (ST.maxES > 0 && !(ST.wickedWard && (P.esUninterruptedT || 0) > 0)) {
+          P.esDelay = Math.max(P.esDelay || 0, 1.2);
+          P.esRecharging = false;
+        }
+        if (Math.random() < dt * 8) {
+          burstParticles(P.x + (Math.random() - 0.5) * 10, P.y - 12, 1, '#f43f5e', 14, 38, { grav: -20, altCol: '#e879f9', size: 2, life: 0.32 });
+        }
+        if (st.corrupt.t <= 0) st.corrupt.dps = 0;
+      }
+      if (dotTotal > 0) {
+        const dotScaled = dotTotal * (1 - (ST.dmgReduce || 0) / 100);
+        if (P.spectral) {
+          P.soulHp = Math.max(1, (P.soulHp || 1) - dotScaled);
+        } else {
+          P.hp -= dotScaled;
+          if (P.hp <= 0) {
+            if (mpClient.inRoom && mpClient.playerCount > 1) {
+              P.downed = true;
+              P.hp = 1;
+              P.vx = 0;
+              P.vy = 0;
+              P.inv = 1.0;
+              cancelRecall();
+              sfx('deny');
+              say(P.x, P.y - 38, 'DOWNED! Waiting for ally revive...', '#ff5d6c');
+              forceEmitLocalMovement();
+              checkCoopPartyWipe();
+            } else {
+              die();
+              return;
+            }
+          }
+        }
+      }
+    }
     if (P.coyoteT > 0) P.coyoteT -= dt;
     if (P.jumpBuf > 0) P.jumpBuf -= dt;
     if (P.wallJumpLock > 0) P.wallJumpLock -= dt;
@@ -11885,6 +12558,31 @@ export function mountGearAndGrave(elements: {
     if (pressed.s1) useSkill(0);
     if (pressed.lockon) toggleMobileLockOn();
     if (pressed.recall) startOrToggleRecall();
+
+    // Crossbow Magazine Sync, Reload Timer & Manual Reload
+    syncCrossbowAmmo();
+    if (P.reloadT > 0) {
+      if (!isCrossbow(ST.weapon)) {
+        P.reloadT = 0;
+        P.reloadMax = 0;
+      } else {
+        P.reloadT -= dt;
+        if (P.reloadT <= 0) {
+          P.reloadT = 0;
+          P.reloadMax = 0;
+          P.ammo = P.maxAmmo || ST.crossbowMag || 6;
+          sfx('reload_done');
+          fx.push({ ring: [P.x, P.y - 11, 13], c: '#ffe066', t: 0.16, maxT: 0.16 });
+          say(P.x, P.y - 26, 'LOADED', '#ffe066', true);
+          if (boonRank('boon_clockwork_winch') > 0) {
+            P.skillHasteT = Math.max(P.skillHasteT || 0, 2.5);
+            ST = stats();
+          }
+        }
+      }
+    } else if (pressed.reload && isCrossbow(ST.weapon) && P.ammo < P.maxAmmo) {
+      startCrossbowReload();
+    }
 
     // Tick 3.0s Hub Recall OR Channeled Friend Teleport (blocked in boss rooms, cancels on movement/combat/damage)
     if (recallActive) {
@@ -13185,6 +13883,9 @@ export function mountGearAndGrave(elements: {
               if (s.critPulseChaos && res && res.crit) {
                 blast(e.x, e.y - e.h / 2, 48 * (1 + (ST.aoePct + (s.sup ? s.sup.aoePct : 0)) / 100), s.critPulseChaos, '#e056fd', e, s.sup);
               }
+              if (s.explosiveBolt) {
+                blast(e.x, e.y - e.h / 2, 54 * (1 + (ST.aoePct + (s.sup ? s.sup.aoePct : 0)) / 100), hitMult * 0.65, '#ff7a3d', e, s.sup);
+              }
             }
             s.hits.push(e);
             // Chaining / Ricochet redirection to next nearby enemy
@@ -13949,7 +14650,7 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Richly textured masonry / terrain ground floor
+    // Terraria-grade crisp dark-outlined masonry / terrain ground floor
     const floorH = Math.max(44, WH - curFloor + 44);
     const flGrad = g.createLinearGradient(0, curFloor, 0, curFloor + floorH);
     flGrad.addColorStop(0, pal.platSide);
@@ -13957,23 +14658,39 @@ export function mountGearAndGrave(elements: {
     flGrad.addColorStop(1, '#090b12');
     g.fillStyle = flGrad;
     g.fillRect(0, curFloor, WW, floorH);
-    // Beveled flagstone / road cap along the ground surface
+    // Crisp dark ink top outline + beveled multi-tone cap flagstones
+    box(0, curFloor - 1, WW, 1, '#090b14');
     box(0, curFloor, WW, 5, pal.floorTop);
-    box(0, curFloor, WW, 1.2, 'rgba(255,255,255,0.28)');
-    box(0, curFloor + 5, WW, 2, 'rgba(0,0,0,0.45)');
-    // Staggered stone masonry courses & weathered seams in the floor
-    for (let row = 0; row < 3; row++) {
-      const ry = curFloor + 7 + row * 10;
-      const off = (row % 2) * 14;
-      g.fillStyle = 'rgba(0,0,0,0.28)';
-      g.fillRect(0, ry + 9, WW, 1);
-      for (let fx = off; fx < WW; fx += 28) {
-        g.fillStyle = 'rgba(0,0,0,0.32)';
-        g.fillRect(fx, ry, 1, 9);
-        g.fillStyle = 'rgba(255,255,255,0.06)';
-        g.fillRect(fx + 1, ry + 1, 25, 1);
-        if ((fx + row * 11) % 56 === 0) {
-          box(fx + 6, ry + 3, 10, 3, pal.midLayer);
+    box(0, curFloor, WW, 1, 'rgba(255,255,255,0.34)');
+    box(0, curFloor + 4, WW, 1, 'rgba(0,0,0,0.42)');
+    box(0, curFloor + 5, WW, 1, '#090b14');
+    // Cap flagstone joints & subtle biome overhang pixels
+    for (let cx0 = 0; cx0 < WW; cx0 += 16) {
+      box(cx0, curFloor, 1, 5, '#090b14');
+      box(cx0 + 1, curFloor + 1, 13, 1, 'rgba(255,255,255,0.14)');
+      if ((cx0 * 3 + (S.room || 1) * 7) % 32 === 0) {
+        box(cx0 + 3, curFloor + 5, 4, 2, pal.accent);
+        box(cx0 + 4, curFloor + 7, 2, 1, '#090b14');
+      }
+    }
+    // Staggered 16x10 beveled pixel brick courses with crisp dark mortar seams
+    for (let row = 0; row < 4; row++) {
+      const ry = curFloor + 6 + row * 10;
+      const off = (row % 2) * 8;
+      box(0, ry + 9, WW, 1, '#090b14');
+      for (let fx = off; fx < WW; fx += 16) {
+        box(fx, ry, 1, 9, '#090b14');
+        box(fx + 1, ry, 14, 1, 'rgba(255,255,255,0.09)');
+        box(fx + 1, ry + 1, 1, 7, 'rgba(255,255,255,0.05)');
+        box(fx + 1, ry + 8, 14, 1, 'rgba(0,0,0,0.28)');
+        const bHash = (fx * 13 + row * 37 + (S.room || 1) * 19) % 29;
+        if (bHash < 5) {
+          box(fx + 2, ry + 2, 12, 5, pal.midLayer);
+          box(fx + 3, ry + 2, 10, 1, 'rgba(255,255,255,0.09)');
+        } else if (bHash === 9) {
+          // Tiny pixel masonry crack
+          box(fx + 6, ry + 2, 1, 3, '#090b14');
+          box(fx + 7, ry + 4, 2, 2, '#090b14');
         }
       }
     }
@@ -14050,51 +14767,76 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Solid architectural structures (walls, terraces, pillars, retaining cliffs) with rich stonework
+    // Solid architectural structures (walls, terraces, pillars, retaining cliffs) with crisp Terraria-style ink outlines & beveled pixel stonework
     SOLIDS.forEach((b) => {
+      const bx = Math.round(b.x);
+      const by = Math.round(b.y);
+      const bw = Math.round(b.w);
+      const bh = Math.round(b.h);
       if (b.kind === 'earth') {
-        const eg = g.createLinearGradient(0, b.y, 0, b.y + b.h);
+        box(bx - 1, by - 1, bw + 2, bh + 2, '#090b14');
+        const eg = g.createLinearGradient(0, by, 0, by + bh);
         eg.addColorStop(0, pal.platSide);
         eg.addColorStop(0.25, pal.floorFill);
         eg.addColorStop(1, '#0b0e17');
         g.fillStyle = eg;
-        g.fillRect(b.x, b.y, b.w, b.h);
-        box(b.x, b.y, b.w, 5, pal.floorTop);
-        box(b.x, b.y, b.w, 1.2, 'rgba(255,255,255,0.28)');
-        box(b.x, b.y + 5, b.w, 2, 'rgba(0,0,0,0.42)');
-        // Retaining stone courses
-        for (let sy = b.y + 10; sy < b.y + b.h - 4; sy += 12) {
-          g.fillStyle = 'rgba(0,0,0,0.26)';
-          g.fillRect(b.x, sy, b.w, 1);
-          const off = (Math.floor((sy - b.y) / 12) % 2) * 12;
-          for (let sx = b.x + off + 10; sx < b.x + b.w - 6; sx += 24) {
-            g.fillStyle = 'rgba(0,0,0,0.3)';
-            g.fillRect(sx, sy - 11, 1, 11);
-            g.fillStyle = 'rgba(255,255,255,0.06)';
-            g.fillRect(sx + 1, sy - 10, Math.min(18, b.x + b.w - sx - 2), 1);
+        g.fillRect(bx, by, bw, bh);
+        // Beveled overhanging top flagstones
+        box(bx - 1, by - 1, bw + 2, 7, '#090b14');
+        box(bx, by, bw, 5, pal.floorTop);
+        box(bx, by, bw, 1, 'rgba(255,255,255,0.34)');
+        box(bx, by + 4, bw, 1, 'rgba(0,0,0,0.38)');
+        for (let tx = bx + 14; tx < bx + bw - 4; tx += 16) {
+          box(tx, by, 1, 5, '#090b14');
+        }
+        // Staggered beveled retaining stone courses
+        for (let sy = by + 10; sy < by + bh - 4; sy += 10) {
+          box(bx, sy, bw, 1, '#090b14');
+          const off = (Math.floor((sy - by) / 10) % 2) * 8;
+          for (let sx = bx + off + 8; sx < bx + bw - 4; sx += 16) {
+            box(sx, sy - 9, 1, 9, '#090b14');
+            box(sx + 1, sy - 9, Math.min(14, bx + bw - sx - 1), 1, 'rgba(255,255,255,0.09)');
+            box(sx + 1, sy - 2, Math.min(14, bx + bw - sx - 1), 1, 'rgba(0,0,0,0.26)');
           }
         }
       } else if (b.kind === 'pillar') {
-        box(b.x, b.y, b.w, b.h, pal.platSide);
-        // Fluted architectural column grooves & rim light
-        box(b.x + 2, b.y + 5, Math.max(2, b.w - 4), Math.max(2, b.h - 10), pal.midLayer);
-        box(b.x + 4, b.y + 6, 2, Math.max(2, b.h - 12), 'rgba(255,255,255,0.16)');
-        if (b.w >= 14) box(b.x + b.w - 5, b.y + 6, 2, Math.max(2, b.h - 12), 'rgba(0,0,0,0.28)');
-        // Stepped capital & plinth base
-        box(b.x - 3, b.y, b.w + 6, 5, pal.platTop);
-        box(b.x - 3, b.y, b.w + 6, 1.2, 'rgba(255,255,255,0.32)');
-        box(b.x - 1, b.y + 5, b.w + 2, 2, 'rgba(0,0,0,0.38)');
-        box(b.x - 3, b.y + b.h - 5, b.w + 6, 5, pal.platTop);
-        box(b.x - 1, b.y + b.h - 7, b.w + 2, 2, pal.platSide);
+        // Ink-outlined fluted architectural column
+        box(bx - 1, by - 1, bw + 2, bh + 2, '#090b14');
+        box(bx, by, bw, bh, pal.platSide);
+        box(bx + 2, by + 6, Math.max(2, bw - 4), Math.max(2, bh - 12), pal.midLayer);
+        box(bx + 2, by + 6, 2, Math.max(2, bh - 12), 'rgba(255,255,255,0.22)');
+        if (bw >= 12) {
+          box(bx + Math.floor(bw / 2), by + 6, 1, Math.max(2, bh - 12), '#090b14');
+          box(bx + bw - 4, by + 6, 2, Math.max(2, bh - 12), 'rgba(0,0,0,0.34)');
+        }
+        for (let py = by + 18; py < by + bh - 12; py += 16) {
+          box(bx, py, bw, 1, '#090b14');
+          box(bx + 1, py + 1, Math.max(2, bw - 2), 1, 'rgba(255,255,255,0.12)');
+        }
+        // Stepped beveled capital & plinth base with dark ink outlines
+        box(bx - 4, by - 1, bw + 8, 7, '#090b14');
+        box(bx - 3, by, bw + 6, 5, pal.platTop);
+        box(bx - 3, by, bw + 6, 1, 'rgba(255,255,255,0.38)');
+        box(bx - 2, by + 5, bw + 4, 2, pal.platSide);
+        box(bx - 4, by + bh - 6, bw + 8, 7, '#090b14');
+        box(bx - 3, by + bh - 5, bw + 6, 5, pal.platTop);
+        box(bx - 3, by + bh - 5, bw + 6, 1, 'rgba(255,255,255,0.24)');
+        box(bx - 2, by + bh - 7, bw + 4, 2, pal.platSide);
       } else {
-        box(b.x, b.y, b.w, b.h, pal.platSide);
-        box(b.x, b.y, b.w, 4, pal.platTop);
-        box(b.x, b.y, b.w, 1.2, 'rgba(255,255,255,0.26)');
-        box(b.x, b.y, 2, b.h, 'rgba(255,255,255,0.12)');
-        box(b.x + b.w - 2, b.y, 2, b.h, 'rgba(0,0,0,0.35)');
-        for (let sy = b.y + 12; sy < b.y + b.h - 6; sy += 14) {
-          box(b.x + 2, sy, Math.max(4, b.w - 4), 1.5, 'rgba(0,0,0,0.34)');
-          box(b.x + 2, sy + 1.5, Math.max(4, b.w - 4), 1, 'rgba(255,255,255,0.06)');
+        box(bx - 1, by - 1, bw + 2, bh + 2, '#090b14');
+        box(bx, by, bw, bh, pal.platSide);
+        box(bx, by, bw, 4, pal.platTop);
+        box(bx, by, bw, 1, 'rgba(255,255,255,0.34)');
+        box(bx, by + 4, bw, 1, '#090b14');
+        box(bx, by, 2, bh, 'rgba(255,255,255,0.14)');
+        box(bx + bw - 2, by, 2, bh, 'rgba(0,0,0,0.38)');
+        for (let sy = by + 12; sy < by + bh - 4; sy += 12) {
+          box(bx, sy, bw, 1, '#090b14');
+          box(bx + 1, sy + 1, Math.max(2, bw - 2), 1, 'rgba(255,255,255,0.09)');
+          const off = (Math.floor((sy - by) / 12) % 2) * 8;
+          for (let sx = bx + off + 8; sx < bx + bw - 4; sx += 16) {
+            box(sx, sy - 11, 1, 11, '#090b14');
+          }
         }
       }
     });
@@ -14277,29 +15019,44 @@ export function mountGearAndGrave(elements: {
       }
     });
 
-    // Pass 2: Crisp detailed platform walking decks & trims
+    // Pass 2: Crisp dark-outlined pixel-art platform walking decks & trims
     PLATS.forEach((p) => {
+      const px0 = Math.round(p.x);
+      const py0 = Math.round(p.y);
+      const pw = Math.round(p.w);
       if (p.moving) {
-        box(p.x, p.y, p.w, 8, '#3f4763');
-        box(p.x, p.y, p.w, 3, '#f2c14e');
-        box(p.x, p.y, p.w, 1, '#fff6c2');
-        box(p.x + 3, p.y + 6, 6, 4, '#242a3d');
-        box(p.x + p.w - 9, p.y + 6, 6, 4, '#242a3d');
+        box(px0 - 1, py0 - 1, pw + 2, 10, '#090b14');
+        box(px0, py0, pw, 8, '#3f4763');
+        box(px0, py0, pw, 3, '#f2c14e');
+        box(px0, py0, pw, 1, '#fff6c2');
+        box(px0, py0 + 3, pw, 1, '#090b14');
+        for (let rx = px0 + 6; rx < px0 + pw - 4; rx += 12) {
+          box(rx, py0 + 5, 2, 2, '#94a3b8');
+        }
+        box(px0 + 2, py0 + 7, 8, 5, '#090b14');
+        box(px0 + 3, py0 + 8, 6, 3, '#242a3d');
+        box(px0 + pw - 10, py0 + 7, 8, 5, '#090b14');
+        box(px0 + pw - 9, py0 + 8, 6, 3, '#242a3d');
         const gearPulse = Math.floor(S.t * 6) % 2;
-        box(p.x + 5 + gearPulse, p.y + 7, 2, 2, '#ffe066');
-        box(p.x + p.w - 7 - gearPulse, p.y + 7, 2, 2, '#ffe066');
+        box(px0 + 5 + gearPulse, py0 + 8, 2, 2, '#ffe066');
+        box(px0 + pw - 7 - gearPulse, py0 + 8, 2, 2, '#ffe066');
       } else {
-        // Layered deck stone/timber slab with end-cap molding & bevel highlight
-        box(p.x - 1, p.y, p.w + 2, 4, pal.platTop);
-        box(p.x - 1, p.y, p.w + 2, 1.2, 'rgba(255,255,255,0.34)');
-        box(p.x, p.y + 4, p.w, 4, pal.platSide);
-        box(p.x + 1, p.y + 8, p.w - 2, 1.5, 'rgba(0,0,0,0.42)');
-        // Stone joint lines / rivets / biome overhang accents
-        for (let px = p.x + 10; px < p.x + p.w - 6; px += 18) {
-          box(px, p.y + 1, 1, 6, 'rgba(0,0,0,0.32)');
-          box(px + 1, p.y + 1, 1, 3, 'rgba(255,255,255,0.12)');
-          if ((Math.round(px) % 36) < 18) {
-            box(px + 5, p.y + 7, 2, 3, pal.accent);
+        // Terraria-grade dark-ink-outlined beveled deck slab
+        box(px0 - 2, py0 - 1, pw + 4, 6, '#090b14');
+        box(px0 - 1, py0 + 4, pw + 2, 5, '#090b14');
+        box(px0 - 1, py0, pw + 2, 4, pal.platTop);
+        box(px0 - 1, py0, pw + 2, 1, 'rgba(255,255,255,0.38)');
+        box(px0 - 1, py0 + 3, pw + 2, 1, 'rgba(0,0,0,0.35)');
+        box(px0, py0 + 4, pw, 4, pal.platSide);
+        box(px0, py0 + 7, pw, 1, 'rgba(0,0,0,0.42)');
+        // Stone joint seams, iron rivets & biome overhang pixels
+        for (let px = px0 + 10; px < px0 + pw - 6; px += 16) {
+          box(px, py0, 1, 8, '#090b14');
+          box(px + 1, py0 + 1, 1, 2, 'rgba(255,255,255,0.18)');
+          box(px + 3, py0 + 5, 1, 1, 'rgba(255,255,255,0.22)');
+          if ((Math.round(px) % 32) < 16) {
+            box(px + 5, py0 + 8, 3, 2, pal.accent);
+            box(px + 6, py0 + 10, 1, 1, '#090b14');
           }
         }
       }
@@ -14521,15 +15278,32 @@ export function mountGearAndGrave(elements: {
 
     if (S.mode === 'run' && S.chests) {
       S.chests.forEach((ch: any) => {
+        const cx = Math.round(ch.x);
+        const cy = Math.round(ch.y);
         if (ch.opened) {
-          box(ch.x - 8, ch.y - 8, 16, 8, '#3b2d22');
-          box(ch.x - 6, ch.y - 6, 12, 4, '#1b1510');
+          // Dark-outlined opened pixel treasure chest with recessed dark interior
+          box(cx - 9, cy - 11, 18, 11, '#090b14');
+          box(cx - 8, cy - 10, 16, 4, '#593d24');
+          box(cx - 8, cy - 7, 16, 7, '#6e4726');
+          box(cx - 6, cy - 6, 12, 4, '#140f0b');
+          box(cx - 8, cy - 7, 2, 7, '#b88b3a');
+          box(cx + 6, cy - 7, 2, 7, '#b88b3a');
         } else {
-          box(ch.x - 9, ch.y - 11, 18, 11, '#8a5a32');
-          box(ch.x - 9, ch.y - 7, 18, 2, '#f2c14e');
-          box(ch.x - 2, ch.y - 9, 4, 4, '#ffe066');
+          // Terraria-grade dark-outlined gilded treasure chest
+          box(cx - 10, cy - 13, 20, 13, '#090b14');
+          box(cx - 9, cy - 12, 18, 5, '#b37b46');
+          box(cx - 9, cy - 12, 18, 1, '#e6b87c');
+          box(cx - 9, cy - 7, 18, 6, '#7a4b25');
+          box(cx - 9, cy - 2, 18, 1, '#4f2e15');
+          // Gilded iron corner straps & central clasp
+          box(cx - 9, cy - 12, 2, 11, '#d9a438');
+          box(cx + 7, cy - 12, 2, 11, '#d9a438');
+          box(cx - 9, cy - 8, 18, 2, '#f2c14e');
+          box(cx - 3, cy - 10, 6, 6, '#090b14');
+          box(cx - 2, cy - 9, 4, 4, '#ffe066');
+          box(cx - 1, cy - 8, 2, 1, '#ffffff');
           if (Math.hypot(P.x - ch.x, P.y - ch.y) < 34) {
-            text(`[${label('use')}] Open Chest`, ch.x, ch.y - 16, '#ffe066', 'center');
+            text(`[${label('use')}] Open Chest`, ch.x, ch.y - 17, '#ffe066', 'center');
           }
         }
       });
@@ -14537,8 +15311,12 @@ export function mountGearAndGrave(elements: {
 
     if (S.mode === 'run' && S.secrets) {
       S.secrets.forEach((sc: any) => {
+        const sx = Math.round(sc.x);
+        const sy = Math.round(sc.y);
         if (sc.opened) {
-          box(sc.x - 6, sc.y - 6, 12, 6, '#262b3d');
+          box(sx - 8, sy - 7, 16, 7, '#090b14');
+          box(sx - 7, sy - 6, 14, 5, '#2b3247');
+          box(sx - 5, sy - 5, 10, 1, '#495370');
           return;
         }
         const col =
@@ -14557,32 +15335,53 @@ export function mountGearAndGrave(elements: {
               : sc.kind === 'spite_echo'
                 ? 'Spite Echo'
                 : 'Hidden Vault';
-        box(sc.x - 7, sc.y - 20, 14, 20, '#23283b');
-        box(sc.x - 4, sc.y - 16, 8, 10, col);
-        if (Math.floor(S.t * 4) % 2) box(sc.x - 2, sc.y - 24, 4, 3, col);
+        const bob = Math.floor(S.t * 4) % 2;
+        // Dark-outlined carved pedestal + glowing crystal core
+        box(sx - 9, sy - 4, 18, 4, '#090b14');
+        box(sx - 8, sy - 3, 16, 2, '#47526e');
+        box(sx - 8, sy - 22, 16, 19, '#090b14');
+        box(sx - 7, sy - 21, 14, 17, '#2d344c');
+        box(sx - 7, sy - 21, 14, 2, '#5a668a');
+        box(sx - 5, sy - 18, 10, 12, '#131826');
+        box(sx - 4, sy - 17, 8, 10, col);
+        box(sx - 2, sy - 16, 2, 6, '#ffffff');
+        // Floating glowing rune diamond above shrine
+        box(sx - 3, sy - 27 - bob, 6, 5, '#090b14');
+        box(sx - 2, sy - 26 - bob, 4, 3, col);
+        box(sx - 1, sy - 26 - bob, 1, 1, '#ffffff');
         if (Math.hypot(P.x - sc.x, P.y - sc.y) < 36) {
-          text(`[${label('use')}] ${lbl}`, sc.x, sc.y - 29, col, 'center');
+          text(`[${label('use')}] ${lbl}`, sc.x, sc.y - 31, col, 'center');
         }
       });
     }
 
     if (S.mode === 'run' && S.trialAltar) {
       const alt = S.trialAltar;
+      const ax = Math.round(alt.x);
+      const ay = Math.round(alt.y);
       const pulse = Math.floor(S.t * 5) % 2;
-      g.fillStyle = 'rgba(255,154,71,0.12)';
-      g.fillRect(alt.x - 10, alt.y - 64, 20, 40);
-      box(alt.x - 7, alt.y - 26, 14, 26, '#262033');
-      box(alt.x - 5, alt.y - 22, 10, 18, alt.discovered ? (pulse ? '#ff9a47' : '#d66835') : '#4d3b66');
-      box(alt.x - 2, alt.y - 18, 4, 8, alt.discovered ? '#ffe066' : '#7f62a6');
-      box(alt.x - 3, alt.y - 36 - pulse * 2, 6, 6, '#ffe066');
+      g.fillStyle = 'rgba(255,154,71,0.14)';
+      g.fillRect(ax - 10, ay - 64, 20, 40);
+      // Dark-outlined obsidian trial obelisk
+      box(ax - 10, ay - 5, 20, 5, '#090b14');
+      box(ax - 9, ay - 4, 18, 3, '#3c3152');
+      box(ax - 8, ay - 28, 16, 24, '#090b14');
+      box(ax - 7, ay - 27, 14, 22, '#2d2340');
+      box(ax - 7, ay - 27, 14, 2, '#624d85');
+      box(ax - 5, ay - 23, 10, 16, alt.discovered ? (pulse ? '#ff9a47' : '#d66835') : '#4d3b66');
+      box(ax - 2, ay - 20, 4, 10, alt.discovered ? '#ffe066' : '#7f62a6');
+      box(ax - 1, ay - 19, 1, 6, '#ffffff');
+      box(ax - 4, ay - 38 - pulse * 2, 8, 8, '#090b14');
+      box(ax - 3, ay - 37 - pulse * 2, 6, 6, '#ffe066');
+      box(ax - 2, ay - 36 - pulse * 2, 2, 2, '#ffffff');
       if (Math.hypot(P.x - alt.x, P.y - alt.y) < 38) {
         const rTxt =
           hero.lvl < alt.reqLvl
             ? `Sealed Trial Rift (Needs Lv ${alt.reqLvl})`
             : `[${label('use')}] Trial ${alt.tier}: ${alt.name}`;
-        text(rTxt, alt.x, alt.y - 44, hero.lvl < alt.reqLvl ? '#98a1bd' : '#ff9a47', 'center');
+        text(rTxt, alt.x, alt.y - 45, hero.lvl < alt.reqLvl ? '#98a1bd' : '#ff9a47', 'center');
       } else if (alt.discovered) {
-        text('TRIAL -> ASCENDANCY', alt.x, alt.y - 44, '#ff9a47', 'center');
+        text('TRIAL -> ASCENDANCY', alt.x, alt.y - 45, '#ff9a47', 'center');
       }
     }
 
@@ -15114,6 +15913,20 @@ export function mountGearAndGrave(elements: {
 
     if (!(P.inv > 0 && Math.floor(S.t * 20) % 2)) drawHero();
 
+    // Overhead Crossbow Reload Progress Bar
+    if (P && P.reloadT > 0 && P.reloadMax > 0 && isCrossbow(ST.weapon) && menu.hidden) {
+      const rProg = clamp(1 - P.reloadT / P.reloadMax, 0, 1);
+      const rbw = 38;
+      const rbx = Math.round(P.x - rbw / 2);
+      const rby = Math.round(P.y - (recallActive ? 48 : 30));
+      box(rbx - 1, rby - 1, rbw + 2, 6, '#090b14');
+      box(rbx, rby, Math.round(rbw * rProg), 4, rProg > 0.85 ? '#ffe066' : '#f59e0b');
+      g.strokeStyle = '#d97706';
+      g.lineWidth = 1;
+      g.strokeRect(rbx - 0.5, rby - 0.5, rbw + 1, 5);
+      text(`LOAD ${P.reloadT.toFixed(1)}s`, P.x, rby - 3, '#ffe066', 'center');
+    }
+
     if (recallActive && P && menu.hidden) {
       const prog = clamp(recallChannelT / RECALL_DURATION, 0, 1);
       const rem = Math.max(0, RECALL_DURATION - recallChannelT);
@@ -15450,8 +16263,104 @@ export function mountGearAndGrave(elements: {
     }
 
     const hudPal = resolveHudPalette(settings);
+    const pSt = P.status;
+    const activeStatuses: { kind: string; label: string; col: string; fill: string; hi: string; t: number }[] = [];
+    if (pSt) {
+      if (pSt.corrupt?.t > 0)
+        activeStatuses.push({ kind: 'corrupt', label: `CORRUPT ${pSt.corrupt.t.toFixed(1)}s`, col: '#f43f5e', fill: '#be123c', hi: '#fb7185', t: pSt.corrupt.t });
+      if (pSt.poison?.t > 0)
+        activeStatuses.push({
+          kind: 'poison',
+          label: `POISON${(pSt.poison.stacks || 1) > 1 ? ' x' + pSt.poison.stacks : ''} ${pSt.poison.t.toFixed(1)}s`,
+          col: '#4ade80',
+          fill: '#16a34a',
+          hi: '#86efac',
+          t: pSt.poison.t
+        });
+      if (pSt.bleed?.t > 0)
+        activeStatuses.push({ kind: 'bleed', label: `BLEED ${pSt.bleed.t.toFixed(1)}s`, col: '#ef4444', fill: '#7f1d1d', hi: '#dc2626', t: pSt.bleed.t });
+      if (pSt.burn?.t > 0)
+        activeStatuses.push({ kind: 'burn', label: `BURN ${pSt.burn.t.toFixed(1)}s`, col: '#fb923c', fill: '#ea580c', hi: '#fde047', t: pSt.burn.t });
+      if (pSt.shock?.t > 0)
+        activeStatuses.push({ kind: 'shock', label: `SHOCK ${pSt.shock.t.toFixed(1)}s`, col: '#fde047', fill: '#7e22ce', hi: '#fde047', t: pSt.shock.t });
+      if (pSt.wither?.t > 0)
+        activeStatuses.push({ kind: 'wither', label: `WITHER ${pSt.wither.t.toFixed(1)}s`, col: '#c084fc', fill: '#5b21b6', hi: '#d8b4fe', t: pSt.wither.t });
+      if (pSt.chill?.t > 0 || P.chillT > 0)
+        activeStatuses.push({
+          kind: 'chill',
+          label: `CHILL ${Math.max(pSt.chill?.t || 0, P.chillT || 0).toFixed(1)}s`,
+          col: '#7fe0ff',
+          fill: '#0284c7',
+          hi: '#bae6fd',
+          t: Math.max(pSt.chill?.t || 0, P.chillT || 0)
+        });
+    }
+    const domStatus = activeStatuses[0] || null;
+    const hpW = Math.max(0, Math.min(100, (100 * P.hp) / Math.max(1, ST.maxLife)));
     box(8, 8, 104, 9, hudPal.canvasBg);
-    box(10, 10, Math.max(0, (100 * P.hp) / ST.maxLife), 5, P.spectral ? '#9bf2ea' : hudPal.canvasHp);
+    if (domStatus) {
+      // Status-tinted frame glow around the health bar
+      g.strokeStyle = domStatus.col;
+      g.lineWidth = 1;
+      g.strokeRect(8.5, 8.5, 103, 8);
+    }
+    const hpFillCol = P.spectral ? '#9bf2ea' : domStatus ? domStatus.fill : hudPal.canvasHp;
+    box(10, 10, hpW, 5, hpFillCol);
+    // Animated Status-Specific Health Bar Visual FX (Poison bubbles, Bleed drips, Fire flames, Frost glints, Shock arcs, Wither/Corrupt pulses)
+    if (domStatus && hpW > 1) {
+      const stTime = S.t || 0;
+      if (domStatus.kind === 'poison') {
+        box(10, 10, hpW, 2, '#22c55e');
+        for (let bi = 0; bi < 7; bi++) {
+          const bx = 12 + ((bi * 15 + Math.floor(stTime * 12)) % Math.max(4, Math.floor(hpW - 2)));
+          const by = 14 - Math.floor((stTime * 7 + bi * 1.9) % 6);
+          box(bx, by, 2, 2, bi % 2 === 0 ? '#86efac' : '#4ade80');
+        }
+      } else if (domStatus.kind === 'bleed') {
+        box(10, 10, hpW, 2, '#991b1b');
+        box(10, 13, hpW, 2, '#450a0a');
+        for (let di = 0; di < 6; di++) {
+          const dx = 13 + ((di * 17) % Math.max(4, Math.floor(hpW - 2)));
+          const dropY = 14 + Math.floor((stTime * 9 + di * 2.1) % 5);
+          box(dx, dropY, 1, 2, '#dc2626');
+        }
+      } else if (domStatus.kind === 'burn') {
+        box(10, 10, hpW, 2, '#f97316');
+        box(10, 10, hpW, 1, '#fde047');
+        for (let fi = 0; fi < 8; fi++) {
+          const fx2 = 11 + ((fi * 13 + Math.floor(stTime * 18)) % Math.max(4, Math.floor(hpW - 2)));
+          const fh = 2 + (Math.floor(stTime * 16 + fi * 3) % 3);
+          box(fx2, 10 - fh, 2, fh, fi % 2 === 0 ? '#fb923c' : '#fde047');
+        }
+      } else if (domStatus.kind === 'chill') {
+        box(10, 10, hpW, 2, '#38bdf8');
+        for (let ci = 0; ci < 6; ci++) {
+          const cx2 = 12 + ((ci * 16 + Math.floor(stTime * 8)) % Math.max(4, Math.floor(hpW - 2)));
+          box(cx2, 10 + (ci % 3), 2, 1, '#e0f2fe');
+        }
+      } else if (domStatus.kind === 'shock') {
+        box(10, 10, hpW, 2, '#a855f7');
+        for (let si = 0; si < 5; si++) {
+          const sx2 = 12 + ((si * 19 + Math.floor(stTime * 36)) % Math.max(4, Math.floor(hpW - 4)));
+          const sy2 = 10 + (Math.floor(stTime * 28 + si) % 3);
+          box(sx2, sy2, 3, 1, '#fde047');
+          box(sx2 + 2, sy2 + 1, 2, 1, '#ffffff');
+        }
+      } else if (domStatus.kind === 'wither') {
+        box(10, 10, hpW, 2, '#7c3aed');
+        for (let wi = 0; wi < 6; wi++) {
+          const wx2 = 12 + ((wi * 16 + Math.floor(stTime * 10)) % Math.max(4, Math.floor(hpW - 2)));
+          const wy2 = 10 - Math.floor((stTime * 6 + wi * 1.7) % 4);
+          box(wx2, wy2, 2, 1, '#d8b4fe');
+        }
+      } else if (domStatus.kind === 'corrupt') {
+        box(10, 10, hpW, 2, '#e11d48');
+        for (let ki = 0; ki < 6; ki++) {
+          const kx = 11 + ((ki * 17 + Math.floor(stTime * 28)) % Math.max(4, Math.floor(hpW - 3)));
+          box(kx, 10 + (ki % 4), 3, 1, ki % 2 === 0 ? '#f472b6' : '#ffffff');
+        }
+      }
+    }
     let barY = 19;
     // Sleek Energy Shield Bar directly beneath Health Bar — ONLY visible when character has Energy Shield > 0!
     if (ST.maxES > 0) {
@@ -15493,6 +16402,20 @@ export function mountGearAndGrave(elements: {
       infoY,
       ST.maxES > 0 ? hudPal.canvasEs : hudPal.canvasText
     );
+    // Explicit text status badges right beneath hero info line for crisp non-hue-only readability
+    if (activeStatuses.length > 0) {
+      let sx = 8;
+      const sy = infoY + 11;
+      activeStatuses.slice(0, 4).forEach((stItem) => {
+        const wLbl = Math.max(44, Math.ceil(g.measureText(stItem.label).width) + 8);
+        box(sx, sy - 8, wLbl, 10, 'rgba(11,13,22,0.86)');
+        g.strokeStyle = stItem.col;
+        g.lineWidth = 1;
+        g.strokeRect(sx + 0.5, sy - 7.5, wLbl - 1, 9);
+        text(stItem.label, sx + 4, sy, stItem.col);
+        sx += wLbl + 4;
+      });
+    }
     text(`Lives ${'♥'.repeat(lvLives)}${'♡'.repeat(Math.max(0, lvMax - lvLives))}`, 118, 16, hudPal.canvasHp);
     box(118, 20, 46, 13, hudPal.canvasBg);
     g.strokeStyle = hudPal.canvasAccent;
@@ -15601,7 +16524,8 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    const skKeys = ['Z', 'X', 'C'];
+    const kbHud = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
+    const skKeys = [fmtKeyLabel(kbHud.s1), fmtKeyLabel(kbHud.s2), fmtKeyLabel(kbHud.s3)];
     const specLabels = ['Veil', 'Ward', 'Banish'];
     for (let i = 0; i < 3; i++) {
       const sx0 = 8 + i * 22,
@@ -15646,6 +16570,35 @@ export function mountGearAndGrave(elements: {
     if ((ST.maxEssence || 0) > 0) {
       text(`ESS ${ST.freeEssence}/${ST.maxEssence}`, 76, essLineY, '#b99cff');
       essLineY += 10;
+    }
+    if (isCrossbow(ST.weapon) && (ST.crossbowMag || 0) > 0) {
+      const mag = P.maxAmmo || ST.crossbowMag || 6;
+      const curA = P.ammo ?? mag;
+      const pipY = essLineY - 7;
+      if (P.reloadT > 0 && P.reloadMax > 0) {
+        const rp = clamp(1 - P.reloadT / P.reloadMax, 0, 1);
+        box(76, pipY, 64, 8, '#090b14');
+        box(77, pipY + 1, Math.round(62 * rp), 6, '#f59e0b');
+        g.strokeStyle = '#ffe066';
+        g.lineWidth = 1;
+        g.strokeRect(76.5, pipY + 0.5, 63, 7);
+        text(`RELOAD ${P.reloadT.toFixed(1)}s`, 144, pipY + 7, '#ffe066');
+      } else {
+        const showPips = Math.min(mag, 14);
+        for (let bi = 0; bi < showPips; bi++) {
+          const filled = bi < curA;
+          box(76 + bi * 5, pipY + 1, 3, 6, filled ? '#ffe066' : '#262d42');
+          if (filled) box(76 + bi * 5, pipY + 1, 3, 2, '#fff7cc');
+        }
+        const relKey = fmtKeyLabel(kbHud.reload);
+        text(
+          `${curA}/${mag}${curA < mag ? ` [${relKey}]` : ''}`,
+          76 + showPips * 5 + 4,
+          pipY + 7,
+          curA <= 1 ? '#ff7a3d' : '#ffe066'
+        );
+      }
+      essLineY += 11;
     }
     // Compact Cast-On Trigger Meter HUD bars when any Cast-On Meta Gem is active
     const activeCastOns = CAST_ON_GEMS.filter((cg) => hero.castOn && hero.castOn[cg.id]?.active && hero.castOn[cg.id]?.skillId);
@@ -15951,11 +16904,16 @@ export function mountGearAndGrave(elements: {
       g.fillRect(Math.round(wx + shim), curFloor + 20, 22, 2);
       g.fillRect(Math.round(wx - shim * 0.7), curFloor + 30, 14, 1.5);
     }
-    // Timber pier decking trim along top edge of floor
-    box(0, curFloor, HUB.w, 4, '#4d3a2c');
-    box(0, curFloor, HUB.w, 1, '#7a5c44');
-    for (let px = 0; px < HUB.w; px += 22) {
-      box(px, curFloor, 1, 5, '#2b1f18');
+    // Timber pier decking trim along top edge of floor (Terraria-grade ink-outlined planks)
+    box(0, curFloor - 1, HUB.w, 1, '#090b14');
+    box(0, curFloor, HUB.w, 5, '#59412f');
+    box(0, curFloor, HUB.w, 1, '#8c684b');
+    box(0, curFloor + 4, HUB.w, 1, '#2b1e15');
+    box(0, curFloor + 5, HUB.w, 1, '#090b14');
+    for (let px = 0; px < HUB.w; px += 20) {
+      box(px, curFloor, 1, 5, '#090b14');
+      box(px + 2, curFloor + 2, 1, 1, '#a67f5d');
+      box(px + 17, curFloor + 2, 1, 1, '#2b1e15');
     }
     g.restore();
 
@@ -15966,14 +16924,17 @@ export function mountGearAndGrave(elements: {
     for (let px = 0; px < HUB.w; px += patchW) {
       const idx = Math.floor(px / patchW);
       const isHole = holeCount > 0 && ((idx * 7 + 3) % 11) < holeCount;
-      // Timber support pillars every 4 patches with cross-beam brackets
+      // Dark-outlined timber support pillars every 4 patches with cross-beam brackets
       if (idx % 4 === 0) {
-        box(px + 2, 22, 5, curFloor - 22, '#281f1d');
-        box(px + 4, 22, 1.5, curFloor - 22, '#473630');
-        box(px - 2, 26, 13, 3, '#3b2c26');
-        // Warm glowing lantern hung on support timber
+        box(px + 1, 21, 7, curFloor - 21, '#090b14');
+        box(px + 2, 22, 5, curFloor - 22, '#3b2b24');
+        box(px + 3, 22, 2, curFloor - 22, '#5c453a');
+        box(px - 3, 25, 15, 5, '#090b14');
+        box(px - 2, 26, 13, 3, '#523b30');
+        box(px - 2, 26, 13, 1, '#785a4a');
+        // Warm glowing dark-outlined harbor lantern hung on support timber
         const sway = Math.sin(S.t * 2.4 + idx) * 1.2;
-        const lx = px + 8 + sway;
+        const lx = Math.round(px + 8 + sway);
         const ly = 34;
         g.save();
         const lg = g.createRadialGradient(lx + 2, ly + 4, 1, lx + 2, ly + 4, 24);
@@ -15982,13 +16943,17 @@ export function mountGearAndGrave(elements: {
         g.fillStyle = lg;
         g.fillRect(lx - 22, ly - 20, 48, 48);
         g.restore();
-        box(lx + 1, 29, 1, 5, '#59483b');
-        box(lx, ly, 5, 7, '#3a2d28');
+        box(lx + 1, 29, 2, 5, '#090b14');
+        box(lx - 1, ly - 1, 7, 9, '#090b14');
+        box(lx, ly, 5, 7, '#47362c');
         box(lx + 1, ly + 1, 3, 5, '#ffd466');
+        box(lx + 2, ly + 2, 1, 2, '#ffffff');
       }
       if (!isHole) {
         const sag = (idx % 2) * 3;
+        box(px - 1, 11 + sag, patchW + 1, 16, '#090b14');
         box(px, 12 + sag, patchW - 1, 14, patchCols[idx % patchCols.length]);
+        box(px, 12 + sag, patchW - 1, 1, 'rgba(255,255,255,0.18)');
         box(px, 24 + sag, patchW - 1, 2, trimCol);
         if (tier >= 2) {
           box(px + 5, 15 + sag, 2, 2, '#f2c14e');
@@ -16067,10 +17032,16 @@ export function mountGearAndGrave(elements: {
     };
 
     function door(x: number, c1: string, c2: string) {
-      box(x - 14, curFloor - 42, 28, 42, '#1f2436');
-      box(x - 12, curFloor - 40, 24, 40, c1);
-      box(x - 7, curFloor - 34, 14, 34, c2);
-      box(x - 15, curFloor - 44, 30, 3, c2);
+      const dx = Math.round(x);
+      box(dx - 17, curFloor - 46, 34, 5, '#090b14');
+      box(dx - 16, curFloor - 45, 32, 3, c2);
+      box(dx - 16, curFloor - 45, 32, 1, 'rgba(255,255,255,0.35)');
+      box(dx - 15, curFloor - 42, 30, 42, '#090b14');
+      box(dx - 14, curFloor - 41, 28, 41, '#262d42');
+      box(dx - 12, curFloor - 39, 24, 39, c1);
+      box(dx - 8, curFloor - 35, 16, 35, '#090b14');
+      box(dx - 7, curFloor - 34, 14, 34, c2);
+      box(dx - 5, curFloor - 32, 2, 30, 'rgba(255,255,255,0.22)');
     }
     function sum(grp: number) {
       let v = 0;
@@ -16082,38 +17053,66 @@ export function mountGearAndGrave(elements: {
 
     // ===== DISTRICT 1: WEST HARBOR & STASH =====
     door(HUB.leave, '#5a4a3a', '#8a6a4a');
-    hubSign('ROSTER', HUB.leave, curFloor - 48, '#d8b26e', 'Switch Character');
+    hubSign('ROSTER', HUB.leave, curFloor - 50, '#d8b26e', 'Switch Character');
 
-    // Stash chest + stacked crates
-    box(HUB.stash - 24, curFloor - 11, 10, 11, '#4f3a29');
-    box(HUB.stash - 16, curFloor - 18, 32, 18, '#8a6a4a');
-    box(HUB.stash - 16, curFloor - 12, 32, 3, '#f2c14e');
+    // Stash chest + stacked crates (crisp Terraria-style dark ink outlines & gilded trim)
+    box(HUB.stash - 26, curFloor - 13, 12, 13, '#090b14');
+    box(HUB.stash - 25, curFloor - 12, 10, 11, '#5e442f');
+    box(HUB.stash - 25, curFloor - 12, 10, 2, '#856246');
+    box(HUB.stash - 17, curFloor - 20, 34, 20, '#090b14');
+    box(HUB.stash - 16, curFloor - 19, 32, 7, '#a87849');
+    box(HUB.stash - 16, curFloor - 19, 32, 1, '#e0b782');
+    box(HUB.stash - 16, curFloor - 12, 32, 11, '#7a5230');
+    box(HUB.stash - 16, curFloor - 19, 2, 18, '#d9a438');
+    box(HUB.stash + 14, curFloor - 19, 2, 18, '#d9a438');
+    box(HUB.stash - 16, curFloor - 13, 32, 3, '#f2c14e');
+    box(HUB.stash - 3, curFloor - 14, 6, 7, '#090b14');
     box(HUB.stash - 2, curFloor - 13, 4, 5, '#ffe066');
-    hubSign('STASH', HUB.stash, curFloor - 26, '#f2c14e', 'Shared Vault');
+    box(HUB.stash - 1, curFloor - 12, 2, 1, '#ffffff');
+    hubSign('STASH', HUB.stash, curFloor - 27, '#f2c14e', 'Shared Vault');
 
-    // Spite Altar
-    box(HUB.spite - 14, curFloor - 4, 28, 4, '#241730');
-    box(HUB.spite - 12, curFloor - 28, 24, 24, '#352242');
+    // Spite Altar (dark-outlined obsidian monolith + glowing violet core)
+    box(HUB.spite - 16, curFloor - 5, 32, 5, '#090b14');
+    box(HUB.spite - 15, curFloor - 4, 30, 3, '#3b254d');
+    box(HUB.spite - 13, curFloor - 30, 26, 26, '#090b14');
+    box(HUB.spite - 12, curFloor - 29, 24, 24, '#3a244a');
+    box(HUB.spite - 12, curFloor - 29, 24, 2, '#694487');
+    box(HUB.spite - 8, curFloor - 25, 16, 16, '#090b14');
     box(HUB.spite - 7, curFloor - 24, 14, 14, '#7d4ea6');
     box(HUB.spite - 3, curFloor - 21, 6, 8, '#d9a8ff');
-    hubSign('SPITE ALTAR', HUB.spite, curFloor - 34, '#d9a8ff', 'Account Boons');
+    box(HUB.spite - 2, curFloor - 20, 2, 4, '#ffffff');
+    hubSign('SPITE ALTAR', HUB.spite, curFloor - 36, '#d9a8ff', 'Account Boons');
 
-    // Sister Vessa — Shelter Keeper (own dedicated tent!)
-    box(HUB.vessa - 22, curFloor - 40, 44, 6, '#3c6e59');
-    box(HUB.vessa - 20, curFloor - 34, 2, 34, '#6b503c');
-    box(HUB.vessa + 18, curFloor - 34, 2, 34, '#6b503c');
+    // Sister Vessa — Shelter Keeper (outlined canopy tent + lantern)
+    box(HUB.vessa - 24, curFloor - 42, 48, 8, '#090b14');
+    box(HUB.vessa - 23, curFloor - 41, 46, 6, '#3c6e59');
+    box(HUB.vessa - 23, curFloor - 41, 46, 1, '#6eb898');
+    box(HUB.vessa - 21, curFloor - 35, 4, 35, '#090b14');
+    box(HUB.vessa - 20, curFloor - 34, 2, 34, '#7a5b44');
+    box(HUB.vessa + 17, curFloor - 35, 4, 35, '#090b14');
+    box(HUB.vessa + 18, curFloor - 34, 2, 34, '#7a5b44');
     sprite('shooterA', HUB.vessa, curFloor, 1.85, false, '#7ad1a4');
+    box(HUB.vessa + 10, curFloor - 16, 6, 9, '#090b14');
     box(HUB.vessa + 11, curFloor - 15, 4, 7, '#ffe066');
-    hubSign('VESSA', HUB.vessa, curFloor - 46, '#7ad1a4', 'Shelter Keeper');
+    hubSign('VESSA', HUB.vessa, curFloor - 47, '#7ad1a4', 'Shelter Keeper');
 
-    // Pell — Basic Dry Harbor Provisioner (own dedicated stall!)
-    box(HUB.shop - 24, curFloor - 44, 48, 6, '#c4546a');
+    // Pell — Basic Dry Harbor Provisioner (outlined striped stall + timber counter)
+    box(HUB.shop - 26, curFloor - 46, 52, 8, '#090b14');
+    box(HUB.shop - 25, curFloor - 45, 50, 6, '#c4546a');
+    box(HUB.shop - 25, curFloor - 45, 50, 1, '#f08a9e');
+    for (let sx = HUB.shop - 21; sx < HUB.shop + 22; sx += 10) {
+      box(sx, curFloor - 44, 4, 5, '#e8d8c5');
+    }
+    box(HUB.shop - 23, curFloor - 39, 4, 39, '#090b14');
     box(HUB.shop - 22, curFloor - 38, 2, 38, '#8a6a4a');
+    box(HUB.shop + 19, curFloor - 39, 4, 39, '#090b14');
     box(HUB.shop + 20, curFloor - 38, 2, 38, '#8a6a4a');
     sprite('shooterA', HUB.shop, curFloor - 6, 1.9, false, '#c4546a');
-    box(HUB.shop - 22, curFloor - 14, 44, 14, '#8a6a4a');
-    box(HUB.shop - 18, curFloor - 12, 36, 2, '#d4a373');
-    hubSign('PELL · SHOP', HUB.shop, curFloor - 50, '#ff9a9a', 'Provisioner');
+    box(HUB.shop - 24, curFloor - 16, 48, 16, '#090b14');
+    box(HUB.shop - 23, curFloor - 15, 46, 14, '#7d5b3e');
+    box(HUB.shop - 23, curFloor - 15, 46, 3, '#c49566');
+    box(HUB.shop - 23, curFloor - 15, 46, 1, '#e8c296');
+    hubSign('PELL · SHOP', HUB.shop, curFloor - 52, '#ff9a9a', 'Provisioner');
 
     // ===== DISTRICT 2: ARTISAN & CRAFT ROW + DISTRICT 3 NPCs =====
     const rescued = (id: HubNpcId) => !!(sandboxActive || (hero && hero.rescuedNpcs && hero.rescuedNpcs[id]));
@@ -16142,73 +17141,94 @@ export function mountGearAndGrave(elements: {
       }
     });
 
-    // Ornate Hub Vanity Mirror
+    // Ornate Hub Vanity Mirror (outlined gilded frame + shimmering glass)
     const mx = HUB.mirror;
-    box(mx - 12, curFloor - 4, 24, 4, '#5a6585');
-    box(mx - 10, curFloor - 42, 20, 38, '#141724');
-    box(mx - 9, curFloor - 41, 18, 36, '#c7d2ed');
-    box(mx - 7, curFloor - 39, 14, 32, '#3d5c85');
-    box(mx - 6, curFloor - 38, 12, 30, '#6ba4db');
+    box(mx - 13, curFloor - 5, 26, 5, '#090b14');
+    box(mx - 12, curFloor - 4, 24, 3, '#6b7799');
+    box(mx - 11, curFloor - 43, 22, 39, '#090b14');
+    box(mx - 10, curFloor - 42, 20, 37, '#c7d2ed');
+    box(mx - 10, curFloor - 42, 20, 2, '#f4f8ff');
+    box(mx - 8, curFloor - 40, 16, 33, '#090b14');
+    box(mx - 7, curFloor - 39, 14, 31, '#3d5c85');
+    box(mx - 6, curFloor - 38, 12, 29, '#6ba4db');
     const glint = Math.round(((S.t * 14) % 24) - 6);
     box(mx - 5, clamp(curFloor - 36 + glint, curFloor - 38, curFloor - 12), 10, 3, '#d6f4ff');
-    box(mx - 2, curFloor - 45, 4, 4, '#f2c14e');
-    hubSign('MIRROR', mx, curFloor - 50, '#7fe0ff', 'Appearance');
+    box(mx - 3, curFloor - 47, 6, 5, '#090b14');
+    box(mx - 2, curFloor - 46, 4, 3, '#f2c14e');
+    hubSign('MIRROR', mx, curFloor - 52, '#7fe0ff', 'Appearance');
 
-    // Center Harbor Spawn Welcome Stone & Co-op Party Notice Board
+    // Center Harbor Spawn Welcome Stone & Co-op Party Notice Board (dark-outlined timber)
     const pbx = HUB.party;
-    box(pbx - 18, curFloor - 3, 36, 3, trimCol);
+    box(pbx - 19, curFloor - 4, 38, 4, '#090b14');
+    box(pbx - 18, curFloor - 3, 36, 2, trimCol);
     box(pbx - 12, curFloor - 5, 24, 2, '#eef2ff');
-    // Timber Co-op Notice Board + glowing signal lantern right at Harbor Spawn
-    box(pbx - 13, curFloor - 37, 3, 34, '#5a3d28');
-    box(pbx + 10, curFloor - 37, 3, 34, '#5a3d28');
-    box(pbx - 16, curFloor - 39, 32, 22, '#3d2a1d');
+    box(pbx - 14, curFloor - 38, 5, 35, '#090b14');
+    box(pbx - 13, curFloor - 37, 3, 34, '#6b492f');
+    box(pbx + 9, curFloor - 38, 5, 35, '#090b14');
+    box(pbx + 10, curFloor - 37, 3, 34, '#6b492f');
+    box(pbx - 17, curFloor - 40, 34, 24, '#090b14');
+    box(pbx - 16, curFloor - 39, 32, 22, '#4f3523');
+    box(pbx - 16, curFloor - 39, 32, 2, '#7d573c');
     box(pbx - 14, curFloor - 37, 28, 18, '#1a2436');
-    // Posted party flyers & live beacon dot
     box(pbx - 11, curFloor - 34, 8, 9, '#e9dfc4');
     box(pbx - 1, curFloor - 34, 9, 7, '#bfe8ff');
     box(pbx - 11, curFloor - 23, 18, 2, mpClient.inRoom ? '#54d17a' : '#7fe0ff');
     const coopPulse = Math.floor(S.t * 3) % 2;
-    box(pbx - 3, curFloor - 44, 6, 5, mpClient.inRoom ? '#54d17a' : coopPulse ? '#7fe0ff' : '#38bdf8');
+    box(pbx - 4, curFloor - 46, 8, 7, '#090b14');
+    box(pbx - 3, curFloor - 45, 6, 5, mpClient.inRoom ? '#54d17a' : coopPulse ? '#7fe0ff' : '#38bdf8');
     hubSign(
       mpClient.inRoom ? `CO-OP (${mpClient.playerCount}P)` : 'CO-OP BOARD',
       pbx,
-      curFloor - 51,
+      curFloor - 52,
       mpClient.inRoom ? '#54d17a' : '#7fe0ff',
       mpClient.inRoom ? `Room ${mpClient.roomId}` : 'Host / Join [E]'
     );
 
     // ===== DISTRICT 3: CISTERN & LORE PLAZA =====
-    // Pell's Forecast Chalkboard & Awning Upgrades
+    // Pell's Forecast Chalkboard & Awning Upgrades (dark-outlined timber frame)
     const fxX = HUB.forecast;
-    box(fxX - 18, curFloor - 38, 36, 28, '#4a3728');
+    box(fxX - 19, curFloor - 39, 38, 30, '#090b14');
+    box(fxX - 18, curFloor - 38, 36, 28, '#5c4431');
+    box(fxX - 18, curFloor - 38, 36, 2, '#87664c');
     box(fxX - 15, curFloor - 35, 30, 22, '#162028');
-    box(fxX - 4, curFloor - 10, 3, 10, '#4a3728');
-    box(fxX + 1, curFloor - 10, 3, 10, '#4a3728');
+    box(fxX - 5, curFloor - 10, 5, 10, '#090b14');
+    box(fxX - 4, curFloor - 10, 3, 10, '#5c4431');
+    box(fxX, curFloor - 10, 5, 10, '#090b14');
+    box(fxX + 1, curFloor - 10, 3, 10, '#5c4431');
     const selRains: RainId[] = (hero && hero.selectedForecastRains) || [];
     for (let rIdx = 0; rIdx < 3; rIdx++) {
       const rCol = selRains[rIdx] && RAINS[selRains[rIdx]] ? RAINS[selRains[rIdx]].color : rIdx < tier ? '#4a5d75' : '#262d3d';
+      box(fxX - 12 + rIdx * 9, curFloor - 30, 8, 8, '#090b14');
       box(fxX - 11 + rIdx * 9, curFloor - 29, 6, 6, rCol);
     }
     box(fxX - 11, curFloor - 19, 22, 2, '#9bb6cc');
-    hubSign(`FORECAST T${tier}`, fxX, curFloor - 46, '#9be0ff', 'Rain Mods & Awning');
+    hubSign(`FORECAST T${tier}`, fxX, curFloor - 47, '#9be0ff', 'Rain Mods & Awning');
 
-    // Awning Rain Pipe (The Keeper speaks through Dry Harbor's drainage pipe)
+    // Awning Rain Pipe (The Keeper speaks through Dry Harbor's riveted iron drainage pipe)
     const pxPipe = HUB.pipe;
+    box(pxPipe - 5, 24, 10, curFloor - 34, '#090b14');
     box(pxPipe - 4, 24, 8, curFloor - 34, '#4c596e');
+    box(pxPipe - 3, 24, 2, curFloor - 34, '#798dab');
+    box(pxPipe - 7, curFloor - 25, 14, 7, '#090b14');
     box(pxPipe - 6, curFloor - 24, 12, 5, '#6d7f9c');
-    box(pxPipe - 8, curFloor - 12, 16, 12, '#2d3748');
+    box(pxPipe - 6, curFloor - 24, 12, 1, '#a3b8d9');
+    box(pxPipe - 9, curFloor - 13, 18, 13, '#090b14');
+    box(pxPipe - 8, curFloor - 12, 16, 11, '#2d3748');
     if (Math.floor(S.t * 4) % 2) box(pxPipe - 1, curFloor - 16, 2, 4, '#9be0ff');
-    hubSign('RAIN PIPE', pxPipe, curFloor - 32, '#9be0ff', 'Voice of the Keeper');
+    hubSign('RAIN PIPE', pxPipe, curFloor - 33, '#9be0ff', 'Voice of the Keeper');
 
-    // Cistern Vow Shrine (Overflow Vow Selection & Swapping)
+    // Cistern Vow Shrine (dark-outlined carved stone monument)
     const vx = HUB.vow;
-    box(vx - 11, curFloor - 28, 22, 28, '#23283b');
+    box(vx - 13, curFloor - 30, 26, 30, '#090b14');
+    box(vx - 12, curFloor - 29, 24, 28, '#2c334a');
+    box(vx - 12, curFloor - 29, 24, 2, '#5a668c');
+    box(vx - 8, curFloor - 25, 16, 18, '#090b14');
     box(vx - 7, curFloor - 24, 14, 16, activeVow ? activeVow.color : save.overflowUnlocked ? '#f2c14e' : '#3a425c');
     box(vx - 3, curFloor - 20, 6, 8, '#eef4ff');
     hubSign(
       activeVow ? `VOW: ${activeVow.shortName.toUpperCase()}` : save.overflowUnlocked ? 'VOW SHRINE' : 'VOW (ACT VII)',
       vx,
-      curFloor - 36,
+      curFloor - 37,
       activeVow ? activeVow.color : '#f2c14e',
       activeVow ? activeVow.name : 'Overflow Pact'
     );
@@ -16815,49 +17835,88 @@ export function mountGearAndGrave(elements: {
     }
   }
 
-  function equipScaledRareKit(target: any, lvl: number) {
+  function equipScaledRareKit(target: any, lvl: number, opt?: { crossbow?: boolean }) {
     const ilvl = clamp(lvl, 1, 100);
     const depthApprox = Math.max(1, Math.round((ilvl - 1) / 5) + 1);
     const mainBase =
-      target.cls === 'summoner'
+      opt?.crossbow
         ? ilvl >= 50
-          ? 'sceptre_hollow'
+          ? 'repeater_crossbow'
           : ilvl >= 25
-            ? 'sceptre_tallow'
-            : 'sceptre_bone'
-        : target.cls === 'ranger'
-          ? ilvl >= 35
-            ? 'heavybow'
-            : ilvl >= 15
-              ? 'bow'
-              : 'shortbow'
-          : target.cls === 'mage'
-            ? ilvl >= 35
-              ? 'staff'
-              : 'wand'
-            : ilvl >= 40
-              ? 'greatsword'
-              : 'sword';
+            ? 'heavy_crossbow'
+            : 'hand_crossbow'
+        : target.cls === 'thief'
+          ? ilvl >= 55
+            ? 'scimitar'
+            : ilvl >= 35
+              ? 'stiletto'
+              : ilvl >= 18
+                ? 'kris'
+                : 'kukri'
+          : target.cls === 'summoner'
+            ? ilvl >= 50
+              ? 'sceptre_hollow'
+              : ilvl >= 25
+                ? 'sceptre_tallow'
+                : 'sceptre_bone'
+            : target.cls === 'ranger'
+              ? ilvl >= 35
+                ? 'heavybow'
+                : ilvl >= 15
+                  ? 'bow'
+                  : 'shortbow'
+              : target.cls === 'mage'
+                ? ilvl >= 35
+                  ? 'staff'
+                  : 'wand'
+                : ilvl >= 40
+                  ? 'greatsword'
+                  : 'sword';
     const makeEq = (base: string, extra?: any) => {
       const bKey = BASES[base] ? base : 'armor';
       return makeItem(depthApprox, { base: bKey, rarity: 3, ilvl, sock: BASES[bKey]?.sock || 0, ...extra });
     };
-    const belt = makeEq('belt', { flasks: 5 });
+    const beltBase =
+      target.cls === 'thief'
+        ? 'belt_cutthroat'
+        : target.cls === 'summoner'
+          ? 'belt_shepherd'
+          : target.cls === 'mage'
+            ? 'belt_arcanist'
+            : target.cls === 'ranger'
+              ? 'belt_stalker'
+              : 'belt_vanguard';
+    const belt = makeEq(beltBase, { flasks: 5 });
+    const isDexCls = target.cls === 'ranger' || target.cls === 'thief';
     target.gear = {
       main: makeEq(mainBase),
-      helm: makeEq(target.cls === 'summoner' || target.cls === 'mage' ? 'es_circlet' : target.cls === 'ranger' ? 'ev_hood' : 'helm'),
-      armor: makeEq(target.cls === 'summoner' ? 'hy_ar_es_chest' : target.cls === 'mage' ? 'es_vestment' : target.cls === 'ranger' ? 'ev_garb' : 'armor'),
-      gloves: makeEq(target.cls === 'summoner' ? 'hy_ar_es_gloves' : target.cls === 'mage' ? 'es_silk' : target.cls === 'ranger' ? 'ev_wraps' : 'gloves'),
+      helm: makeEq(target.cls === 'summoner' || target.cls === 'mage' ? 'es_circlet' : isDexCls ? 'ev_hood' : 'helm'),
+      armor: makeEq(target.cls === 'summoner' ? 'hy_ar_es_chest' : target.cls === 'mage' ? 'es_vestment' : isDexCls ? 'ev_garb' : 'armor'),
+      gloves: makeEq(target.cls === 'summoner' ? 'hy_ar_es_gloves' : target.cls === 'mage' ? 'es_silk' : isDexCls ? 'ev_wraps' : 'gloves'),
       belt,
       greaves: makeEq('greaves'),
-      boots: makeEq(target.cls === 'ranger' ? 'ev_striders' : target.cls === 'mage' || target.cls === 'summoner' ? 'es_slippers' : 'boots'),
+      boots: makeEq(isDexCls ? 'ev_striders' : target.cls === 'mage' || target.cls === 'summoner' ? 'es_slippers' : 'boots'),
       amulet: makeEq('amulet'),
       ring1: makeEq('ring'),
       ring2: makeEq('ring')
     };
     if (!BASES[mainBase]?.two) {
       target.gear.off = makeEq(
-        target.cls === 'summoner' ? (ilvl >= 50 ? 'ball_abyss' : 'ball_glass') : target.cls === 'ranger' ? 'quiver' : target.cls === 'mage' ? 'focus' : 'shield'
+        opt?.crossbow
+          ? 'quiver'
+          : target.cls === 'thief'
+            ? ilvl >= 35
+              ? 'cutlass'
+              : 'dagger'
+            : target.cls === 'summoner'
+              ? ilvl >= 50
+                ? 'ball_abyss'
+                : 'ball_glass'
+              : target.cls === 'ranger'
+                ? 'quiver'
+                : target.cls === 'mage'
+                  ? 'focus'
+                  : 'shield'
       );
     }
     target.flasks = [0, 1, 2, 3, 4].map(() => makeFlask(depthApprox, 3));
@@ -16883,7 +17942,7 @@ export function mountGearAndGrave(elements: {
       }
     }
     // Spend any leftover points greedily on adjacent nodes matching the class attribute first
-    const prefAttr = clsId === 'melee' ? 'str' : clsId === 'ranger' ? 'dex' : 'int';
+    const prefAttr = clsId === 'melee' ? 'str' : clsId === 'ranger' || clsId === 'thief' ? 'dex' : 'int';
     let guard = 0;
     while (budget > 0 && guard++ < 160) {
       const candidates = SKILL_WEB.nodes.filter((nd) => !c.tree[nd.id] && canAllocateNode(c.tree, nd.id, clsId));
@@ -16901,8 +17960,16 @@ export function mountGearAndGrave(elements: {
   }
 
   function makePresetTesterHero(clsId: string, lvl: number) {
-    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' =
-      clsId === 'summoner' ? 'summoner' : clsId === 'ranger' ? 'ranger' : clsId === 'mage' ? 'mage' : 'melee';
+    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' =
+      clsId === 'thief'
+        ? 'thief'
+        : clsId === 'summoner'
+          ? 'summoner'
+          : clsId === 'ranger'
+            ? 'ranger'
+            : clsId === 'mage'
+              ? 'mage'
+              : 'melee';
     const k = CLASSES[safeCls];
     const build = CLASS_TESTER_BUILDS[safeCls];
     const c = newChar(safeCls, `${k.name}-${lvl}`);
@@ -16911,7 +17978,7 @@ export function mountGearAndGrave(elements: {
     c.deep = Math.max(1, Math.min(30, Math.floor((c.lvl - 1) / 4) + 1));
     c.gold = 75000;
     c.shards = 450;
-    c.craft = { awake: 25, aug: 25, reforge: 25, augGreater: 12, augExalted: 6, augMythic: 3, annul: 6, lock: 4, linker: 8, corrupt: 10 };
+    c.craft = { awake: 25, regal: 25, sovereign: 15, aug: 25, reforge: 25, augGreater: 12, augExalted: 6, augMythic: 3, annul: 6, lock: 4, linker: 8, corrupt: 10 };
     c.trials = c.lvl >= 85 ? 4 : c.lvl >= 75 ? 3 : c.lvl >= 50 ? 2 : c.lvl >= 25 ? 1 : 0;
     c.soulUnlocked = c.trials >= 1;
     c.baseEssence = c.lvl >= 75 ? 100 : c.lvl >= 50 ? 75 : c.lvl >= 25 ? 50 : 25;
@@ -17089,6 +18156,8 @@ export function mountGearAndGrave(elements: {
       save.chars.push(makePresetTesterHero('melee', 100));
       save.chars.push(makePresetTesterHero('ranger', 100));
       save.chars.push(makePresetTesterHero('mage', 100));
+      save.chars.push(makePresetTesterHero('summoner', 100));
+      save.chars.push(makePresetTesterHero('thief', 100));
     }
     persist();
     title();
@@ -17337,7 +18406,16 @@ export function mountGearAndGrave(elements: {
       }));
       r2.appendChild(btn('Equip Scaled Rare Kit', () => {
         equipScaledRareKit(hero, hero.lvl);
-        refreshHero(`Equipped full Lv ${hero.lvl} Rare kit + 5 Flasks.`);
+        refreshHero(`Equipped full Lv ${hero.lvl} Rare kit + Class Belt + 5 Flasks.`);
+      }));
+      r2.appendChild(btn('Equip Arbalest Crossbow Kit', () => {
+        equipScaledRareKit(hero, hero.lvl, { crossbow: true });
+        hero.skills = hero.skills || {};
+        ['boltcaster_burst', 'siege_railbolt', 'ballista_barrage'].forEach((sid) => {
+          if (SKILLS[sid]) hero.skills[sid] = Math.max(hero.skills[sid] || 0, 5);
+        });
+        hero.eqSkills = ['boltcaster_burst', 'siege_railbolt', 'ballista_barrage'];
+        refreshHero(`Equipped Lv ${hero.lvl} Arbalest Crossbow kit + Reload skills!`);
       }));
       resBox.appendChild(r2);
 
@@ -17384,7 +18462,11 @@ export function mountGearAndGrave(elements: {
         `<div class="sandbox-stat-line"><span>Final Effective Crit</span><b class="r3">${Number(s.crit.toFixed(2))}% (Mult +${Math.round(s.critDmg)}%)</b></div>` +
         `<div class="sandbox-stat-line"><span>Total Hit Damage</span><b>${Math.round(s.damage)} (${Math.round(s.physDamage)} phys / ${Math.round(s.elemDamage)} elem)</b></div>` +
         `<div class="sandbox-stat-line"><span>Attack Rate / Move</span><b>${(1 / s.cd).toFixed(2)}/s · +${Math.round(s.move)}% Move</b></div>` +
-        `<div class="sandbox-stat-line"><span>Defense / Regen</span><b>${s.maxLife} HP · ${s.armor} Armor · ${Math.round(s.dmgReduce)}% DR · ${s.regen.toFixed(1)}/s</b></div>` +
+        (s.crossbowMag > 0
+          ? `<div class="sandbox-stat-line"><span>Crossbow Mag / Reload</span><b style="color:#ffe066">${s.crossbowMag} bolts · ${s.crossbowReloadSec.toFixed(2)}s (+${Math.round(s.reloadSpeed || 0)}% Reload, +${Math.round(s.haste || 0)}% AtkSpd)</b></div>`
+          : '') +
+        `<div class="sandbox-stat-line"><span>Life / ES / Regen</span><b>${s.maxLife} HP · ${s.maxES || 0} ES · ${s.regen.toFixed(1)}/s</b></div>` +
+        `<div class="sandbox-stat-line"><span>Armor / Evasion</span><b>${s.armor} Armor (${s.estPhysDrPct ?? 0}% Phys DR) · ${s.evasionRating} Ev (${s.estEvadePct ?? 0}% vs Prec ${s.estEnemyAcc ?? 100})</b></div>` +
         `<div class="sandbox-stat-line"><span>Resistances (Max 75%)</span><b>F ${s.resFire}% · C ${s.resCold}% · L ${s.resLight}% · V ${s.resVoid}% · Ch ${s.resChaos}%</b></div>`;
       grid.appendChild(critBox);
       menu.appendChild(grid);
@@ -18028,7 +19110,7 @@ export function mountGearAndGrave(elements: {
       qtWrap.appendChild(qtTop);
 
       const qtGrid = el('div', 'quick-testers-grid');
-      (['melee', 'ranger', 'mage', 'summoner'] as ('melee' | 'ranger' | 'mage' | 'summoner')[]).forEach((cid) => {
+      (['melee', 'ranger', 'mage', 'summoner', 'thief'] as ('melee' | 'ranger' | 'mage' | 'summoner' | 'thief')[]).forEach((cid) => {
         const bdef = CLASS_TESTER_BUILDS[cid];
         const card = el(
           'div',
@@ -18145,13 +19227,38 @@ export function mountGearAndGrave(elements: {
     detailSec.appendChild(detailRow);
     container.appendChild(detailSec);
 
-    const addSwatches = (titleTxt: string, palette: string[], cur: string, key: 'skin' | 'hairColor' | 'eyeColor' | 'cloakColor') => {
+    const backSec = el('div', 'cust-group', '<small class="dim">Back Mantle / Wings</small>');
+    const backRow = el('div', 'cust-row');
+    BACK_STYLES.forEach((bs) => {
+      const b = btn(bs.label, () => onUpdate({ ...app, backStyle: bs.id }));
+      if ((app.backStyle || 'cloak') === bs.id) b.className = 'active-opt';
+      backRow.appendChild(b);
+    });
+    backSec.appendChild(backRow);
+    container.appendChild(backSec);
+
+    const auraSec = el('div', 'cust-group', '<small class="dim">Ambient Aura</small>');
+    const auraRow = el('div', 'cust-row');
+    AURA_STYLES.forEach((au) => {
+      const b = btn(au.label, () => onUpdate({ ...app, auraStyle: au.id }));
+      if ((app.auraStyle || 'none') === au.id) b.className = 'active-opt';
+      auraRow.appendChild(b);
+    });
+    auraSec.appendChild(auraRow);
+    container.appendChild(auraSec);
+
+    const addSwatches = (
+      titleTxt: string,
+      palette: string[],
+      cur: string,
+      key: 'skin' | 'hairColor' | 'eyeColor' | 'cloakColor' | 'trimColor'
+    ) => {
       const grp = el('div', 'cust-group', `<small class="dim">${titleTxt}</small>`);
       const swRow = el('div', 'swatch-row');
       palette.forEach((col) => {
         const sw = document.createElement('button');
         sw.type = 'button';
-        sw.className = 'swatch-btn' + (cur.toLowerCase() === col.toLowerCase() ? ' active-swatch' : '');
+        sw.className = 'swatch-btn' + ((cur || '').toLowerCase() === col.toLowerCase() ? ' active-swatch' : '');
         sw.style.background = col;
         sw.setAttribute('aria-label', `${titleTxt} ${col}`);
         sw.onclick = () => onUpdate({ ...app, [key]: col });
@@ -18164,7 +19271,8 @@ export function mountGearAndGrave(elements: {
     addSwatches('Skin Tone', SKIN_PALETTE, app.skin, 'skin');
     addSwatches('Hair Color', HAIR_PALETTE, app.hairColor, 'hairColor');
     addSwatches('Eye Color', EYE_PALETTE, app.eyeColor, 'eyeColor');
-    addSwatches('Cloak / Tunic Accent', CLOAK_PALETTE, app.cloakColor, 'cloakColor');
+    addSwatches('Cloak / Tunic Color', CLOAK_PALETTE, app.cloakColor, 'cloakColor');
+    addSwatches('Armor Trim / Accent', TRIM_PALETTE, app.trimColor || '#f2c14e', 'trimColor');
 
     const helmRow = el('div', 'cust-group');
     const helmBtn = btn(app.hideHelm ? 'Helmet Visibility: Hidden (Show Hair)' : 'Helmet Visibility: Shown', () =>
@@ -21516,13 +22624,15 @@ export function mountGearAndGrave(elements: {
       const ftd = FLASK_TYPES[it.flaskKind as FlaskKind];
       h += `<div style="margin-top:3px;font-size:11px;color:${ftd.color}"><b>${ftd.name}:</b> ${ftd.desc}</div>`;
     }
+    const localArmItem = isLocalArmorBase(it.base);
     it.mods.forEach((m: any) => {
       const t = ALL_MODS[m[0]];
       if (t) {
         const pLbl = m[2] === 0 ? parts[0] : parts[1];
         const tStr = m[3] === 'U' ? 'Unique' : 'T' + m[3];
         const lockTag = m[4] ? ' <span class="locked-mod-tag">[LOCKED]</span>' : '';
-        h += `<div class="r${Math.min(3, Math.max(1, it.rar))}"><span class="part-tag">[${pLbl}]</span> +${m[1]}${t[4]} <span class="tier-tag">[${tStr}]</span>${lockTag}</div>`;
+        const localTag = localArmItem && LOCAL_DEF_MOD_KEYS.has(m[0]) ? ' <span class="dim">[Local]</span>' : '';
+        h += `<div class="r${Math.min(3, Math.max(1, it.rar))}"><span class="part-tag">[${pLbl}]</span> +${m[1]}${t[4]} <span class="tier-tag">[${tStr}]</span>${localTag}${lockTag}</div>`;
       }
     });
     if (it.utext) h += `<div class="r4" style="margin-top:3px">${it.utext}</div>`;
@@ -21584,7 +22694,7 @@ export function mountGearAndGrave(elements: {
       'div',
       'hero-summary-strip',
       `<div class="hero-sum-top"><b>${hero.name}</b> <span class="dim">· ${raceName} ${className(hero)} · Lv</span> ${formatHeroLevelHTML(hero.lvl, hero.prestige)} · <span class="lives-pips">${hearts}</span> · <span style="color:#f2c14e">${hero.gold || 0}g</span> · <span style="color:#7fe0ff">${hero.shards || 0} Shards</span> · <span class="spite-tag">${save.spite || 0} Spite</span></div>` +
-        `<div class="hero-sum-stats">DPS ${Math.round(s.damage)} (${Math.round(s.physDamage)}p + ${Math.round(s.elemDamage)}e) · ${(1 / s.cd).toFixed(1)}/s · Crit ${Number(s.crit.toFixed(1))}% · Life ${s.maxLife} · Armor ${s.armor} · STR ${Math.round(s.str)} / DEX ${Math.round(s.dex)} / INT ${Math.round(s.int)}</div>` +
+        `<div class="hero-sum-stats">DPS ${Math.round(s.damage)} (${Math.round(s.physDamage)}p + ${Math.round(s.elemDamage)}e) · ${(1 / s.cd).toFixed(1)}/s${s.crossbowMag > 0 ? ` · Mag ${s.crossbowMag} (${s.crossbowReloadSec.toFixed(2)}s)` : s.reloadSpeed > 0 ? ` · Reload +${Math.round(s.reloadSpeed)}%` : ''} · Crit ${Number(s.crit.toFixed(1))}% · Life ${s.maxLife}${s.maxES > 0 ? ` · ES ${s.maxES}` : ''} · Armor ${s.armor} (${s.estPhysDrPct ?? 0}% Phys DR) · Evasion ${s.evasionRating} (${s.estEvadePct ?? 0}% vs Prec ${s.estEnemyAcc ?? 100}) · STR ${Math.round(s.str)} / DEX ${Math.round(s.dex)} / INT ${Math.round(s.int)}</div>` +
         `<div class="res-strip">Res (Cap 75%${s.resPenalty > 0 ? ` · Pen -${s.resPenalty}%` : ''}${s.resChaosPenalty > 0 ? ` · Chaos -${s.resChaosPenalty}%` : ''}): ${resFmt('F', s.resFire, s.rawResFire, '#ff7a3d')} · ${resFmt('C', s.resCold, s.rawResCold, '#7fe0ff')} · ${resFmt('L', s.resLight, s.rawResLight, '#ffe066')} · ${resFmt('V', s.resVoid, s.rawResVoid, '#c98aff')} · ${resFmt('Ch', s.resChaos, s.rawResChaos, '#e056fd')}</div>`
     );
     menu.appendChild(hdr);
@@ -21974,7 +23084,7 @@ export function mountGearAndGrave(elements: {
           t.setAttribute('font-weight', 'bold');
           t.setAttribute('text-anchor', 'middle');
           t.setAttribute('pointer-events', 'none');
-          t.textContent = nd.cls === 'melee' ? 'W' : nd.cls === 'ranger' ? 'R' : nd.cls === 'summoner' ? 'S' : 'M';
+          t.textContent = nd.cls === 'melee' ? 'W' : nd.cls === 'ranger' ? 'R' : nd.cls === 'summoner' ? 'S' : nd.cls === 'thief' ? 'T' : 'M';
           gNode.appendChild(t);
         }
         nodeGroup.appendChild(gNode);
@@ -24931,7 +26041,7 @@ export function mountGearAndGrave(elements: {
       'div',
       'item',
       `<b>Class Discipline Retraining · ${retrainFee}g</b>` +
-        `<small class="dim">Switch between Warrior, Ranger, Mage, and Summoner. Refunds all Skill Web points to the new origin.</small>`
+        `<small class="dim">Switch between Warrior, Ranger, Mage, Summoner, and Thief. Refunds all Skill Web points to the new origin.</small>`
     );
     const clsRow = el('div', 'cust-row');
     Object.keys(CLASSES).forEach((cid) => {
@@ -24996,8 +26106,16 @@ export function mountGearAndGrave(elements: {
 
   function buildLocalPlayerPresence() {
     const curZone = S.mode === 'hub' ? 'hub' : `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
-    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' =
-      hero?.cls === 'summoner' ? 'summoner' : hero?.cls === 'ranger' ? 'ranger' : hero?.cls === 'mage' ? 'mage' : 'melee';
+    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' =
+      hero?.cls === 'thief'
+        ? 'thief'
+        : hero?.cls === 'summoner'
+          ? 'summoner'
+          : hero?.cls === 'ranger'
+            ? 'ranger'
+            : hero?.cls === 'mage'
+              ? 'mage'
+              : 'melee';
     return {
       playerId: mpClient.localPlayerId || `p_${Math.random().toString(36).slice(2, 8)}`,
       roomId: mpClient.roomId || '',

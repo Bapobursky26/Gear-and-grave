@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.1.0';
-export const SAVE_SCHEMA_VERSION = '1.1.0';
-export const COOP_PROTOCOL_VERSION = '1.1.0';
+export const APP_VERSION = '1.3.0';
+export const SAVE_SCHEMA_VERSION = '1.3.0';
+export const COOP_PROTOCOL_VERSION = '1.3.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,48 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.3.0',
+    date: '2026-12-07',
+    title: 'Crossbow Reload Mechanics, Full Thief & Sandbox Integration & Room Pixel-Art Overhaul',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.3.0',
+    changes: {
+      added: [
+        'Crossbow Magazine & Reload System: Hand Crossbows (6 bolts), Heavy Arbalests (2 piercing bolts), and Clockwork Repeaters (10 twin bolts) now reload automatically when empty or manually via [X] / Controller D-pad Up / Touch ↻ Load, featuring live HUD bolt pips, an overhead reload bar, and mechanical ratchet audio.',
+        'Reload Speed Scaling: Crossbow reload speed scales from BOTH dedicated +% Reload Speed modifiers (gear affixes, Shadow-Blade Belt, Thief passive, Skill Web, Arbalest & Deadeye Ascendancies, and Draft Boons including the new Clockwork Winch boon) AND Attack Speed (haste).',
+        'Full Thief & Class Belt Sandbox Integration: Added Thief (Nightblade / Arbalest) to Quick Class Testers and Sandbox default roster, added a 1-click Equip Arbalest Crossbow Kit button, upgraded Sandbox Rare Kits to equip all 5 Class Belts, and expanded Sandbox Live Stats with Evasion vs Precision, Phys DR %, Energy Shield, and Crossbow Reload metrics.'
+      ],
+      changed: [
+        'Substantial Crossbow Damage Buff: Roughly doubled base and Unique Crossbow damage to reward tactical reloading, and wired signature passives for Tidebreaker Sabre, Bastion Arbalest, Clockwork Barrage, and Skycleaver Ballista.',
+        'Room & Dry Harbor Hub Pixel-Art Consistency Overhaul: Upgraded room flagstones, brick courses, walls, fluted pillars, platform decks, gilded treasure chests, secret shrines, trial obelisks, and all Dry Harbor Hub stalls, canopies, doors, and altars with crisp dark-ink outlines and multi-tone beveled pixel shading matching heroes, enemies, and items.'
+      ],
+      fixed: [
+        'Eliminated chestplate model fallbacks on Thief weapons, Crossbows, and Class Belts by preserving weapon kinds, two-hand flags, sizes, and implicits across all EXTRA_ITEM_BASES and adding bespoke pixel SVG icons for every Thief Unique.',
+        'Registered all missing Unique modifier keys in ALL_MODS so Thief and expansion Uniques roll and display cleanly with zero blank lines.',
+        'Fixed Thief origin glyph on the Skill Web ("T"), Co-op party presence class sync, and Warden Kaelen retraining copy.'
+      ]
+    }
+  },
+  {
+    version: '1.2.0',
+    date: '2026-12-07',
+    title: 'Local Defense Math, Player Status Effects, Class Belts & Visual Overhaul',
+    saveSchema: '1.2.0',
+    coopProtocol: '1.2.0',
+    changes: {
+      added: [
+        'Enemy-inflicted status effects on the player (Poison, Bleed, Burn, Chill, Shock, Wither, Corrupt) with live animated HUD health bar transformations (green poison bubbles, dark crimson bleed drips, fiery orange burn flames, icy frost glints, electric shock arcs, void tendrils, corruption pulses) plus explicit status tags and cleansing flask support.',
+        'Five distinct Class Belt variants (Ironclad Warbelt, Gale-Leather Bandolier, Astral Silk Sash, Ossuary Soul-Cincture, Shadow-Blade Utility Belt) with bespoke global implicits, affix pools, pixel models, and class-matched starter gear.',
+        'Expanded Character Customization with 6 new hairstyles (Samurai, Wild Mane, Valkyrie, Cultist, Ronin Hat, Flame Locks), 6 new facial details (Visor, Oni Mask, Mini Horns, Astral Tattoos, Plague Beak, Flame Eye), 7 Back Mantles/Wings, 6 Ambient Auras, and 12 Armor Trim colors.'
+      ],
+      changed: [
+        'Local vs. Global Defense Overhaul: all Armor, Evasion, and Energy Shield flat and % rolls on armor pieces now apply strictly locally to that piece; global defense scaling comes exclusively from Rings, Amulets, Belts, the Skill Web, Ascendancies, Spite Web, Drafts, and Runes.',
+        'Evasion & Physical-Only Armor Math: Evasion Rating ((flat) × (1 + %)) is weighed directly against scaling enemy Precision (Lv.1 = 100 Precision; 200 Evasion = 50% evade chance), while Armor DR applies strictly to Physical damage only and never mitigates Elemental or Chaos hits.',
+        'Comprehensive pixel-art graphical overhaul across all item models, Thief weapons, Class Belts, Hero armors, Enemies, and Pinnacle Bosses with crisp dark outlines, multi-tone shading, specular highlights, and orbiting phase runes.'
+      ]
+    }
+  },
   {
     version: '1.1.0',
     date: '2026-12-07',

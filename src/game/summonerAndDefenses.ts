@@ -554,22 +554,45 @@ export const SCEPTRE_INNATE_MINIONS: Record<string, { minion: MinionArchetypeId;
    3. EVASION RATING vs ENEMY ACCURACY + ENERGY SHIELD FORMULAS
    ============================================================================ */
 
-/** Enemies scale accuracy with area level and prestige so Evasion stays meaningful from Act I through Prestige */
+/** Enemies scale hidden Precision (Accuracy) with level and prestige: Level 1 = 100 Precision */
 export function calcEnemyAccuracy(areaLvl: number, prestigeLvl = 0): number {
   const lvl = Math.max(1, areaLvl || 1);
-  const base = 140 + lvl * 26 + Math.pow(lvl, 1.38) * 2.8;
-  const pBonus = prestigeLvl > 0 ? prestigeLvl * 24 : 0;
+  const base = 100 + (lvl - 1) * 28 + Math.pow(lvl - 1, 1.35) * 2.5;
+  const pBonus = prestigeLvl > 0 ? prestigeLvl * 30 : 0;
   return Math.round(base + pBonus);
 }
 
-/** Smooth PoE-style Evasion formula: scales cleanly against enemy accuracy, capped at 78% from rating alone */
+/**
+ * Evasion Rating vs Enemy Precision formula:
+ * - Flat additive Evasion is multiplied by global % Evasion (e.g. 100 + 100% = 200 Evasion).
+ * - Against a Lv.1 enemy (100 Precision), 200 Evasion gives 200 / (200 + 100 * 2) = 50% Evade Chance.
+ * - Capped at 80% evade chance from rating.
+ */
 export function calcEvasionChanceFromRating(evasionRating: number, enemyAccuracy: number): number {
   const ev = Math.max(0, evasionRating || 0);
   if (ev <= 0) return 0;
-  const acc = Math.max(80, enemyAccuracy || 140);
-  // Chance to evade = ev / (ev + acc * 1.25)
-  const raw = ev / (ev + acc * 1.25);
-  return Math.min(0.78, Math.max(0, raw));
+  const acc = Math.max(50, enemyAccuracy || 100);
+  const raw = ev / (ev + acc * 2);
+  return Math.min(0.8, Math.max(0, raw));
+}
+
+/**
+ * Armor Rating vs Enemy Level & Physical Hit Magnitude (strictly Physical damage only — never Elemental/Chaos):
+ * - Flat additive Armor is multiplied by global % Armor (local armor mods apply locally per armor piece first).
+ * - Scales cleanly against enemy level and hit size, capped at 82% Physical Damage Reduction.
+ */
+export function calcArmorPhysDR(armorRating: number, enemyLvl: number, incomingPhysHit = 0, prestigeLvl = 0): number {
+  const ar = Math.max(0, armorRating || 0);
+  if (ar <= 0) return 0;
+  const lvl = Math.max(1, enemyLvl || 1);
+  const enemyPhysPen =
+    100 + (lvl - 1) * 24 + Math.pow(lvl - 1, 1.3) * 2.2 + Math.max(0, incomingPhysHit) * 2.4 + (prestigeLvl > 0 ? prestigeLvl * 28 : 0);
+  const raw = ar / (ar + enemyPhysPen * 1.5);
+  return Math.min(0.82, Math.max(0, raw));
+}
+
+export function isBeltBase(base: string | undefined | null): boolean {
+  return base === 'belt' || (typeof base === 'string' && base.startsWith('belt_'));
 }
 
 export const ES_RECHARGE_DELAY = 5.0; // 5.0s out of combat after being hit before ES starts recharging (reducible via Skill Web)
@@ -737,120 +760,216 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
   // === THIEF WEAPONS: DAGGERS, SCIMITARS & CROSSBOWS (+ VARIANTS) ===
   dagger: {
     slot: 'main',
+    kind: 'melee',
     name: 'Rustiron Dagger',
     req: 1,
-    dmg: 8,
+    dmg: 9,
     spd: 1.48,
     crit: 9.5,
     reach: 26,
     wClass: 'dagger',
+    two: false,
     twoHand: false,
     sock: 2,
+    w: 1,
+    h: 2,
     implicit: { crit: 12, evasion: 25 }
   },
   stiletto: {
     slot: 'main',
+    kind: 'melee',
     name: 'Piercing Stiletto',
     req: 12,
-    dmg: 14,
+    dmg: 16,
     spd: 1.56,
     crit: 10.5,
     reach: 28,
     wClass: 'dagger',
+    two: false,
     twoHand: false,
     sock: 2,
+    w: 1,
+    h: 2,
     implicit: { critDmg: 22, haste: 6 }
   },
   kris: {
     slot: 'main',
+    kind: 'melee',
     name: 'Venomwave Kris',
     req: 24,
-    dmg: 22,
+    dmg: 25,
     spd: 1.46,
     crit: 10.0,
     reach: 29,
     wClass: 'dagger',
+    two: false,
     twoHand: false,
     sock: 3,
+    w: 1,
+    h: 2,
     implicit: { poisonChance: 18, poisonPct: 16 }
   },
   kukri: {
     slot: 'main',
+    kind: 'melee',
     name: 'Reaper Kukri',
     req: 40,
-    dmg: 34,
+    dmg: 38,
     spd: 1.42,
     crit: 11.2,
     reach: 31,
     wClass: 'dagger',
+    two: false,
     twoHand: false,
     sock: 3,
+    w: 1,
+    h: 2,
     implicit: { flatBaseCrit: 0.4, critDmg: 28 }
   },
   scimitar: {
     slot: 'main',
+    kind: 'melee',
     name: 'Crescent Scimitar',
     req: 1,
-    dmg: 12,
+    dmg: 14,
     spd: 1.28,
     crit: 8.5,
     reach: 38,
     wClass: 'scimitar',
+    two: false,
     twoHand: false,
     sock: 2,
+    w: 1,
+    h: 3,
     implicit: { evasionPct: 12, crit: 14 }
   },
   cutlass: {
     slot: 'main',
+    kind: 'melee',
     name: 'Corsair Cutlass',
     req: 18,
-    dmg: 24,
+    dmg: 27,
     spd: 1.24,
     crit: 9.2,
     reach: 41,
     wClass: 'scimitar',
+    two: false,
     twoHand: false,
     sock: 3,
+    w: 1,
+    h: 3,
     implicit: { haste: 8, critDmg: 20, evasion: 45 }
   },
   hand_crossbow: {
     slot: 'main',
+    kind: 'bow',
     name: 'Hand Crossbow',
     req: 1,
-    dmg: 11,
-    spd: 1.32,
-    crit: 8.8,
+    dmg: 22,
+    spd: 1.36,
+    crit: 9.2,
     ranged: true,
     wClass: 'crossbow',
+    two: false,
     twoHand: false,
+    magSize: 6,
+    reloadSec: 1.15,
+    pierce: 1,
     sock: 2,
-    implicit: { bonusPierce: 1, crit: 12 }
+    w: 2,
+    h: 2,
+    implicit: { bonusPierce: 1, crit: 12, reloadSpeed: 10 }
   },
   heavy_crossbow: {
     slot: 'main',
+    kind: 'bow',
     name: 'Siege Arbalest',
     req: 20,
-    dmg: 34,
-    spd: 0.88,
-    crit: 10.5,
+    dmg: 74,
+    spd: 0.92,
+    crit: 11.0,
     ranged: true,
     wClass: 'crossbow',
+    two: true,
     twoHand: true,
+    magSize: 2,
+    reloadSec: 1.55,
+    pierce: 3,
     sock: 4,
-    implicit: { bonusPierce: 2, critDmg: 30 }
+    w: 2,
+    h: 3,
+    implicit: { bonusPierce: 2, critDmg: 35 }
   },
   repeater_crossbow: {
     slot: 'main',
+    kind: 'bow',
     name: 'Clockwork Repeater',
     req: 34,
-    dmg: 24,
-    spd: 1.44,
-    crit: 9.0,
+    dmg: 44,
+    spd: 1.48,
+    crit: 9.4,
     ranged: true,
     wClass: 'crossbow',
+    two: true,
     twoHand: true,
+    magSize: 10,
+    reloadSec: 1.45,
+    pierce: 1,
     sock: 4,
-    implicit: { haste: 14, projPct: 14 }
+    w: 2,
+    h: 3,
+    implicit: { haste: 14, projPct: 14, reloadSpeed: 12 }
+  },
+  // === 5 CLASS-SPECIFIC BELT VARIANTS (GLOBAL STATS + FLASK SLOTS) ===
+  belt_vanguard: {
+    slot: 'belt',
+    name: 'Ironclad Warbelt',
+    beltClass: 'melee',
+    mult: 0.72,
+    weight: 3,
+    sock: 0,
+    w: 2,
+    h: 1
+  },
+  belt_stalker: {
+    slot: 'belt',
+    name: 'Gale-Leather Bandolier',
+    beltClass: 'ranger',
+    mult: 0.72,
+    weight: 3,
+    sock: 0,
+    w: 2,
+    h: 1
+  },
+  belt_arcanist: {
+    slot: 'belt',
+    name: 'Astral Silk Sash',
+    beltClass: 'mage',
+    mult: 0.72,
+    weight: 3,
+    sock: 0,
+    w: 2,
+    h: 1
+  },
+  belt_shepherd: {
+    slot: 'belt',
+    name: 'Ossuary Soul-Cincture',
+    beltClass: 'summoner',
+    mult: 0.72,
+    weight: 3,
+    sock: 0,
+    w: 2,
+    h: 1
+  },
+  belt_cutthroat: {
+    slot: 'belt',
+    name: 'Shadow-Blade Utility Belt',
+    beltClass: 'thief',
+    mult: 0.72,
+    weight: 3,
+    sock: 0,
+    w: 2,
+    h: 1
   }
 };
 
@@ -1480,11 +1599,12 @@ export const EXTRA_UNIQUES: any[] = [
   {
     base: 'hand_crossbow',
     req: 8,
-    dmg: [20, 29],
+    dmg: [38, 54],
     name: 'Smuggler’s Sidearm',
     u: 'smuggler_xbow',
-    text: 'One-handed repeating pistol-bow! +20% Attack Speed, +2 Bolt Pierce & +14% Move Speed.',
+    text: 'High-impact repeating pistol-bow (8-bolt mag)! +32% Reload Speed, +20% Attack Speed & +2 Bolt Pierce.',
     mods: [
+      ['reloadSpeed', 24, 38],
       ['wHaste', 16, 24],
       ['bonusPierce', 1, 2],
       ['move', 10, 16]
@@ -1493,24 +1613,26 @@ export const EXTRA_UNIQUES: any[] = [
   {
     base: 'heavy_crossbow',
     req: 26,
-    dmg: [78, 114],
+    dmg: [152, 214],
     name: 'Bastion Piercer Arbalest',
     u: 'bastion_arbalest',
-    text: 'Colossal siege bolts! Bolts pierce all targets & deal +70% Crit Damage with +65% Weapon Damage.',
+    text: 'Colossal siege bolts pierce ALL targets! Massive bolt damage, +75% Crit Damage & +25% Reload Speed.',
     mods: [
-      ['wPct', 52, 78],
-      ['wCritDmg', 55, 82],
+      ['wPct', 60, 88],
+      ['wCritDmg', 60, 88],
+      ['reloadSpeed', 18, 30],
       ['bonusPierce', 3, 4]
     ]
   },
   {
     base: 'repeater_crossbow',
     req: 42,
-    dmg: [66, 94],
+    dmg: [122, 168],
     name: 'Clockwork Barrage',
     u: 'clockwork_barrage',
-    text: 'Fires twin storm-charged bolts! +32% Attack Speed, +28% Projectile Damage & +24% Crit Chance.',
+    text: 'Fires twin storm-charged bolts (14-bolt drum)! +35% Reload Speed, +30% Attack Speed & +28% Projectile Damage.',
     mods: [
+      ['reloadSpeed', 26, 42],
       ['wHaste', 24, 36],
       ['projPct', 22, 34],
       ['wCrit', 20, 32]
@@ -1519,13 +1641,14 @@ export const EXTRA_UNIQUES: any[] = [
   {
     base: 'heavy_crossbow',
     req: 60,
-    dmg: [164, 224],
+    dmg: [300, 405],
     name: 'Sky-Cleaver Ballista',
     u: 'skycleaver_ballista',
-    text: 'Fires explosive rail-quarrels! +95% Weapon Damage, +1.0% Base Crit & +35% Area of Effect.',
+    text: 'Fires explosive rail-quarrels (3-bolt rack) that detonate on impact! +100% Weapon Damage & +30% Reload Speed.',
     mods: [
-      ['wPct', 74, 108],
+      ['wPct', 80, 118],
       ['flatBaseCrit', 0.8, 1.2],
+      ['reloadSpeed', 22, 36],
       ['aoePct', 26, 40]
     ]
   },
@@ -1548,22 +1671,24 @@ export const EXTRA_UNIQUES: any[] = [
     evasion: [125, 175],
     name: 'Quickfinger Gauntlets',
     u: 'quickfinger_gloves',
-    text: '+22% Attack Speed, +24% Skill CDR & +16% Double-Hit Chance.',
+    text: '+22% Attack Speed, +28% Reload Speed, +24% Skill CDR & +16% Double-Hit Chance.',
     mods: [
       ['haste', 16, 24],
+      ['reloadSpeed', 20, 32],
       ['cdr', 16, 24],
       ['doubleHitChance', 10, 16]
     ]
   },
   {
-    base: 'belt',
+    base: 'belt_cutthroat',
     req: 32,
     flasks: 5,
     name: 'Smuggler’s Bandolier',
     u: 'smuggler_bandolier',
-    text: 'Always 5 flask slots! +35% Increased Evasion, +30% Flask Fill & +20% Gold Find.',
+    text: 'Always 5 flask slots! +35% Increased Evasion, +26% Reload Speed, +30% Flask Fill & +20% Gold Find.',
     mods: [
       ['evasionPct', 26, 42],
+      ['reloadSpeed', 18, 30],
       ['flaskFillPct', 24, 36],
       ['goldPct', 16, 26]
     ]

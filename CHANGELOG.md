@@ -7,6 +7,39 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.3.0] - 2026-12-07
+- **App Version**: `1.3.0`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.3.0`
+
+### Added
+- **Crossbow Reload System & High-Damage Overhaul**: Hand Crossbows (6 bolts), Heavy Arbalests (2 piercing bolts), and Clockwork Repeaters (10 twin bolts) now use magazines and reload automatically when empty or manually (`[X]` on keyboard, D-pad Up on controller, `↻ Load` on touch), displaying HUD bolt pips and an overhead reload progress bar. Base and Unique Crossbow damage was roughly doubled to reward tactical reload pacing.
+- **Dual Reload Speed Scaling**: Crossbow reload time scales from BOTH dedicated `+% Reload Speed` stats (gear affixes, Shadow-Blade Utility Belt, Thief innate, Skill Web, Arbalest & Deadeye Ascendancies, and the new *Clockwork Winch* Draft Boon) AND Attack Speed (`haste`).
+- **Full Thief & Class Belt Sandbox Parity**: Added Thief (*Nightblade / Arbalest*) to Sandbox Quick Class Testers and default Sandbox roster, added a 1-click *Equip Arbalest Crossbow Kit* button, updated Sandbox Scaled Kits to equip all 5 Class Belts, and expanded Sandbox Live Stats with Evasion vs Precision, Phys DR %, Energy Shield, and Crossbow Mag/Reload readouts.
+
+### Changed
+- **Room & Dry Harbor Hub Pixel-Art Consistency Overhaul**: Rebuilt room floors, staggered stone masonry, walls, fluted columns, platform decks, gilded treasure chests, secret shrines, trial obelisks, and all Dry Harbor Hub stalls, canopies, doors, and altars with crisp dark-ink outlines and multi-tone beveled shading matching heroes, enemies, bosses, and items.
+
+### Fixed
+- Eliminated chestplate fallback models on Thief weapons, Crossbows, and Class Belts by preserving base kinds, two-hand flags, grid sizes, and implicits on `EXTRA_ITEM_BASES` and adding bespoke pixel SVG icons for every Thief weapon unique.
+- Registered all missing expansion Unique modifier keys in `ALL_MODS` and wired bespoke passives for *Tidebreaker Sabre*, *Bastion Arbalest*, *Clockwork Barrage*, and *Skycleaver Ballista*.
+- Fixed Thief's Skill Web origin badge (`T`), Co-op presence class reporting, and Warden Kaelen class retraining text.
+
+## [1.2.0] - 2026-12-07
+- **App Version**: `1.2.0`
+- **Save Schema Version**: `1.2.0`
+- **Co-op Protocol Version**: `1.2.0`
+
+### Added
+- **Enemy-Inflicted Player Status Effects & Reactive Health Bar**: Enemies and hazards can now inflict Poison, Bleed, Burn, Chill, Shock, Wither, and Corrupt on the player, visibly transforming the HUD Health Bar with animated effects (green poison bubbles, dark crimson bleed drips, fiery orange burn flames, frost glints, crackling lightning arcs, void wisps, and corruption pulses) plus explicit status timer badges and Cleansing Flask cure support.
+- **5 Class-Specific Belt Variants**: Added Ironclad Warbelt (Warrior), Gale-Leather Bandolier (Ranger), Astral Silk Sash (Mage), Ossuary Soul-Cincture (Summoner), and Shadow-Blade Utility Belt (Thief), each with tailored global implicits, affix pools, artwork, and character waist sprites.
+- **Expanded Character Customization**: Added 6 new hairstyles, 6 new facial details, 7 Back Mantles/Wings (including Feathered Wings, Shadow Wings, Scarf, and Explorer Pack), 6 Ambient Auras, and 12 Armor Trim accent colors in both Character Creation and the Vanity Mirror.
+
+### Changed
+- **Local vs. Global Defense Math**: All Armor, Evasion, and Energy Shield flat and `%` modifiers on armor pieces are now strictly local to each piece (`[Local]` tagged on item tooltips); global defense bonuses come exclusively from Rings, Amulets, Belts, and the Skill Web / Ascendancies / Spite Web / Drafts / Runes.
+- **Evasion vs. Scaling Precision & Physical-Only Armor DR**: Evasion Rating (`flat × (1 + % evasion)`) is weighed against scaling Enemy Precision (`Lv.1 = 100`, where `200 Evasion = 50%` evade), while Armor DR scales against enemy level/hit size and applies strictly to Physical damage only (zero mitigation against Elemental or Chaos damage).
+- **Pixel-Art Graphical Overhaul**: Upgraded all item SVG models, Hero armors/weapons/belts, Enemies, and Pinnacle Bosses with crisp dark ink outlines, layered multi-tone shading, specular highlights, and orbiting phase runes.
+
 ## [1.1.0] - 2026-12-07
 - **App Version**: `1.1.0`
 - **Save Schema Version**: `1.1.0`

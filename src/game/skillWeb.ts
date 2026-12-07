@@ -78,7 +78,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
     name: 'Deadeye',
     tagline: 'Piercing volleys, lethal range, and surgical precision.',
     nodes: [
-      { id: 'asc_dea_1', name: 'Endless Munitions', desc: '+18% Projectile Damage, +10% Attack Speed, +1 Pierce', effects: { projPct: 18, haste: 10, bonusPierce: 1 } },
+      { id: 'asc_dea_1', name: 'Endless Munitions', desc: '+18% Projectile Damage, +10% Attack Speed, +20% Reload Speed, +1 Pierce', effects: { projPct: 18, haste: 10, reloadSpeed: 20, bonusPierce: 1 } },
       { id: 'asc_dea_2', name: 'Far Shot', req: 'asc_dea_1', desc: 'Projectiles deal up to +45% Damage at long range', effects: { farPct: 45 } },
       { id: 'asc_dea_3', name: 'Rupturing Arrows', req: 'asc_dea_1', desc: '+45% Increased Bow Crit Chance & +40% Crit Damage', effects: { bowCrit: 45, critDmg: 40 } },
       { id: 'asc_dea_4', name: 'APEX: Twinwind Volley', req: 'asc_dea_2', desc: 'Every 3rd attack is a guaranteed Crit & fires an extra spread arrow', effects: { deadeye3rd: 1 } }
@@ -210,10 +210,10 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
     name: 'Arbalest',
     tagline: 'Master crossbow marksman firing piercing siege bolts and clockwork barrages.',
     nodes: [
-      { id: 'asc_arb_1', name: 'Siege Quarrels', desc: '+22% Projectile Damage, +2 Bolt Pierce & +12% Attack Speed', effects: { projPct: 22, bonusPierce: 2, haste: 12 } },
-      { id: 'asc_arb_2', name: 'Clockwork Tension', req: 'asc_arb_1', desc: '+45% Crit Chance, +40% Crit Damage & +15% Skill CDR', effects: { crit: 45, critDmg: 40, cdr: 15 } },
+      { id: 'asc_arb_1', name: 'Siege Quarrels', desc: '+22% Projectile Damage, +2 Bolt Pierce, +12% Attack Speed & +30% Reload Speed', effects: { projPct: 22, bonusPierce: 2, haste: 12, reloadSpeed: 30 } },
+      { id: 'asc_arb_2', name: 'Clockwork Tension', req: 'asc_arb_1', desc: '+45% Crit Chance, +40% Crit Damage, +25% Reload Speed & +15% Skill CDR', effects: { crit: 45, critDmg: 40, reloadSpeed: 25, cdr: 15 } },
       { id: 'asc_arb_3', name: 'Vantage Point', req: 'asc_arb_1', desc: '+40% Far-Shot Damage, +20% Airborne Damage & +160 Flat Evasion', effects: { farPct: 40, airPct: 20, evasion: 160 } },
-      { id: 'asc_arb_4', name: 'APEX: Rail-Bolt Sovereign', req: 'asc_arb_2', desc: '+35% Projectile & Skill Damage, +0.8% Base Crit & +20% AoE', effects: { projPct: 35, skillDmgPct: 35, flatBaseCrit: 0.8, aoePct: 20 } }
+      { id: 'asc_arb_4', name: 'APEX: Rail-Bolt Sovereign', req: 'asc_arb_2', desc: '+35% Projectile & Skill Damage, +35% Reload Speed, +0.8% Base Crit & +20% AoE', effects: { projPct: 35, skillDmgPct: 35, reloadSpeed: 35, flatBaseCrit: 0.8, aoePct: 20 } }
     ]
   }
 };
@@ -299,8 +299,8 @@ function buildWeb(): SkillWebData {
     attr: 'dex',
     x: pThi.x,
     y: pThi.y,
-    desc: 'Thief Starting Node · +10 Dexterity, +60 Flat Evasion, +10% Crit Chance',
-    effects: { dex: 10, evasion: 60, crit: 10 }
+    desc: 'Thief Starting Node · +10 Dexterity, +60 Flat Evasion, +10% Crit Chance, +12% Reload Speed',
+    effects: { dex: 10, evasion: 60, crit: 10, reloadSpeed: 12 }
   });
 
   // 3 Center-Ring Hybrid Bridge Nodes connecting the 3 Class Starts
@@ -2759,9 +2759,9 @@ function buildWeb(): SkillWebData {
     },
     {
       id: 'exp_xbow_1', name: 'Arbalest Tension', deg: 36, attr: 'dex', anchor: 'sp_dex_6',
-      attrEff: { dex: 10, crit: 6 }, attrDesc: '+10 Dexterity, +6% Crit Chance',
-      lesserName: 'Heavy Quarrel', lesserDesc: '+10% Projectile Damage, +10% Crit Damage', lesserEff: { projPct: 10, critDmg: 10 },
-      majorName: 'Siege Boltworks', majorDesc: '+24% Projectile Damage, +1 Pierce, +25% Crit Damage', majorEff: { projPct: 24, bonusPierce: 1, critDmg: 25 }
+      attrEff: { dex: 10, reloadSpeed: 10 }, attrDesc: '+10 Dexterity, +10% Reload Speed',
+      lesserName: 'Heavy Quarrel', lesserDesc: '+10% Projectile Damage, +14% Reload Speed, +10% Crit Damage', lesserEff: { projPct: 10, reloadSpeed: 14, critDmg: 10 },
+      majorName: 'Siege Boltworks', majorDesc: '+24% Projectile Damage, +30% Reload Speed, +1 Pierce, +25% Crit Damage', majorEff: { projPct: 24, reloadSpeed: 30, bonusPierce: 1, critDmg: 25 }
     },
     {
       id: 'exp_evasion_1', name: 'Phantom Reflex', deg: 48, attr: 'dex', anchor: 'sp_dex_7',

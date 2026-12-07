@@ -879,7 +879,7 @@ export const PINNACLE_UNIQUES: PinnacleUniqueDef[] = PINNACLE_BOSSES.map((b) => 
    ============================================================================ */
 
 export interface ClassTesterBuild {
-  cls: 'melee' | 'ranger' | 'mage' | 'summoner';
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
   title: string;
   archetype: string;
   ascId: string;
@@ -897,7 +897,7 @@ export interface ClassTesterBuild {
   starterShards: ShardColor[];
 }
 
-export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner', ClassTesterBuild> = {
+export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner' | 'thief', ClassTesterBuild> = {
   melee: {
     cls: 'melee',
     title: 'Warrior · Crimson Berserker',
@@ -1033,5 +1033,38 @@ export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner
     runes: ['storm', 'frost', 'blood'],
     starterSet: 'entropy_conduit',
     starterShards: ['purple', 'blue', 'yellow']
+  },
+  thief: {
+    cls: 'thief',
+    title: 'Thief · Nightblade / Arbalest',
+    archetype: 'Dual-Wield Crit Assassin & Crossbow Specialist',
+    ascId: 'nightblade',
+    ascNodes: ['asc_nig_1', 'asc_nig_2', 'asc_nig_3', 'asc_nig_4'],
+    mainBase: (lvl) => (lvl >= 42 ? 'kukri' : lvl >= 24 ? 'kris' : lvl >= 12 ? 'stiletto' : 'scimitar'),
+    offBase: (lvl) => (lvl >= 24 ? 'cutlass' : 'dagger'),
+    targetWebNodes: [
+      'exp_dagger_1_m',
+      'exp_scimitar_1_m',
+      'exp_xbow_1_m',
+      'exp_evasion_1_m',
+      'exp_poison_1_m',
+      'cl_crit_m',
+      'cl_wind_m',
+      'cl_tempo_m',
+      'cl_evasion_wind_m',
+      'cl_shadow_edge_m',
+      'cl_venom_m',
+      'ks_wind_dancer',
+      'ks_double_echo',
+      'cl_life_m'
+    ],
+    skills: [
+      { id: 'shadow_clone_barrage', fallbackId: 'shadow_stab', supports: ['sup_crit_dmg', 'sup_multistrike', 'sup_cull'] },
+      { id: 'phantom_blades', fallbackId: 'fan_of_knives', supports: ['sup_gmp', 'sup_pierce', 'sup_added_chaos'] },
+      { id: 'smoke_bomb', fallbackId: 'scimitar_whirl', supports: ['sup_inc_aoe', 'sup_swift', 'sup_leech'] }
+    ],
+    runes: ['venom', 'phantom', 'void_eye'],
+    starterSet: 'eclipse_stalker',
+    starterShards: ['green', 'purple', 'yellow']
   }
 };

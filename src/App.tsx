@@ -65,6 +65,7 @@ export default function App() {
             <div className="pad-combat">
               <div className="pad-act-col">
                 <span className="pad-btn pad-sm pad-lock" id="pad-lock-btn" data-k="lockon">◎ Lock</span>
+                <span className="pad-btn pad-sm" id="pad-reload-btn" data-k="reload" hidden>↻ Load</span>
                 <span className="pad-btn pad-lg" data-k="jump">Jump</span>
                 <span className="pad-btn" data-k="dodge">Dodge</span>
               </div>

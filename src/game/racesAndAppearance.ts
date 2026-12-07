@@ -16,7 +16,13 @@ export type HairStyleId =
   | 'twintails'
   | 'swept'
   | 'bandana_wrap'
-  | 'crowned';
+  | 'crowned'
+  | 'samurai'
+  | 'wildmane'
+  | 'valkyrie'
+  | 'cultist'
+  | 'ronin'
+  | 'flamelocks';
 export type FaceDetailId =
   | 'none'
   | 'scar'
@@ -29,7 +35,22 @@ export type FaceDetailId =
   | 'mask'
   | 'goggles'
   | 'runes'
-  | 'halo';
+  | 'halo'
+  | 'visor'
+  | 'oni_mask'
+  | 'horns_mini'
+  | 'astral_tats'
+  | 'plague_beak'
+  | 'eye_flame';
+export type BackStyleId =
+  | 'cloak'
+  | 'tattered'
+  | 'scarf'
+  | 'wings_feathered'
+  | 'wings_shadow'
+  | 'pack'
+  | 'none';
+export type AuraStyleId = 'none' | 'embers' | 'frost' | 'arcane' | 'shadow' | 'golden';
 
 export interface RaceDef {
   id: RaceId;
@@ -192,6 +213,9 @@ export interface HeroAppearance {
   cloakColor: string;
   detail: FaceDetailId;
   hideHelm: boolean;
+  backStyle?: BackStyleId;
+  trimColor?: string;
+  auraStyle?: AuraStyleId;
 }
 
 export const HAIR_STYLES: { id: HairStyleId; label: string }[] = [
@@ -208,7 +232,13 @@ export const HAIR_STYLES: { id: HairStyleId; label: string }[] = [
   { id: 'twintails', label: 'Twin Tails' },
   { id: 'swept', label: 'Wind-Swept' },
   { id: 'bandana_wrap', label: 'Headwrap' },
-  { id: 'crowned', label: 'Noble Locks' }
+  { id: 'crowned', label: 'Noble Locks' },
+  { id: 'samurai', label: 'Topknot' },
+  { id: 'wildmane', label: 'Wild Mane' },
+  { id: 'valkyrie', label: 'Winged Locks' },
+  { id: 'cultist', label: 'Arcane Cowl' },
+  { id: 'ronin', label: 'Ronin Hat' },
+  { id: 'flamelocks', label: 'Ember Spikes' }
 ];
 
 export const FACE_DETAILS: { id: FaceDetailId; label: string }[] = [
@@ -223,7 +253,32 @@ export const FACE_DETAILS: { id: FaceDetailId; label: string }[] = [
   { id: 'mask', label: 'Shadow Veil' },
   { id: 'goggles', label: 'Tinker Goggles' },
   { id: 'runes', label: 'Glowing Runes' },
-  { id: 'halo', label: 'Aether Halo' }
+  { id: 'halo', label: 'Aether Halo' },
+  { id: 'visor', label: 'Crystal Visor' },
+  { id: 'oni_mask', label: 'Oni Half-Mask' },
+  { id: 'horns_mini', label: 'Crown Horns' },
+  { id: 'astral_tats', label: 'Astral Tattoos' },
+  { id: 'plague_beak', label: 'Alchemist Mask' },
+  { id: 'eye_flame', label: 'Blazing Eye' }
+];
+
+export const BACK_STYLES: { id: BackStyleId; label: string }[] = [
+  { id: 'cloak', label: 'Classic Cloak' },
+  { id: 'tattered', label: 'Tattered Mantle' },
+  { id: 'scarf', label: 'Battle Scarf' },
+  { id: 'wings_feathered', label: 'Seraph Wings' },
+  { id: 'wings_shadow', label: 'Umbral Wings' },
+  { id: 'pack', label: 'Relic Pack' },
+  { id: 'none', label: 'None' }
+];
+
+export const AURA_STYLES: { id: AuraStyleId; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'embers', label: 'Ember Sparks' },
+  { id: 'frost', label: 'Rime Crystals' },
+  { id: 'arcane', label: 'Arcane Runes' },
+  { id: 'shadow', label: 'Umbral Wisps' },
+  { id: 'golden', label: 'Radiant Motes' }
 ];
 
 export const SKIN_PALETTE = [
@@ -238,7 +293,9 @@ export const SKIN_PALETTE = [
   '#c7e3f2',
   '#98bfa0',
   '#d9c6e8',
-  '#e8c99b'
+  '#e8c99b',
+  '#383d54',
+  '#e8b4b8'
 ];
 
 export const HAIR_PALETTE = [
@@ -256,7 +313,9 @@ export const HAIR_PALETTE = [
   '#f472b6',
   '#94a3b8',
   '#4e86db',
-  '#9d63d6'
+  '#9d63d6',
+  '#ffe066',
+  '#38bdf8'
 ];
 
 export const EYE_PALETTE = [
@@ -267,7 +326,11 @@ export const EYE_PALETTE = [
   '#ff5d6c',
   '#d9a8ff',
   '#ff9a47',
-  '#ffffff'
+  '#ffffff',
+  '#34d399',
+  '#e056fd',
+  '#38bdf8',
+  '#f43f5e'
 ];
 
 export const CLOAK_PALETTE = [
@@ -279,7 +342,27 @@ export const CLOAK_PALETTE = [
   '#b8822e',
   '#515c7a',
   '#232738',
-  '#a63a72'
+  '#a63a72',
+  '#d97706',
+  '#0f766e',
+  '#6d28d9',
+  '#b91c1c',
+  '#cbd5e1'
+];
+
+export const TRIM_PALETTE = [
+  '#f2c14e',
+  '#e2e8f0',
+  '#ff5d6c',
+  '#54d17a',
+  '#7fe0ff',
+  '#c98aff',
+  '#334155',
+  '#fb7185',
+  '#38bdf8',
+  '#d97706',
+  '#e056fd',
+  '#e7d7c1'
 ];
 
 export function defaultAppearanceForRace(raceId: RaceId): HeroAppearance {
@@ -301,7 +384,10 @@ export function defaultAppearanceForRace(raceId: RaceId): HeroAppearance {
     eyeColor: r.defaultEye,
     cloakColor: r.defaultCloak,
     detail: r.defaultDetail,
-    hideHelm: false
+    hideHelm: false,
+    backStyle: 'cloak',
+    trimColor: r.color || '#f2c14e',
+    auraStyle: 'none'
   };
 }
 
@@ -315,7 +401,10 @@ export function normalizeAppearance(app: Partial<HeroAppearance> | undefined, ra
     eyeColor: typeof app.eyeColor === 'string' && app.eyeColor ? app.eyeColor : base.eyeColor,
     cloakColor: typeof app.cloakColor === 'string' && app.cloakColor ? app.cloakColor : base.cloakColor,
     detail: FACE_DETAILS.some((d) => d.id === app.detail) ? (app.detail as FaceDetailId) : base.detail,
-    hideHelm: Boolean(app.hideHelm)
+    hideHelm: Boolean(app.hideHelm),
+    backStyle: BACK_STYLES.some((b) => b.id === app.backStyle) ? (app.backStyle as BackStyleId) : base.backStyle,
+    trimColor: typeof app.trimColor === 'string' && app.trimColor ? app.trimColor : base.trimColor,
+    auraStyle: AURA_STYLES.some((a) => a.id === app.auraStyle) ? (app.auraStyle as AuraStyleId) : base.auraStyle
   };
 }
 
@@ -328,7 +417,10 @@ export function randomAppearance(raceId: RaceId): HeroAppearance {
     eyeColor: pickOne(EYE_PALETTE),
     cloakColor: pickOne(CLOAK_PALETTE),
     detail: pickOne(FACE_DETAILS).id,
-    hideHelm: Math.random() < 0.35
+    hideHelm: Math.random() < 0.35,
+    backStyle: pickOne(BACK_STYLES).id,
+    trimColor: pickOne(TRIM_PALETTE),
+    auraStyle: Math.random() < 0.5 ? 'none' : pickOne(AURA_STYLES).id
   };
 }
 
@@ -498,6 +590,7 @@ export type RemappableActionId =
   | 's2'
   | 's3'
   | 'spectral'
+  | 'reload'
   | 'bag'
   | 'map'
   | 'recall'
@@ -516,6 +609,7 @@ export const DEFAULT_KEY_BINDINGS: Record<RemappableActionId, string> = {
   s2: 'r',
   s3: 'c',
   spectral: 'g',
+  reload: 'x',
   bag: 'i',
   map: 'm',
   recall: 'b',
@@ -534,7 +628,8 @@ export const DEFAULT_PAD_BINDINGS: Record<Exclude<RemappableActionId, 'left' | '
   recall: 8,    // Select / Share
   bag: 9,       // Start / Options
   spectral: 10, // L3
-  map: 11       // R3
+  map: 11,      // R3
+  reload: 12    // D-pad Up
 };
 
 export interface TouchControlOffset {
