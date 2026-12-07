@@ -75,7 +75,7 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['dodge', 'elemental'],
     color: '#bdefff',
     summary: (r) =>
-      `On Dodge: trigger a Frost Nova (${45 * r}% dmg, Chills) & refresh +${9 * r}% Attack Speed for 3s (1 stack max).`,
+      `On Dodge (7s CD): trigger a Frost Nova (${45 * r}% dmg, Chills) & refresh +${9 * r}% Attack Speed for 3s (1 stack max).`,
     statPerRank: { dodgeCd: 5, resCold: 5 }
   },
   {
@@ -196,7 +196,7 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['dodge', 'crit'],
     color: '#7fe0ff',
     summary: (r) =>
-      `Dodging calls down ${1 + Math.floor(r / 2)} Lightning Strike(s) (${50 * r}% dmg) & refreshes +${25 * r}% Crit Chance for 2.5s (1 stack max).`,
+      `Dodging (8s CD) calls down ${1 + Math.floor(r / 2)} Lightning Strike(s) (${50 * r}% dmg) & refreshes +${25 * r}% Crit Chance for 2.5s (1 stack max).`,
     statPerRank: { evasionPct: 8, resLight: 5 }
   },
   // CORRUPTED / CURSED RISK-REWARD DECREES (strictly level-walled!)
@@ -261,7 +261,7 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['cursed', 'dodge', 'momentum'],
     color: '#9c6bff',
     summary: (r) =>
-      `Wall-Jumping & Dodging detonate Void Blasts (${110 * r}% dmg) & +${34 * r}% Air Damage.`,
+      `Wall-Jumping & Dodging (8s CD) detonate Void Blasts (${110 * r}% dmg) & +${34 * r}% Air Damage.`,
     penalty: 'CURSE: Grounded attacks deal -25% damage & -20% Armor.',
     statPerRank: { airPct: 34, dodgeCd: 15, armorPct: -20 }
   },

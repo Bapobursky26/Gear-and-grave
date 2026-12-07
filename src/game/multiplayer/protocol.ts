@@ -293,6 +293,7 @@ export type ClientNetMessage =
   | {
       type: 'enemies:sync';
       zoneId: string;
+      seq?: number;
       full?: boolean;
       kills?: number;
       need?: number;
@@ -329,6 +330,7 @@ export type ServerNetMessage =
   | {
       type: 'player:delta';
       playerId: string;
+      seq?: number;
       x?: number;
       y?: number;
       vx?: number;
@@ -369,6 +371,7 @@ export type ServerNetMessage =
       type: 'enemies:sync_broadcast';
       hostId: string;
       zoneId: string;
+      seq?: number;
       full?: boolean;
       kills?: number;
       need?: number;

@@ -58,6 +58,19 @@ interface RemoteMotionTrack {
   forcedSwing: number;
   forcedAim: number;
   initialized: boolean;
+  lastSeq: number;
+  lastArrivalAt: number;
+  jitterMs: number;
+}
+
+interface RemoteMinionRenderState {
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  vx: number;
+  vy: number;
+  updatedAt: number;
 }
 
 const MP_SERVER_STORAGE_KEY = 'gg_mp_server_url';
@@ -112,11 +125,13 @@ export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private seenEvents = new Set<string>();
   private seq = 0;
+  private eventSeq = 0;
+  private enemySyncSeq = 0;
   private lastMoveEmitAt = 0;
   private lastEnemySyncAt = 0;
   private customServerBase = '';
   private motionTracks = new Map<string, RemoteMotionTrack>();
-  private remoteMinionRender = new Map<string, { x: number; y: number }>();
+  private remoteMinionRender = new Map<string, RemoteMinionRenderState>();
 
   // Delta-diffing caches so unchanged fields & static metadata are never re-sent
   private lastSentPlayer: LastSentPlayerState | null = null;
@@ -126,8 +141,19 @@ export class MultiplayerClient {
   private lastSentEnemies = new Map<string, NetEnemyState>();
   private lastSentProgressKey = '';
 
+  // Packet-loss, sequence-gap, full-before-delta, and reconnection state
+  private receivedFullEnemyZone = '';
+  private lastEnemyRecvSeq = 0;
+  private lastEnemyResyncReqAt = 0;
+  private pendingUrgentEnemyFlush = false;
+  private lastRoomId = '';
+  private manualDisconnect = false;
+  private reconnectAttempts = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
   public connected = false;
   public connecting = false;
+  public reconnecting = false;
   public inRoom = false;
   public roomId = '';
   public localPlayerId = '';
@@ -148,6 +174,51 @@ export class MultiplayerClient {
   public protocolNotice = '';
 
   public onEvent?: (msg: ServerNetMessage) => void;
+  public onBuildLocalPlayer?: () => Omit<PlayerPresence, 'role' | 'updatedAt'> | null;
+
+  private nextEventId(prefix: string): string {
+    this.eventSeq = (this.eventSeq + 1) % 1000000000;
+    const pid = this.localPlayerId ? this.localPlayerId.slice(0, 6) : 'cli';
+    return `${prefix}_${pid}_${Date.now().toString(36)}_${this.eventSeq.toString(36)}`;
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnecting = false;
+  }
+
+  private scheduleReconnect(): void {
+    if (this.manualDisconnect || !this.lastRoomId || !this.onBuildLocalPlayer) return;
+    if (this.reconnectAttempts >= 5) {
+      this.reconnecting = false;
+      this.lastError = 'Connection lost. Rejoin the room from the Co-op menu.';
+      this.onEvent?.({ type: 'error', code: 'RECONNECT_FAILED', message: this.lastError });
+      return;
+    }
+    const delays = [1000, 2000, 4000, 6000, 8000];
+    const waitMs = delays[Math.min(this.reconnectAttempts, delays.length - 1)];
+    this.reconnectAttempts++;
+    this.reconnecting = true;
+    const targetRoom = this.lastRoomId;
+    this.clearReconnectTimer();
+    this.reconnecting = true;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.manualDisconnect || this.inRoom || this.lastRoomId !== targetRoom) {
+        this.reconnecting = false;
+        return;
+      }
+      const lp = this.onBuildLocalPlayer?.();
+      if (!lp) {
+        this.reconnecting = false;
+        return;
+      }
+      this.joinRoom(targetRoom, lp);
+    }, waitMs);
+  }
 
   constructor() {
     this.customServerBase = this.readInitialCustomServer();
@@ -356,6 +427,8 @@ export class MultiplayerClient {
         this.onEvent?.({ type: 'error', code: 'WS_ERROR', message: this.lastError });
       };
       this.ws.onclose = () => {
+        const wasInRoom = this.inRoom || this.reconnecting;
+        this.ws = null;
         this.connected = false;
         this.connecting = false;
         this.inRoom = false;
@@ -369,6 +442,9 @@ export class MultiplayerClient {
         this.minPlayerLvl = 1;
         this.combinedRarity = 0;
         this.onEvent?.({ type: 'room:meta', playerCount: 1, minPlayerLvl: 1, combinedRarity: 0 });
+        if (wasInRoom && !this.manualDisconnect && this.lastRoomId) {
+          this.scheduleReconnect();
+        }
       };
     } catch {
       this.connected = false;
@@ -405,13 +481,16 @@ export class MultiplayerClient {
     areaLvl: number,
     localPlayer: Omit<PlayerPresence, 'role' | 'updatedAt'>
   ): void {
+    this.manualDisconnect = false;
+    this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
     this.connecting = true;
     this.lastError = '';
     this.onEvent?.({ type: 'room:meta', playerCount: this.playerCount, minPlayerLvl: this.minPlayerLvl, combinedRarity: this.combinedRarity });
     this.ensureSocket(() => {
       this.send({
         type: 'room:create',
-        eventId: `cr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        eventId: this.nextEventId('cr'),
         roomName,
         isPublic,
         zoneId,
@@ -425,13 +504,15 @@ export class MultiplayerClient {
 
   public joinRoom(roomCode: string, localPlayer: Omit<PlayerPresence, 'role' | 'updatedAt'>): void {
     const clean = roomCode.trim().toUpperCase();
+    this.manualDisconnect = false;
+    this.lastRoomId = clean;
     this.connecting = true;
     this.lastError = '';
     this.onEvent?.({ type: 'room:meta', playerCount: this.playerCount, minPlayerLvl: this.minPlayerLvl, combinedRarity: this.combinedRarity });
     this.ensureSocket(() => {
       this.send({
         type: 'room:join',
-        eventId: `jn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        eventId: this.nextEventId('jn'),
         roomId: clean,
         protocolVersion: COOP_PROTOCOL_VERSION,
         appVersion: APP_VERSION,
@@ -448,11 +529,32 @@ export class MultiplayerClient {
     this.lastSentEnemies.clear();
     this.lastSentProgressKey = '';
     this.remoteMinionRender.clear();
+    this.receivedFullEnemyZone = '';
+    this.lastEnemyRecvSeq = 0;
+    this.enemySyncSeq = 0;
+    this.pendingUrgentEnemyFlush = false;
+  }
+
+  public resetEnemyZoneSync(): void {
+    this.receivedFullEnemyZone = '';
+    this.lastEnemyRecvSeq = 0;
+    this.lastEnemyZone = '';
+    this.lastEnemyMeta = null;
+    this.lastSentEnemies.clear();
+    this.pendingUrgentEnemyFlush = false;
+  }
+
+  public hasPendingUrgentEnemySync(): boolean {
+    return this.pendingUrgentEnemyFlush;
   }
 
   public leaveRoom(): void {
+    this.manualDisconnect = true;
+    this.lastRoomId = '';
+    this.reconnectAttempts = 0;
+    this.clearReconnectTimer();
     if (this.inRoom && this.connected) {
-      this.send({ type: 'room:leave', eventId: `lv_${Date.now()}` });
+      this.send({ type: 'room:leave', eventId: this.nextEventId('lv') });
     }
     this.connecting = false;
     this.inRoom = false;
@@ -496,7 +598,8 @@ export class MultiplayerClient {
     aimAngle?: number,
     onGround?: boolean,
     roll?: number,
-    swing?: number
+    swing?: number,
+    seq?: number
   ): void {
     const now = performance.now();
     const resolvedAim = typeof aimAngle === 'number' && Number.isFinite(aimAngle) ? aimAngle : face > 0 ? 0 : Math.PI;
@@ -523,13 +626,27 @@ export class MultiplayerClient {
         walkT: 0,
         forcedSwing: 0,
         forcedAim: resolvedAim,
-        initialized: true
+        initialized: true,
+        lastSeq: typeof seq === 'number' ? seq : 0,
+        lastArrivalAt: now,
+        jitterMs: 18
       };
       this.motionTracks.set(playerId, tr);
       return;
     }
+    if (typeof seq === 'number') {
+      if (tr.lastSeq > 0 && seq <= tr.lastSeq) return; // Discard stale out-of-order sample
+      tr.lastSeq = seq;
+    }
+    const interArrival = now - tr.lastArrivalAt;
+    tr.lastArrivalAt = now;
+    // Update jitter EMA only during continuous motion packets (exclude intentional idle silences)
+    if (interArrival > 30 && interArrival < 700) {
+      const dev = Math.abs(interArrival - PLAYER_SYNC_INTERVAL_MS);
+      tr.jitterMs = tr.jitterMs * 0.85 + Math.min(180, dev) * 0.15;
+    }
     tr.samples.push(sample);
-    if (tr.samples.length > 14) tr.samples.shift();
+    if (tr.samples.length > 18) tr.samples.shift();
   }
 
   public triggerRemoteSwing(playerId: string, ang: number): void {
@@ -540,9 +657,9 @@ export class MultiplayerClient {
   }
 
   /**
-   * Sample smoothly interpolated remote player position (~210ms buffer matched to 5Hz sync),
-   * using damped velocity dead reckoning for brief gaps and smooth exponential correction.
-   * When an idle peer stops sending packets (0Hz), velocity is 0 and position settles cleanly.
+   * Sample smoothly interpolated remote player position with an adaptive jitter buffer (185–320ms),
+   * smooth exponential velocity decay on packet loss/delays (no snapping on dropped packets!),
+   * and zero-drift settling when an idle peer stops emitting packets.
    */
   public sampleRemotePlayer(playerId: string, dt: number): InterpolatedRemoteState | null {
     const rp = this.remotePlayers[playerId];
@@ -564,78 +681,74 @@ export class MultiplayerClient {
     }
 
     const now = performance.now();
-    const renderTime = now - 210; // 210ms interpolation buffer tuned for 5Hz delta sync
+    const adaptiveDelay = Math.max(185, Math.min(320, 185 + tr.jitterMs * 1.3));
+    const renderTime = now - adaptiveDelay;
     const list = tr.samples;
-    let targetX = list[list.length - 1].x;
-    let targetY = list[list.length - 1].y;
-    let vx = list[list.length - 1].vx;
-    let vy = list[list.length - 1].vy;
-    let face: -1 | 1 = list[list.length - 1].face;
-    let aimAngle = list[list.length - 1].aimAngle;
-    let onGround = list[list.length - 1].onGround;
-    let roll = list[list.length - 1].roll;
-    let swing = list[list.length - 1].swing;
+    const latest = list[list.length - 1];
+    let targetX = latest.x;
+    let targetY = latest.y;
+    let vx = latest.vx;
+    let vy = latest.vy;
+    let face: -1 | 1 = latest.face;
+    let aimAngle = latest.aimAngle;
+    let onGround = latest.onGround;
+    let roll = latest.roll;
+    let swing = latest.swing;
 
-    if (list.length >= 2 && renderTime <= list[list.length - 1].at) {
+    if (list.length >= 2 && renderTime <= latest.at) {
       // Find surrounding pair [a, b] where a.at <= renderTime <= b.at
       let idx = list.length - 2;
       while (idx > 0 && list[idx].at > renderTime) idx--;
       const a = list[idx];
       const b = list[idx + 1];
       const span = Math.max(1, b.at - a.at);
-      // If peer was idle for > 450ms between samples, jump interpolation toward the fresh movement
-      if (span > 450) {
-        const recentT = Math.max(0, Math.min(1, (now - b.at) / 140));
-        targetX = a.x + (b.x - a.x) * recentT;
-        targetY = a.y + (b.y - a.y) * recentT;
-        vx = b.vx;
-        vy = b.vy;
-        face = b.face;
-        aimAngle = b.aimAngle;
-        onGround = b.onGround;
-        roll = b.roll;
-        swing = b.swing;
-      } else {
-        const t = Math.max(0, Math.min(1, (renderTime - a.at) / span));
-        targetX = a.x + (b.x - a.x) * t;
-        targetY = a.y + (b.y - a.y) * t;
-        vx = a.vx + (b.vx - a.vx) * t;
-        vy = a.vy + (b.vy - a.vy) * t;
-        face = t < 0.5 ? a.face : b.face;
-        // Shortest-angle interpolation for aim
-        let dAng = b.aimAngle - a.aimAngle;
-        while (dAng > Math.PI) dAng -= Math.PI * 2;
-        while (dAng < -Math.PI) dAng += Math.PI * 2;
-        aimAngle = a.aimAngle + dAng * t;
-        onGround = t < 0.5 ? a.onGround : b.onGround;
-        roll = Math.max(a.roll, b.roll);
-        swing = Math.max(a.swing, b.swing);
-      }
+      // Smoothly blend across long idle or dropped-packet gaps without snapping
+      const t = span > 550
+        ? Math.max(0, Math.min(1, (now - b.at) / 180))
+        : Math.max(0, Math.min(1, (renderTime - a.at) / span));
+      // Smoothstep eases abrupt acceleration changes caused by a dropped intermediate packet
+      const s = span > 280 ? t * t * (3 - 2 * t) : t;
+      targetX = a.x + (b.x - a.x) * s;
+      targetY = a.y + (b.y - a.y) * s;
+      vx = a.vx + (b.vx - a.vx) * t;
+      vy = a.vy + (b.vy - a.vy) * t;
+      face = t < 0.5 ? a.face : b.face;
+      let dAng = b.aimAngle - a.aimAngle;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      aimAngle = a.aimAngle + dAng * t;
+      onGround = t < 0.5 ? a.onGround : b.onGround;
+      roll = Math.max(a.roll, b.roll);
+      swing = Math.max(a.swing, b.swing);
     } else {
-      // Past latest sample: smoothly extrapolate with damped velocity (idle peers have vx=vy=0 so zero drift!)
-      const last = list[list.length - 1];
-      const rawGap = Math.max(0, (renderTime - last.at) / 1000);
-      const gapSec = Math.min(0.26, rawGap);
-      const damp = Math.max(0.45, 1 - gapSec * 1.1);
-      targetX = last.x + last.vx * gapSec * damp;
-      targetY = last.y + last.vy * gapSec * damp;
-      vx = rawGap > 0.3 ? 0 : last.vx;
-      vy = rawGap > 0.3 ? 0 : last.vy;
-      if (rawGap > 0.25) {
+      // Packet delayed or lost past latest sample: smoothly extrapolate with exponential velocity decay
+      const rawGap = Math.max(0, (renderTime - latest.at) / 1000);
+      const decayRate = 2.8;
+      const clampedGap = Math.min(0.42, rawGap);
+      // Integral of v * exp(-k*t) dt = v * (1 - exp(-k*t)) / k -> smooth asymptotic stop, never overshoots or snaps
+      const effT = (1 - Math.exp(-decayRate * clampedGap)) / decayRate;
+      const curFactor = Math.exp(-decayRate * clampedGap);
+      targetX = latest.x + latest.vx * effT;
+      targetY = latest.y + latest.vy * effT;
+      vx = rawGap > 0.48 ? 0 : latest.vx * curFactor;
+      vy = rawGap > 0.48 ? 0 : latest.vy * curFactor;
+      if (rawGap > 0.3) {
         roll = 0;
         swing = 0;
       }
     }
 
-    // Ease smoothly toward target instead of snapping (snap only on huge teleports > 240px)
+    // Ease smoothly toward target; only hard-snap on true room-wide teleports (> 520px)
     const dist = Math.hypot(targetX - tr.renderX, targetY - tr.renderY);
-    if (!tr.initialized || dist > 240) {
+    if (!tr.initialized || dist > 520) {
       tr.renderX = targetX;
       tr.renderY = targetY;
       tr.renderAim = aimAngle;
       tr.initialized = true;
     } else {
-      const smooth = 1 - Math.exp(-Math.max(0.001, dt) * 16);
+      // Slightly gentler catch-up curve for larger packet-loss corrections so movement glides instead of popping
+      const rate = dist > 110 ? 11 : 16;
+      const smooth = 1 - Math.exp(-Math.max(0.001, dt) * rate);
       tr.renderX += (targetX - tr.renderX) * smooth;
       tr.renderY += (targetY - tr.renderY) * smooth;
       let dA = aimAngle - tr.renderAim;
@@ -671,19 +784,40 @@ export class MultiplayerClient {
     };
   }
 
-  /** Smooth 60 FPS client-side visual interpolation for remote party summons between 5 Hz delta ticks */
+  /** Smooth 60 FPS velocity-assisted interpolation for remote party summons across packet loss/jitter */
   public sampleRemoteMinion(playerId: string, minion: NetMinionState, dt: number): { x: number; y: number } {
     const key = `${playerId}:${minion.id}`;
+    const now = performance.now();
     const prev = this.remoteMinionRender.get(key);
-    if (!prev || Math.hypot(minion.x - prev.x, minion.y - prev.y) > 180) {
-      const next = { x: minion.x, y: minion.y };
+    if (!prev || Math.hypot(minion.x - prev.x, minion.y - prev.y) > 460) {
+      const next: RemoteMinionRenderState = {
+        x: minion.x,
+        y: minion.y,
+        targetX: minion.x,
+        targetY: minion.y,
+        vx: 0,
+        vy: 0,
+        updatedAt: now
+      };
       this.remoteMinionRender.set(key, next);
-      return next;
+      return { x: next.x, y: next.y };
     }
-    const alpha = 1 - Math.exp(-Math.max(0.001, dt) * 14);
-    prev.x += (minion.x - prev.x) * alpha;
-    prev.y += (minion.y - prev.y) * alpha;
-    return prev;
+    if (minion.x !== prev.targetX || minion.y !== prev.targetY) {
+      const spanSec = Math.max(0.08, Math.min(0.6, (now - prev.updatedAt) / 1000));
+      prev.vx = Math.max(-420, Math.min(420, (minion.x - prev.targetX) / spanSec));
+      prev.vy = Math.max(-420, Math.min(420, (minion.y - prev.targetY) / spanSec));
+      prev.targetX = minion.x;
+      prev.targetY = minion.y;
+      prev.updatedAt = now;
+    }
+    const ageSec = Math.min(0.32, Math.max(0, (now - prev.updatedAt) / 1000));
+    const effT = (1 - Math.exp(-3.2 * ageSec)) / 3.2;
+    const predX = prev.targetX + prev.vx * effT;
+    const predY = prev.targetY + prev.vy * effT;
+    const alpha = 1 - Math.exp(-Math.max(0.001, dt) * 12);
+    prev.x += (predX - prev.x) * alpha;
+    prev.y += (predY - prev.y) * alpha;
+    return { x: prev.x, y: prev.y };
   }
 
   public emitMovement(
@@ -994,7 +1128,7 @@ export class MultiplayerClient {
     if (!this.hasRemotePeerInZone(action.zoneId)) return;
     this.send({
       type: 'combat:action',
-      eventId: `ca_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      eventId: this.nextEventId('ca'),
       action
     });
   }
@@ -1004,10 +1138,10 @@ export class MultiplayerClient {
     if (!this.hasRemotePeerInZone(zoneId)) return;
     this.send({
       type: 'combat:hit',
-      eventId: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      eventId: this.nextEventId('ch'),
       zoneId,
       enemyId,
-      dmg: Math.round(dmg),
+      dmg: Math.max(1, Math.round(dmg)),
       crit,
       color,
       status
@@ -1029,11 +1163,18 @@ export class MultiplayerClient {
 
     const now = performance.now();
     const minInterval = fullResync ? 0 : urgent ? ENEMY_URGENT_INTERVAL_MS : ENEMY_SYNC_INTERVAL_MS;
-    if (now - this.lastEnemySyncAt < minInterval) return;
+    if (now - this.lastEnemySyncAt < minInterval) {
+      // Never lose an urgent combat HP/spawn/kill delta — mark pending so next tick flushes as soon as the window opens!
+      if (urgent) this.pendingUrgentEnemyFlush = true;
+      return;
+    }
 
     const zoneReset = fullResync || this.lastEnemyZone !== zoneId || !this.lastEnemyMeta;
     if (zoneReset) {
+      this.pendingUrgentEnemyFlush = false;
       this.lastEnemySyncAt = now;
+      if (this.lastEnemyZone !== zoneId) this.enemySyncSeq = 0;
+      this.enemySyncSeq++;
       this.lastEnemyZone = zoneId;
       this.lastEnemyMeta = { kills, need, door, roomCleared };
       this.lastSentEnemies.clear();
@@ -1054,6 +1195,7 @@ export class MultiplayerClient {
         type: 'enemies:sync',
         zoneId,
         full: true,
+        seq: this.enemySyncSeq,
         kills,
         need,
         door,
@@ -1065,9 +1207,11 @@ export class MultiplayerClient {
 
     // Strict delta sync: send static enemy metadata ONLY for newly spawned enemies,
     // send compact dynamic diffs ONLY for enemies that changed, and IDs for removed enemies!
+    const nextSeq = this.enemySyncSeq + 1;
     const msg: Extract<ClientNetMessage, { type: 'enemies:sync' }> = {
       type: 'enemies:sync',
-      zoneId
+      zoneId,
+      seq: nextSeq
     };
     let hasChanges = false;
     const prevMeta = this.lastEnemyMeta!;
@@ -1183,13 +1327,18 @@ export class MultiplayerClient {
       hasChanges = true;
     }
 
+    this.pendingUrgentEnemyFlush = false;
     if (!hasChanges) return; // Nothing changed -> 0 bytes sent!
+    this.enemySyncSeq = nextSeq;
     this.lastEnemySyncAt = now;
     this.send(msg);
   }
 
   public requestEnemiesSync(zoneId: string): void {
     if (!this.connected || !this.inRoom) return;
+    const now = performance.now();
+    if (now - this.lastEnemyResyncReqAt < 350) return;
+    this.lastEnemyResyncReqAt = now;
     this.send({ type: 'enemies:request', zoneId });
   }
 
@@ -1198,7 +1347,7 @@ export class MultiplayerClient {
     if (!this.hasRemotePeerInZone(attack.zoneId)) return;
     this.send({
       type: 'enemy:attack',
-      eventId: `ea_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      eventId: this.nextEventId('ea'),
       attack
     });
   }
@@ -1206,9 +1355,11 @@ export class MultiplayerClient {
   public emitEnemyKilled(kill: EnemyKilledPayload): void {
     if (!this.connected || !this.inRoom) return;
     if (!this.hasRemotePeerInZone(kill.zoneId)) return;
+    // Remove killed enemy from host delta cache immediately so a subsequent sync never resurrects it
+    this.lastSentEnemies.delete(kill.enemyId);
     this.send({
       type: 'enemy:killed',
-      eventId: `ek_${kill.enemyId}_${Date.now()}`,
+      eventId: `ek_${kill.zoneId}_${kill.enemyId}`,
       kill
     });
   }
@@ -1217,7 +1368,7 @@ export class MultiplayerClient {
     if (!this.connected || !this.inRoom || !targetPlayerId) return;
     this.send({
       type: 'coop:revive',
-      eventId: `rev_${targetPlayerId}_${Date.now()}`,
+      eventId: this.nextEventId(`rev_${targetPlayerId}`),
       targetPlayerId
     });
   }
@@ -1226,7 +1377,7 @@ export class MultiplayerClient {
     if (!this.connected || !this.inRoom) return;
     this.send({
       type: 'coop:party_wipe',
-      eventId: `wipe_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      eventId: this.nextEventId('wipe'),
       zoneId
     });
   }
@@ -1238,7 +1389,7 @@ export class MultiplayerClient {
     this.lastSentProgressKey = key;
     this.send({
       type: 'coop:progress',
-      eventId: `prog_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      eventId: this.nextEventId('prog'),
       progress
     });
   }
@@ -1258,44 +1409,44 @@ export class MultiplayerClient {
 
   public claimGroundDrop(dropId: string): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'drop:claim', eventId: `dc_${dropId}_${Date.now()}`, dropId });
+    this.send({ type: 'drop:claim', eventId: this.nextEventId(`dc_${dropId}`), dropId });
   }
 
   public sendChat(text: string): void {
     if (!this.connected || !this.inRoom) return;
     const clean = text.trim().slice(0, 160);
     if (!clean) return;
-    this.send({ type: 'chat:send', eventId: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, text: clean });
+    this.send({ type: 'chat:send', eventId: this.nextEventId('chat'), text: clean });
   }
 
   public requestTrade(targetPlayerId: string): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'trade:request', eventId: `trq_${Date.now()}`, targetPlayerId });
+    this.send({ type: 'trade:request', eventId: this.nextEventId('trq'), targetPlayerId });
   }
 
   public respondTrade(tradeId: string, accept: boolean): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'trade:respond', eventId: `trs_${Date.now()}`, tradeId, accept });
+    this.send({ type: 'trade:respond', eventId: this.nextEventId('trs'), tradeId, accept });
   }
 
   public updateTradeOffer(tradeId: string, offer: TradeOfferPayload): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'trade:update', eventId: `tru_${Date.now()}`, tradeId, offer });
+    this.send({ type: 'trade:update', eventId: this.nextEventId('tru'), tradeId, offer });
   }
 
   public lockTrade(tradeId: string, locked: boolean): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'trade:lock', eventId: `trl_${Date.now()}`, tradeId, locked });
+    this.send({ type: 'trade:lock', eventId: this.nextEventId('trl'), tradeId, locked });
   }
 
   public confirmTrade(tradeId: string): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'trade:confirm', eventId: `trc_${Date.now()}`, tradeId });
+    this.send({ type: 'trade:confirm', eventId: this.nextEventId('trc'), tradeId });
   }
 
   public cancelTrade(tradeId: string): void {
     if (!this.connected || !this.inRoom) return;
-    this.send({ type: 'trade:cancel', eventId: `trx_${Date.now()}`, tradeId });
+    this.send({ type: 'trade:cancel', eventId: this.nextEventId('trx'), tradeId });
   }
 
   public send(msg: ClientNetMessage): void {
@@ -1327,6 +1478,8 @@ export class MultiplayerClient {
       this.publicRooms = msg.rooms || [];
     } else if (msg.type === 'room:init') {
       this.connecting = false;
+      this.clearReconnectTimer();
+      this.reconnectAttempts = 0;
       this.lastError = '';
       if (msg.protocolVersion) {
         this.serverProtocolVersion = msg.protocolVersion;
@@ -1337,6 +1490,7 @@ export class MultiplayerClient {
       this.snapshot = msg.snapshot;
       this.inRoom = true;
       this.roomId = msg.snapshot.roomId;
+      this.lastRoomId = msg.snapshot.roomId;
       this.leaderId = msg.snapshot.leaderId || '';
       this.playerCount = Math.max(1, msg.snapshot.playerCount || Object.keys(msg.snapshot.players).length);
       this.minPlayerLvl = msg.snapshot.minPlayerLvl || 1;
@@ -1476,8 +1630,9 @@ export class MultiplayerClient {
           remSet.forEach((mid) => this.remoteMinionRender.delete(`${msg.playerId}:${mid}`));
         }
 
+        const zoneChanged = msg.zoneId !== undefined && msg.zoneId !== rp.zoneId;
         if (msg.zoneId !== undefined) {
-          if (msg.zoneId !== rp.zoneId) spatialChanged = true;
+          if (zoneChanged) spatialChanged = true;
           rp.zoneId = msg.zoneId;
         }
         if (msg.lvl !== undefined) rp.lvl = msg.lvl;
@@ -1496,8 +1651,28 @@ export class MultiplayerClient {
             rp.aimAngle,
             rp.onGround,
             rp.roll,
-            rp.swing
+            rp.swing,
+            zoneChanged ? undefined : msg.seq
           );
+        }
+      }
+    } else if (msg.type === 'enemies:sync_broadcast') {
+      // Enforce full-before-delta ordering and recover from dropped sequence numbers automatically
+      if (msg.full) {
+        this.receivedFullEnemyZone = msg.zoneId;
+        this.lastEnemyRecvSeq = typeof msg.seq === 'number' ? msg.seq : 0;
+      } else {
+        if (this.receivedFullEnemyZone !== msg.zoneId) {
+          this.requestEnemiesSync(msg.zoneId);
+          return;
+        }
+        if (typeof msg.seq === 'number' && this.lastEnemyRecvSeq > 0) {
+          if (msg.seq <= this.lastEnemyRecvSeq) return; // Discard stale/duplicate delta
+          if (msg.seq > this.lastEnemyRecvSeq + 1) {
+            // Packet gap detected: apply current delta smoothly AND request a full resync
+            this.requestEnemiesSync(msg.zoneId);
+          }
+          this.lastEnemyRecvSeq = msg.seq;
         }
       }
     } else if (msg.type === 'coop:revived') {
@@ -1519,6 +1694,11 @@ export class MultiplayerClient {
     } else if (msg.type === 'error') {
       this.connecting = false;
       this.lastError = msg.message;
+      // If room expired during auto-reconnect, stop retrying
+      if (msg.code === 'NO_ROOM' || msg.code === 'VERSION_MISMATCH' || msg.code === 'ROOM_FULL') {
+        this.clearReconnectTimer();
+        this.lastRoomId = '';
+      }
     }
 
     this.onEvent?.(msg);

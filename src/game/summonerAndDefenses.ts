@@ -228,7 +228,7 @@ export const CAST_ON_GEMS: CastOnGemDef[] = [
     meterPerProc: 42,
     meterSecondary: 28,
     internalCd: 0.35,
-    desc: 'Reserves 100 Essence: Evading enemy attacks (+42%) or Dodge-Rolling (+28%) charges Energy. At 100%, automatically casts the slotted Skill Gem!'
+    desc: 'Reserves 100 Essence: Evading enemy attacks (+42%) or Dodge-Rolling (+28%, 6s CD) charges Energy. At 100%, automatically casts the slotted Skill Gem!'
   },
   {
     id: 'cast_on_ailment',
@@ -557,8 +557,8 @@ export const SCEPTRE_INNATE_MINIONS: Record<string, { minion: MinionArchetypeId;
 /** Enemies scale hidden Precision (Accuracy) with level and prestige: Level 1 = 100 Precision */
 export function calcEnemyAccuracy(areaLvl: number, prestigeLvl = 0): number {
   const lvl = Math.max(1, areaLvl || 1);
-  const base = 100 + (lvl - 1) * 28 + Math.pow(lvl - 1, 1.35) * 2.5;
-  const pBonus = prestigeLvl > 0 ? prestigeLvl * 30 : 0;
+  const base = 100 + (lvl - 1) * 34 + Math.pow(lvl - 1, 1.42) * 3.5;
+  const pBonus = prestigeLvl > 0 ? prestigeLvl * 38 : 0;
   return Math.round(base + pBonus);
 }
 

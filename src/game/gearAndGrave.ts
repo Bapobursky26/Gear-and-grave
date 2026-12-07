@@ -1098,7 +1098,7 @@ export function mountGearAndGrave(elements: {
     { base: 'shortbow', req: 5, dmg: [20, 30], name: 'Splitstring', u: 'split', text: 'Fires 3 arrows, each dealing 60% damage', mods: [['wHaste', 8, 15], ['wCrit', 15, 25]] },
     { base: 'shortsword', req: 5, dmg: [18, 26], name: "Viper's Tooth", u: 'viper', text: 'Every hit Poisons. +25% local attack speed', mods: [['wHaste', 20, 30], ['wCrit', 20, 35]] },
     { base: 'wand', req: 6, dmg: [19, 27], name: 'Sparkbranch', u: 'spark', text: 'Fires 2 bolts that chain to nearby foes', mods: [['wElemFlat', 6, 10], ['wHaste', 10, 18]] },
-    { base: 'boots', req: 6, def: [4, 8], name: 'Cinderwalkers', u: 'cinder', text: 'Dodging releases fire that Burns everything nearby', mods: [['move', 8, 14], ['elem', 10, 18]] },
+    { base: 'boots', req: 6, def: [4, 8], name: 'Cinderwalkers', u: 'cinder', text: 'Dodging (6s CD) releases fire that Burns everything nearby', mods: [['move', 8, 14], ['elem', 10, 18]] },
     { base: 'ring', req: 8, name: "Miser's Band", u: 'miser', text: '+25% gold find. +1 armor per 60 gold held, up to +25 armor', mods: [['goldPct', 20, 30], ['life', 15, 25]] },
     { base: 'quiver', req: 10, name: 'Bottomless Quiver', u: 'pierce', text: 'Arrows pierce every foe', mods: [['dmgPct', 15, 25], ['haste', 6, 12]] },
     { base: 'focus', req: 10, name: 'Aether Codex', u: 'codex', text: '+30% global elemental damage and spells explode 35% wider', mods: [['elem', 22, 35], ['cdr', 8, 14]] },
@@ -1107,7 +1107,7 @@ export function mountGearAndGrave(elements: {
     { base: 'shield', req: 16, def: [14, 24], name: 'Mirror Ward', u: 'mirror', text: 'Being hit releases a blast for 250% damage', mods: [['armor', 10, 18], ['dmgReduce', 3, 6]] },
     { base: 'helm', req: 18, def: [10, 16], name: 'Crown of the Last Stand', u: 'last', text: '+90% damage while below 40% life', mods: [['armor', 8, 14], ['critDmg', 20, 35]] },
     { base: 'gloves', req: 20, def: [6, 11], name: 'Dull Knuckles', u: 'dull', text: 'You can never crit. +55% damage', mods: [['haste', 10, 18], ['armor', 6, 12]] },
-    { base: 'amulet', req: 22, name: 'Second Thought', u: 'rolls', text: 'Dodging releases a storm of damage', mods: [['dodgeCd', 12, 22], ['cdr', 8, 16]] },
+    { base: 'amulet', req: 22, name: 'Second Thought', u: 'rolls', text: 'Dodging (7s CD) releases a storm of damage', mods: [['dodgeCd', 12, 22], ['cdr', 8, 16]] },
     { base: 'ring', req: 24, name: 'Twin Echo', u: 'echo', text: '20% chance for a hit to strike twice', mods: [['allStat', 2, 4], ['life', 20, 35]] },
     { base: 'longsword', req: 28, dmg: [65, 88], name: 'Oathbreaker', u: 'wave', text: 'Every swing throws a blade wave. 15% slower attacks', mods: [['wPct', 45, 75], ['wCritDmg', 30, 50]] },
     { base: 'bow', req: 32, dmg: [55, 75], name: 'The Long Rot', u: 'plague', text: 'Every hit Poisons. Poison spreads when its host dies', mods: [['wElemFlat', 16, 26], ['wHaste', 15, 25]] },
@@ -3809,6 +3809,7 @@ export function mountGearAndGrave(elements: {
   }
 
   let lastMissingEnemyResyncAt = 0;
+  const processedRemoteKills = new Set<string>();
 
   function buildGuestEnemyFromNet(ne: NetEnemyState, baseDmg: number): any {
     const isBoss = !!ne.boss;
@@ -3903,11 +3904,13 @@ export function mountGearAndGrave(elements: {
     const baseDmg = Math.max(8, Math.round(14 * dmgScale(S.depth || 1)));
 
     // Full snapshot path (initial zone entry or explicit resync): caches all static metadata once
+    const curZoneKey = currentZoneId();
     if (msg.full || Array.isArray(msg.enemies)) {
       const list = msg.enemies || [];
       const nextFoes: any[] = [];
       for (let i = 0; i < list.length; i++) {
         const ne = list[i];
+        if (processedRemoteKills.has(`${curZoneKey}:${ne.id}`)) continue;
         const prev = existingById.get(ne.id);
         if (prev) {
           prev.netTargetX = ne.x;
@@ -3915,7 +3918,7 @@ export function mountGearAndGrave(elements: {
           prev.netVx = ne.vx;
           prev.netVy = ne.vy;
           prev.netUpdatedAt = now;
-          if (Math.hypot(prev.x - ne.x, prev.y - ne.y) > 150) {
+          if (Math.hypot(prev.x - ne.x, prev.y - ne.y) > 480) {
             prev.x = ne.x;
             prev.y = ne.y;
           }
@@ -3943,6 +3946,7 @@ export function mountGearAndGrave(elements: {
     if (Array.isArray(msg.spawned) && msg.spawned.length > 0) {
       for (let i = 0; i < msg.spawned.length; i++) {
         const ne = msg.spawned[i];
+        if (processedRemoteKills.has(`${curZoneKey}:${ne.id}`)) continue;
         if (!existingById.has(ne.id)) {
           const created = buildGuestEnemyFromNet(ne, baseDmg);
           foes.push(created);
@@ -3955,6 +3959,7 @@ export function mountGearAndGrave(elements: {
       let missingUnknown = false;
       for (let i = 0; i < msg.updated.length; i++) {
         const d = msg.updated[i];
+        if (processedRemoteKills.has(`${curZoneKey}:${d.id}`)) continue;
         const prev = existingById.get(d.id);
         if (!prev) {
           missingUnknown = true;
@@ -3962,11 +3967,11 @@ export function mountGearAndGrave(elements: {
         }
         if (d.x !== undefined) {
           prev.netTargetX = d.x;
-          if (Math.abs(prev.x - d.x) > 150) prev.x = d.x;
+          if (Math.abs(prev.x - d.x) > 480) prev.x = d.x;
         }
         if (d.y !== undefined) {
           prev.netTargetY = d.y;
-          if (Math.abs(prev.y - d.y) > 150) prev.y = d.y;
+          if (Math.abs(prev.y - d.y) > 480) prev.y = d.y;
         }
         if (d.vx !== undefined) prev.netVx = d.vx;
         if (d.vy !== undefined) prev.netVy = d.vy;
@@ -4016,6 +4021,9 @@ export function mountGearAndGrave(elements: {
 
   function applyRemoteEnemyKilled(ev: EnemyKilledPayload): void {
     if (!S || S.mode !== 'run' || ev.zoneId !== currentZoneId()) return;
+    const killKey = `${ev.zoneId}:${ev.enemyId}`;
+    if (processedRemoteKills.has(killKey)) return;
+    processedRemoteKills.add(killKey);
     const idx = foes.findIndex((f) => f.netId === ev.enemyId);
     const e = idx >= 0 ? foes[idx] : null;
     if (e) {
@@ -4104,15 +4112,15 @@ export function mountGearAndGrave(elements: {
       spawnRemoteCombatVisual(msg.playerId, msg.action);
     } else if (msg.type === 'combat:hit_broadcast') {
       if (isNetEnemyHost() && msg.zoneId === currentZoneId()) {
-        const target = foes.find((f) => !f.dead && f.netId === msg.enemyId);
+        const target = foes.find((f) => !f.dead && f.hp > 0 && f.netId === msg.enemyId);
         if (target) {
           target.aggro = true;
           target.aggroTargetId = msg.playerId;
           target.aggroLockT = 3.5;
           hurt(target, msg.dmg, msg.color || (msg.crit ? '#ffd23f' : '#7fe0ff'), true);
-          if (target.hp <= 0) {
+          if (!target.dead && target.hp <= 0) {
             kill(target);
-          } else {
+          } else if (!target.dead) {
             emitZoneEnemiesSync(false, true);
           }
         }
@@ -4233,6 +4241,7 @@ export function mountGearAndGrave(elements: {
       if (mpMenuOpen) openMultiplayerModal();
     }
   };
+  mpClient.onBuildLocalPlayer = () => (hero && P ? buildLocalPlayerPresence() : null);
 
   function stats() {
     const s: any = {
@@ -5431,6 +5440,7 @@ export function mountGearAndGrave(elements: {
       ammoWeaponKey: '',
       roll: 0,
       rollCd: 0,
+      rollTrigCds: {} as Record<string, number>,
       inv: 0,
       jumps: 2,
       swing: 0,
@@ -6196,6 +6206,8 @@ export function mountGearAndGrave(elements: {
 
   function enterRoom(fromEdge?: 'left' | 'right' | 'top' | 'bottom') {
     clearAll();
+    processedRemoteKills.clear();
+    mpClient.resetEnemyZoneSync();
     const efStats = activeEndlessStats();
     const mMod = activeMapModStats();
     const astS: ComputedAstrolabeStats | null = S.astStats || null;
@@ -6715,25 +6727,119 @@ export function mountGearAndGrave(elements: {
     ];
     S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult, createSeededRng(envSeedStr), envSafeZones);
 
-    // Exploration Chests & Hidden Room Secrets scattered across the expansive chamber
+    // Non-overlapping interactable placement registry (seeded with player spawn, exits, and any flood chests)
+    const occupiedInteractables: { x: number; y: number; r: number }[] = [
+      { x: P.x, y: P.y, r: 56 },
+      ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 62 })),
+      ...(S.chests || []).map((ch: any) => ({ x: ch.x, y: ch.y, r: 28 }))
+    ];
+    const hitsAnySolidAt = (tx: number, ty: number, halfW: number, height: number) =>
+      SOLIDS.some((b) => tx + halfW > b.x && tx - halfW < b.x + b.w && ty > b.y && ty - height < b.y + b.h);
+    const isClearOfInteractables = (tx: number, ty: number, rad: number) =>
+      occupiedInteractables.every((o) => {
+        const dx = Math.abs(tx - o.x);
+        const dy = Math.abs(ty - o.y);
+        if (dy < 44 && dx < rad + o.r) return false;
+        return Math.hypot(dx, dy) >= rad + o.r;
+      });
+    const surfaceSpanAt = (tx: number, ty: number, halfW: number): { minX: number; maxX: number; y: number } | null => {
+      if (Math.abs(ty - curFloor) <= 4) {
+        return { minX: Math.max(44, halfW + 24), maxX: Math.min(WW - 44, WW - halfW - 24), y: curFloor };
+      }
+      const plat = PLATS.find(
+        (pl) => !pl.moving && Math.abs(pl.y - ty) <= 8 && tx >= pl.x - 18 && tx <= pl.x + pl.w + 18 && pl.w >= halfW * 2 + 24
+      );
+      if (plat) {
+        return {
+          minX: clamp(plat.x + halfW + 10, 44, WW - 44),
+          maxX: clamp(plat.x + plat.w - halfW - 10, 44, WW - 44),
+          y: plat.y
+        };
+      }
+      return null;
+    };
+    const placeClearInteractable = (
+      prefX: number,
+      prefY: number,
+      rad: number,
+      halfW: number,
+      height: number
+    ): { x: number; y: number } | null => {
+      const trySurface = (baseX: number, span: { minX: number; maxX: number; y: number }): { x: number; y: number } | null => {
+        if (span.maxX < span.minX) return null;
+        const offsets = [0, 44, -44, 82, -82, 124, -124, 170, -170, 220, -220];
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const cx = clamp(baseX + offsets[oi], span.minX, span.maxX);
+          if (!hitsAnySolidAt(cx, span.y, halfW, height) && isClearOfInteractables(cx, span.y, rad)) {
+            occupiedInteractables.push({ x: cx, y: span.y, r: rad });
+            return { x: cx, y: span.y };
+          }
+        }
+        return null;
+      };
+
+      // 1) Try preferred supporting surface first (keeps chests/secrets on intended ledges without falling off edges)
+      const clampedPrefX = clamp(prefX, 44, WW - 44);
+      const prefSpan = surfaceSpanAt(clampedPrefX, prefY, halfW);
+      if (prefSpan) {
+        const hit = trySurface(clampedPrefX, prefSpan);
+        if (hit) return hit;
+      }
+
+      // 2) Try nearby static platforms sorted by distance to preferred point
+      const staticPlats = PLATS.filter((pl) => !pl.moving && pl.w >= Math.max(76, halfW * 2 + 26)).sort(
+        (a, b) =>
+          Math.hypot(a.x + a.w * 0.5 - clampedPrefX, a.y - prefY) -
+          Math.hypot(b.x + b.w * 0.5 - clampedPrefX, b.y - prefY)
+      );
+      for (let pi = 0; pi < staticPlats.length; pi++) {
+        const pl = staticPlats[pi];
+        const hit = trySurface(clamp(clampedPrefX, pl.x + halfW + 10, pl.x + pl.w - halfW - 10), {
+          minX: clamp(pl.x + halfW + 10, 44, WW - 44),
+          maxX: clamp(pl.x + pl.w - halfW - 10, 44, WW - 44),
+          y: pl.y
+        });
+        if (hit) return hit;
+      }
+
+      // 3) Fall back to sweeping the main walkable floor so interactables never overlap or float
+      const floorSpan = { minX: Math.max(56, halfW + 24), maxX: Math.min(WW - 56, WW - halfW - 24), y: curFloor };
+      const floorHit = trySurface(clampedPrefX, floorSpan);
+      if (floorHit) return floorHit;
+      for (let xSweep = floorSpan.minX; xSweep <= floorSpan.maxX; xSweep += 54) {
+        if (!hitsAnySolidAt(xSweep, curFloor, halfW, height) && isClearOfInteractables(xSweep, curFloor, rad)) {
+          occupiedInteractables.push({ x: xSweep, y: curFloor, r: rad });
+          return { x: xSweep, y: curFloor };
+        }
+      }
+      return null;
+    };
+
+    // Exploration Chests & Hidden Room Secrets scattered across the expansive chamber (strictly non-overlapping!)
     const secretKinds = ['reliquary', 'shrine', 'spite_echo', 'vault'];
     const isReliqPoi = S.poiKind === 'reliquary';
     lay.secrets.forEach((sc, idx) => {
       const sx = clamp((flip ? EXPLORE_W_BASE - sc.x : sc.x) * k, 44, WW - 44);
-      const scPos = nudgeClearOfSolids(sx, sc.y, 10, 22);
-      if (isReliqPoi || idx <= 1 || Math.random() < 0.65) {
-        const cx = clamp(scPos.x + (scPos.x > WW / 2 ? -30 : 30), 36, WW - 36);
-        const cPos = nudgeClearOfSolids(cx, sc.y, 10, 14);
-        S.chests.push({ x: cPos.x, y: cPos.y, opened: false, kind: sc.kind, discovered: false });
-      }
+      let scAnchorX = sx;
       if (isReliqPoi || idx < 2 || Math.random() < 0.72) {
-        S.secrets.push({
-          x: scPos.x,
-          y: scPos.y,
-          kind: isReliqPoi && idx === 0 ? 'reliquary' : secretKinds[idx % secretKinds.length],
-          opened: false,
-          discovered: false
-        });
+        const sPos = placeClearInteractable(sx, sc.y, 30, 12, 24);
+        if (sPos) {
+          scAnchorX = sPos.x;
+          S.secrets.push({
+            x: sPos.x,
+            y: sPos.y,
+            kind: isReliqPoi && idx === 0 ? 'reliquary' : secretKinds[idx % secretKinds.length],
+            opened: false,
+            discovered: false
+          });
+        }
+      }
+      if (isReliqPoi || idx <= 1 || Math.random() < 0.65) {
+        const cx = clamp(scAnchorX + (scAnchorX > WW / 2 ? -64 : 64), 44, WW - 44);
+        const cPos = placeClearInteractable(cx, sc.y, 26, 11, 16);
+        if (cPos) {
+          S.chests.push({ x: cPos.x, y: cPos.y, opened: false, kind: sc.kind, discovered: false });
+        }
       }
     });
 
@@ -6743,25 +6849,26 @@ export function mountGearAndGrave(elements: {
     const al = areaLevel(S.depth);
     if (nextTrial && (al >= nextTrial.minAreaLvl || (hero && hero.lvl >= nextTrial.reqLvl))) {
       const altAnchor = pick(lay.secrets);
-      const axRaw = clamp((flip ? EXPLORE_W_BASE - altAnchor.x : altAnchor.x) * k + (altAnchor.kind === 'low' ? 48 : -48), 46, WW - 46);
-      const aPos = nudgeClearOfSolids(axRaw, altAnchor.y, 10, 28);
-      S.trialAltar = {
-        x: aPos.x,
-        y: aPos.y,
-        tier: nextTrial.tier,
-        reqLvl: nextTrial.reqLvl,
-        name: nextTrial.name,
-        discovered: false
-      };
+      const axRaw = clamp((flip ? EXPLORE_W_BASE - altAnchor.x : altAnchor.x) * k + (altAnchor.kind === 'low' ? 68 : -68), 54, WW - 54);
+      const aPos = placeClearInteractable(axRaw, altAnchor.y, 36, 13, 30);
+      if (aPos) {
+        S.trialAltar = {
+          x: aPos.x,
+          y: aPos.y,
+          tier: nextTrial.tier,
+          reqLvl: nextTrial.reqLvl,
+          name: nextTrial.name,
+          discovered: false
+        };
+      }
     }
 
-    // Campaign Rescuable Hub NPCs: ONLY spawn in non-boss explore rooms & ALWAYS grounded cleanly on floor or walkable platform!
+    // Campaign Rescuable Hub NPCs: ONLY spawn in non-boss explore rooms & ALWAYS grounded cleanly with zero overlap!
     S.rescueNpc = null;
     if (hero && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.endlessFloor && !S.astrolabe) {
       const campNpc = Object.values(CAMPAIGN_NPCS).find((n) => n.unlockRegion === regId && !n.requiresAscendancy1 && !hero.rescuedNpcs[n.id]);
       if (campNpc) {
-        // Pick a wide static platform far from spawn, or fall back to main walkable floor (never floating in mid-air!)
-        const validPlats = PLATS.filter((pl) => !pl.moving && pl.w >= 90 && Math.abs(pl.x + pl.w / 2 - P.x) > 160);
+        const validPlats = PLATS.filter((pl) => !pl.moving && pl.w >= 96 && Math.abs(pl.x + pl.w / 2 - P.x) > 160);
         let rx = clamp(WW * 0.58, 130, WW - 130);
         let ry = curFloor;
         if (validPlats.length) {
@@ -6769,51 +6876,43 @@ export function mountGearAndGrave(elements: {
           rx = clamp(chosenP.x + chosenP.w * 0.5, 110, WW - 110);
           ry = chosenP.y;
         }
-        // Verify horizontal clearance from solid walls while keeping feet planted on surface ry
-        const hitsWallAt = (tx: number, ty: number) =>
-          SOLIDS.some((b) => tx + 14 > b.x && tx - 14 < b.x + b.w && ty > b.y && ty - 30 < b.y + b.h);
-        if (hitsWallAt(rx, ry)) {
-          ry = curFloor;
-          for (let step = 0; step < 12; step++) {
-            const tryX = clamp(WW * 0.5 + (step % 2 === 0 ? 1 : -1) * step * 48, 110, WW - 110);
-            if (!hitsWallAt(tryX, curFloor)) {
-              rx = tryX;
-              break;
-            }
-          }
+        const npcPos = placeClearInteractable(rx, ry, 36, 14, 30);
+        if (npcPos) {
+          S.rescueNpc = {
+            npc: campNpc,
+            x: npcPos.x,
+            y: npcPos.y,
+            rescued: false,
+            needsSpirit: !!campNpc.puzzleRequired
+          };
         }
-        S.rescueNpc = {
-          npc: campNpc,
-          x: rx,
-          y: ry,
-          rescued: false,
-          needsSpirit: !!campNpc.puzzleRequired
-        };
       }
     }
 
-    // Spectral Form Puzzles / Spirit Levers in Explore Rooms (interactable ONLY in Spectral Form!)
+    // Spectral Form Puzzles / Spirit Levers in Explore Rooms (interactable ONLY in Spectral Form, strictly clear of chests & secrets!)
     S.spiritPuzzles = [];
     if (hero && (hero.soulUnlocked || sandboxActive) && lay.secrets.length > 1) {
       const spAnc = lay.secrets[lay.secrets.length - 1];
-      const spX = clamp((flip ? EXPLORE_W_BASE - spAnc.x : spAnc.x) * k, 90, WW - 90);
-      const spPos = nudgeClearOfSolids(spX, spAnc.y, 12, 24);
-      S.spiritPuzzles.push({
-        x: spPos.x,
-        y: spPos.y,
-        solved: false,
-        onSolve: () => {
-          dropOnFloor(makeItem(S.depth || 1, { minRarity: 2 }), spPos.x, spPos.y, true);
-          hero.shards = (hero.shards || 0) + ri(3, 6);
-          if (Math.random() < 0.35) {
-            const rel = makeSoulRelic();
-            hero.soulRelicBag = hero.soulRelicBag || [];
-            hero.soulRelicBag.push(rel);
-            say(spPos.x, spPos.y - 42, `+ Spectral Relic: ${rel.name}!`, '#9bf2ea');
+      const spX = clamp((flip ? EXPLORE_W_BASE - spAnc.x : spAnc.x) * k + (spAnc.x > EXPLORE_W_BASE / 2 ? -88 : 88), 90, WW - 90);
+      const spPos = placeClearInteractable(spX, spAnc.y, 34, 13, 26);
+      if (spPos) {
+        S.spiritPuzzles.push({
+          x: spPos.x,
+          y: spPos.y,
+          solved: false,
+          onSolve: () => {
+            dropOnFloor(makeItem(S.depth || 1, { minRarity: 2 }), spPos.x, spPos.y, true);
+            hero.shards = (hero.shards || 0) + ri(3, 6);
+            if (Math.random() < 0.35) {
+              const rel = makeSoulRelic();
+              hero.soulRelicBag = hero.soulRelicBag || [];
+              hero.soulRelicBag.push(rel);
+              say(spPos.x, spPos.y - 42, `+ Spectral Relic: ${rel.name}!`, '#9bf2ea');
+            }
+            persist();
           }
-          persist();
-        }
-      });
+        });
+      }
     }
 
     // Campaign Essence Bosses (4 bosses granting +25 permanent Base Essence each!)
@@ -9031,12 +9130,12 @@ export function mountGearAndGrave(elements: {
   function hpScale(d: number) {
     const al = areaLevel(d);
     const spike = ascendancySpikeMults(al);
-    return (1 + (d - 1) * 0.72 + Math.pow(Math.max(0, d - 1), 1.54) * 0.42) * spike.hp;
+    return (1.18 + (d - 1) * 0.96 + Math.pow(Math.max(0, d - 1), 1.66) * 0.62) * spike.hp;
   }
   function dmgScale(d: number) {
     const al = areaLevel(d);
     const spike = ascendancySpikeMults(al);
-    return (1 + (d - 1) * 0.34 + Math.pow(Math.max(0, d - 1), 1.24) * 0.11) * spike.dmg;
+    return (1.22 + (d - 1) * 0.48 + Math.pow(Math.max(0, d - 1), 1.38) * 0.22) * spike.dmg;
   }
   function hasAffix(e: any, k: string) {
     return e && ((e.affixes && e.affixes.indexOf(k) >= 0) || e.res === k);
@@ -9046,9 +9145,9 @@ export function mountGearAndGrave(elements: {
   }
   function rollEnemyRarity(d: number): EnemyRarity {
     const gaunBonus = S.poiKind === 'gauntlet' ? 1.65 : S.poiKind === 'reliquary' ? 1.3 : 1;
-    const rareCh = Math.min(0.11, (0.025 + d * 0.0042) * gaunBonus);
-    const magicCh = Math.min(0.24, (0.09 + d * 0.011) * gaunBonus);
-    const uncCh = Math.min(0.32, 0.17 + d * 0.012);
+    const rareCh = Math.min(0.15, (0.035 + d * 0.0055) * gaunBonus);
+    const magicCh = Math.min(0.28, (0.11 + d * 0.013) * gaunBonus);
+    const uncCh = Math.min(0.34, 0.19 + d * 0.013);
     const r = Math.random();
     if (r < rareCh) return 3;
     if (r < rareCh + magicCh) return 2;
@@ -9184,8 +9283,8 @@ export function mountGearAndGrave(elements: {
       dmg,
       vx: 0,
       vy: 0,
-      cd: rnd(0.6, 1.45),
-      teleCd: rnd(2.2, 4),
+      cd: rnd(0.42, 1.05),
+      teleCd: rnd(1.8, 3.3),
       st: {},
       born: 0.6,
       wind: 0,
@@ -9267,26 +9366,26 @@ export function mountGearAndGrave(elements: {
     const astDmgMult = astS ? astS.enemyDmgMult : 1;
     const astSpdMult = astS ? astS.enemySpdMult : 1;
     const trialHpMult = pb
-      ? 4.2 * pScale!.hpMult
+      ? 4.6 * pScale!.hpMult
       : S.trial
-        ? 1.55 + S.trial * 0.14
+        ? 1.9 + S.trial * 0.18
+        : sb
+          ? 1.65
+          : isEndlessWarden
+            ? 1.75 * efStats!.hpMult
+            : 1.35 * mMod.enemyHpMult * astHpMult;
+    const trialDmgMult = pb
+      ? 2.05 * pScale!.dmgMult
+      : S.trial
+        ? 1.42 + S.trial * 0.08
         : sb
           ? 1.35
           : isEndlessWarden
-            ? 1.45 * efStats!.hpMult
-            : mMod.enemyHpMult * astHpMult;
-    const trialDmgMult = pb
-      ? 1.85 * pScale!.dmgMult
-      : S.trial
-        ? 1.24 + S.trial * 0.06
-        : sb
-          ? 1.15
-          : isEndlessWarden
-            ? 1.22 * efStats!.dmgMult
-            : mMod.enemyDmgMult * astDmgMult;
+            ? 1.38 * efStats!.dmgMult
+            : 1.25 * mMod.enemyDmgMult * astDmgMult;
     const mpPartyScale = 1 + Math.max(0, mpClient.playerCount - 1);
     const hp = B.hp * hpScale(d) * trialHpMult * mpPartyScale;
-    if (!S.trial && !pb && !hasU('hungry')) P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.3 * mMod.healMult);
+    if (!S.trial && !pb && !hasU('hungry')) P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.15 * mMod.healMult);
     const bossRes = pb ? 'frenzied' : S.trial || sb || isEndlessWarden ? pick(['armored', 'warded', 'regen', 'frenzied']) : d >= 2 ? pick(['armored', 'warded', 'regen']) : null;
     const bossAffixes = pb ? ['frenzied', pb.elem === 'chaos' ? 'chaotic' : 'armored'] : bossRes ? [bossRes] : [];
     const bossMods = rollEnemyModifiers(pb ? pb.areaLvl + (pTier - 1) * 4 : al, 3, Math.max(spike.tier, pb ? Math.min(5, 2 + Math.floor(pTier / 2)) : sb ? 1 : 0) + mMod.extraEnemyMods);
@@ -9322,7 +9421,7 @@ export function mountGearAndGrave(elements: {
         elem: B.elem || 'phys',
         elemRatio: B.elemRatio || 0.35,
         projColor: ELEM_META[(B.elem || 'phys') as ElementType]?.color || '#ff6b6b',
-        spdMult: (pb ? spike.spd * (1.06 + Math.min(0.28, (pTier - 1) * 0.025)) : spike.spd) * (isEndlessWarden ? efStats!.spdMult : mMod.enemySpdMult * astSpdMult),
+        spdMult: (pb ? spike.spd * (1.08 + Math.min(0.3, (pTier - 1) * 0.028)) : spike.spd * 1.06) * (isEndlessWarden ? efStats!.spdMult : mMod.enemySpdMult * astSpdMult),
         rarity: 3,
         affixes: bossAffixes,
         mods: bossMods,
@@ -9335,7 +9434,7 @@ export function mountGearAndGrave(elements: {
         dmg: B.dmg * dmgScale(d) * trialDmgMult,
         vx: 0,
         vy: 0,
-        cd: pb ? 0.85 : S.trial || sb ? 1.15 : 1.7,
+        cd: pb ? 0.7 : S.trial || sb ? 0.92 : 1.25,
         st: {},
         born: pb ? 0 : 1,
         res: bossRes,
@@ -9859,7 +9958,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function kill(e: any) {
-    if (e.dead || e.type === 'dummy') return;
+    if (e.dead || e.type === 'dummy' || (isNetEnemyGuest() && e.netId)) return;
     e.dead = true;
     if (e.isBossConstruct) {
       const cCol = e.color || '#ffe066';
@@ -10661,12 +10760,12 @@ export function mountGearAndGrave(elements: {
     }
     const elemPart = v * ratio * (1 - resVal / 100);
     let d = (physPart + elemPart) * (hero.cls === 'melee' ? 0.8 : 1) * (1 - ST.dmgReduce / 100);
-    // Active player debuffs amplify incoming damage: Shock (+18% all dmg), Wither (+14% Void/Chaos)
+    // Active player debuffs amplify incoming damage: Shock (+24% all dmg), Wither (+20% Void/Chaos)
     const pSt = ensurePlayerStatus();
-    if (pSt && pSt.shock.t > 0) d *= 1.18;
-    if (pSt && pSt.wither.t > 0 && (elem === 'void' || elem === 'chaos')) d *= 1.14;
+    if (pSt && pSt.shock.t > 0) d *= 1.24;
+    if (pSt && pSt.wither.t > 0 && (elem === 'void' || elem === 'chaos')) d *= 1.2;
     if (astS && astS.enemyCritBonus > 0 && Math.random() * 100 < astS.enemyCritBonus) {
-      d *= 1.38;
+      d *= 1.44;
     }
     // Cursed Decree: Hex of Perpetual Motion (+45% damage taken while standing still)
     const kinHex = boonRank('curse_kinetic_hex');
@@ -10687,7 +10786,7 @@ export function mountGearAndGrave(elements: {
     // Spectral Form: takes damage to Spectral HP; lethal hit snaps soul straight back to Mortal Body with Soul Fractured lockout!
     if (P.spectral) {
       P.soulHp = (P.soulHp || 0) - d;
-      P.inv = 0.55;
+      P.inv = 0.44;
       sfx('hurt');
       addShake(5.5, 0.22);
       hitVignetteT = 0.34;
@@ -10709,36 +10808,36 @@ export function mountGearAndGrave(elements: {
     const hasCurseSrc = !!(src && (src.pinnacleBossId || (src.mods || []).some((m: string) => ENEMY_MODIFIERS[m]?.corrupted)));
     const inflictAilments = (dmgRef: number) => {
       if (chill || elem === 'cold' || (src && (hasAffix(src, 'frostbound') || hasEnemyMod(src, 'em_frost_aura')))) {
-        applyPlayerStatus('chill', 2.4);
+        applyPlayerStatus('chill', 2.8);
       }
       if (elem === 'chaos' || (src && (src.sprite === 'plaguehulk' || hasAffix(src, 'toxic') || hasEnemyMod(src, 'em_venomous')))) {
-        if (elem === 'chaos' || Math.random() < (isEliteOrBoss ? 0.65 : 0.42)) {
-          applyPlayerStatus('poison', 4.5, Math.max(2, dmgRef * 0.22));
+        if (elem === 'chaos' || Math.random() < (isEliteOrBoss ? 0.75 : 0.5)) {
+          applyPlayerStatus('poison', 4.8, Math.max(3, dmgRef * 0.28));
         }
       }
       if (elem === 'fire' && ratio >= 0.25) {
-        if (Math.random() < (isEliteOrBoss ? 0.68 : 0.44)) {
-          applyPlayerStatus('burn', 3.8, Math.max(2, dmgRef * 0.24));
+        if (Math.random() < (isEliteOrBoss ? 0.78 : 0.52)) {
+          applyPlayerStatus('burn', 4.2, Math.max(3, dmgRef * 0.3));
         }
       }
       if (elem === 'light' && ratio >= 0.25) {
-        if (Math.random() < (isEliteOrBoss ? 0.6 : 0.36)) {
-          applyPlayerStatus('shock', 3.4);
+        if (Math.random() < (isEliteOrBoss ? 0.7 : 0.44)) {
+          applyPlayerStatus('shock', 3.8);
         }
       }
       if (elem === 'void' && ratio >= 0.25) {
-        if (Math.random() < (isEliteOrBoss ? 0.6 : 0.38)) {
-          applyPlayerStatus('wither', 4.0);
+        if (Math.random() < (isEliteOrBoss ? 0.7 : 0.45)) {
+          applyPlayerStatus('wither', 4.5);
         }
       }
       if (rawPhys > 0 && ratio < 0.5) {
-        const bleedChance = isEliteOrBoss || (src && (hasAffix(src, 'brutal') || hasEnemyMod(src, 'em_berserker'))) ? 0.52 : 0.26;
+        const bleedChance = isEliteOrBoss || (src && (hasAffix(src, 'brutal') || hasEnemyMod(src, 'em_berserker'))) ? 0.62 : 0.34;
         if (Math.random() < bleedChance) {
-          applyPlayerStatus('bleed', 4.0, Math.max(2, physPart * 0.22));
+          applyPlayerStatus('bleed', 4.4, Math.max(3, physPart * 0.28));
         }
       }
-      if (hasCurseSrc && Math.random() < 0.36) {
-        applyPlayerStatus('corrupt', 4.2, Math.max(2.5, dmgRef * 0.2));
+      if (hasCurseSrc && Math.random() < 0.46) {
+        applyPlayerStatus('corrupt', 4.6, Math.max(3.5, dmgRef * 0.26));
       }
     };
 
@@ -10756,7 +10855,7 @@ export function mountGearAndGrave(elements: {
         P.esRecharging = false;
       }
       if (remDmg <= 0) {
-        P.inv = 0.48;
+        P.inv = 0.4;
         // Elemental ailments (burn/chill/shock/wither) can still affect the player on ES hits
         if (elem !== 'phys') inflictAilments(absorbed);
         sfx('hurt');
@@ -10772,7 +10871,7 @@ export function mountGearAndGrave(elements: {
     }
 
     P.hp -= remDmg;
-    P.inv = 0.58;
+    P.inv = 0.46;
     inflictAilments(Math.max(remDmg, d * 0.5));
     if (src && (hasAffix(src, 'vampiric') || hasEnemyMod(src, 'em_void_leech') || (astS && astS.enemyLeech)) && !src.dead) {
       src.hp = Math.min(src.max, src.hp + Math.min(src.max * 0.12, remDmg * 0.85));
@@ -12278,6 +12377,10 @@ export function mountGearAndGrave(elements: {
     P.inv -= dt;
     P.roll -= dt;
     P.rollCd -= dt;
+    if (!P.rollTrigCds) P.rollTrigCds = {};
+    for (const rKey in P.rollTrigCds) {
+      if (P.rollTrigCds[rKey] > 0) P.rollTrigCds[rKey] = Math.max(0, P.rollTrigCds[rKey] - dt);
+    }
     P.swing -= dt;
     P.open -= dt;
     if (P.dropT > 0) P.dropT -= dt;
@@ -12968,7 +13071,14 @@ export function mountGearAndGrave(elements: {
           P.wallBuffT = 4.5;
           blast(P.x, P.y - 10, 48 + wrk * 8, 0.55 + wrk * 0.2, '#7fe0ff');
         }
-        if (dreadVault > 0 && !P.spectral) {
+        const canRollTrigWall = (key: string, cdSec: number): boolean => {
+          if (sbFlags().noCooldowns) return true;
+          if (!P.rollTrigCds) P.rollTrigCds = {};
+          if ((P.rollTrigCds[key] || 0) > 0) return false;
+          P.rollTrigCds[key] = cdSec;
+          return true;
+        };
+        if (dreadVault > 0 && !P.spectral && canRollTrigWall('dreadVault', 8)) {
           blast(P.x, P.y - 10, 56, 0.75 * dreadVault, '#c98aff');
         }
         ST = stats();
@@ -12996,25 +13106,36 @@ export function mountGearAndGrave(elements: {
     }
 
     if (pressed.dodge && (sbFlags().noCooldowns || P.rollCd <= 0)) {
+      const canRollTrig = (key: string, cdSec: number): boolean => {
+        if (sbFlags().noCooldowns) return true;
+        if (!P.rollTrigCds) P.rollTrigCds = {};
+        if ((P.rollTrigCds[key] || 0) > 0) return false;
+        P.rollTrigCds[key] = cdSec;
+        return true;
+      };
       P.roll = dreadVault > 0 ? 0.28 : 0.22;
-      P.inv = Math.max(P.inv, dreadVault > 0 ? 0.38 : 0.32);
+      P.inv = Math.max(P.inv, dreadVault > 0 ? 0.36 : 0.3);
       const dreadCdMult = dreadVault > 0 ? 1 + dreadVault * 0.4 : 1;
       P.rollCd = sbFlags().noCooldowns ? 0 : (0.7 * dreadCdMult) / Math.max(0.35, 1 + ST.dodgeCd / 100);
-      P.open = ST.shadowDance ? 1.4 : 1.0;
+      if (ST.shadowDance) {
+        if (canRollTrig('shadowDance', 8)) {
+          P.open = 1.4;
+          P.shadowT = 3;
+        }
+      } else if (canRollTrig('open', 6)) {
+        P.open = 1.0;
+      }
       P.momentum = 1; // Strict 1-stack cap
       P.momentumT = 2.6;
       sfx('dodge');
-      if (!P.spectral) chargeCastOnMeter('cast_on_evade', 28);
+      if (!P.spectral && canRollTrig('coeRoll', 6)) chargeCastOnMeter('cast_on_evade', 28);
       burstParticles(P.x, P.y - 8, 8, P.spectral ? '#9bf2ea' : '#7fe0ff', 35, 110, { grav: 40, altCol: '#ffffff', size: 2, life: 0.25 });
-      if (ST.shadowDance) {
-        P.shadowT = 3;
-      }
       if (!P.spectral) {
-        if (ST.dodgeBlast) blast(P.x, P.y - 9, 58, 1.2, '#d9a8ff');
-        if (hasU('rolls')) blast(P.x, P.y - 9, 55, 0.9, '#d9a8ff');
-        if (dreadVault > 0) blast(P.x, P.y - 9, 68, 0.95 * dreadVault, '#d9a8ff');
+        if (ST.dodgeBlast && canRollTrig('dodgeBlast', 8)) blast(P.x, P.y - 9, 58, 1.2, '#d9a8ff');
+        if (hasU('rolls') && canRollTrig('rolls', 7)) blast(P.x, P.y - 9, 55, 0.9, '#d9a8ff');
+        if (dreadVault > 0 && canRollTrig('dreadVault', 8)) blast(P.x, P.y - 9, 68, 0.95 * dreadVault, '#d9a8ff');
         const fsRk = boonRank('boon_frost_step');
-        if (fsRk > 0) {
+        if (fsRk > 0 && canRollTrig('frostStep', 7)) {
           P.frostStepT = 3.5;
           fx.push({ ring: [P.x, P.y - 9, 64 + fsRk * 10], c: '#7fe0ff', t: 0.24 });
           foes.forEach((f) => {
@@ -13025,7 +13146,7 @@ export function mountGearAndGrave(elements: {
           });
         }
         const tdRk = boonRank('boon_tempest_dodge');
-        if (tdRk > 0) {
+        if (tdRk > 0 && canRollTrig('tempestDodge', 8)) {
           const tgts = foes
             .filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 220)
             .sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y))
@@ -13035,7 +13156,7 @@ export function mountGearAndGrave(elements: {
             strike(tF, 0.65 + tdRk * 0.25, true);
           });
         }
-        if (hasU('cinder')) {
+        if (hasU('cinder') && canRollTrig('cinder', 6)) {
           fx.push({ ring: [P.x, P.y - 9, 55], c: '#ff7a3d', t: 0.2 });
           foes.forEach((f) => {
             if (f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 60) {
@@ -13528,18 +13649,21 @@ export function mountGearAndGrave(elements: {
       }
       if (e.type === 'dummy' || S.mode !== 'run' || (!isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))) return;
       if (isNetEnemyGuest()) {
-        // Guest smoothly interpolates enemy position & damped dead-reckons between 5Hz host deltas
+        // Guest smoothly interpolates enemy position with exponential velocity decay so dropped/delayed packets never snap
         const tx = e.netTargetX !== undefined ? e.netTargetX : e.x;
         const ty = e.netTargetY !== undefined ? e.netTargetY : e.y;
-        const ageSec = Math.min(0.26, Math.max(0, (performance.now() - (e.netUpdatedAt || performance.now())) / 1000));
-        const damp = Math.max(0.45, 1 - ageSec * 1.15);
-        const predX = clamp(tx + (e.netVx || 0) * ageSec * damp, 16, WW - 16);
-        const predY = clamp(ty + (e.netVy || 0) * ageSec * damp, 24, curFloor);
-        const alpha = 1 - Math.exp(-13 * dt);
+        const ageSec = Math.min(0.45, Math.max(0, (performance.now() - (e.netUpdatedAt || performance.now())) / 1000));
+        const decay = 2.6;
+        const effT = (1 - Math.exp(-decay * ageSec)) / decay;
+        const predX = clamp(tx + (e.netVx || 0) * effT, 16, WW - 16);
+        const predY = clamp(ty + (e.netVy || 0) * effT, 24, curFloor);
+        const distErr = Math.hypot(predX - e.x, predY - e.y);
+        const alpha = 1 - Math.exp(-(distErr > 90 ? 8.5 : 11) * dt);
         e.x += (predX - e.x) * alpha;
         e.y += (predY - e.y) * alpha;
-        e.vx = e.netVx || 0;
-        e.vy = e.netVy || 0;
+        const velFactor = Math.exp(-decay * ageSec);
+        e.vx = (e.netVx || 0) * velFactor;
+        e.vy = (e.netVy || 0) * velFactor;
         if (touching(P, e)) {
           damagePlayer(
             e.type === 'boss' && !(e.dash > 0) && !e.slam ? e.dmg * 0.6 : e.dash > 0 ? e.dmg * 1.3 : e.dmg,
@@ -13967,7 +14091,7 @@ export function mountGearAndGrave(elements: {
     });
 
     if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
-      emitZoneEnemiesSync(false);
+      emitZoneEnemiesSync(false, mpClient.hasPendingUrgentEnemySync());
     }
 
     shots.forEach((s) => {

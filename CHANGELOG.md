@@ -7,6 +7,21 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.6.1] - 2026-12-07
+- **App Version**: `1.6.1`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.4.0`
+
+### Changed
+- **Trigger-on-Roll Cooldowns (6–8s)**: Gated all dodge-roll and wall-vault trigger effects with 6–8 second internal cooldowns and updated their descriptions across skills, passives, sets, uniques, and drafts.
+- **Harder Enemy & Boss Scaling**: Increased enemy HP, damage, Precision above Lv.1, Ascendancy surge scaling, rarity elite multipliers, boss strength, attack cadence, and ailment punishment.
+
+### Fixed
+- **Smooth Packet-Loss Interpolation**: Upgraded remote player, summon, and guest enemy interpolation with adaptive jitter buffering, exponential velocity decay, and sequence-gap recovery to eliminate visible snapping on delayed or lost packets.
+- **Combat Sync & Kill Deduplication**: Added monotonic event IDs, server-side event/kill deduplication, guest kill guards, and pending urgent HP flush guarantees so rapid attacks, damage hits, and kills are never lost or duplicated.
+- **Full-Before-Delta Sync & Auto-Reconnect**: Guaranteed full zone snapshots (including static metadata) before any deltas for joining, zone-switching, and reconnecting peers, plus exponential-backoff WebSocket auto-reconnection.
+- **Overlapping Chests & Interactables**: Added a unified surface-aware placement registry in room generation so chests, shrines, vaults, Trial Altars, Rescue NPCs, and Spirit Puzzles never spawn on top of one another.
+
 ## [1.6.0] - 2026-12-07
 - **App Version**: `1.6.0`
 - **Save Schema Version**: `1.3.0`

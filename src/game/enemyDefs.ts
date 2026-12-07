@@ -124,10 +124,10 @@ export function ascendancySpikeMults(areaLvl: number): {
   label: string;
 } {
   const tier = ascendancySpikeTier(areaLvl);
-  if (tier === 4) return { tier, hp: 3.15, dmg: 2.35, spd: 1.28, label: 'Ascendancy IV Surge (Lv 85+)' };
-  if (tier === 3) return { tier, hp: 2.45, dmg: 1.92, spd: 1.22, label: 'Ascendancy III Surge (Lv 75+)' };
-  if (tier === 2) return { tier, hp: 1.85, dmg: 1.56, spd: 1.15, label: 'Ascendancy II Surge (Lv 50+)' };
-  if (tier === 1) return { tier, hp: 1.42, dmg: 1.28, spd: 1.09, label: 'Ascendancy I Surge (Lv 25+)' };
+  if (tier === 4) return { tier, hp: 4.5, dmg: 3.2, spd: 1.34, label: 'Ascendancy IV Surge (Lv 85+)' };
+  if (tier === 3) return { tier, hp: 3.3, dmg: 2.5, spd: 1.27, label: 'Ascendancy III Surge (Lv 75+)' };
+  if (tier === 2) return { tier, hp: 2.35, dmg: 1.9, spd: 1.2, label: 'Ascendancy II Surge (Lv 50+)' };
+  if (tier === 1) return { tier, hp: 1.65, dmg: 1.45, spd: 1.13, label: 'Ascendancy I Surge (Lv 25+)' };
   return { tier: 0, hp: 1, dmg: 1, spd: 1, label: '' };
 }
 
@@ -154,9 +154,9 @@ export const ENEMY_RARITY_META: Record<
   { name: string; color: string; affixCount: number; hpMult: number; dmgMult: number; scale: number }
 > = {
   0: { name: 'Common', color: '#d4d8e8', affixCount: 0, hpMult: 1, dmgMult: 1, scale: 1 },
-  1: { name: 'Uncommon', color: '#54d17a', affixCount: 1, hpMult: 1.55, dmgMult: 1.22, scale: 1.06 },
-  2: { name: 'Magic', color: '#7fa8ff', affixCount: 2, hpMult: 2.45, dmgMult: 1.44, scale: 1.14 },
-  3: { name: 'Rare', color: '#ffe066', affixCount: 3, hpMult: 4.4, dmgMult: 1.75, scale: 1.26 }
+  1: { name: 'Uncommon', color: '#54d17a', affixCount: 1, hpMult: 1.75, dmgMult: 1.32, scale: 1.06 },
+  2: { name: 'Magic', color: '#7fa8ff', affixCount: 2, hpMult: 2.9, dmgMult: 1.62, scale: 1.14 },
+  3: { name: 'Rare', color: '#ffe066', affixCount: 3, hpMult: 5.5, dmgMult: 2.05, scale: 1.26 }
 };
 
 export const ENEMY_AFFIXES: Record<string, EnemyAffixDef> = {

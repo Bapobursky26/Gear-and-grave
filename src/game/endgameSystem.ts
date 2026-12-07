@@ -298,8 +298,8 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
     theme: 'Dodge Blasts, Speed & Burning Phantoms',
     bonuses: [
       { pieces: 2, label: '+14% Move Speed · +25% Dodge Recovery', effects: { move: 14, dodgeCd: 25 } },
-      { pieces: 4, label: 'Dodging triggers a 120% Shadow-Fire Blast · +30% Airborne Damage', effects: { dodgeBlast: 1, airPct: 30 } },
-      { pieces: 6, label: 'Dodging grants guaranteed Crits & +30% Haste · +35% Burn Damage', effects: { shadowDance: 1, burnPct: 35 } },
+      { pieces: 4, label: 'Dodging (8s CD) triggers a 120% Shadow-Fire Blast · +30% Airborne Damage', effects: { dodgeBlast: 1, airPct: 30 } },
+      { pieces: 6, label: 'Dodging (8s CD) grants guaranteed Crits & +30% Haste · +35% Burn Damage', effects: { shadowDance: 1, burnPct: 35 } },
       { pieces: 8, label: '+45% Crit Damage · +20% Evade Chance · +35% Total Damage', effects: { critDmg: 45, evadeChance: 20, dmgPct: 35 } }
     ]
   },

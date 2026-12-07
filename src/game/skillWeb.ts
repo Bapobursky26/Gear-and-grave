@@ -103,9 +103,9 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
     tagline: 'Untouchable phantom striking out of every dodge roll.',
     nodes: [
       { id: 'asc_sha_1', name: 'Ghost Step', desc: '+12% Move Speed, +25% Dodge Recovery, 15% Evade Chance', effects: { move: 12, dodgeCd: 25, evadeChance: 15 } },
-      { id: 'asc_sha_2', name: 'Shadow Dance', req: 'asc_sha_1', desc: 'Dodging grants guaranteed Crits for 1.4s & +30% Haste for 3s', effects: { shadowDance: 1 } },
+      { id: 'asc_sha_2', name: 'Shadow Dance', req: 'asc_sha_1', desc: 'Dodging (8s CD) grants guaranteed Crits for 1.4s & +30% Haste for 3s', effects: { shadowDance: 1 } },
       { id: 'asc_sha_3', name: 'Skyborn Assassin', req: 'asc_sha_1', desc: '+35% Airborne Damage & +55% Increased Crit Chance', effects: { airPct: 35, crit: 55 } },
-      { id: 'asc_sha_4', name: 'APEX: Mirage Strike', req: 'asc_sha_2', desc: 'Dodging releases a 120% Shadow Blast & +50% Crit Damage', effects: { dodgeBlast: 1, critDmg: 50 } }
+      { id: 'asc_sha_4', name: 'APEX: Mirage Strike', req: 'asc_sha_2', desc: 'Dodging (8s CD) releases a 120% Shadow Blast & +50% Crit Damage', effects: { dodgeBlast: 1, critDmg: 50 } }
     ]
   },
   elementalist: {

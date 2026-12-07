@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.6.1';
 export const SAVE_SCHEMA_VERSION = '1.3.0';
 export const COOP_PROTOCOL_VERSION = '1.4.0';
 
@@ -198,6 +198,25 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.6.1',
+    date: '2026-12-07',
+    title: 'Co-op Reliability Hardening, Roll-Trigger Cooldowns, Harder Scaling & Clean Interactables',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.4.0',
+    changes: {
+      changed: [
+        'Trigger-on-Roll Cooldowns (6–8s): Added 6–8 second internal cooldowns to all dodge-roll and wall-jump trigger effects (Shadow Dance, Mirage Strike, Cinder Wraith set, Second Thought, Cinderwalkers, Glacial Slipstream, Thunderstep, Abyssal Acrobats, Cast on Evade roll-charge, and roll guaranteed-crit windows) and documented them on tooltips.',
+        'Harder Enemy & Boss Scaling: Steepened enemy HP, damage, Precision (Lv.1 unchanged at 100), Ascendancy surge tiers, rarity elites, boss stats, attack cadence, and enemy-inflicted ailment severity so combat demands tighter dodging and build defenses.'
+      ],
+      fixed: [
+        'Packet-Loss & Jitter Interpolation: Added adaptive jitter buffering, smooth exponential velocity decay, sequence-gap detection, and teleport-only snap thresholds so dropped or delayed WebSocket packets glide smoothly without visible snapping.',
+        'Combat Event & Kill Deduplication: Replaced timestamp-collision event IDs with monotonic per-client sequences, added server-side event and kill deduplication, prevented guest double-kills, and ensured throttled urgent enemy HP deltas flush automatically.',
+        'Complete Initial State & Auto-Reconnection: Enforced server-side full-before-delta zone snapshots (with full static metadata) for joining, zone-entering, and reconnecting players, plus automatic WebSocket reconnection with exponential backoff.',
+        'Non-Overlapping Chests & Room Interactables: Added a shared surface-aware clearance registry across chests, shrines/reliquaries/vaults, Trial Altars, Rescue NPCs, Spirit Puzzles, gateways, and spawns so interactables never stack on top of each other.'
+      ]
+    }
+  },
   {
     version: '1.6.0',
     date: '2026-12-07',
