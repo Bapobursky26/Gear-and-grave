@@ -64,6 +64,8 @@ export interface PlayerPresence {
   maxEs?: number;
   spectral?: boolean;
   downed?: boolean;
+  activeAuras?: string[];
+  auraEffPct?: number;
   minions?: NetMinionState[];
   zoneId: string;
   roomId: string;
@@ -114,6 +116,17 @@ export interface SharedGroundDrop {
   y: number;
   zoneId: string;
   item: any;
+}
+
+export interface SharedAstrolabePortal {
+  portalId: string;
+  ownerId: string;
+  ownerName: string;
+  zoneId: string;
+  astrolabe: any;
+  x: number;
+  y: number;
+  createdAt: number;
 }
 
 export interface CombatActionPayload {
@@ -232,6 +245,7 @@ export interface RoomStateSnapshot {
   prestigeLvl: number;
   players: Record<string, PlayerPresence>;
   groundDrops: Record<string, SharedGroundDrop>;
+  astrolabePortals?: Record<string, SharedAstrolabePortal>;
   playerCount: number;
   minPlayerLvl: number;
   combinedRarity: number;
@@ -279,6 +293,8 @@ export type ClientNetMessage =
       maxEs?: number;
       spectral?: boolean;
       downed?: boolean;
+      activeAuras?: string[];
+      auraEffPct?: number;
       minions?: NetMinionState[];
       minionDeltas?: NetMinionDelta[];
       minionsRemoved?: string[];
@@ -326,7 +342,17 @@ export type ClientNetMessage =
   | { type: 'trade:update'; eventId: string; tradeId: string; offer: TradeOfferPayload }
   | { type: 'trade:lock'; eventId: string; tradeId: string; locked: boolean }
   | { type: 'trade:confirm'; eventId: string; tradeId: string }
-  | { type: 'trade:cancel'; eventId: string; tradeId: string };
+  | { type: 'trade:cancel'; eventId: string; tradeId: string }
+  | {
+      type: 'hub:open_astrolabe';
+      eventId: string;
+      portalId: string;
+      astrolabe: any;
+      x: number;
+      y: number;
+    }
+  | { type: 'hub:close_astrolabe'; eventId: string; portalId: string }
+  | { type: 'spite:batch'; eventId: string; deltaSpite: number; totalSpite: number };
 
 // Server -> Client events
 export type ServerNetMessage =
@@ -354,6 +380,8 @@ export type ServerNetMessage =
       maxEs?: number;
       spectral?: boolean;
       downed?: boolean;
+      activeAuras?: string[];
+      auraEffPct?: number;
       minions?: NetMinionState[];
       minionDeltas?: NetMinionDelta[];
       minionsRemoved?: string[];
@@ -405,6 +433,9 @@ export type ServerNetMessage =
   | { type: 'trade:state'; trade: TradeSessionState }
   | { type: 'trade:complete'; tradeId: string; received: TradeOfferPayload; gave: TradeOfferPayload; partnerName: string }
   | { type: 'trade:cancelled'; tradeId: string; reason: string }
+  | { type: 'hub:astrolabe_portal'; eventId: string; portal: SharedAstrolabePortal }
+  | { type: 'hub:astrolabe_closed'; eventId: string; portalId: string }
+  | { type: 'spite:ack'; eventId: string; playerId: string; totalSpite: number }
   | { type: 'error'; code: string; message: string };
 
 /** Compute outgoing damage downscale factor when a higher-level player joins lower-level allies */

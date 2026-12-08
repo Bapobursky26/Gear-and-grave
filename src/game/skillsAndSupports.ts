@@ -89,6 +89,17 @@ export interface SupportGemDef {
     critDmgBonus?: number; // extra crit dmg %
     repeatMelee?: boolean; // Multistrike repeat
     spellEcho?: boolean; // Delayed arcane echo
+    applyBrittle?: boolean; // Inflicts Brittle (+30% crit taken, shatterable)
+    applySunder?: boolean; // Inflicts Sundered Armor Break (+28% dmg taken)
+    applyMark?: boolean; // Marks target (+22% dmg taken, consumable by finishers)
+    finisherConsume?: number; // Consumes Brittle/Marked/Sundered for +X% MORE burst + shockwave
+    forkProj?: boolean; // Projectiles fork into 2 angled shots on hit
+    returnProj?: boolean; // Projectiles boomerang back after max range
+    detonateAilments?: number; // Detonates active Burn/Poison/Chill for burst dmg mult
+    aftershock?: boolean; // Melee/AoE leaves delayed ground tremor
+    cascade?: boolean; // Spells cast 2 follow-up advancing blasts
+    momentumBuff?: boolean; // Movement/Buff skills empower next skill by +30% & trim Parry CD
+    pinpoint?: boolean; // Tightens spread & +35% single-target damage
   };
 }
 
@@ -1313,6 +1324,147 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     color: '#f472b6',
     desc: 'Detonate 3 concentric rings of Fire, Frost, and Lightning (135% dmg each) applying Burn, Chill, and Shock.',
     synergyNote: 'Triggers Elemental Convergence instantly.'
+  },
+  // === LAYERED SKILL COMBO SETUPS & FINISHERS ===
+  sunder_uppercut: {
+    id: 'sunder_uppercut',
+    name: 'Sundering Uppercut',
+    tier: 1,
+    req: 4,
+    cost: 4,
+    cd: 3.6,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'phys', 'strike', 'stun'],
+    color: '#fb923c',
+    desc: 'Rising heavy strike (135% Phys) that inflicts SUNDERED ARMOR BREAK for 6s (+28% dmg taken & primes Finishers).',
+    synergyNote: 'Combo Primer: follow with Shatterbrand Strike or Earthshatter to detonate Armor Break!'
+  },
+  shatterbrand_strike: {
+    id: 'shatterbrand_strike',
+    name: 'Shatterbrand Strike',
+    tier: 2,
+    req: 14,
+    cost: 16,
+    cd: 5.2,
+    kind: 'melee',
+    weaponReq: 'melee',
+    tags: ['melee', 'aoe', 'phys', 'cold', 'strike'],
+    color: '#38bdf8',
+    desc: 'Heavy Finisher (175% dmg). Consumes BRITTLE, MARKED, or SUNDERED for +95% MORE damage and a shattering shockwave!',
+    synergyNote: 'Combo Payoff: pair with Sundering Uppercut, Glacial Primer, or Perfect Parry!'
+  },
+  marked_shot: {
+    id: 'marked_shot',
+    name: 'Hunter’s Mark Shot',
+    tier: 1,
+    req: 4,
+    cost: 4,
+    cd: 3.4,
+    kind: 'bow',
+    weaponReq: 'bow_or_crossbow',
+    tags: ['bow', 'projectile', 'phys', 'crit'],
+    color: '#ffe066',
+    desc: 'Swift precision shot (120% dmg) that MARKS all pierced foes for 7s (+22% dmg taken & guarantees Finisher crits).',
+    synergyNote: 'Combo Primer: sets up Rupture Bolt, Piercing Snipe, or Executioner’s Finale!'
+  },
+  rupture_bolt: {
+    id: 'rupture_bolt',
+    name: 'Rupture Finisher',
+    tier: 2,
+    req: 16,
+    cost: 17,
+    cd: 5.4,
+    kind: 'bow',
+    weaponReq: 'bow_or_crossbow',
+    tags: ['bow', 'projectile', 'aoe', 'phys', 'crit'],
+    color: '#ff5d6c',
+    desc: 'High-caliber bolt (165% dmg). Consumes MARKED, BRITTLE, or SUNDERED for guaranteed Crit +85% MORE damage and shrapnel nova!',
+    synergyNote: 'Combo Payoff: weave after Hunter’s Mark Shot or Frost Shot for huge burst!'
+  },
+  glacial_primer: {
+    id: 'glacial_primer',
+    name: 'Glacial Primer',
+    tier: 1,
+    req: 5,
+    cost: 5,
+    cd: 3.8,
+    kind: 'spell',
+    weaponReq: 'magic',
+    tags: ['spell', 'projectile', 'cold', 'elem'],
+    color: '#7fe0ff',
+    desc: 'Hurl 3 frost needles (85% Cold each) that inflict BRITTLE (+30% crit taken) and PRIMED CONDUCTIVITY for 6s.',
+    synergyNote: 'Combo Primer: sets up Aether Detonate, Shatterbrand Strike, or Prism Nova!'
+  },
+  aether_detonate: {
+    id: 'aether_detonate',
+    name: 'Aether Detonate',
+    tier: 2,
+    req: 18,
+    cost: 18,
+    cd: 5.6,
+    kind: 'spell',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'light', 'fire', 'elem'],
+    color: '#c084fc',
+    desc: 'Arcane Finisher (155% Elem). Detonates BRITTLE, PRIMED, Burn & Chill on all foes in range for +90% MORE chain blasts!',
+    synergyNote: 'Combo Payoff: rewards weaving Glacial Primer or elemental ailments before detonating!'
+  },
+  crippling_feint: {
+    id: 'crippling_feint',
+    name: 'Crippling Feint',
+    tier: 1,
+    req: 6,
+    cost: 5,
+    cd: 3.8,
+    kind: 'melee',
+    weaponReq: 'dagger_or_scimitar',
+    tags: ['melee', 'move', 'phys', 'crit'],
+    color: '#f472b6',
+    desc: 'Blink-dash through enemies (110% dmg), applying MARKED & SUNDERED and empowering your next skill by +30%!',
+    synergyNote: 'Combo Primer: opens Nightblade & Duelist targets for Executioner’s Finale!'
+  },
+  executioners_finale: {
+    id: 'executioners_finale',
+    name: 'Executioner’s Finale',
+    tier: 3,
+    req: 28,
+    cost: 26,
+    cd: 6.2,
+    kind: 'melee',
+    weaponReq: 'blade',
+    tags: ['melee', 'strike', 'crit', 'blood', 'phys'],
+    color: '#ff4d79',
+    desc: 'Lethal cross-slash (200% dmg). Consumes MARKED, BRITTLE, or SUNDERED for +110% MORE damage, Bleed burst & 18% Cull!',
+    synergyNote: 'Combo Payoff: pairs with Crippling Feint, Sundering Uppercut, or Perfect Parry!'
+  },
+  blight_command: {
+    id: 'blight_command',
+    name: 'Blight Command',
+    tier: 2,
+    req: 14,
+    cost: 16,
+    cd: 4.8,
+    kind: 'spell',
+    weaponReq: 'magic_or_sceptre',
+    tags: ['spell', 'minion', 'aoe', 'chaos', 'dot'],
+    color: '#84cc16',
+    desc: 'Mark & Sunder enemies in an area (115% Chaos), commanding all Summons to focus them for +55% bonus damage!',
+    synergyNote: 'Summoner Combo Primer: follow with Soul Rend or Minion Detonate!'
+  },
+  soul_rend_finale: {
+    id: 'soul_rend_finale',
+    name: 'Soul Rend Cascade',
+    tier: 3,
+    req: 30,
+    cost: 28,
+    cd: 6.6,
+    kind: 'spell',
+    weaponReq: 'magic_or_sceptre',
+    tags: ['spell', 'minion', 'projectile', 'chaos', 'elem'],
+    color: '#e056fd',
+    desc: 'Launch 3 piercing soul scythes (165% Chaos). Consumes MARKED or BRITTLE to heal minions and trigger Chaos novas!',
+    synergyNote: 'Summoner/Caster Combo Payoff: huge synergy with Blight Command and Glacial Primer!'
   }
 };
 
@@ -2257,6 +2409,163 @@ export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
     cdMult: 1.18,
     desc: '+42% MORE Skill Damage, +22% AoE & +30% Crit Damage. (+18% CD)',
     mods: { dmgMult: 0.42, aoePct: 22, critDmgBonus: 30 }
+  },
+  // === NEW BUILD-CRAFTING & COMBO SUPPORT GEMS (ALL SKILL TYPES) ===
+  sup_brittle: {
+    id: 'sup_brittle',
+    name: 'Brittle Primer',
+    code: 'BRT',
+    tier: 1,
+    req: 4,
+    cost: 4,
+    color: '#7fe0ff',
+    tags: ['melee', 'bow', 'spell', 'projectile', 'aoe', 'cold', 'strike'],
+    cdMult: 1.04,
+    desc: 'Linked skill inflicts BRITTLE for 6s (+30% crit taken & shatterable by Finishers) and +14% MORE damage. (+4% CD)',
+    mods: { applyBrittle: true, dmgMult: 0.14 }
+  },
+  sup_sunder: {
+    id: 'sup_sunder',
+    name: 'Armor Shatter',
+    code: 'SND',
+    tier: 1,
+    req: 4,
+    cost: 4,
+    color: '#fb923c',
+    tags: ['melee', 'bow', 'phys', 'strike', 'aoe', 'stun'],
+    cdMult: 1.04,
+    desc: 'Linked skill inflicts SUNDERED ARMOR BREAK for 6s (+28% dmg taken & primes Finishers) +15% MORE dmg. (+4% CD)',
+    mods: { applySunder: true, dmgMult: 0.15 }
+  },
+  sup_mark_hunter: {
+    id: 'sup_mark_hunter',
+    name: 'Bane of the Marked',
+    code: 'MRK',
+    tier: 1,
+    req: 6,
+    cost: 5,
+    color: '#ffe066',
+    tags: ['melee', 'bow', 'projectile', 'spell', 'crit', 'minion'],
+    cdMult: 1.04,
+    desc: 'Linked skill MARKS foes for 7s (+22% dmg taken) and grants +28% Crit Damage. (+4% CD)',
+    mods: { applyMark: true, critDmgBonus: 28 }
+  },
+  sup_finisher: {
+    id: 'sup_finisher',
+    name: 'Combo Finisher',
+    code: 'FIN',
+    tier: 2,
+    req: 14,
+    cost: 11,
+    color: '#ff4d79',
+    tags: ['melee', 'bow', 'spell', 'strike', 'aoe', 'projectile'],
+    cdMult: 1.08,
+    desc: 'Consumes BRITTLE, MARKED, or SUNDERED on hit for +65% MORE burst damage & a shattering shockwave! (+8% CD)',
+    mods: { finisherConsume: 0.65, dmgMult: 0.12 }
+  },
+  sup_fork_volley: {
+    id: 'sup_fork_volley',
+    name: 'Forking Volley',
+    code: 'FRK',
+    tier: 2,
+    req: 14,
+    cost: 11,
+    color: '#54d17a',
+    tags: ['projectile', 'bow', 'spell'],
+    cdMult: 1.06,
+    desc: 'Projectiles FORK into 2 angled shards on first hit (+10% MORE damage). (+6% CD)',
+    mods: { forkProj: true, dmgMult: 0.1 }
+  },
+  sup_return: {
+    id: 'sup_return',
+    name: 'Returning Projectiles',
+    code: 'RET',
+    tier: 3,
+    req: 28,
+    cost: 18,
+    color: '#38bdf8',
+    tags: ['projectile', 'bow', 'spell'],
+    cdMult: 1.12,
+    desc: 'Projectiles boomerang back toward you at max range, hitting enemies a second time! (+12% CD)',
+    mods: { returnProj: true, pierce: 1 }
+  },
+  sup_detonate: {
+    id: 'sup_detonate',
+    name: 'Ailment Detonation',
+    code: 'DET',
+    tier: 2,
+    req: 18,
+    cost: 12,
+    color: '#f97316',
+    tags: ['aoe', 'spell', 'dot', 'fire', 'cold', 'chaos', 'elem'],
+    cdMult: 1.1,
+    desc: 'Detonates active Burn, Poison, and Chill on hit for an instant +45% elemental burst blast! (+10% CD)',
+    mods: { detonateAilments: 0.45, dmgMult: 0.14 }
+  },
+  sup_aftershock: {
+    id: 'sup_aftershock',
+    name: 'Seismic Aftershock',
+    code: 'AFT',
+    tier: 2,
+    req: 16,
+    cost: 12,
+    color: '#d97706',
+    tags: ['melee', 'aoe', 'strike', 'stun'],
+    cdMult: 1.1,
+    desc: 'Melee & AoE impacts leave a delayed tectonic aftershock (60% dmg) and +20% AoE. (+10% CD)',
+    mods: { aftershock: true, aoePct: 20, dmgMult: 0.12 }
+  },
+  sup_cascade: {
+    id: 'sup_cascade',
+    name: 'Arcane Cascade',
+    code: 'CSC',
+    tier: 3,
+    req: 26,
+    cost: 18,
+    color: '#c084fc',
+    tags: ['spell', 'aoe', 'elem'],
+    cdMult: 1.14,
+    desc: 'Spells erupt in an advancing 2-step secondary cascade along your aim line (+16% MORE dmg). (+14% CD)',
+    mods: { cascade: true, dmgMult: 0.16, aoePct: 14 }
+  },
+  sup_minion_combo: {
+    id: 'sup_minion_combo',
+    name: 'Pack Tactics',
+    code: 'PCK',
+    tier: 2,
+    req: 14,
+    cost: 11,
+    color: '#a78bfa',
+    tags: ['minion', 'aura', 'buff'],
+    cdMult: 1.05,
+    desc: 'Linked Summoner/Buff skills MARK foes, inflict BRITTLE, and grant +30% MORE damage. (+5% CD)',
+    mods: { applyMark: true, applyBrittle: true, dmgMult: 0.3 }
+  },
+  sup_momentum_surge: {
+    id: 'sup_momentum_surge',
+    name: 'Momentum Surge',
+    code: 'MOM',
+    tier: 1,
+    req: 8,
+    cost: 6,
+    color: '#67e8f9',
+    tags: ['move', 'buff', 'melee', 'bow'],
+    cdMult: 0.92,
+    desc: '-8% Skill Cooldown; casting empowers your next Active Skill by +32% MORE damage and shaves 1.0s off Parry CD!',
+    mods: { momentumBuff: true, dmgMult: 0.1 }
+  },
+  sup_pinpoint: {
+    id: 'sup_pinpoint',
+    name: 'Pinpoint Focus',
+    code: 'PIN',
+    tier: 2,
+    req: 18,
+    cost: 12,
+    color: '#fde047',
+    tags: ['projectile', 'bow', 'spell', 'crit'],
+    cdMult: 1.06,
+    desc: '+38% MORE single-target damage, +15% flat Skill Crit Chance & tightened projectile spread. (+6% CD)',
+    mods: { pinpoint: true, dmgMult: 0.38, critChanceBonus: 15 }
   }
 };
 
@@ -2315,6 +2624,17 @@ export interface AggregatedSupportMods {
   critDmgBonus: number;
   repeatMelee: boolean;
   spellEcho: boolean;
+  applyBrittle: boolean;
+  applySunder: boolean;
+  applyMark: boolean;
+  finisherConsume: number;
+  forkProj: boolean;
+  returnProj: boolean;
+  detonateAilments: number;
+  aftershock: boolean;
+  cascade: boolean;
+  momentumBuff: boolean;
+  pinpoint: boolean;
   colors: string[];
   names: string[];
 }
@@ -2346,6 +2666,17 @@ export function aggregateSupports(
     critDmgBonus: 0,
     repeatMelee: false,
     spellEcho: false,
+    applyBrittle: false,
+    applySunder: false,
+    applyMark: false,
+    finisherConsume: 0,
+    forkProj: false,
+    returnProj: false,
+    detonateAilments: 0,
+    aftershock: false,
+    cascade: false,
+    momentumBuff: false,
+    pinpoint: false,
     colors: [],
     names: []
   };
@@ -2389,6 +2720,17 @@ export function aggregateSupports(
     if (m.critDmgBonus) out.critDmgBonus += Math.round(m.critDmgBonus * rkScale);
     if (m.repeatMelee) out.repeatMelee = true;
     if (m.spellEcho) out.spellEcho = true;
+    if (m.applyBrittle) out.applyBrittle = true;
+    if (m.applySunder) out.applySunder = true;
+    if (m.applyMark) out.applyMark = true;
+    if (m.finisherConsume) out.finisherConsume += m.finisherConsume * rkScale;
+    if (m.forkProj) out.forkProj = true;
+    if (m.returnProj) out.returnProj = true;
+    if (m.detonateAilments) out.detonateAilments += m.detonateAilments * rkScale;
+    if (m.aftershock) out.aftershock = true;
+    if (m.cascade) out.cascade = true;
+    if (m.momentumBuff) out.momentumBuff = true;
+    if (m.pinpoint) out.pinpoint = true;
   });
 
   if (out.physOnly) {

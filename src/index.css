@@ -3057,4 +3057,81 @@ canvas#c {
   }
 }
 
+/* =========================================================================
+   v1.9.0 — Crafting Vows (Omens), Pinnacle Races, Softcore & Parry Guard
+   ========================================================================= */
 
+.omen-strip {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #3a4569;
+}
+
+.omen-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px !important;
+  padding: 3px 22px 3px 6px !important;
+  margin: 0 !important;
+  font-size: 11px !important;
+  font-weight: 700;
+  background: #141928;
+  border: 2px solid #353f61;
+  color: #dfe6fb;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.omen-chip.has-omen {
+  border-color: var(--omen-col, #c98aff);
+  background: linear-gradient(180deg, rgba(201, 138, 255, 0.12) 0%, #141928 100%);
+}
+
+.omen-chip.has-omen:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 8px var(--omen-col, #c98aff);
+}
+
+.omen-chip.empty-omen {
+  opacity: 0.38;
+  filter: grayscale(0.65);
+  cursor: not-allowed;
+}
+
+.omen-chip.armed {
+  border-color: #ffe066 !important;
+  background: linear-gradient(180deg, rgba(255, 224, 102, 0.22) 0%, #241b35 100%);
+  box-shadow: 0 0 0 1px #ffe066, 0 0 12px var(--omen-col, #ffe066) !important;
+  color: #fff6cc;
+}
+
+.omen-chip-lbl {
+  white-space: nowrap;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.race-locked {
+  opacity: 0.6;
+  border-style: dashed !important;
+  filter: saturate(0.5);
+}
+
+.softcore-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #7fe0ff;
+  background: rgba(127, 224, 255, 0.14);
+  border: 1px solid rgba(127, 224, 255, 0.5);
+  letter-spacing: 0.04em;
+}
+
+.pad-guard {
+  border-color: #7fe0ff !important;
+  color: #d8f6ff !important;
+}

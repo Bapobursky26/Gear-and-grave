@@ -1215,6 +1215,199 @@ export const CORRUPT_IMPLICITS: CorruptImplicitDef[] = [
 ];
 
 /* ============================================================================
+   5B. CRAFTING OMENS (CONSUMABLE VOWS THAT BEND FORGE ORB OUTCOMES)
+   Activate a Vow in the Forge/Bag panel before using a matching Orb — consumed
+   automatically to steer RNG into thrilling, deterministic crafting puzzles!
+   ============================================================================ */
+
+export type CraftingOmenId =
+  | 'vow_left_exalt'
+  | 'vow_right_exalt'
+  | 'vow_twin_exalt'
+  | 'vow_left_ascend'
+  | 'vow_right_ascend'
+  | 'vow_left_sever'
+  | 'vow_right_sever'
+  | 'vow_left_scour'
+  | 'vow_right_scour'
+  | 'vow_pruning'
+  | 'vow_ward_corrupt';
+
+export interface CraftingOmenDef {
+  id: CraftingOmenId;
+  name: string;
+  short: string;
+  color: string;
+  pairsWith: CraftCurrencyId[];
+  pairsLabel: string;
+  rarityWeight: number;
+  shopCost: number;
+  desc: string;
+}
+
+export const CRAFTING_OMENS: Record<CraftingOmenId, CraftingOmenDef> = {
+  vow_left_exalt: {
+    id: 'vow_left_exalt',
+    name: 'Vow of the Left Hand',
+    short: 'Pre Aug',
+    color: '#ffe066',
+    pairsWith: ['aug', 'augGreater', 'augExalted', 'augMythic'],
+    pairsLabel: 'Augment Orbs',
+    rarityWeight: 14,
+    shopCost: 260,
+    desc: 'Next Augment Orb is guaranteed to roll a PREFIX, protecting your finished suffixes.'
+  },
+  vow_right_exalt: {
+    id: 'vow_right_exalt',
+    name: 'Vow of the Right Hand',
+    short: 'Suf Aug',
+    color: '#7fe0ff',
+    pairsWith: ['aug', 'augGreater', 'augExalted', 'augMythic'],
+    pairsLabel: 'Augment Orbs',
+    rarityWeight: 14,
+    shopCost: 260,
+    desc: 'Next Augment Orb is guaranteed to roll a SUFFIX, protecting your finished prefixes.'
+  },
+  vow_twin_exalt: {
+    id: 'vow_twin_exalt',
+    name: 'Vow of Twin Echoes',
+    short: '2x Aug',
+    color: '#ff9a47',
+    pairsWith: ['aug', 'augGreater', 'augExalted', 'augMythic'],
+    pairsLabel: 'Augment Orbs',
+    rarityWeight: 8,
+    shopCost: 420,
+    desc: 'Next Augment Orb slams TWO modifiers instead of one (up to item cap).'
+  },
+  vow_left_ascend: {
+    id: 'vow_left_ascend',
+    name: 'Vow of the Iron Prefix',
+    short: 'Pre Asc',
+    color: '#a8f288',
+    pairsWith: ['awake', 'regal', 'sovereign'],
+    pairsLabel: 'Transmute / Ascension / Sovereign',
+    rarityWeight: 14,
+    shopCost: 220,
+    desc: 'Next rarity upgrade orb pushes new rolls toward maxing out PREFIXES.'
+  },
+  vow_right_ascend: {
+    id: 'vow_right_ascend',
+    name: 'Vow of the Iron Suffix',
+    short: 'Suf Asc',
+    color: '#54d17a',
+    pairsWith: ['awake', 'regal', 'sovereign'],
+    pairsLabel: 'Transmute / Ascension / Sovereign',
+    rarityWeight: 14,
+    shopCost: 220,
+    desc: 'Next rarity upgrade orb pushes new rolls toward maxing out SUFFIXES.'
+  },
+  vow_left_sever: {
+    id: 'vow_left_sever',
+    name: 'Vow of Left Severance',
+    short: 'Pre Annul',
+    color: '#ff6b81',
+    pairsWith: ['annul'],
+    pairsLabel: 'Orb of Annulment',
+    rarityWeight: 12,
+    shopCost: 310,
+    desc: 'Next Orb of Annulment removes ONLY an unlocked PREFIX, keeping all suffixes safe.'
+  },
+  vow_right_sever: {
+    id: 'vow_right_sever',
+    name: 'Vow of Right Severance',
+    short: 'Suf Annul',
+    color: '#f472b6',
+    pairsWith: ['annul'],
+    pairsLabel: 'Orb of Annulment',
+    rarityWeight: 12,
+    shopCost: 310,
+    desc: 'Next Orb of Annulment removes ONLY an unlocked SUFFIX, keeping all prefixes safe.'
+  },
+  vow_left_scour: {
+    id: 'vow_left_scour',
+    name: 'Vow of Left Scouring',
+    short: 'Pre Reforge',
+    color: '#c084fc',
+    pairsWith: ['reforge'],
+    pairsLabel: 'Reforge Stone',
+    rarityWeight: 11,
+    shopCost: 340,
+    desc: 'Next Reforge Stone rerolls ONLY unlocked PREFIXES — all suffixes remain untouched!'
+  },
+  vow_right_scour: {
+    id: 'vow_right_scour',
+    name: 'Vow of Right Scouring',
+    short: 'Suf Reforge',
+    color: '#a78bfa',
+    pairsWith: ['reforge'],
+    pairsLabel: 'Reforge Stone',
+    rarityWeight: 11,
+    shopCost: 340,
+    desc: 'Next Reforge Stone rerolls ONLY unlocked SUFFIXES — all prefixes remain untouched!'
+  },
+  vow_pruning: {
+    id: 'vow_pruning',
+    name: 'Vow of the Pruning Knife',
+    short: 'Low-iLvl',
+    color: '#38bdf8',
+    pairsWith: ['reforge', 'annul'],
+    pairsLabel: 'Reforge Stone / Annulment',
+    rarityWeight: 7,
+    shopCost: 480,
+    desc: 'Targets ONLY the lowest modifier item-level (mod iLvl) unlocked affix for removal or reroll — protecting high-iLvl rolls!'
+  },
+  vow_ward_corrupt: {
+    id: 'vow_ward_corrupt',
+    name: 'Vow of the Twice-Cursed',
+    short: 'Safe Vaal',
+    color: '#ff3b5c',
+    pairsWith: ['corrupt'],
+    pairsLabel: 'Orb of Corruption',
+    rarityWeight: 6,
+    shopCost: 560,
+    desc: 'Next Orb of Corruption CANNOT brick the item and doubles the chance of a Corrupted Implicit or Socket Mutation!'
+  }
+};
+
+export const CRAFTING_OMEN_IDS: CraftingOmenId[] = Object.keys(CRAFTING_OMENS) as CraftingOmenId[];
+
+export function rollRandomOmenId(areaLvl = 1): CraftingOmenId {
+  const pool = CRAFTING_OMEN_IDS.filter((id) => {
+    if (areaLvl < 25 && (id === 'vow_ward_corrupt' || id === 'vow_pruning' || id === 'vow_twin_exalt')) return false;
+    return true;
+  });
+  const totalW = pool.reduce((sum, id) => sum + (CRAFTING_OMENS[id]?.rarityWeight || 10), 0);
+  let r = Math.random() * totalW;
+  for (let i = 0; i < pool.length; i++) {
+    r -= CRAFTING_OMENS[pool[i]]?.rarityWeight || 10;
+    if (r <= 0) return pool[i];
+  }
+  return pool[0] || 'vow_left_exalt';
+}
+
+export function omenSVG(id: CraftingOmenId, px = 22): string {
+  const def = CRAFTING_OMENS[id];
+  const col = def ? def.color : '#ffe066';
+  const isLeft = id.includes('left');
+  const isRight = id.includes('right');
+  const isTwin = id === 'vow_twin_exalt';
+  const isPrune = id === 'vow_pruning';
+  const isCorrupt = id === 'vow_ward_corrupt';
+  const inner = isTwin
+    ? `<circle cx="9" cy="12" r="3" fill="${col}"/><circle cx="15" cy="12" r="3" fill="#fff" opacity="0.9"/>`
+    : isPrune
+      ? `<path d="M6 17L17 6M13 6H17V10" stroke="${col}" stroke-width="2.2" fill="none"/><circle cx="8" cy="15" r="2" fill="#fff"/>`
+      : isCorrupt
+        ? `<polygon points="12,5 18,12 12,19 6,12" fill="${col}" stroke="#fff" stroke-width="1.2"/><circle cx="12" cy="12" r="2.2" fill="#10121c"/>`
+        : isLeft
+          ? `<polygon points="7,12 15,6 15,18" fill="${col}"/><rect x="16" y="7" width="2" height="10" fill="#fff" opacity="0.65"/>`
+          : isRight
+            ? `<polygon points="17,12 9,6 9,18" fill="${col}"/><rect x="6" y="7" width="2" height="10" fill="#fff" opacity="0.65"/>`
+            : `<circle cx="12" cy="12" r="4.5" fill="${col}"/>`;
+  return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="display:block;pointer-events:none"><rect x="2" y="2" width="20" height="20" rx="3" fill="#131726" stroke="${col}" stroke-width="1.6"/>${inner}</svg>`;
+}
+
+/* ============================================================================
    6. IN-HOUSE CONFIGURABLE LOOT FILTER
    Filter by item type, minimum rarity, specific affixes, uniques, upgrades!
    ============================================================================ */

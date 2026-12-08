@@ -70,6 +70,7 @@ export default function App() {
                 <span className="pad-btn pad-sm" id="pad-reload-btn" data-k="reload" hidden>↻ Load</span>
                 <span className="pad-btn pad-lg" data-k="jump">Jump</span>
                 <span className="pad-btn" data-k="dodge">Dodge</span>
+                <span className="pad-btn pad-sm pad-guard" id="pad-parry-btn" data-k="parry">🛡 Guard</span>
               </div>
               <div className="joy-wrap">
                 <div className="joy-base joy-aim" id="joy-aim" data-joy="aim">

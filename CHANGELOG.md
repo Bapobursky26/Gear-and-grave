@@ -7,6 +7,26 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.9.0] - 2026-12-08
+- **App Version**: `1.9.0`
+- **Save Schema Version**: `1.5.0`
+- **Co-op Protocol Version**: `1.5.0`
+
+### Added
+- **Astrolabe Sanctum (Endgame Hub)**: Dedicated walkable hub with the Astrolabe Map Device (spawning live WebSocket-synced Shared Astrolabe Portals so party members enter your exact map), all 5 Pinnacle Boss Key Doors, Abyssal Spire Tower Gate, Shared Stash, and Endgame Merchant Vaelis.
+- **Softcore Mode**: Infinite-life characters that respawn in Dry Harbor with gear intact and earn fractional Spite per kill (`0.005` normal / `0.025` rare / `0.10` boss), strictly batched over WebSocket every 10 Spite.
+- **Natural Corruption Orbs & 11 Crafting Vows (Omens)**: Natural Corruption Orb drops plus 11 original dark-fantasy Vow Omens (prefix/suffix Exaltation, Twin Exaltation, Alchemy, Annulment, Erasure, lowest-iLvl Pruning, Double-Corrupt Crux, and Brick-Protection Seal) with per-mod item-level tracking and an in-bag toggle strip.
+- **Active Parry / Guard**: Keybindable `[K]` / Canvas RMB / Gamepad / Touch Guard with telegraphed enemy wind-up cues, 0.35s Perfect Parry (0 dmg, 180% projectile reflection, melee stagger + Brittle/Sunder, 8% Life/ES recovery, 0.5s CD reset) and 0.30s Guard (65% reduction).
+- **Layered Skill Combos + 10 Active Skills & 12 Support Gems**: Primer/finisher combat states (`Brittle`, `Sundered`, `Marked`, `Primed`) alongside 10 new skills and 12 new supports.
+- **15 Auras with Subtle Visuals & Co-op Sharing**: 5 new Auras (15 total), unique subtle canvas visuals for every aura on local & remote heroes, and automatic same-zone co-op party aura sharing.
+- **15 Playable Races**: 10 starter races plus 5 account-wide Pinnacle-Boss-unlocked bloodlines (`Ashdrake`, `Star-Moth`, `Voidspawn`, `Chime-Wraith`, `Sol-Archon`).
+
+### Changed
+- **Expansive 5-Stage Campaign Acts**: All 7 Acts now span 5 named stages + Act Finale Boss, including a Stage 3 Mid-Act Vanguard Mini-Boss with guaranteed Rare loot and Draft reward.
+- **Curated Secret Room Offerings**: Secret Alcove Boon lecterns now present 3–4 curated uncapped boons (ignoring level locks) instead of every boon in the game.
+- **Ironjaw Full Masterwork Forge**: Torvald Ironjaw now forges every weapon type, armor slot, off-hand, belt, and jewelry base across categorized tabs.
+- **Expanded Skill Web & Unique iLvl Scaling**: Added 84 outer frontier Skill Web nodes with 44px minimum spacing, and scaled Unique item stats smoothly with item level while preserving original `req`.
+
 ## [1.8.0] - 2026-12-07
 - **App Version**: `1.8.0`
 - **Save Schema Version**: `1.4.0`

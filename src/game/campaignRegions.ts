@@ -42,6 +42,10 @@ export interface RegionDef {
   minLvl: number;
   baseDepth: number;
   bossName: string;
+  midBossName: string;
+  midBossTitle: string;
+  midBossSpr: string;
+  stageNames: [string, string, string, string, string];
   mapX: number;
   mapY: number;
   elemThreat: 'phys' | 'fire' | 'cold' | 'light' | 'void' | 'chaos';
@@ -107,6 +111,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 1,
     baseDepth: 1,
     bossName: 'The Curer',
+    midBossName: 'Salt-Bound Harvester',
+    midBossTitle: 'Act I Vanguard · Brine Gatekeeper',
+    midBossSpr: 'brute',
+    stageNames: ['Salt-Rim Outskirts', 'Petrified Terraces', 'Brine-Gate Vanguard', 'Chalk Root Warren', 'The Curer’s Approach'],
     mapX: 110,
     mapY: 130,
     elemThreat: 'phys',
@@ -139,6 +147,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 10,
     baseDepth: 3,
     bossName: 'The Lensmaker',
+    midBossName: 'Refracted Sentinel',
+    midBossTitle: 'Act II Vanguard · Prism Warden',
+    midBossSpr: 'valkyrie',
+    stageNames: ['Prism Causeway', 'Splinter Arcade', 'Refractory Crossing', 'Razor Mirror Halls', 'Lensmaker’s Observatory'],
     mapX: 255,
     mapY: 255,
     elemThreat: 'light',
@@ -171,6 +183,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 18,
     baseDepth: 5,
     bossName: 'The Scrivener',
+    midBossName: 'Ledger Automaton',
+    midBossTitle: 'Act III Vanguard · Ink-Bound Keeper',
+    midBossSpr: 'arcmage',
+    stageNames: ['Drowned Stacks', 'Sunken Scriptorium', 'Wright Vault Checkpoint', 'Flooded Folio Nave', 'Scrivener’s Cloister'],
     mapX: 400,
     mapY: 165,
     elemThreat: 'cold',
@@ -203,6 +219,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 25,
     baseDepth: 7,
     bossName: 'The Wick-King',
+    midBossName: 'Tallow Inquisitor',
+    midBossTitle: 'Act IV Vanguard · Waxen Executioner',
+    midBossSpr: 'pyro',
+    stageNames: ['Candle-Spire Overlook', 'Melting Cisterns', 'Inquisitor’s Kiln', 'Amber Catacombs', 'Wick-King’s Brazier'],
     mapX: 545,
     mapY: 100,
     elemThreat: 'fire',
@@ -235,6 +255,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 50,
     baseDepth: 11,
     bossName: 'The Tap-Keeper',
+    midBossName: 'Sluice-Iron Colossus',
+    midBossTitle: 'Act V Vanguard · Valve Juggernaut',
+    midBossSpr: 'colossus',
+    stageNames: ['Corroded Sluice Lift', 'Rusted Conduit Bay', 'Pressure Valve Gate', 'Sky-Gear Foundry', 'Tap-Keeper’s Manifold'],
     mapX: 605,
     mapY: 270,
     elemThreat: 'fire',
@@ -267,6 +291,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 75,
     baseDepth: 16,
     bossName: 'The Mute Choir',
+    midBossName: 'Cantor of the Hush',
+    midBossTitle: 'Act VI Vanguard · Soundless Herald',
+    midBossSpr: 'reaper',
+    stageNames: ['Soundless Nave', 'Whisperless Cloister', 'Cantor’s Belfry', 'Hollow Acoustics', 'Choir Sanctum'],
     mapX: 760,
     mapY: 155,
     elemThreat: 'void',
@@ -299,6 +327,10 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     minLvl: 85,
     baseDepth: 19,
     bossName: 'The Keeper',
+    midBossName: 'Spillway Arbitrator',
+    midBossTitle: 'Act VII Vanguard · Last Wright Guard',
+    midBossSpr: 'knight',
+    stageNames: ['Spillway Approach', 'Dissolving Causeway', 'Arbitrator’s Lock', 'Cistern Foundation', 'The Keeper’s Throne'],
     mapX: 855,
     mapY: 255,
     elemThreat: 'chaos',

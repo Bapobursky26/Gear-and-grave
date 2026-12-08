@@ -3466,11 +3466,335 @@ function buildWeb(): SkillWebData {
     ks.anchors.forEach((a) => link(a, ks.id));
   });
 
-  // Deterministic overlap-resolution pass: gently separates any crowded node pairs (keeping class start hubs pinned)
-  // so zero nodes overlap visually or interactively across all rings, spokes, clusters, and outer summoner webs.
-  const minNodeDist = 34;
+  // ============================================================================
+  // OUTER FRONTIER BUILD-DIVERSITY CONSTELLATIONS (+84 NODES)
+  // Parry & Riposte, Layered Combo Finishers, Ailment Detonation, Ballistics,
+  // Spellblade Hybrid, Party Aura Sovereign, Guard Bastion & Shadow Execution
+  // ============================================================================
+  const frontierWheels: {
+    prefix: string;
+    deg: number;
+    anchor: string;
+    attr: AttrKind;
+    gateName: string;
+    gateFx: Record<string, number>;
+    l1: [string, string, Record<string, number>];
+    l2: [string, string, Record<string, number>];
+    r1: [string, string, Record<string, number>];
+    r2: [string, string, Record<string, number>];
+    notable: [string, string, Record<string, number>];
+  }[] = [
+    {
+      prefix: 'fr_parry',
+      deg: 15,
+      anchor: 'sum_w_horde_m',
+      attr: 'str',
+      gateName: 'Duelist Guard',
+      gateFx: { parryDmgPct: 16, armorPct: 10 },
+      l1: ['Steady Stance', '+15% Parry Counter Damage & +6% Armor', { parryDmgPct: 15, armorPct: 6 }],
+      l2: ['Counter Tempo', '+12% Parry Cooldown Recovery & +6% Attack Speed', { parryCdrPct: 12, haste: 6 }],
+      r1: ['Deflecting Edge', '+18% Parry Counter Damage & +10% Crit Chance', { parryDmgPct: 18, crit: 10 }],
+      r2: ['Iron Reflexes', '+10% Evasion Rating & +8% Armor', { evasionPct: 10, armorPct: 8 }],
+      notable: ['Master of Riposte', '+45% Parry Counter Damage, +20% Parry CDR & Perfect Parry grants +25% Crit Damage!', { parryDmgPct: 45, parryCdrPct: 20, critDmg: 25 }]
+    },
+    {
+      prefix: 'fr_combo',
+      deg: 45,
+      anchor: 'sum_w_mark_m',
+      attr: 'hybrid',
+      gateName: 'Combo Cadence',
+      gateFx: { finisherDmgPct: 14, skillDmgPct: 10 },
+      l1: ['Brittle Fracture', '+14% Finisher Damage & +10% Crit Damage', { finisherDmgPct: 14, critDmg: 10 }],
+      l2: ['Sunder Mastery', '+16% Physical & Melee Damage', { physDmgPct: 8, meleeDmgPct: 8 }],
+      r1: ['Marked Prey', '+14% Finisher Damage & +12% Crit Chance', { finisherDmgPct: 14, crit: 12 }],
+      r2: ['Weaving Flow', '+8% Skill Cooldown Recovery & +6% Haste', { cdr: 8, haste: 6 }],
+      notable: ['Shatter Virtuoso', '+42% Combo Finisher Damage, +18% Active Skill Damage & +12% Skill CDR', { finisherDmgPct: 42, skillDmgPct: 18, cdr: 12 }]
+    },
+    {
+      prefix: 'fr_ballistics',
+      deg: 75,
+      anchor: 'sum_w_frenzy_m',
+      attr: 'dex',
+      gateName: 'Ricochet Ballistics',
+      gateFx: { projPct: 12, reloadSpeed: 12 },
+      l1: ['Forked Quiver', '+12% Projectile Damage & +8% Attack Speed', { projPct: 12, haste: 8 }],
+      l2: ['Spring Mechanism', '+18% Crossbow Reload Speed & +6% Move Speed', { reloadSpeed: 18, move: 6 }],
+      r1: ['Piercing Bore', '+1 Projectile Pierce & +10% Crit Chance', { bonusPierce: 1, crit: 10 }],
+      r2: ['Longshot Sight', '+16% Far-Range Damage & +12% Crit Damage', { farPct: 16, critDmg: 12 }],
+      notable: ['Sovereign Ballistician', '+32% Projectile Damage, +1 Pierce, +25% Reload Speed & +28% Crit Damage', { projPct: 32, bonusPierce: 1, reloadSpeed: 25, critDmg: 28 }]
+    },
+    {
+      prefix: 'fr_dual',
+      deg: 105,
+      anchor: 'sum_w_titan_m',
+      attr: 'dex',
+      gateName: 'Twin-Blade Flow',
+      gateFx: { haste: 8, oneHandSwordSpd: 10 },
+      l1: ['Cross-Cut Tempo', '+10% 1H Blade Speed & +10% Crit Chance', { oneHandSwordSpd: 10, crit: 10 }],
+      l2: ['Whirling Footwork', '+8% Move Speed & +12% Evasion Rating', { move: 8, evasionPct: 12 }],
+      r1: ['Double Edge', '+6% Double-Hit Chance & +10% Melee Damage', { doubleHitChance: 6, meleeDmgPct: 10 }],
+      r2: ['Crimson Riposte', '+1.5% Life Leech & +14% Parry Counter Damage', { leech: 1.5, parryDmgPct: 14 }],
+      notable: ['Tempest Bladedancer', '+14% Double-Hit Chance, +18% 1H Speed, +16% Attack Speed & +15% Evade', { doubleHitChance: 14, oneHandSwordSpd: 18, haste: 16, evadeChance: 15 }]
+    },
+    {
+      prefix: 'fr_bastion',
+      deg: 135,
+      anchor: 'sum_w_aegis_m',
+      attr: 'str',
+      gateName: 'Bulwark Stance',
+      gateFx: { armorPct: 14, maxLifePct: 8 },
+      l1: ['Ironclad Wall', '+30 Flat Armor & +12% Armor', { armor: 30, armorPct: 12 }],
+      l2: ['Counter Slam', '+20% Parry Counter Damage & +10% AoE', { parryDmgPct: 20, aoePct: 10 }],
+      r1: ['Resilient Plate', '+4% Damage Reduction & +8% Max Life', { dmgReduce: 4, maxLifePct: 8 }],
+      r2: ['Weathered Shield', '+10% All Elemental Res & +6% Chaos Res', { resAll: 10, resChaos: 6 }],
+      notable: ['Unbreakable Vanguard', '+24% Max Life, +35% Armor, +7% Damage Reduction & +30% Parry Counter Damage', { maxLifePct: 24, armorPct: 35, dmgReduce: 7, parryDmgPct: 30 }]
+    },
+    {
+      prefix: 'fr_tectonic',
+      deg: 165,
+      anchor: 'sum_w_choir_m',
+      attr: 'str',
+      gateName: 'Seismic Weight',
+      gateFx: { twoHandDmgPct: 14, aoePct: 10 },
+      l1: ['Crushing Reach', '+14% 2H Weapon Damage & +12% AoE Radius', { twoHandDmgPct: 14, aoePct: 12 }],
+      l2: ['Shatter Ground', '+16% Finisher Damage & +10% Phys Damage', { finisherDmgPct: 16, physDmgPct: 10 }],
+      r1: ['Heavy Impact', '+14% Melee Damage & +14% Crit Damage', { meleeDmgPct: 14, critDmg: 14 }],
+      r2: ['Titan Blood', '+10% Max Life & +1.5% Life Regen/sec', { maxLifePct: 10, regenPct: 1.5 }],
+      notable: ['Cataclysm Breaker', '+34% Two-Handed Damage, +24% Skill AoE & +30% Combo Finisher Damage', { twoHandDmgPct: 34, aoePct: 24, finisherDmgPct: 30 }]
+    },
+    {
+      prefix: 'fr_aura',
+      deg: 195,
+      anchor: 'sum_w_cistern_m',
+      attr: 'hybrid',
+      gateName: 'Harmonized Essence',
+      gateFx: { auraEffPct: 12, essenceResEffPct: 6 },
+      l1: ['Party Resonance', '+14% Aura Effect & +10 Max Essence', { auraEffPct: 14, essenceFlat: 10 }],
+      l2: ['Deep Reservoir', '+8% Essence Reservation Efficiency & +10% Max ES', { essenceResEffPct: 8, esPct: 10 }],
+      r1: ['Shared Blessing', '+12% Aura Effect & +8% All Elemental Res', { auraEffPct: 12, resAll: 8 }],
+      r2: ['Sovereign Conduit', '+14% Skill CDR & +12% Max Essence', { cdr: 14, essencePct: 12 }],
+      notable: ['Grand Aura Sovereign', '+34% Aura Effect, +14% Essence Reservation Efficiency & +25 Max Essence', { auraEffPct: 34, essenceResEffPct: 14, essenceFlat: 25 }]
+    },
+    {
+      prefix: 'fr_spellblade',
+      deg: 225,
+      anchor: 'sum_w_caston_m',
+      attr: 'hybrid',
+      gateName: 'Arcane Steel',
+      gateFx: { meleeDmgPct: 10, elem: 12 },
+      l1: ['Runic Edge', '+14% Elemental Damage & +10% Melee Damage', { elem: 14, meleeDmgPct: 10 }],
+      l2: ['Conductive Strikes', '+12% Active Skill Damage & +12% Crit Chance', { skillDmgPct: 12, crit: 12 }],
+      r1: ['Spell-Weave', '+12% Skill CDR & +14% Finisher Damage', { cdr: 12, finisherDmgPct: 14 }],
+      r2: ['Aether Ward', '+14% Max Energy Shield & +10% Attack Speed', { esPct: 14, haste: 10 }],
+      notable: ['Sovereign Spellblade', '+28% Melee Damage, +32% Elemental Damage, +24% Skill Damage & +15% Haste', { meleeDmgPct: 28, elem: 32, skillDmgPct: 24, haste: 15 }]
+    },
+    {
+      prefix: 'fr_ailment',
+      deg: 255,
+      anchor: 'sum_w_veil_m',
+      attr: 'int',
+      gateName: 'Volatile Ailments',
+      gateFx: { burnPct: 16, poisonPct: 16 },
+      l1: ['Pyre Catalyst', '+22% Burn Damage & +12% Elemental Damage', { burnPct: 22, elem: 12 }],
+      l2: ['Blight Catalyst', '+22% Poison Damage & +10% Chaos Res', { poisonPct: 22, resChaos: 10 }],
+      r1: ['Rime Detonator', '+20% Damage vs Chilled/Frozen & +14% AoE', { dmgVsChilled: 20, aoePct: 14 }],
+      r2: ['Siphoning Scourge', '+15% Damage vs Poisoned & +14% Rune Proc', { dmgVsPoisoned: 15, proc: 14 }],
+      notable: ['Apocalypse Catalyst', '+45% Burn & Poison Damage, +28% Dmg vs Chilled/Poisoned & DoTs Leech Life!', { burnPct: 45, poisonPct: 45, dmgVsChilled: 28, dmgVsPoisoned: 28, dotLeech: 1 }]
+    },
+    {
+      prefix: 'fr_primal',
+      deg: 285,
+      anchor: 'sum_w_soul_m',
+      attr: 'int',
+      gateName: 'Primal Equilibrium',
+      gateFx: { resAll: 8, maxES: 35 },
+      l1: ['Stormproof Ward', '+10% All Elem Res & +14% Max ES', { resAll: 10, esPct: 14 }],
+      l2: ['Hush Immunity', '+12% Chaos Resistance & +14% ES Recharge', { resChaos: 12, esRechargePct: 14 }],
+      r1: ['Living Conduit', '+10% Max Life & +18% Elemental Damage', { maxLifePct: 10, elem: 18 }],
+      r2: ['Arcane Resilience', '+5% Damage Reduction & +10% Skill CDR', { dmgReduce: 5, cdr: 10 }],
+      notable: ['Triune Convergence', '+18% All Elem Res, +16% Chaos Res, +28% Max ES & +25% Elemental Damage', { resAll: 18, resChaos: 16, esPct: 28, elem: 25 }]
+    },
+    {
+      prefix: 'fr_shadow',
+      deg: 315,
+      anchor: 'sum_w_blight_m',
+      attr: 'dex',
+      gateName: 'Executioner’s Mark',
+      gateFx: { crit: 18, critDmg: 16 },
+      l1: ['Lethal Opening', '+24% Crit Chance & +14% Finisher Damage', { crit: 24, finisherDmgPct: 14 }],
+      l2: ['Mercy Blow', '+22% Low-Life Execution Damage & +10% Haste', { wExec: 22, haste: 10 }],
+      r1: ['Phantom Step', '+18% Evasion Rating & +16% Dodge Recovery', { evasionPct: 18, dodgeCd: 16 }],
+      r2: ['Surgical Precision', '+0.4% Base Crit & +18% Crit Damage', { flatBaseCrit: 0.4, critDmg: 18 }],
+      notable: ['Nightblade Sovereign', '+0.8% Base Crit, +45% Crit Damage, +35% Execution Damage & +24% Finisher Damage', { flatBaseCrit: 0.8, critDmg: 45, wExec: 35, finisherDmgPct: 24 }]
+    },
+    {
+      prefix: 'fr_fortune',
+      deg: 345,
+      anchor: 'sum_w_crit_m',
+      attr: 'hybrid',
+      gateName: 'Relic Cartography',
+      gateFx: { rarityLuck: 16, goldPct: 18 },
+      l1: ['Gilded Eye', '+22% Item Rarity Luck & +20% Gold Find', { rarityLuck: 22, goldPct: 20 }],
+      l2: ['Alchemist’s Satchel', '+20% Flask Healing & +22% Flask Fill Gained', { flaskPct: 20, flaskFillPct: 22 }],
+      r1: ['Scholar’s Insight', '+18% Experience Gain & +8 All Attributes', { xpPct: 18, allStat: 8 }],
+      r2: ['Omen Seeker', '+16% Item Rarity Luck & +8% Move Speed', { rarityLuck: 16, move: 8 }],
+      notable: ['Sovereign Gleaner', '+45% Item Rarity Luck, +40% Gold Find, +25% XP & +14 All Attributes', { rarityLuck: 45, goldPct: 40, xpPct: 25, allStat: 14 }]
+    }
+  ];
+
+  const frontierGateIds: string[] = [];
+  frontierWheels.forEach((fw) => {
+    const gId = `${fw.prefix}_g`;
+    const l1Id = `${fw.prefix}_l1`;
+    const l2Id = `${fw.prefix}_l2`;
+    const r1Id = `${fw.prefix}_r1`;
+    const r2Id = `${fw.prefix}_r2`;
+    const mId = `${fw.prefix}_m`;
+    frontierGateIds.push(gId);
+
+    const pG = polar(fw.deg, 2740);
+    const pL1 = polar(fw.deg - 3.6, 2865);
+    const pL2 = polar(fw.deg - 2.6, 2990);
+    const pR1 = polar(fw.deg + 3.6, 2865);
+    const pR2 = polar(fw.deg + 2.6, 2990);
+    const pM = polar(fw.deg, 3095);
+
+    add({ id: gId, name: fw.gateName, kind: 'lesser', attr: fw.attr, x: pG.x, y: pG.y, desc: `Frontier Gateway · ${fw.gateName}`, effects: fw.gateFx });
+    add({ id: l1Id, name: fw.l1[0], kind: 'lesser', attr: fw.attr, x: pL1.x, y: pL1.y, desc: fw.l1[1], effects: fw.l1[2] });
+    add({ id: l2Id, name: fw.l2[0], kind: 'lesser', attr: fw.attr, x: pL2.x, y: pL2.y, desc: fw.l2[1], effects: fw.l2[2] });
+    add({ id: r1Id, name: fw.r1[0], kind: 'lesser', attr: fw.attr, x: pR1.x, y: pR1.y, desc: fw.r1[1], effects: fw.r1[2] });
+    add({ id: r2Id, name: fw.r2[0], kind: 'lesser', attr: fw.attr, x: pR2.x, y: pR2.y, desc: fw.r2[1], effects: fw.r2[2] });
+    add({ id: mId, name: fw.notable[0], kind: 'major', attr: fw.attr, x: pM.x, y: pM.y, desc: fw.notable[1], effects: fw.notable[2] });
+
+    link(fw.anchor, gId);
+    link(gId, l1Id);
+    link(l1Id, l2Id);
+    link(l2Id, mId);
+    link(gId, r1Id);
+    link(r1Id, r2Id);
+    link(r2Id, mId);
+  });
+
+  for (let i = 0; i < frontierGateIds.length; i++) {
+    link(frontierGateIds[i], frontierGateIds[(i + 1) % frontierGateIds.length]);
+  }
+
+  // +6 Frontier Jewel Sockets (r=3160)
+  const frontierJewels = [
+    { id: 'jewel_fr_1', name: 'Jewel Socket · Riposte Frontier', deg: 30, anchors: ['fr_parry_m', 'fr_combo_m'] },
+    { id: 'jewel_fr_2', name: 'Jewel Socket · Ballistics Frontier', deg: 90, anchors: ['fr_ballistics_m', 'fr_dual_m'] },
+    { id: 'jewel_fr_3', name: 'Jewel Socket · Bastion Frontier', deg: 150, anchors: ['fr_bastion_m', 'fr_tectonic_m'] },
+    { id: 'jewel_fr_4', name: 'Jewel Socket · Spellblade Frontier', deg: 210, anchors: ['fr_aura_m', 'fr_spellblade_m'] },
+    { id: 'jewel_fr_5', name: 'Jewel Socket · Apocalypse Frontier', deg: 270, anchors: ['fr_ailment_m', 'fr_primal_m'] },
+    { id: 'jewel_fr_6', name: 'Jewel Socket · Sovereign Frontier', deg: 330, anchors: ['fr_shadow_m', 'fr_fortune_m'] }
+  ];
+  frontierJewels.forEach((js) => {
+    const pt = polar(js.deg, 3160);
+    add({
+      id: js.id,
+      name: js.name,
+      kind: 'jewel',
+      attr: 'hybrid',
+      x: pt.x,
+      y: pt.y,
+      desc: 'Frontier Jewel Socket · Allocate to slot any Normal, Magic, Rare, or Unique Radius Jewel!',
+      effects: {}
+    });
+    js.anchors.forEach((a) => link(a, js.id));
+  });
+
+  // +6 Frontier Build-Defining Keystones (r=3220)
+  const frontierKeystones: {
+    id: string;
+    name: string;
+    deg: number;
+    attr: AttrKind;
+    anchors: string[];
+    desc: string;
+    effects: Record<string, number>;
+  }[] = [
+    {
+      id: 'ks_fr_iron_riposte',
+      name: 'KEYSTONE: Duelist’s Reprisal',
+      deg: 0,
+      attr: 'str',
+      anchors: ['fr_fortune_m', 'fr_parry_m'],
+      desc: '+90% Parry Counter Damage, +30% Parry CDR & Perfect Parries deal massive Brittle shockwaves, but -15% Dodge Cooldown Recovery.',
+      effects: { parryDmgPct: 90, parryCdrPct: 30, dodgeCd: -15 }
+    },
+    {
+      id: 'ks_fr_grand_combo',
+      name: 'KEYSTONE: Grand Orchestration',
+      deg: 60,
+      attr: 'hybrid',
+      anchors: ['fr_combo_m', 'fr_ballistics_m'],
+      desc: '+75% Combo Finisher Damage & +25% Skill Cooldown Recovery, but -12% Basic Attack Damage.',
+      effects: { finisherDmgPct: 75, cdr: 25, physDmgPct: -12 }
+    },
+    {
+      id: 'ks_fr_living_anvil',
+      name: 'KEYSTONE: Anvil of the Cistern',
+      deg: 120,
+      attr: 'str',
+      anchors: ['fr_dual_m', 'fr_bastion_m'],
+      desc: '+45% Armor, +12% Damage Reduction & +35% Parry Counter Damage, but -15% Move Speed.',
+      effects: { armorPct: 45, dmgReduce: 12, parryDmgPct: 35, move: -15 }
+    },
+    {
+      id: 'ks_fr_aura_chorus',
+      name: 'KEYSTONE: Chorus of Banners',
+      deg: 180,
+      attr: 'hybrid',
+      anchors: ['fr_tectonic_m', 'fr_aura_m'],
+      desc: '+45% Aura Effect (including Co-op Party Auras) & +20% Essence Reservation Efficiency, but -15% Max Life.',
+      effects: { auraEffPct: 45, essenceResEffPct: 20, maxLifePct: -15 }
+    },
+    {
+      id: 'ks_fr_arcane_blade',
+      name: 'KEYSTONE: Blade of the Prism',
+      deg: 240,
+      attr: 'int',
+      anchors: ['fr_spellblade_m', 'fr_ailment_m'],
+      desc: '+50% Elemental Damage, +35% Active Skill Damage & +30% Melee Damage, but -20% Armor.',
+      effects: { elem: 50, skillDmgPct: 35, meleeDmgPct: 30, armorPct: -20 }
+    },
+    {
+      id: 'ks_fr_eclipse_mark',
+      name: 'KEYSTONE: Eclipse Executioner',
+      deg: 300,
+      attr: 'dex',
+      anchors: ['fr_primal_m', 'fr_shadow_m'],
+      desc: '+1.2% Flat Base Crit, +65% Crit Damage & +40% Low-Life Execution Damage, but -18% Flask Healing.',
+      effects: { flatBaseCrit: 1.2, critDmg: 65, wExec: 40, flaskPct: -18 }
+    }
+  ];
+  frontierKeystones.forEach((ks) => {
+    const pt = polar(ks.deg, 3220);
+    add({
+      id: ks.id,
+      name: ks.name,
+      kind: 'keystone',
+      attr: ks.attr,
+      x: pt.x,
+      y: pt.y,
+      desc: ks.desc,
+      effects: ks.effects
+    });
+    ks.anchors.forEach((a) => link(a, ks.id));
+  });
+
+  // Expand the entire web gently outward by 1.22x so inner & mid constellations have clean breathing room
+  const EXPAND_SCALE = 1.22;
+  for (let i = 0; i < nodes.length; i++) {
+    nodes[i].x *= EXPAND_SCALE;
+    nodes[i].y *= EXPAND_SCALE;
+  }
+
+  // Deterministic overlap-resolution pass: separates crowded node pairs with generous 44px clearance
+  // so zero nodes overlap visually or interactively across the entire expanded Skill Web.
+  const minNodeDist = 44;
   const minDistSq = minNodeDist * minNodeDist;
-  for (let pass = 0; pass < 60; pass++) {
+  for (let pass = 0; pass < 75; pass++) {
     let movedAny = false;
     for (let i = 0; i < nodes.length; i++) {
       const a = nodes[i];

@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.8.0';
-export const SAVE_SCHEMA_VERSION = '1.4.0';
-export const COOP_PROTOCOL_VERSION = '1.4.0';
+export const APP_VERSION = '1.9.0';
+export const SAVE_SCHEMA_VERSION = '1.5.0';
+export const COOP_PROTOCOL_VERSION = '1.5.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,31 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.9.0',
+    date: '2026-12-08',
+    title: 'Astrolabe Sanctum Endgame Hub, Softcore Mode, 11 Crafting Vows, Active Parry, Layered Combos, 15 Auras & 15 Races',
+    saveSchema: '1.5.0',
+    coopProtocol: '1.5.0',
+    changes: {
+      added: [
+        'Astrolabe Sanctum (Endgame Hub): Dedicated walkable endgame hub reachable from Dry Harbor featuring the Astrolabe Map Device with live Co-op Shared Astrolabe Portals (party members enter your exact map together), all 5 Pinnacle Boss Key Doors, the Abyssal Spire Tower Gate, Shared Stash, and Endgame Merchant Vaelis.',
+        'Softcore Character Mode: Choose Hardcore (3 Lives, full Spite on grave) or Softcore (infinite lives, respawn in Dry Harbor with gear intact, earning fractional Spite per kill — 0.005 normal / 0.025 rare / 0.10 boss — batched to WebSocket strictly every 10 Spite).',
+        'Natural Corruption Orb Drops & 11 Crafting Vows (Omens): Orbs of Corruption now drop naturally, joined by 11 original Crafting Vows (Left/Right Hand & Twin Exaltation, Left/Right Hand Alchemy, Left/Right Hand Annulment, Left/Right Hand Erasure, Vow of Pruning, Vow of the Crux, and Vow of the Sanctified Seal) tracked with per-mod item levels.',
+        'Active Parry & Guard Combat: Time [K], Canvas Right-Click, Controller Guard, or Touch Guard against telegraphed enemy wind-ups for a 0.35s Perfect Parry (0 damage, reflects projectiles at 180%, staggers melee attackers with Brittle+Sunder, restores 8% Life/ES, and trims CD to 0.5s) or a 0.30s Guard (65% damage reduction).',
+        'Layered Skill Combos + 10 New Active Skills & 12 New Support Gems: Apply Brittle, Sundered, Marked, and Primed enemy states with primers and detonate them with finishers across 10 new skills and 12 new supports (including Fork, Returning Projectiles, Impale, Detonate, and Execute).',
+        '15 Auras with Subtle Visuals & Co-op Party Sharing: Added 5 new Auras (total 15), gave every single aura a subtle bespoke canvas visual on local and remote heroes, and synced active party auras across co-op allies in the same zone.',
+        '15 Playable Races (10 Starter + 5 Pinnacle-Boss-Locked): Added 4 new starter bloodlines plus 5 account-wide Pinnacle-Boss-unlocked races (Ashdrake, Star-Moth, Voidspawn, Chime-Wraith, and Sol-Archon).'
+      ],
+      changed: [
+        'Expansive 5-Stage Campaign Acts: Expanded all 7 Acts to 5 distinct stages + Act Finale Boss with a Stage 3 Mid-Act Vanguard Mini-Boss awarding guaranteed Rare loot and a Draft reward.',
+        'Curated Secret Room Boons: Secret Alcove Boon lecterns now offer 3–4 random uncapped boons (still ignoring level locks) instead of listing every boon in the game.',
+        'Ironjaw Full Masterwork Armory: Torvald Ironjaw can now forge every weapon type, armor slot (Helm, Chest, Gloves, Boots, Off-Hand), belt, ring, and amulet base in the game.',
+        'Expanded & Spaced Skill Web: Added 84 new outer frontier nodes with 1.22× layout expansion and 44px minimum node spacing for clean readability.',
+        'Unique Item-Level Scaling: Higher-iLvl Uniques now scale their stats and modifiers smoothly upward while keeping their original level requirement (req).'
+      ]
+    }
+  },
   {
     version: '1.8.0',
     date: '2026-12-07',

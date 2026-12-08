@@ -83,6 +83,7 @@ export interface EssenceAuraDef {
   reqLvl: number;
   color: string;
   icon: string;
+  vfxStyle: string;
   recommendedFor: string;
   desc: string;
   effects: Record<string, number>;
@@ -98,8 +99,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 6,
     color: '#54d17a',
     icon: '⚡',
+    vfxStyle: 'wind_streaks',
     recommendedFor: 'Ranger / Swift',
-    desc: 'Reserves 35 Essence: +18% Attack Speed, +16% Move Speed, +12% Skill Cooldown Recovery.',
+    desc: 'Reserves 35 Essence: +18% Attack Speed, +16% Move Speed, +12% Skill Cooldown Recovery. (Shares in Co-op)',
     effects: { haste: 18, move: 16, cdr: 12 }
   },
   {
@@ -111,8 +113,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 6,
     color: '#ff9a47',
     icon: '✴',
+    vfxStyle: 'bramble_spurs',
     recommendedFor: 'Warrior / Tank',
-    desc: 'Reserves 35 Essence: Reflects 260% of damage taken back to attackers, +45 Armor & +6% DR.',
+    desc: 'Reserves 35 Essence: Reflects 260% of damage taken back to attackers, +45 Armor & +6% DR. (Shares in Co-op)',
     effects: { thornsPct: 260, armor: 45, dmgReduce: 6 }
   },
   {
@@ -124,8 +127,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 10,
     color: '#7fe0ff',
     icon: '✦',
+    vfxStyle: 'arcane_glyphs',
     recommendedFor: 'Mage / Caster',
-    desc: 'Reserves 40 Essence: +26% Elemental Damage, +22% Active Skill Damage & +14% Skill CDR.',
+    desc: 'Reserves 40 Essence: +26% Elemental Damage, +22% Active Skill Damage & +14% Skill CDR. (Shares in Co-op)',
     effects: { elem: 26, skillDmgPct: 22, cdr: 14 }
   },
   {
@@ -137,8 +141,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 8,
     color: '#a8f288',
     icon: '◈',
+    vfxStyle: 'mist_veil',
     recommendedFor: 'Ranger / Evasion',
-    desc: 'Reserves 35 Essence: +220 Flat Evasion Rating, +24% Increased Evasion & +15% Dodge Recovery.',
+    desc: 'Reserves 35 Essence: +220 Flat Evasion Rating, +24% Increased Evasion & +15% Dodge Recovery. (Shares in Co-op)',
     effects: { evasion: 220, evasionPct: 24, dodgeCd: 15 }
   },
   {
@@ -150,8 +155,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 10,
     color: '#60a5fa',
     icon: '❖',
+    vfxStyle: 'hex_shield',
     recommendedFor: 'Mage / Summoner',
-    desc: 'Reserves 40 Essence: +120 Flat Energy Shield, +22% Max Energy Shield & +35% ES Recharge Rate.',
+    desc: 'Reserves 40 Essence: +120 Flat Energy Shield, +22% Max Energy Shield & +35% ES Recharge Rate. (Shares in Co-op)',
     effects: { maxES: 120, esPct: 22, esRechargePct: 35 }
   },
   {
@@ -163,8 +169,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 14,
     color: '#ffe066',
     icon: '❂',
+    vfxStyle: 'prism_halo',
     recommendedFor: 'All Classes',
-    desc: 'Reserves 45 Essence: +22% All Elemental Resistances & +10% Chaos Resistance.',
+    desc: 'Reserves 45 Essence: +22% All Elemental Resistances & +10% Chaos Resistance. (Shares in Co-op)',
     effects: { resAll: 22, resChaos: 10 }
   },
   {
@@ -176,8 +183,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 4,
     color: '#f2c14e',
     icon: '◎',
+    vfxStyle: 'sight_reticle',
     recommendedFor: 'Crit Builds',
-    desc: 'Reserves 30 Essence: +0.6% Base Weapon Crit, +40% Increased Crit Chance & +28% Crit Damage.',
+    desc: 'Reserves 30 Essence: +0.6% Base Weapon Crit, +40% Increased Crit Chance & +28% Crit Damage. (Shares in Co-op)',
     effects: { flatBaseCrit: 0.6, crit: 40, critDmg: 28 }
   },
   {
@@ -189,8 +197,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 4,
     color: '#ff5d7a',
     icon: '♥',
+    vfxStyle: 'crimson_pulse',
     recommendedFor: 'Sustain',
-    desc: 'Reserves 30 Essence: +14% Max Life, +2.5% Max Life Regen/sec & +2% Life Leech.',
+    desc: 'Reserves 30 Essence: +14% Max Life, +2.5% Max Life Regen/sec & +2% Life Leech. (Shares in Co-op)',
     effects: { maxLifePct: 14, regenPct: 2.5, leech: 2 }
   },
   {
@@ -202,9 +211,95 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     reqLvl: 14,
     color: '#c98aff',
     icon: '♛',
+    vfxStyle: 'royal_crown',
     recommendedFor: 'Summoner',
-    desc: 'Reserves 45 Essence: +38% Minion Damage, +22% Minion Attack Speed & +30% Minion Max Life.',
+    desc: 'Reserves 45 Essence: +38% Minion Damage, +22% Minion Attack Speed & +30% Minion Max Life. (Shares in Co-op)',
     effects: { minionDmgPct: 38, minionSpdPct: 22, minionLifePct: 30 }
+  },
+  // === 6 NEW BALANCED OFFENSIVE & TACTICAL AURAS ===
+  {
+    id: 'aura_wrath',
+    name: 'Stormwrath Aura',
+    cost: 40,
+    unlockShards: 10,
+    unlockGold: 240,
+    reqLvl: 12,
+    color: '#38bdf8',
+    icon: '☈',
+    vfxStyle: 'storm_arcs',
+    recommendedFor: 'Offensive · Lightning',
+    desc: 'Reserves 40 Essence: +18% Elemental Damage, +10% Attack Speed & +22% Chain Lightning Damage. (Shares in Co-op)',
+    effects: { elem: 18, haste: 10, chainPct: 22 }
+  },
+  {
+    id: 'aura_hatred',
+    name: 'Rimebite Aura',
+    cost: 40,
+    unlockShards: 10,
+    unlockGold: 240,
+    reqLvl: 12,
+    color: '#67e8f9',
+    icon: '❄',
+    vfxStyle: 'frost_flakes',
+    recommendedFor: 'Offensive · Cold/Brittle',
+    desc: 'Reserves 40 Essence: +16% Elemental Damage, +18% Damage vs Chilled/Frozen & +12% Chill Potency. (Shares in Co-op)',
+    effects: { elem: 16, dmgVsChilled: 18, chillBonus: 12 }
+  },
+  {
+    id: 'aura_anger',
+    name: 'Cinderfury Aura',
+    cost: 40,
+    unlockShards: 10,
+    unlockGold: 240,
+    reqLvl: 12,
+    color: '#ff6b3d',
+    icon: '🜂',
+    vfxStyle: 'ember_ring',
+    recommendedFor: 'Offensive · Fire/Burn',
+    desc: 'Reserves 40 Essence: +16% Total Damage, +24% Burn Damage & +14% Crit Damage. (Shares in Co-op)',
+    effects: { dmgPct: 16, burnPct: 24, critDmg: 14 }
+  },
+  {
+    id: 'aura_zealotry',
+    name: 'Aether Zealotry',
+    cost: 45,
+    unlockShards: 12,
+    unlockGold: 290,
+    reqLvl: 16,
+    color: '#e056fd',
+    icon: '✧',
+    vfxStyle: 'void_stars',
+    recommendedFor: 'Offensive · Spell Crit',
+    desc: 'Reserves 45 Essence: +32% Increased Crit Chance, +18% Active Skill Damage & +10% Skill AoE. (Shares in Co-op)',
+    effects: { crit: 32, skillDmgPct: 18, aoePct: 10 }
+  },
+  {
+    id: 'aura_pride',
+    name: 'Dreadbreaker Aura',
+    cost: 45,
+    unlockShards: 12,
+    unlockGold: 290,
+    reqLvl: 16,
+    color: '#ef4444',
+    icon: '⚔',
+    vfxStyle: 'crimson_blades',
+    recommendedFor: 'Offensive · Phys/Finisher',
+    desc: 'Reserves 45 Essence: +18% Physical Damage, +16% Melee Damage & +18% Combo Finisher Damage. (Shares in Co-op)',
+    effects: { physDmgPct: 18, meleeDmgPct: 16, finisherDmgPct: 18 }
+  },
+  {
+    id: 'aura_bastion',
+    name: 'Bulwark Aegis Aura',
+    cost: 35,
+    unlockShards: 8,
+    unlockGold: 200,
+    reqLvl: 8,
+    color: '#cbd5e1',
+    icon: '⛨',
+    vfxStyle: 'iron_bastion',
+    recommendedFor: 'Parry / Guard Tank',
+    desc: 'Reserves 35 Essence: +55 Armor, +7% Damage Reduction & +30% Parry Counter Damage. (Shares in Co-op)',
+    effects: { armor: 55, dmgReduce: 7, parryDmgPct: 30 }
   }
 ];
 

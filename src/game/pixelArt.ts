@@ -152,7 +152,7 @@ function drawHairAndDetails(
   const trim = makeRamp(app.trimColor || '#f2c14e');
   const race = RACES[raceId] || RACES.human;
 
-  // Racial Horns (Ashborn curved obsidian / Frostborn glacier horns)
+  // Racial Horns, Crowns, Fins & Prestige Halos
   if (race.traits.horns === 'curved') {
     const hR = makeRamp('#3b2028');
     pc.line(cx - 4, hy - 3, cx - 9, hy - 9, hR.mid, 2);
@@ -165,6 +165,46 @@ function drawHairAndDetails(
     pc.line(cx + 3, hy - 3, cx + 8, hy - 10, fR.light, 2);
     pc.px(cx - 8, hy - 11, '#ffffff');
     pc.px(cx + 8, hy - 11, '#ffffff');
+  } else if (race.traits.horns === 'solar') {
+    const sR = makeRamp('#ff6b3d');
+    pc.line(cx - 4, hy - 3, cx - 9, hy - 11, sR.light, 2);
+    pc.line(cx + 3, hy - 3, cx + 8, hy - 11, sR.light, 2);
+    pc.px(cx - 9, hy - 12, '#ffe066');
+    pc.px(cx + 8, hy - 12, '#ffe066');
+    pc.px(cx, hy - 11, '#ffe066');
+  } else if (race.traits.horns === 'prism') {
+    const pR = makeRamp('#67e8f9');
+    pc.shadedPoly([[cx - 5, hy - 4], [cx - 3, hy - 11], [cx - 1, hy - 4]], pR);
+    pc.shadedPoly([[cx - 1, hy - 5], [cx + 1, hy - 13], [cx + 3, hy - 5]], pR);
+    pc.shadedPoly([[cx + 3, hy - 4], [cx + 6, hy - 10], [cx + 7, hy - 4]], pR);
+    pc.px(cx + 1, hy - 13, '#ffffff');
+  } else if (race.traits.horns === 'halo') {
+    const gCol = race.traits.auraColor || '#fde047';
+    pc.hline(cx - 6, hy - 11, 13, gCol);
+    pc.px(cx - 7, hy - 10, gCol);
+    pc.px(cx + 7, hy - 10, gCol);
+    pc.px(cx, hy - 12, '#ffffff');
+  } else if (race.traits.horns === 'hollow') {
+    const vR = makeRamp('#c084fc');
+    pc.line(cx - 5, hy - 3, cx - 9, hy - 10, vR.mid, 2);
+    pc.line(cx + 4, hy - 3, cx + 8, hy - 10, vR.mid, 2);
+    pc.circle(cx, hy - 11, 2, '#e9d5ff');
+  } else if (race.traits.horns === 'ears_cat') {
+    const eR = makeRamp(app.hairColor);
+    pc.shadedPoly([[cx - 6, hy - 3], [cx - 7, hy - 9], [cx - 2, hy - 5]], eR);
+    pc.shadedPoly([[cx + 2, hy - 5], [cx + 6, hy - 9], [cx + 6, hy - 3]], eR);
+    pc.px(cx - 5, hy - 6, '#f472b6');
+    pc.px(cx + 5, hy - 6, '#f472b6');
+  } else if (race.traits.horns === 'fins') {
+    const fR = makeRamp('#38bdf8');
+    pc.shadedPoly([[cx - 6, hy - 1], [cx - 11, hy - 4], [cx - 9, hy + 2], [cx - 6, hy + 2]], fR);
+    pc.shadedPoly([[cx - 2, hy - 5], [cx - 1, hy - 10], [cx + 3, hy - 5]], fR);
+  } else if (race.traits.horns === 'cap') {
+    const mR = makeRamp('#84cc16');
+    pc.shadedPoly([[cx - 9, hy - 3], [cx - 5, hy - 10], [cx + 5, hy - 10], [cx + 9, hy - 3]], mR);
+    pc.px(cx - 4, hy - 7, '#ecfccb');
+    pc.px(cx + 3, hy - 8, '#ecfccb');
+    pc.px(cx + 5, hy - 5, '#ecfccb');
   }
 
   // Hairstyles (all 20 styles crafted at crisp pixel resolution!)

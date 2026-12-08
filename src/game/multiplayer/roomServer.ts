@@ -10,6 +10,7 @@ import type {
   RoomStateSnapshot,
   RoomSummary,
   ServerNetMessage,
+  SharedAstrolabePortal,
   TradeOfferPayload,
   TradeSessionState
 } from './protocol';
@@ -239,6 +240,7 @@ export class AuthoritativePartyHub {
         prestigeLvl: Math.floor(clampNum(msg.player?.prestige, 0, 9999, 0)),
         players: {},
         groundDrops: {},
+        astrolabePortals: {},
         playerCount: 0,
         minPlayerLvl: 1,
         combinedRarity: 0,
@@ -424,6 +426,30 @@ export class AuthoritativePartyHub {
           hasCrossZoneChange = true;
         }
       }
+      if (Array.isArray(msg.activeAuras)) {
+        const cleanAuras = Array.from(
+          new Set(msg.activeAuras.slice(0, 16).map((a) => sanitizeText(a, 32)).filter(Boolean))
+        ).sort();
+        const prevKey = (sender.activeAuras || []).join(',');
+        const nextKey = cleanAuras.join(',');
+        if (nextKey !== prevKey) {
+          sender.activeAuras = cleanAuras;
+          sameZoneDelta.activeAuras = cleanAuras;
+          crossZoneDelta.activeAuras = cleanAuras;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
+      if (msg.auraEffPct !== undefined) {
+        const nae = Math.round(clampNum(msg.auraEffPct, 0, 500, 0));
+        if (nae !== (sender.auraEffPct || 0)) {
+          sender.auraEffPct = nae;
+          sameZoneDelta.auraEffPct = nae;
+          crossZoneDelta.auraEffPct = nae;
+          hasSameZoneChange = true;
+          hasCrossZoneChange = true;
+        }
+      }
 
       // Sparse minion updates: full spawn list, per-minion position/hp deltas, or removals
       if (Array.isArray(msg.minions)) {
@@ -579,6 +605,8 @@ export class AuthoritativePartyHub {
             maxEs: sender.maxEs,
             spectral: sender.spectral,
             downed: sender.downed,
+            activeAuras: sender.activeAuras || [],
+            auraEffPct: sender.auraEffPct || 0,
             minions: sender.minions || [],
             zoneId: sender.zoneId,
             lvl: sender.lvl,
@@ -599,7 +627,7 @@ export class AuthoritativePartyHub {
               } catch {
                 /* ignore */
               }
-              // Hydrate the entering player with this peer's cached position & summons in the destination zone
+              // Hydrate the entering player with this peer's cached position, auras & summons in the destination zone
               this.sendTo(peer, {
                 type: 'player:delta',
                 playerId: other.playerId,
@@ -619,6 +647,8 @@ export class AuthoritativePartyHub {
                 maxEs: other.maxEs,
                 spectral: other.spectral,
                 downed: other.downed,
+                activeAuras: other.activeAuras || [],
+                auraEffPct: other.auraEffPct || 0,
                 minions: other.minions || [],
                 zoneId: other.zoneId
               });
@@ -631,7 +661,7 @@ export class AuthoritativePartyHub {
             }
           });
           // Send complete initial enemy snapshot (with full static metadata) BEFORE any delta updates begin
-          if (hasPeerInDestZone && sender.zoneId !== 'hub') {
+          if (hasPeerInDestZone && sender.zoneId !== 'hub' && sender.zoneId !== 'endgame_hub') {
             if (!this.sendFullCachedZoneEnemies(peer, roomId, sender.zoneId)) {
               this.broadcastZone(
                 roomId,
@@ -1254,6 +1284,84 @@ export class AuthoritativePartyHub {
       if (!tr || tr.roomId !== roomId) return;
       if (tr.aId !== sender.playerId && tr.bId !== sender.playerId) return;
       this.cancelTrade(tr, `${sender.name} cancelled the trade.`);
+      return;
+    }
+
+    // === SHARED ENDGAME HUB ASTROLABE PORTALS ===
+    if (msg.type === 'hub:open_astrolabe' && msg.astrolabe && typeof msg.astrolabe === 'object') {
+      const evId = sanitizeText(msg.eventId, 48) || `hap_${Date.now()}`;
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      if (!room.astrolabePortals) room.astrolabePortals = {};
+      const portalId = sanitizeText(msg.portalId, 48) || `ap_${crypto.randomBytes(4).toString('hex')}`;
+      // Keep max 4 active portals in the Endgame Hub (replace previous portal owned by same player)
+      Object.keys(room.astrolabePortals).forEach((pid) => {
+        if (room.astrolabePortals![pid]?.ownerId === sender.playerId) {
+          delete room.astrolabePortals![pid];
+        }
+      });
+      const keys = Object.keys(room.astrolabePortals);
+      if (keys.length >= 4) delete room.astrolabePortals[keys[0]];
+      const ast = msg.astrolabe;
+      const cleanAst = {
+        id: sanitizeText(ast.id, 48) || portalId,
+        name: sanitizeText(ast.name, 56) || 'Charted Astrolabe',
+        region: sanitizeText(ast.region, 32) || 'whisperwood',
+        tier: Math.floor(clampNum(ast.tier, 1, 20, 1)),
+        ilvl: Math.floor(clampNum(ast.ilvl, 1, 150, 35)),
+        rarity: Math.floor(clampNum(ast.rarity, 0, 4, 1)),
+        quantBonus: Math.round(clampNum(ast.quantBonus, 0, 500, 0)),
+        rarityBonus: Math.round(clampNum(ast.rarityBonus, 0, 500, 0)),
+        packBonus: Math.round(clampNum(ast.packBonus, 0, 300, 0)),
+        corrupted: Boolean(ast.corrupted),
+        mods: Array.isArray(ast.mods)
+          ? ast.mods.slice(0, 8).map((m: any) => ({
+              id: sanitizeText(m?.id, 32),
+              label: sanitizeText(m?.label, 64),
+              key: sanitizeText(m?.key, 32),
+              val: clampNum(m?.val, -500, 500, 0)
+            }))
+          : []
+      };
+      const portal: SharedAstrolabePortal = {
+        portalId,
+        ownerId: sender.playerId,
+        ownerName: sender.name,
+        zoneId: `run:ast_${portalId}:${cleanAst.region}:1`,
+        astrolabe: cleanAst,
+        x: Math.round(clampNum(msg.x, 80, 1800, 520)),
+        y: Math.round(clampNum(msg.y, 80, 900, 320)),
+        createdAt: Date.now()
+      };
+      room.astrolabePortals[portalId] = portal;
+      this.broadcast(roomId, { type: 'hub:astrolabe_portal', eventId: evId, portal });
+      return;
+    }
+
+    if (msg.type === 'hub:close_astrolabe') {
+      const portalId = sanitizeText(msg.portalId, 48);
+      if (!portalId || !room.astrolabePortals || !room.astrolabePortals[portalId]) return;
+      delete room.astrolabePortals[portalId];
+      this.broadcast(roomId, {
+        type: 'hub:astrolabe_closed',
+        eventId: sanitizeText(msg.eventId, 48) || `hcp_${portalId}`,
+        portalId
+      });
+      return;
+    }
+
+    // === BATCHED SOFTCORE SPITE SYNC (sent only every 10 Spite earned to minimize WS traffic) ===
+    if (msg.type === 'spite:batch') {
+      const evId = sanitizeText(msg.eventId, 48) || `spb_${Date.now()}`;
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const deltaSpite = Math.floor(clampNum(msg.deltaSpite, 0, 10000, 0));
+      const totalSpite = Math.floor(clampNum(msg.totalSpite, 0, 10_000_000, 0));
+      if (deltaSpite <= 0) return;
+      this.sendTo(peer, {
+        type: 'spite:ack',
+        eventId: evId,
+        playerId: sender.playerId,
+        totalSpite
+      });
     }
   }
 
@@ -1303,6 +1411,10 @@ export class AuthoritativePartyHub {
       maxEs: clampNum(rawPlayer?.maxEs, 0, 1_000_000, 0),
       spectral: Boolean(rawPlayer?.spectral),
       downed: false,
+      activeAuras: Array.isArray(rawPlayer?.activeAuras)
+        ? Array.from(new Set(rawPlayer.activeAuras.slice(0, 16).map((a) => sanitizeText(a, 32)).filter(Boolean))).sort()
+        : [],
+      auraEffPct: Math.round(clampNum(rawPlayer?.auraEffPct, 0, 500, 0)),
       minions: [],
       zoneId: sanitizeText(rawPlayer?.zoneId, 64) || room.zoneId,
       roomId,
@@ -1329,7 +1441,7 @@ export class AuthoritativePartyHub {
     });
     // Guarantee joining/reconnecting player receives complete cached enemy snapshot (including static metadata)
     // BEFORE any delta updates begin!
-    if (presence.zoneId && presence.zoneId !== 'hub') {
+    if (presence.zoneId && presence.zoneId !== 'hub' && presence.zoneId !== 'endgame_hub') {
       if (!this.sendFullCachedZoneEnemies(peer, roomId, presence.zoneId)) {
         this.broadcastZone(
           roomId,
@@ -1416,7 +1528,7 @@ export class AuthoritativePartyHub {
     }
 
     // Clear cached enemies & kill log for empty non-hub dungeon zone so re-entry starts clean with zero ghosts
-    if (zoneId !== 'hub') {
+    if (zoneId !== 'hub' && zoneId !== 'endgame_hub') {
       const zMap = this.zoneEnemiesByRoom.get(roomId);
       if (zMap) zMap.delete(zoneId);
       const kSet = this.killedByRoom.get(roomId);

@@ -16,6 +16,7 @@ import {
   type RoomStateSnapshot,
   type RoomSummary,
   type ServerNetMessage,
+  type SharedAstrolabePortal,
   type SharedGroundDrop,
   type TradeOfferPayload,
   type TradeSessionState
@@ -110,6 +111,8 @@ interface LastSentPlayerState {
   maxEs: number;
   spectral: boolean;
   downed: boolean;
+  activeAurasKey: string;
+  auraEffPct: number;
   zoneId: string;
   lvl: number;
   prestige: number;
@@ -162,6 +165,7 @@ export class MultiplayerClient {
   public snapshot: RoomStateSnapshot | null = null;
   public remotePlayers: Record<string, PlayerPresence> = {};
   public sharedDrops: Record<string, SharedGroundDrop> = {};
+  public hubPortals: Record<string, SharedAstrolabePortal> = {};
   public publicRooms: RoomSummary[] = [];
   public chatLog: { name: string; text: string; at: number }[] = [];
   public activeTrade: TradeSessionState | null = null;
@@ -435,6 +439,7 @@ export class MultiplayerClient {
         this.roomId = '';
         this.leaderId = '';
         this.remotePlayers = {};
+        this.hubPortals = {};
         this.motionTracks.clear();
         this.resetDeltaCaches();
         this.activeTrade = null;
@@ -565,6 +570,7 @@ export class MultiplayerClient {
     this.motionTracks.clear();
     this.resetDeltaCaches();
     this.sharedDrops = {};
+    this.hubPortals = {};
     this.activeTrade = null;
     this.playerCount = 1;
     this.minPlayerLvl = 1;
@@ -837,6 +843,8 @@ export class MultiplayerClient {
       maxEs: number;
       spectral: boolean;
       downed?: boolean;
+      activeAuras?: string[];
+      auraEffPct?: number;
       minions?: NetMinionState[];
       zoneId: string;
       lvl: number;
@@ -849,6 +857,11 @@ export class MultiplayerClient {
     if (!this.connected || !this.inRoom) return;
 
     const prev = this.lastSentPlayer;
+    const sortedAuras = Array.isArray(payload.activeAuras)
+      ? Array.from(new Set(payload.activeAuras.filter(Boolean))).sort()
+      : [];
+    const activeAurasKey = sortedAuras.join(',');
+    const auraEffPct = Math.round(payload.auraEffPct || 0);
     const q: LastSentPlayerState = {
       x: Math.round(payload.x),
       y: Math.round(payload.y),
@@ -870,6 +883,8 @@ export class MultiplayerClient {
       maxEs: Math.round(payload.maxEs),
       spectral: Boolean(payload.spectral),
       downed: Boolean(payload.downed),
+      activeAurasKey,
+      auraEffPct,
       zoneId: payload.zoneId,
       lvl: payload.lvl,
       prestige: payload.prestige,
@@ -883,9 +898,11 @@ export class MultiplayerClient {
       q.prestige !== prev.prestige ||
       q.rarityLuck !== prev.rarityLuck ||
       q.downed !== prev.downed ||
-      q.spectral !== prev.spectral;
+      q.spectral !== prev.spectral ||
+      q.activeAurasKey !== prev.activeAurasKey ||
+      q.auraEffPct !== prev.auraEffPct;
 
-    // Solo in room: only send when zone/level/rarity/downed/spectral metadata changes (0 bytes idle!)
+    // Solo in room: only send when zone/level/rarity/downed/spectral/aura metadata changes (0 bytes idle!)
     if (!force && this.playerCount <= 1 && !metaChanged) return;
 
     const hasSameZonePeer = this.hasRemotePeerInZone(q.zoneId);
@@ -902,6 +919,7 @@ export class MultiplayerClient {
       q.zoneId !== prev.zoneId ||
       q.downed !== prev.downed ||
       q.spectral !== prev.spectral ||
+      q.activeAurasKey !== prev.activeAurasKey ||
       (q.roll > 0 && prev.roll === 0) ||
       (q.swing > 0 && prev.swing === 0) ||
       (q.vx === 0) !== (prev.vx === 0) ||
@@ -934,6 +952,8 @@ export class MultiplayerClient {
       msg.maxEs = q.maxEs;
       msg.spectral = q.spectral;
       msg.downed = q.downed;
+      msg.activeAuras = sortedAuras;
+      msg.auraEffPct = q.auraEffPct;
       msg.zoneId = q.zoneId;
       msg.lvl = q.lvl;
       msg.prestige = q.prestige;
@@ -1074,6 +1094,14 @@ export class MultiplayerClient {
         msg.downed = q.downed;
         changed = true;
       }
+      if (q.activeAurasKey !== prev.activeAurasKey) {
+        msg.activeAuras = sortedAuras;
+        changed = true;
+      }
+      if (q.auraEffPct !== prev.auraEffPct) {
+        msg.auraEffPct = q.auraEffPct;
+        changed = true;
+      }
       if (q.lvl !== prev.lvl) {
         msg.lvl = q.lvl;
         changed = true;
@@ -1114,6 +1142,8 @@ export class MultiplayerClient {
       if (msg.maxEs !== undefined) lp.maxEs = msg.maxEs;
       if (msg.spectral !== undefined) lp.spectral = msg.spectral;
       if (msg.downed !== undefined) lp.downed = msg.downed;
+      if (msg.activeAuras !== undefined) lp.activeAurasKey = q.activeAurasKey;
+      if (msg.auraEffPct !== undefined) lp.auraEffPct = msg.auraEffPct;
       if (msg.zoneId !== undefined) lp.zoneId = msg.zoneId;
       if (msg.lvl !== undefined) lp.lvl = msg.lvl;
       if (msg.prestige !== undefined) lp.prestige = msg.prestige;
@@ -1449,6 +1479,37 @@ export class MultiplayerClient {
     this.send({ type: 'trade:cancel', eventId: this.nextEventId('trx'), tradeId });
   }
 
+  public openHubAstrolabePortal(portalId: string, astrolabe: any, x: number, y: number): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'hub:open_astrolabe',
+      eventId: this.nextEventId('hap'),
+      portalId,
+      astrolabe,
+      x: Math.round(x),
+      y: Math.round(y)
+    });
+  }
+
+  public closeHubAstrolabePortal(portalId: string): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'hub:close_astrolabe',
+      eventId: this.nextEventId('hcp'),
+      portalId
+    });
+  }
+
+  public emitSpiteBatch(deltaSpite: number, totalSpite: number): void {
+    if (!this.connected || !this.inRoom || deltaSpite <= 0) return;
+    this.send({
+      type: 'spite:batch',
+      eventId: this.nextEventId('spb'),
+      deltaSpite: Math.floor(deltaSpite),
+      totalSpite: Math.floor(totalSpite)
+    });
+  }
+
   public send(msg: ClientNetMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
@@ -1496,6 +1557,7 @@ export class MultiplayerClient {
       this.minPlayerLvl = msg.snapshot.minPlayerLvl || 1;
       this.combinedRarity = msg.snapshot.combinedRarity || 0;
       this.sharedDrops = { ...(msg.snapshot.groundDrops || {}) };
+      this.hubPortals = { ...(msg.snapshot.astrolabePortals || {}) };
       const allP = Object.values(msg.snapshot.players);
       if (msg.localPlayerId) {
         this.localPlayerId = msg.localPlayerId;
@@ -1598,6 +1660,8 @@ export class MultiplayerClient {
         if (msg.maxEs !== undefined) rp.maxEs = msg.maxEs;
         if (msg.spectral !== undefined) rp.spectral = msg.spectral;
         if (msg.downed !== undefined) rp.downed = Boolean(msg.downed);
+        if (Array.isArray(msg.activeAuras)) rp.activeAuras = msg.activeAuras;
+        if (msg.auraEffPct !== undefined) rp.auraEffPct = msg.auraEffPct;
 
         // Apply sparse minion updates (spawned / deltas / removed) onto cached remote minions
         if (Array.isArray(msg.minions)) {
@@ -1697,6 +1761,10 @@ export class MultiplayerClient {
       this.activeTrade = msg.trade;
     } else if (msg.type === 'trade:complete' || msg.type === 'trade:cancelled') {
       this.activeTrade = null;
+    } else if (msg.type === 'hub:astrolabe_portal') {
+      this.hubPortals[msg.portal.portalId] = msg.portal;
+    } else if (msg.type === 'hub:astrolabe_closed') {
+      delete this.hubPortals[msg.portalId];
     } else if (msg.type === 'error') {
       this.connecting = false;
       this.lastError = msg.message;
