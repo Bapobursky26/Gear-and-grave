@@ -2537,24 +2537,21 @@ export function mountGearAndGrave(elements: {
     c.ascPts = Math.max(0, totalAscEarned(c) - spentAscPts(c));
     c.pts = 0;
     if (!c.skills) c.skills = {};
-    if (!c.eqSkills) c.eqSkills = [null, null, null];
+    if (!c.eqSkills) c.eqSkills = [null, null, null, null, null];
     if (!c.supports || typeof c.supports !== 'object') c.supports = {};
-    if (!Array.isArray(c.eqSupports) || c.eqSupports.length !== 3) {
-      c.eqSupports = [
-        [null, null, null, null, null, null],
-        [null, null, null, null, null, null],
-        [null, null, null, null, null, null]
-      ];
-    } else {
-      for (let si = 0; si < 3; si++) {
-        if (!Array.isArray(c.eqSupports[si])) c.eqSupports[si] = [];
-        while (c.eqSupports[si].length < MAX_SUPPORT_SOCKETS) c.eqSupports[si].push(null);
-        c.eqSupports[si] = c.eqSupports[si].slice(0, MAX_SUPPORT_SOCKETS);
-      }
+    if (!Array.isArray(c.eqSupports)) {
+      c.eqSupports = [];
     }
-    if (!Array.isArray(c.skillBonusSockets) || c.skillBonusSockets.length !== 3) {
-      c.skillBonusSockets = [0, 0, 0];
+    while (c.eqSupports.length < 5) c.eqSupports.push([null, null, null, null, null, null]);
+    c.eqSupports = c.eqSupports.slice(0, 5);
+    for (let si = 0; si < 5; si++) {
+      if (!Array.isArray(c.eqSupports[si])) c.eqSupports[si] = [];
+      while (c.eqSupports[si].length < MAX_SUPPORT_SOCKETS) c.eqSupports[si].push(null);
+      c.eqSupports[si] = c.eqSupports[si].slice(0, MAX_SUPPORT_SOCKETS);
     }
+    if (!Array.isArray(c.skillBonusSockets)) c.skillBonusSockets = [];
+    while (c.skillBonusSockets.length < 5) c.skillBonusSockets.push(0);
+    c.skillBonusSockets = c.skillBonusSockets.slice(0, 5);
     if (!c.craft) c.craft = {};
     if (c.craft.awake === undefined) c.craft.awake = 1;
     if (c.craft.regal === undefined) c.craft.regal = 0;
@@ -2698,8 +2695,8 @@ export function mountGearAndGrave(elements: {
       }
     }
     // Sanitize equipped gear bases, skill slots & bag items so legacy/invalid refs can never crash
-    c.eqSkills = (c.eqSkills || [null, null, null]).slice(0, 3).map((sid: any) => (sid && SKILLS[sid] ? sid : null));
-    while (c.eqSkills.length < 3) c.eqSkills.push(null);
+    c.eqSkills = (c.eqSkills || [null, null, null, null, null]).slice(0, 5).map((sid: any) => (sid && SKILLS[sid] ? sid : null));
+    while (c.eqSkills.length < 5) c.eqSkills.push(null);
     c.eqSupports = c.eqSupports.map((row: any[]) =>
       row.map((supId: any) => (supId && SUPPORT_GEMS[supId] ? supId : null))
     );
@@ -2855,13 +2852,16 @@ export function mountGearAndGrave(elements: {
       ascTree: {},
       tree: startTree,
       skills: sk,
-      eqSkills: [k.skill, null, null],
+      eqSkills: [k.skill, null, null, null, null],
       supports: {},
       eqSupports: [
-        [null, null, null],
-        [null, null, null],
-        [null, null, null]
+        [null, null, null, null, null, null],
+        [null, null, null, null, null, null],
+        [null, null, null, null, null, null],
+        [null, null, null, null, null, null],
+        [null, null, null, null, null, null]
       ],
+      skillBonusSockets: [0, 0, 0, 0, 0],
       gear,
       bag: [],
       flasks: [makeFlask(1, 0), makeFlask(1, 0), null, null, null],
@@ -4684,6 +4684,15 @@ export function mountGearAndGrave(elements: {
       applyEffects(aggregateSoulRelics(hero.soulRelics));
     }
 
+    // Aggregate Secret Side-Alcove Run Blessings (active for current dive)
+    if (S && S.mode === 'run' && S.alcoveBuffs) {
+      if (S.alcoveBuffs.dmgPct) s.dmgPct += S.alcoveBuffs.dmgPct;
+      if (S.alcoveBuffs.move) s.move += S.alcoveBuffs.move;
+      if (S.alcoveBuffs.crit) s.crit += S.alcoveBuffs.crit;
+      if (S.alcoveBuffs.maxLifePct) s.maxLifePct += S.alcoveBuffs.maxLifePct;
+      if (S.alcoveBuffs.minionDmgPct) s.minionDmgPct += S.alcoveBuffs.minionDmgPct;
+    }
+
     // Summoner innate bonus & Pinnacle Sceptre / Essence Unique passives
     if (hero.cls === 'summoner') {
       s.minionDmgPct += 25;
@@ -5631,7 +5640,7 @@ export function mountGearAndGrave(elements: {
       skillHasteT: 0,
       shrineBuffT: 0,
       chillT: 0,
-      skillCds: [0, 0, 0],
+      skillCds: [0, 0, 0, 0, 0],
       metaMeters: { cast_on_crit: 0, cast_on_evade: 0, cast_on_ailment: 0 } as Record<CastOnGemId, number>,
       metaCds: { cast_on_crit: 0, cast_on_evade: 0, cast_on_ailment: 0 } as Record<CastOnGemId, number>
     };
@@ -6153,6 +6162,7 @@ export function mountGearAndGrave(elements: {
     S = {
       mode: 'run',
       depth: d,
+      alcoveBuffs: null,
       room: isArena ? ROOMS + 1 : 1,
       trial: trialTier || 0,
       forcedBoss: forcedBoss || null,
@@ -6406,6 +6416,12 @@ export function mountGearAndGrave(elements: {
     S.trialAltar = null;
     S.bossExit = null;
     S.rescueNpc = null;
+    S.sideDoor = null;
+    S.inSideRoom = false;
+    S.sideRoomKind = null;
+    S.sideReturnDoor = null;
+    S.sideFixtures = [];
+    S.parentRoomSnapshot = null;
     S.fog = [];
     S.exitGraceT = 0.65;
     S.floodY = undefined;
@@ -7088,6 +7104,35 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    // Rare Special Side Room Door ("Secret Alcove / Scriptorium / Sanctum") inside regular explore rooms
+    S.sideDoor = null;
+    if (!S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom && Math.random() < 0.24) {
+      const sdFlavors: { kind: 'boon_scriptorium' | 'relic_vault' | 'alchemist_sanctum'; name: string; color: string }[] = [
+        { kind: 'boon_scriptorium', name: 'Scriptorium of Choice', color: '#ffe066' },
+        { kind: 'relic_vault', name: 'Gilded Relic Alcove', color: '#7fe0ff' },
+        { kind: 'alchemist_sanctum', name: 'Alchemist’s Sanctum', color: '#54d17a' }
+      ];
+      const flav = pick(sdFlavors);
+      const sdPrefX = clamp(WW * (0.35 + Math.random() * 0.34), 130, WW - 130);
+      const sdPos = placeClearInteractable(sdPrefX, curFloor, 42, 18, 38);
+      if (sdPos) {
+        S.sideDoor = {
+          x: sdPos.x,
+          y: sdPos.y,
+          kind: flav.kind,
+          name: flav.name,
+          color: flav.color,
+          entered: false,
+          discovered: false,
+          fixtures: null as any
+        };
+        // Clear any environmental spike/trap right on top of the Side Room doorway
+        if (Array.isArray(S.env)) {
+          S.env = S.env.filter((ev: RoomEnvObject) => Math.hypot(ev.x + ev.w / 2 - sdPos.x, ev.y + ev.h / 2 - sdPos.y) > 54);
+        }
+      }
+    }
+
     // Campaign Essence Bosses (4 bosses granting +25 permanent Base Essence each!)
     S.essenceBossSpawned = false;
     if (!isNetEnemyGuest() && hero && !S.endlessFloor && !S.astrolabe && S.room === 2) {
@@ -7190,6 +7235,278 @@ export function mountGearAndGrave(elements: {
     const dirY = edge === 'top' ? -1 : edge === 'bottom' ? 1 : 0;
     sfx('transition');
     S.trans = { phase: 'out', t: 0, dur: 0.28, exitObj, edge, dirX, dirY };
+  }
+
+  function enterSideRoom() {
+    if (!S || S.mode !== 'run' || !S.sideDoor || S.inSideRoom || !P) return;
+    const sd = S.sideDoor;
+    // Create fixtures once so player can enter/leave freely without duplicating rewards
+    if (!sd.fixtures) {
+      if (sd.kind === 'boon_scriptorium') {
+        sd.fixtures = [
+          {
+            id: 'boon_altar',
+            kind: 'boon_altar',
+            x: 265,
+            y: 232,
+            name: 'Lectern of Chosen Boons',
+            color: '#ffe066',
+            used: false
+          },
+          {
+            id: 'buff_shrine',
+            kind: 'buff_shrine',
+            x: 392,
+            y: 232,
+            name: 'Sanctum Brazier (+Run Buff & Heal)',
+            color: '#d9a8ff',
+            used: false
+          }
+        ];
+      } else if (sd.kind === 'relic_vault') {
+        sd.fixtures = [
+          {
+            id: 'buff_shrine',
+            kind: 'buff_shrine',
+            x: 225,
+            y: 232,
+            name: 'Shrine of Empowerment',
+            color: '#7fe0ff',
+            used: false
+          },
+          {
+            id: 'relic_chest',
+            kind: 'relic_chest',
+            x: 345,
+            y: 232,
+            name: 'Gilded Relic Cache',
+            color: '#ffe066',
+            used: false
+          },
+          {
+            id: 'boon_altar',
+            kind: 'boon_altar',
+            x: 432,
+            y: 232,
+            name: 'Tome of Focused Boon',
+            color: '#d9a8ff',
+            used: false
+          }
+        ];
+      } else {
+        sd.fixtures = [
+          {
+            id: 'buff_shrine',
+            kind: 'buff_shrine',
+            x: 220,
+            y: 232,
+            name: 'Alchemist’s Blessing Brazier',
+            color: '#54d17a',
+            used: false
+          },
+          {
+            id: 'relic_chest',
+            kind: 'relic_chest',
+            x: 330,
+            y: 232,
+            name: 'Flask & Orb Reliquary',
+            color: '#7fe0ff',
+            used: false
+          },
+          {
+            id: 'boon_altar',
+            kind: 'boon_altar',
+            x: 432,
+            y: 232,
+            name: 'Scriptorium Lectern',
+            color: '#ffe066',
+            used: false
+          }
+        ];
+      }
+    }
+    sd.entered = true;
+    S.parentRoomSnapshot = {
+      WW,
+      WH,
+      curFloor,
+      PLATS,
+      SOLIDS,
+      foes,
+      drops,
+      shots,
+      clouds,
+      hazards,
+      fx,
+      slashes,
+      minions,
+      env: S.env,
+      chests: S.chests,
+      secrets: S.secrets,
+      exits: S.exits,
+      spiritPuzzles: S.spiritPuzzles,
+      trialAltar: S.trialAltar,
+      rescueNpc: S.rescueNpc,
+      sideDoor: sd,
+      door: S.door,
+      done: S.done,
+      kills: S.kills,
+      need: S.need,
+      roomCleared: S.roomCleared,
+      exitGraceT: S.exitGraceT,
+      fog: S.fog,
+      floodY: S.floodY,
+      floodTick: S.floodTick,
+      returnX: sd.x,
+      returnY: sd.y,
+      cam,
+      camY
+    };
+
+    WW = 520;
+    WH = 270;
+    curFloor = 232;
+    PLATS = [];
+    SOLIDS = [];
+    foes = [];
+    drops = Array.isArray(sd.savedDrops) ? sd.savedDrops.slice() : [];
+    shots = [];
+    clouds = [];
+    hazards = [];
+    fx = [];
+    slashes = [];
+    S.env = [];
+    S.chests = [];
+    S.secrets = [];
+    S.exits = [];
+    S.spiritPuzzles = [];
+    S.trialAltar = null;
+    S.rescueNpc = null;
+    S.inSideRoom = true;
+    S.sideRoomKind = sd.kind;
+    S.sideReturnDoor = { x: 68, y: curFloor };
+    S.sideFixtures = sd.fixtures;
+    S.exitGraceT = 0.45;
+    P.x = 104;
+    P.y = curFloor;
+    P.vx = 0;
+    P.vy = 0;
+    P.face = 1;
+    cam = 0;
+    camY = 0;
+    sfx('seal_open');
+    say(P.x, P.y - 34, `Entered ${sd.name}`, sd.color);
+    S.chamberBanner = {
+      region: 'SECRET SANCTUM',
+      chamber: sd.name,
+      act: 'SAFE ALCOVE · CLAIM BLESSINGS & RETURN THROUGH THE DOOR',
+      t: 2.8,
+      max: 2.8
+    };
+    rebuildPassiveMinions();
+  }
+
+  function exitSideRoom() {
+    if (!S || !S.inSideRoom || !S.parentRoomSnapshot || !P) return;
+    const snap = S.parentRoomSnapshot;
+    // Collect any floor drops remaining in side room? Keep side room drops on snapshot so player can re-enter if bag was full
+    snap.sideDoor.savedDrops = drops.slice();
+    WW = snap.WW;
+    WH = snap.WH;
+    curFloor = snap.curFloor;
+    PLATS = snap.PLATS;
+    SOLIDS = snap.SOLIDS;
+    foes = snap.foes;
+    drops = snap.drops;
+    shots = snap.shots;
+    clouds = snap.clouds;
+    hazards = snap.hazards;
+    fx = snap.fx;
+    slashes = snap.slashes;
+    minions = snap.minions;
+    S.env = snap.env;
+    S.chests = snap.chests;
+    S.secrets = snap.secrets;
+    S.exits = snap.exits;
+    S.spiritPuzzles = snap.spiritPuzzles;
+    S.trialAltar = snap.trialAltar;
+    S.rescueNpc = snap.rescueNpc;
+    S.sideDoor = snap.sideDoor;
+    S.door = snap.door;
+    S.done = snap.done;
+    S.kills = snap.kills;
+    S.need = snap.need;
+    S.roomCleared = snap.roomCleared;
+    S.exitGraceT = 0.6;
+    S.fog = snap.fog;
+    S.floodY = snap.floodY;
+    S.floodTick = snap.floodTick;
+    S.inSideRoom = false;
+    S.sideRoomKind = null;
+    S.sideReturnDoor = null;
+    S.sideFixtures = [];
+    S.parentRoomSnapshot = null;
+    P.x = snap.returnX;
+    P.y = snap.returnY;
+    P.vx = 0;
+    P.vy = 0;
+    P.inv = Math.max(P.inv || 0, 0.9);
+    cam = snap.cam;
+    camY = snap.camY;
+    sfx('portal');
+    say(P.x, P.y - 34, 'Returned to Chamber', '#7fe0ff');
+    ST = stats();
+    rebuildPassiveMinions();
+  }
+
+  function interactSideFixture(fix: any) {
+    if (!fix || fix.used || !hero || !P) return;
+    if (fix.kind === 'boon_altar') {
+      openTargetedBoonModal(fix);
+      return;
+    }
+    if (fix.kind === 'buff_shrine') {
+      fix.used = true;
+      S.alcoveBuffs = S.alcoveBuffs || { dmgPct: 0, move: 0, crit: 0, maxLifePct: 0, minionDmgPct: 0, count: 0 };
+      S.alcoveBuffs.dmgPct += 15;
+      S.alcoveBuffs.move += 10;
+      S.alcoveBuffs.crit += 6;
+      S.alcoveBuffs.maxLifePct += 10;
+      S.alcoveBuffs.minionDmgPct += 18;
+      S.alcoveBuffs.count += 1;
+      ST = stats();
+      P.hp = ST.maxLife;
+      P.es = ST.maxES || 0;
+      refillFlasks();
+      sfx('level');
+      fx.push({ ring: [fix.x, fix.y - 16, 48], c: fix.color || '#d9a8ff', t: 0.45, maxT: 0.45 });
+      say(fix.x, fix.y - 42, 'SANCTUM BLESSING! +15% Dmg · +10% Spd · +10% Life · Full Heal!', fix.color || '#d9a8ff');
+      persist();
+      return;
+    }
+    if (fix.kind === 'relic_chest') {
+      fix.used = true;
+      sfx('loot');
+      const dLv = (S.depth || 1) + 2;
+      const isUniqueRoll = Math.random() < 0.34;
+      dropOnFloor(makeItem(dLv, { minRarity: isUniqueRoll ? 4 : 3 }), fix.x - 14, fix.y, true);
+      if (S.sideRoomKind === 'alchemist_sanctum') {
+        dropOnFloor(makeFlask(dLv, 3), fix.x + 14, fix.y, true);
+      } else {
+        dropOnFloor(makeItem(dLv, { minRarity: 2 }), fix.x + 14, fix.y, true);
+      }
+      const orbPool = ['regal', 'sovereign', 'augGreater', 'augExalted', 'reforge', 'lock', 'linker'];
+      const o1 = pick(orbPool);
+      const o2 = pick(orbPool);
+      hero.craft = hero.craft || {};
+      hero.craft[o1] = (hero.craft[o1] || 0) + 1;
+      hero.craft[o2] = (hero.craft[o2] || 0) + 1;
+      const bonusG = Math.round(65 + (S.depth || 1) * 18);
+      hero.gold = (hero.gold || 0) + bonusG;
+      fx.push({ ring: [fix.x, fix.y - 14, 42], c: '#ffe066', t: 0.4, maxT: 0.4 });
+      say(fix.x, fix.y - 40, `Reliquary Claimed! +Gear · +2 Forge Orbs · +${bonusG}g`, '#ffe066');
+      persist();
+    }
   }
 
   function nextRoom(exitObj?: any) {
@@ -7354,7 +7671,7 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 30, 'CLEANSED', '#7fe0ff');
     }
     if (ft.cdRefreshPct && ft.cdRefreshPct > 0) {
-      for (let si = 0; si < 3; si++) {
+      for (let si = 0; si < 5; si++) {
         if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] * (1 - ft.cdRefreshPct));
       }
     }
@@ -7382,7 +7699,7 @@ export function mountGearAndGrave(elements: {
     // Draft Boon: Alchemical Overclock
     const alchRk = boonRank('boon_alch_surge');
     if (alchRk > 0) {
-      for (let si = 0; si < 3; si++) {
+      for (let si = 0; si < 5; si++) {
         if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] * (1 - 0.25 * alchRk));
       }
       const targetsList = foes.filter((fe) => !fe.dead && fe.born <= 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
@@ -11179,6 +11496,8 @@ export function mountGearAndGrave(elements: {
     { id: 's1', label: 'Active Skill 1' },
     { id: 's2', label: 'Active Skill 2' },
     { id: 's3', label: 'Active Skill 3' },
+    { id: 's4', label: 'Active Skill 4' },
+    { id: 's5', label: 'Active Skill 5' },
     { id: 'bag', label: 'Inventory / Bag' },
     { id: 'map', label: 'World Map' },
     { id: 'spectral', label: 'Soul Form Toggle' },
@@ -11218,7 +11537,7 @@ export function mountGearAndGrave(elements: {
     HINTS.keys =
       `Move ${fmtKeyLabel(kb.left)}/${fmtKeyLabel(kb.right)} · Jump ${fmtKeyLabel(kb.jump)}/Space · ` +
       `Aim+Click/${fmtKeyLabel(kb.attack)} · Reload [${fmtKeyLabel(kb.reload)}] · Dodge ${fmtKeyLabel(kb.dodge)} · ` +
-      `Skills ${fmtKeyLabel(kb.s1)}/${fmtKeyLabel(kb.s2)}/${fmtKeyLabel(kb.s3)} · ` +
+      `Skills ${fmtKeyLabel(kb.s1)}/${fmtKeyLabel(kb.s2)}/${fmtKeyLabel(kb.s3)}/${fmtKeyLabel(kb.s4)}/${fmtKeyLabel(kb.s5)} · ` +
       `Flask ${fmtKeyLabel(kb.flask)}/1-5 · Soul [${fmtKeyLabel(kb.spectral)}] · Recall [${fmtKeyLabel(kb.recall)}] · ` +
       `Use ${fmtKeyLabel(kb.use)} · Bag ${fmtKeyLabel(kb.bag)} · Map ${fmtKeyLabel(kb.map)}`;
     LABEL.keys = { use: fmtKeyLabel(kb.use), bag: fmtKeyLabel(kb.bag) };
@@ -11906,6 +12225,8 @@ export function mountGearAndGrave(elements: {
       s1: b(pb.s1 ?? 5),
       s2: b(pb.s2 ?? 6),
       s3: b(pb.s3 ?? 7),
+      s4: b(pb.s4 ?? 13),
+      s5: b(pb.s5 ?? 14),
       recall: b(pb.recall ?? 8),
       bag: b(pb.bag ?? 9),
       spectral: b(pb.spectral ?? 10),
@@ -11981,7 +12302,7 @@ export function mountGearAndGrave(elements: {
       P.aimActive = true;
     }
 
-    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'reload', 'bag'].forEach((k) => {
+    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'recall', 'reload', 'bag'].forEach((k) => {
       if (now[k] !== !!padPrev[k]) {
         keys[k] = now[k];
         if (now[k]) pressed[k] = true;
@@ -12680,7 +13001,7 @@ export function mountGearAndGrave(elements: {
     if (P.coyoteT > 0) P.coyoteT -= dt;
     if (P.jumpBuf > 0) P.jumpBuf -= dt;
     if (P.wallJumpLock > 0) P.wallJumpLock -= dt;
-    for (let si = 0; si < 3; si++) if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] - dt);
+    for (let si = 0; si < 5; si++) if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] - dt);
     if (P.metaCds) {
       (['cast_on_crit', 'cast_on_evade', 'cast_on_ailment'] as CastOnGemId[]).forEach((mk) => {
         if ((P.metaCds[mk] || 0) > 0) P.metaCds[mk] = Math.max(0, P.metaCds[mk] - dt);
@@ -12858,7 +13179,7 @@ export function mountGearAndGrave(elements: {
       const stormProgress = clamp((S.sandstormL || 0) / Math.max(1, maxWall), 0, 1);
       // Accelerated CDR for player & boss speed
       if (stormProgress > 0.05) {
-        for (let si = 0; si < 3; si++) if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] - dt * stormProgress * 0.9);
+        for (let si = 0; si < 5; si++) if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] - dt * stormProgress * 0.9);
         foes.forEach((f) => {
           if (f.type === 'boss' && !f.dead) f.spdMult = 1.05 + stormProgress * 0.65;
         });
@@ -13148,6 +13469,8 @@ export function mountGearAndGrave(elements: {
         pressed.s1 ||
         pressed.s2 ||
         pressed.s3 ||
+        pressed.s4 ||
+        pressed.s5 ||
         Math.hypot(P.x - recallStartX, P.y - recallStartY) > 18
       ) {
         cancelRecall(isFriendTp ? 'Friend Teleport cancelled' : 'Recall cancelled');
@@ -13228,6 +13551,8 @@ export function mountGearAndGrave(elements: {
     if (!uiOpen) {
       if (pressed.s2) useSkill(1);
       if (pressed.s3) useSkill(2);
+      if (pressed.s4) useSkill(3);
+      if (pressed.s5) useSkill(4);
     }
 
     // Momentum & Movement Engine (smooth acceleration, air momentum preservation, wall-slide, wall-jump, variable jump)
@@ -13281,7 +13606,7 @@ export function mountGearAndGrave(elements: {
 
     if (lockOnActive && lockedFoe && !lockedFoe.dead) {
       P.aimAngle = Math.atan2(lockedFoe.y - lockedFoe.h * 0.5 - (P.y - 10), lockedFoe.x - P.x);
-      if (aimInput.joyActive || keys.attack || pressed.attack || pressed.s1 || pressed.s2 || pressed.s3) {
+      if (aimInput.joyActive || keys.attack || pressed.attack || pressed.s1 || pressed.s2 || pressed.s3 || pressed.s4 || pressed.s5) {
         P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
       }
       P.aimActive = true;
@@ -13570,6 +13895,25 @@ export function mountGearAndGrave(elements: {
         } else {
           enterTrialArena(alt.tier);
         }
+        return;
+      }
+      if (S.mode === 'run' && S.inSideRoom) {
+        if (S.sideReturnDoor && Math.hypot(P.x - S.sideReturnDoor.x, P.y - S.sideReturnDoor.y) < 42) {
+          exitSideRoom();
+          return;
+        }
+        if (S.sideFixtures && S.sideFixtures.length) {
+          for (let fi = 0; fi < S.sideFixtures.length; fi++) {
+            const fix = S.sideFixtures[fi];
+            if (!fix.used && Math.hypot(P.x - fix.x, P.y - fix.y) < 38) {
+              interactSideFixture(fix);
+              return;
+            }
+          }
+        }
+      }
+      if (S.mode === 'run' && !S.inSideRoom && S.sideDoor && Math.hypot(P.x - S.sideDoor.x, P.y - S.sideDoor.y) < 40) {
+        enterSideRoom();
         return;
       }
       if (S.mode === 'run' && S.bossExit && S.door && Math.hypot(P.x - S.bossExit.x, P.y - S.bossExit.y) < 38) {
@@ -15614,6 +15958,110 @@ export function mountGearAndGrave(elements: {
       }
     };
 
+    // Special Rare Side Room Doorway inside parent explore rooms
+    if (S.mode === 'run' && !S.inSideRoom && S.sideDoor) {
+      const sd = S.sideDoor;
+      const dx = Math.round(sd.x);
+      const dy = Math.round(sd.y);
+      if (Math.hypot(P.x - dx, P.y - dy) < 165) sd.discovered = true;
+      const pulse = 0.2 + Math.sin(S.t * 4.2) * 0.08;
+      // Warm glowing arched side-sanctum doorway
+      const sdGrad = g.createRadialGradient(dx, dy - 22, 4, dx, dy - 22, 44);
+      sdGrad.addColorStop(0, sd.color + '66');
+      sdGrad.addColorStop(1, sd.color + '00');
+      g.fillStyle = sdGrad;
+      g.fillRect(dx - 44, dy - 64, 88, 66);
+      // Stone arch frame & wooden-gold door
+      box(dx - 16, dy - 38, 32, 38, '#14111d');
+      box(dx - 14, dy - 36, 28, 36, '#38304a');
+      box(dx - 11, dy - 33, 22, 33, '#1f182c');
+      box(dx - 9, dy - 31, 18, 31, sd.entered ? '#29223a' : '#2d1e3e');
+      // Glowing threshold rune light inside arch
+      g.fillStyle = sd.color;
+      g.globalAlpha = pulse + 0.35;
+      g.fillRect(dx - 7, dy - 28, 14, 26);
+      g.globalAlpha = 1;
+      // Twin flickering sconces flanking door
+      box(dx - 18, dy - 26, 3, 7, '#645a78');
+      box(dx + 15, dy - 26, 3, 7, '#645a78');
+      const flk = Math.floor(S.t * 9) % 2;
+      box(dx - 18, dy - 30 - flk, 3, 4, '#ffe066');
+      box(dx + 15, dy - 30 - (1 - flk), 3, 4, '#ffe066');
+      // Floating keystone glyph
+      box(dx - 3, dy - 37, 6, 4, sd.color);
+      if (Math.hypot(P.x - dx, P.y - dy) < 52) {
+        text(`[${label('use')}] Enter ${sd.name}`, dx, dy - 48, sd.color, 'center');
+      } else {
+        text(`✦ ${sd.name.toUpperCase()}`, dx, dy - 46, sd.color, 'center');
+      }
+    }
+
+    // Cozy Special Side Room Interior Backdrop, Return Door & Interactive Fixtures
+    if (S.mode === 'run' && S.inSideRoom) {
+      const accentCol = S.sideRoomKind === 'boon_scriptorium' ? '#ffe066' : S.sideRoomKind === 'relic_vault' ? '#7fe0ff' : '#54d17a';
+      // Warm sanctuary stone pilasters, tapestries & woven carpet runner
+      for (let px = 38; px < WW - 20; px += 92) {
+        box(px, 28, 14, curFloor - 28, '#231d30');
+        box(px + 2, 28, 4, curFloor - 28, '#362d47');
+        box(px - 2, 26, 18, 6, '#483b5e');
+        box(px - 2, curFloor - 6, 18, 6, '#483b5e');
+        // Hanging banner
+        box(px + 32, 44, 18, 52, '#2d1c38');
+        box(px + 34, 46, 14, 46, '#3e244c');
+        box(px + 39, 58, 4, 20, accentCol);
+      }
+      // Woven sanctuary carpet runner along floor
+      box(48, curFloor - 3, WW - 96, 4, '#5a1e38');
+      box(52, curFloor - 2, WW - 104, 2, accentCol);
+
+      // Return Door back to parent chamber
+      if (S.sideReturnDoor) {
+        const rx = Math.round(S.sideReturnDoor.x);
+        const ry = Math.round(S.sideReturnDoor.y);
+        drawZoneGateway(rx, ry, true, '#7fe0ff');
+        if (Math.hypot(P.x - rx, P.y - ry) < 52) {
+          text(`[${label('use')}] Return to Chamber`, rx, ry - 52, '#7fe0ff', 'center');
+        } else {
+          text('RETURN DOOR', rx, ry - 50, '#7fe0ff', 'center');
+        }
+      }
+
+      // Interactive Sanctuary Fixtures (Boon Altar, Buff Shrine, Relic Chest)
+      (S.sideFixtures || []).forEach((fix: any) => {
+        const fx0 = Math.round(fix.x);
+        const fy0 = Math.round(fix.y);
+        const col = fix.used ? '#5b637e' : fix.color || '#ffe066';
+        if (!fix.used) {
+          const halo = g.createRadialGradient(fx0, fy0 - 18, 3, fx0, fy0 - 18, 36);
+          halo.addColorStop(0, col + '55');
+          halo.addColorStop(1, col + '00');
+          g.fillStyle = halo;
+          g.fillRect(fx0 - 36, fy0 - 54, 72, 56);
+        }
+        if (fix.kind === 'boon_altar') {
+          // Golden Scriptorium Pedestal + floating glowing Grimoire
+          box(fx0 - 11, fy0 - 6, 22, 6, '#332c45');
+          box(fx0 - 7, fy0 - 20, 14, 14, '#443a5c');
+          box(fx0 - 13, fy0 - 24, 26, 5, '#594b75');
+          const bob = fix.used ? 0 : Math.round(Math.sin(S.t * 4) * 2.5);
+          box(fx0 - 8, fy0 - 34 + bob, 16, 9, '#191426');
+          box(fx0 - 7, fy0 - 33 + bob, 6, 7, fix.used ? '#6e768f' : '#fff5cc');
+          box(fx0 + 1, fy0 - 33 + bob, 6, 7, fix.used ? '#6e768f' : '#ffe066');
+        } else if (fix.kind === 'buff_shrine') {
+          drawPixelShrine(g, fx0, fy0, col, !!fix.used, S.t || 0);
+        } else {
+          drawPixelChest(g, fx0, fy0, !!fix.used);
+        }
+        if (!fix.used && Math.hypot(P.x - fx0, P.y - fy0) < 48) {
+          text(`[${label('use')}] ${fix.name}`, fx0, fy0 - 44, col, 'center');
+        } else if (!fix.used) {
+          text(fix.kind === 'boon_altar' ? 'CHOOSE BOON' : fix.kind === 'buff_shrine' ? 'BLESSING' : 'RELIC CACHE', fx0, fy0 - 42, col, 'center');
+        } else {
+          text('Claimed', fx0, fy0 - 36, '#6e768f', 'center');
+        }
+      });
+    }
+
     if (S.mode === 'run' && S.exits && S.exits.length) {
       S.exits.forEach((ex: any) => {
         const open = !!S.door;
@@ -16658,10 +17106,16 @@ export function mountGearAndGrave(elements: {
       }
 
       const kbHud = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
-      const skKeys = [fmtKeyLabel(kbHud.s1), fmtKeyLabel(kbHud.s2), fmtKeyLabel(kbHud.s3)];
+      const skKeys = [
+        fmtKeyLabel(kbHud.s1),
+        fmtKeyLabel(kbHud.s2),
+        fmtKeyLabel(kbHud.s3),
+        fmtKeyLabel(kbHud.s4),
+        fmtKeyLabel(kbHud.s5)
+      ];
       const specLabels = ['Veil', 'Ward', 'Banish'];
       const skillY = flaskY + 22;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 5; i++) {
         const sx0 = 8 + i * 22,
           sy0 = skillY,
           sid = hero.eqSkills && hero.eqSkills[i],
@@ -16669,10 +17123,17 @@ export function mountGearAndGrave(elements: {
         const slotMaxHudSocks = unlockedSupportSocketsForLevel(hero.lvl || 1, sandboxActive, (hero.skillBonusSockets && hero.skillBonusSockets[i]) || 0);
         box(sx0, sy0, 20, 16, P.spectral ? '#132a36' : hudPal.panel2);
         if (P.spectral) {
-          g.strokeStyle = cd > 0 ? '#475569' : '#9bf2ea';
-          g.lineWidth = 1;
-          g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
-          text(cd > 0 ? String(Math.ceil(cd)) : specLabels[i], sx0 + 10, sy0 + 11, cd > 0 ? '#94a3b8' : '#9bf2ea', 'center');
+          if (i < 3) {
+            g.strokeStyle = cd > 0 ? '#475569' : '#9bf2ea';
+            g.lineWidth = 1;
+            g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
+            text(cd > 0 ? String(Math.ceil(cd)) : specLabels[i], sx0 + 10, sy0 + 11, cd > 0 ? '#94a3b8' : '#9bf2ea', 'center');
+          } else {
+            g.strokeStyle = '#253545';
+            g.lineWidth = 1;
+            g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
+            text('-', sx0 + 10, sy0 + 11, '#415568', 'center');
+          }
         } else if (sid && SKILLS[sid]) {
           const sk = SKILLS[sid];
           const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok && (hero.lvl || 1) >= sk.req;
@@ -16700,9 +17161,10 @@ export function mountGearAndGrave(elements: {
         }
       }
 
+      const hudRightX = 122;
       let essLineY = skillY + 11;
       if ((ST.maxEssence || 0) > 0) {
-        text(`ESS ${ST.freeEssence}/${ST.maxEssence}`, 76, essLineY, '#b99cff');
+        text(`ESS ${ST.freeEssence}/${ST.maxEssence}`, hudRightX, essLineY, '#b99cff');
         essLineY += 10;
       }
       if (isCrossbow(ST.weapon) && (ST.crossbowMag || 0) > 0) {
@@ -16711,23 +17173,23 @@ export function mountGearAndGrave(elements: {
         const pipY = essLineY - 7;
         if (P.reloadT > 0 && P.reloadMax > 0) {
           const rp = clamp(1 - P.reloadT / P.reloadMax, 0, 1);
-          box(76, pipY, 64, 8, '#090b14');
-          box(77, pipY + 1, Math.round(62 * rp), 6, '#f59e0b');
+          box(hudRightX, pipY, 64, 8, '#090b14');
+          box(hudRightX + 1, pipY + 1, Math.round(62 * rp), 6, '#f59e0b');
           g.strokeStyle = '#ffe066';
           g.lineWidth = 1;
-          g.strokeRect(76.5, pipY + 0.5, 63, 7);
-          text(`RELOAD ${P.reloadT.toFixed(1)}s`, 144, pipY + 7, '#ffe066');
+          g.strokeRect(hudRightX + 0.5, pipY + 0.5, 63, 7);
+          text(`RELOAD ${P.reloadT.toFixed(1)}s`, hudRightX + 68, pipY + 7, '#ffe066');
         } else {
           const showPips = Math.min(mag, 14);
           for (let bi = 0; bi < showPips; bi++) {
             const filled = bi < curA;
-            box(76 + bi * 5, pipY + 1, 3, 6, filled ? '#ffe066' : '#262d42');
-            if (filled) box(76 + bi * 5, pipY + 1, 3, 2, '#fff7cc');
+            box(hudRightX + bi * 5, pipY + 1, 3, 6, filled ? '#ffe066' : '#262d42');
+            if (filled) box(hudRightX + bi * 5, pipY + 1, 3, 2, '#fff7cc');
           }
           const relKey = fmtKeyLabel(kbHud.reload);
           text(
             `${curA}/${mag}${curA < mag ? ` [${relKey}]` : ''}`,
-            76 + showPips * 5 + 4,
+            hudRightX + showPips * 5 + 4,
             pipY + 7,
             curA <= 1 ? '#ff7a3d' : '#ffe066'
           );
@@ -16737,7 +17199,7 @@ export function mountGearAndGrave(elements: {
       // Dedicated Cast-On Meta Progress Bars: each bar is ONLY visible when that specific Cast-On gem is activated
       const activeCastOns = CAST_ON_GEMS.filter((cg) => isCastOnUnlocked(cg.id) && hero.castOn && hero.castOn[cg.id]?.active);
       if (activeCastOns.length > 0) {
-        let mx = 76;
+        let mx = hudRightX;
         const my = essLineY - 8;
         activeCastOns.forEach((cg) => {
           const cfg = hero.castOn[cg.id];
@@ -16761,7 +17223,7 @@ export function mountGearAndGrave(elements: {
         essLineY += 12;
       }
       if (mpClient.inRoom) {
-        text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 76, essLineY, '#7fe0ff');
+        text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, hudRightX, essLineY, '#7fe0ff');
       }
       // Explicit status badges cleanly beneath the skill slots when afflicted
       if (activeStatuses.length > 0) {
@@ -16856,6 +17318,12 @@ export function mountGearAndGrave(elements: {
             box(cx0 - 1, cy0 - 2, 2, 2, '#d9a8ff');
           }
         });
+        if (S.sideDoor && S.sideDoor.discovered) {
+          const sx0 = Math.round(mx + S.sideDoor.x * sx);
+          const sy0 = Math.round(my + S.sideDoor.y * sy);
+          box(sx0 - 2, sy0 - 4, 5, 5, '#090b14');
+          box(sx0 - 1, sy0 - 3, 3, 3, S.sideDoor.color || '#ffe066');
+        }
         if (S.trialAltar && S.trialAltar.discovered) {
           const ax0 = Math.round(mx + S.trialAltar.x * sx);
           const ay0 = Math.round(my + S.trialAltar.y * sy);
@@ -18244,11 +18712,13 @@ export function mountGearAndGrave(elements: {
     const maxSocks = unlockedSupportSocketsForLevel(c.lvl, true);
     const mainB = c.gear.main?.base;
     const offB = c.gear.off?.base;
-    c.eqSkills = [null, null, null];
+    c.eqSkills = [null, null, null, null, null];
     c.eqSupports = [
-      [null, null, null],
-      [null, null, null],
-      [null, null, null]
+      [null, null, null, null, null, null],
+      [null, null, null, null, null, null],
+      [null, null, null, null, null, null],
+      [null, null, null, null, null, null],
+      [null, null, null, null, null, null]
     ];
 
     build.skills.forEach((slotPlan, slotI) => {
@@ -18608,7 +19078,7 @@ export function mountGearAndGrave(elements: {
         ['boltcaster_burst', 'siege_railbolt', 'ballista_barrage'].forEach((sid) => {
           if (SKILLS[sid]) hero.skills[sid] = Math.max(hero.skills[sid] || 0, 5);
         });
-        hero.eqSkills = ['boltcaster_burst', 'siege_railbolt', 'ballista_barrage'];
+        hero.eqSkills = ['boltcaster_burst', 'siege_railbolt', 'ballista_barrage', null, null];
         refreshHero(`Equipped Lv ${hero.lvl} Arbalest Crossbow kit + Reload skills!`);
       }));
       resBox.appendChild(r2);
@@ -19179,7 +19649,7 @@ export function mountGearAndGrave(elements: {
       }));
       u1.appendChild(btn('Reset Cooldowns & Buffs', () => {
         if (P) {
-          P.skillCds = [0, 0, 0];
+          P.skillCds = [0, 0, 0, 0, 0];
           P.rollCd = 0;
           P.chillT = 0;
         }
@@ -19372,16 +19842,19 @@ export function mountGearAndGrave(elements: {
         );
         if (retireConfirm === c) {
           row.appendChild(
-            btn('Confirm Retire (0 Spite)', () => {
+            btn(`Confirm Retire (+${sVal} Spite)`, () => {
+              save.spite = (save.spite || 0) + sVal;
+              save.totalSpite = (save.totalSpite || 0) + sVal;
+              save.fallen = (save.fallen || 0) + 1;
               save.chars = save.chars.filter((x: any) => x !== c);
-              noticeMsg = `${c.name} retired (0 Spite — Spite is only earned by dying in the depths).`;
+              noticeMsg = `${c.name} retired to the Grave (+${sVal} Spite · Total: ${save.spite} Spite)!`;
               persist();
               title();
             })
           );
           row.appendChild(btn('Cancel', () => title()));
         } else {
-          row.appendChild(btn('Retire (0 Spite)', () => title(c)));
+          row.appendChild(btn(`Retire (+${sVal} Spite)`, () => title(c)));
         }
         card.appendChild(row);
         grid.appendChild(card);
@@ -21508,6 +21981,118 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(wrapAnim);
   }
 
+  function openTargetedBoonModal(fixture: any, activeTag: string = 'all', query: string = '') {
+    if (!hero || !fixture || fixture.used) return;
+    ensureCharShape(hero);
+    S.closable = true;
+    hideItemPopover();
+    cancelOrReturnDrag();
+    menu.innerHTML = '';
+    menu.hidden = false;
+    mouse = false;
+    sfx('draft');
+
+    const wrap = el('div', 'draft-modal-anim targeted-boon-modal');
+    wrap.appendChild(
+      el(
+        'div',
+        'draft-header-anim',
+        `<h2>✦ ${fixture.name} · Target Any Boon</h2>` +
+          `<p class="dim">Select the exact Boon or Cursed Decree you want for your build! Filter by category or search below.</p>`
+      )
+    );
+
+    const ctrlBar = el('div', 'targeted-boon-controls');
+    const searchIn = document.createElement('input');
+    searchIn.type = 'search';
+    searchIn.placeholder = 'Search boons by name or effect...';
+    searchIn.value = query;
+    searchIn.className = 'web-search';
+    ctrlBar.appendChild(searchIn);
+
+    const tagRow = el('div', 'cust-row');
+    const tagDefs: [string, string][] = [
+      ['all', 'All'],
+      ['crit', 'Crit'],
+      ['elemental', 'Elemental'],
+      ['momentum', 'Momentum'],
+      ['dodge', 'Dodge'],
+      ['kill', 'Kill'],
+      ['flask', 'Flask'],
+      ['defense', 'Defense'],
+      ['skill', 'Skill'],
+      ['cursed', 'Cursed']
+    ];
+    tagDefs.forEach(([tk, tl]) => {
+      const tb = btn(tl, () => openTargetedBoonModal(fixture, tk, searchIn.value));
+      if (activeTag === tk) tb.className = 'active-opt';
+      tagRow.appendChild(tb);
+    });
+    ctrlBar.appendChild(tagRow);
+    wrap.appendChild(ctrlBar);
+
+    const grid = el('div', 'draft-grid targeted-boon-grid');
+    const renderCards = (term: string) => {
+      grid.innerHTML = '';
+      const q = term.trim().toLowerCase();
+      const eligible = DRAFT_BOONS.filter((b) => {
+        const curRk = boonRank(b.id);
+        if (curRk >= b.maxRank) return false;
+        if (activeTag === 'cursed') {
+          if (!b.corrupted) return false;
+        } else if (activeTag !== 'all') {
+          if (!b.tags.includes(activeTag as any)) return false;
+        }
+        if (q) {
+          const hay = `${b.name} ${b.summary(Math.min(b.maxRank, curRk + 1))} ${b.tags.join(' ')}`.toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      }).sort((a, b) => (a.minLvl || 1) - (b.minLvl || 1) || a.name.localeCompare(b.name));
+
+      if (!eligible.length) {
+        grid.appendChild(el('p', 'dim', 'No matching non-maxed boons found. Try another filter or search term.'));
+        return;
+      }
+      eligible.forEach((boon) => {
+        const curRk = boonRank(boon.id);
+        const nextRk = Math.min(boon.maxRank, curRk + 1);
+        const card = el('div', 'draft-card' + (boon.corrupted ? ' corrupted' : ''));
+        const tagsHtml = boon.tags.map((tg) => `<span class="draft-tag">${tg.toUpperCase()}</span>`).join('');
+        const lvlBadge = boon.minLvl && boon.minLvl > 1 ? `<span class="draft-tag" style="color:#ffe066">LV ${boon.minLvl}+</span>` : '';
+        card.innerHTML =
+          `<div class="draft-head"><b style="color:${boon.color}">${boon.corrupted ? '☠ ' : '✦ '}${boon.name}</b>` +
+          `<span class="draft-rank">Rank ${curRk} → ${nextRk}/${boon.maxRank}</span></div>` +
+          `<div class="draft-tags">${lvlBadge}${tagsHtml}</div>` +
+          `<p class="draft-desc">${boon.summary(nextRk)}</p>` +
+          (boon.penalty ? `<p class="draft-penalty"><b>Curse Penalty:</b> ${boon.penalty}</p>` : '');
+        card.appendChild(
+          btn(boon.corrupted ? `Claim Decree (R${nextRk})` : `Choose ${boon.name} (R${nextRk})`, () => {
+            fixture.used = true;
+            hero.boons = hero.boons || {};
+            hero.boons[boon.id] = nextRk;
+            ST = stats();
+            if (P) P.hp = Math.min(ST.maxLife, P.hp);
+            sfx('level');
+            persist();
+            if (P) say(P.x, P.y - 34, `Chosen Boon: ${boon.name} (R${nextRk})!`, boon.color);
+            closeMenu();
+          })
+        );
+        grid.appendChild(card);
+      });
+    };
+
+    renderCards(query);
+    searchIn.oninput = () => renderCards(searchIn.value);
+    wrap.appendChild(grid);
+
+    const foot = el('div', 'item-actions');
+    foot.appendChild(btn('Close (Choose Later)', () => closeMenu()));
+    wrap.appendChild(foot);
+    menu.appendChild(wrap);
+  }
+
   function openPinnacleKeyAltar(pbId: string, onBack?: () => void, chosenTier?: number) {
     ensureCharShape(hero);
     const pb = PINNACLE_BOSS_BY_ID[pbId];
@@ -23111,23 +23696,8 @@ export function mountGearAndGrave(elements: {
         )
       );
 
-      if (inHub) {
-        const rCost = 25 + hero.lvl * 5;
-        tb.appendChild(
-          btn(`Respec Web (${rCost}g)`, () => {
-            if (spent <= 0) return;
-            if (hero.gold < rCost) {
-              noticeMsg = `Need ${rCost}g to respec the web.`;
-              bagMenu();
-              return;
-            }
-            hero.gold -= rCost;
-            hero.tree = { [startId]: 1 };
-            webView.popoverOpen = false;
-            redo();
-          })
-        );
-      }
+      const nodeRefundCostPreview = 15 + (hero.lvl || 1) * 5;
+      tb.appendChild(el('span', 'dim', `· Tap any owned node to refund for <b>${nodeRefundCostPreview}g</b>`));
       menu.appendChild(tb);
 
       // Show Ascendancy Guide & Subclass Preview (and allocation once Trial I is cleared)
@@ -23177,10 +23747,12 @@ export function mountGearAndGrave(elements: {
               `<b class="r4">${curAsc.name}</b> · <span class="r3">${hero.ascPts} Ascendancy Pts</span><small class="dim">${curAsc.tagline}</small>`
             )
           );
+          const ascRefundCost = 60 + (hero.lvl || 1) * 10;
           curAsc.nodes.forEach((nd) => {
             const owned = !!(hero.ascTree && hero.ascTree[nd.id]);
             const reqOk = !nd.req || !!(hero.ascTree && hero.ascTree[nd.req]);
             const canTake = !owned && reqOk && hero.ascPts > 0;
+            const hasDependent = curAsc.nodes.some((other) => other.req === nd.id && hero.ascTree && hero.ascTree[other.id]);
             const nEl = el(
               'div',
               'asc-node' + (owned ? ' owned' : canTake ? ' avail' : ''),
@@ -23194,6 +23766,21 @@ export function mountGearAndGrave(elements: {
                   redo();
                 })
               );
+            } else if (owned) {
+              const rBtn = btn(hasDependent ? 'Locked (Child Owned)' : `Refund Point (${ascRefundCost}g)`, () => {
+                if (hasDependent) return;
+                if ((hero.gold || 0) < ascRefundCost) {
+                  noticeMsg = `Need ${ascRefundCost}g to refund ${nd.name}.`;
+                  bagMenu();
+                  return;
+                }
+                hero.gold -= ascRefundCost;
+                delete hero.ascTree[nd.id];
+                sfx('loot');
+                redo();
+              });
+              if (hasDependent || (hero.gold || 0) < ascRefundCost) rBtn.disabled = true;
+              nEl.appendChild(rBtn);
             }
             ascSection.appendChild(nEl);
           });
@@ -23243,19 +23830,28 @@ export function mountGearAndGrave(elements: {
           n.desc.toLowerCase().indexOf(qTerm) >= 0 ||
           n.kind.toLowerCase().indexOf(qTerm) >= 0);
 
-      // Background concentric spider-web rings and sector spokes
+      // Background concentric spider-web rings and sector spokes (including Grand Necropolis Summoner Halo)
       const bgGroup = document.createElementNS(svgNS, 'g');
-      [128, 235, 390, 565, 725, 930, 1100].forEach((r) => {
+      [128, 235, 390, 565, 725, 930, 1100, 1545, 1895, 2140, 2430].forEach((r) => {
         const c = document.createElementNS(svgNS, 'circle');
         c.setAttribute('cx', '0');
         c.setAttribute('cy', '0');
         c.setAttribute('r', String(r));
         c.setAttribute('fill', 'none');
-        c.setAttribute('stroke', '#232a40');
-        c.setAttribute('stroke-width', '1.5');
+        c.setAttribute('stroke', r >= 2140 ? '#31264a' : '#232a40');
+        c.setAttribute('stroke-width', r >= 2140 ? '2' : '1.5');
         c.setAttribute('stroke-dasharray', '6 6');
         bgGroup.appendChild(c);
       });
+      const sumLbl = document.createElementNS(svgNS, 'text');
+      sumLbl.setAttribute('x', '0');
+      sumLbl.setAttribute('y', '-2610');
+      sumLbl.setAttribute('fill', '#c084fc');
+      sumLbl.setAttribute('font-size', '28');
+      sumLbl.setAttribute('font-weight', 'bold');
+      sumLbl.setAttribute('text-anchor', 'middle');
+      sumLbl.textContent = '✦ SUMMONER NECROPOLIS HALO (+100 NODES) ✦';
+      bgGroup.appendChild(sumLbl);
       const sectorLabels: [number, string, string][] = [
         [150, 'WARRIOR · STR', '#e05a5a'],
         [210, 'TEMPLAR · STR/INT', '#c78dff'],
@@ -23269,8 +23865,8 @@ export function mountGearAndGrave(elements: {
         const ln = document.createElementNS(svgNS, 'line');
         ln.setAttribute('x1', '0');
         ln.setAttribute('y1', '0');
-        ln.setAttribute('x2', String(Math.cos(rad) * 1220));
-        ln.setAttribute('y2', String(Math.sin(rad) * 1220));
+        ln.setAttribute('x2', String(Math.cos(rad) * 2430));
+        ln.setAttribute('y2', String(Math.sin(rad) * 2430));
         ln.setAttribute('stroke', '#20263a');
         ln.setAttribute('stroke-width', '1.5');
         bgGroup.appendChild(ln);
@@ -23449,7 +24045,7 @@ export function mountGearAndGrave(elements: {
       const vpCtrl = el('div', 'web-vp-controls');
       vpCtrl.appendChild(
         btn('-', () => {
-          webView.zoom = clamp(webView.zoom * 0.78, 0.18, 1.85);
+          webView.zoom = clamp(webView.zoom * 0.78, 0.11, 1.85);
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -23457,7 +24053,7 @@ export function mountGearAndGrave(elements: {
       );
       vpCtrl.appendChild(
         btn('+', () => {
-          webView.zoom = clamp(webView.zoom * 1.28, 0.18, 1.85);
+          webView.zoom = clamp(webView.zoom * 1.28, 0.11, 1.85);
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -23467,7 +24063,7 @@ export function mountGearAndGrave(elements: {
         btn('Hero', () => {
           webView.cx = startNode ? startNode.x * 0.65 : 0;
           webView.cy = startNode ? startNode.y * 0.65 : 0;
-          webView.zoom = 0.46;
+          webView.zoom = 0.52;
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -23477,7 +24073,7 @@ export function mountGearAndGrave(elements: {
         btn('Fit', () => {
           webView.cx = 0;
           webView.cy = 0;
-          webView.zoom = 0.22;
+          webView.zoom = 0.135;
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -23575,22 +24171,36 @@ export function mountGearAndGrave(elements: {
         if (owned) {
           if (isStart) {
             pop.appendChild(el('div', 'r1', '<small>Class Starting Origin (Active)</small>'));
-          } else if (inHub) {
-            const refOk = canRefundNode(hero.tree, selNode.id, hero.cls, extraJewelUnlocks);
-            const rBtn = btn(refOk ? 'Refund Node (+1 Pt)' : 'Locked (Required for path)', () => {
-              if (!refOk) return;
-              if (hero.socketedJewels && hero.socketedJewels[selNode.id]) {
-                hero.jewelBag = hero.jewelBag || [];
-                hero.jewelBag.push(hero.socketedJewels[selNode.id]);
-                delete hero.socketedJewels[selNode.id];
-              }
-              delete hero.tree[selNode.id];
-              redo();
-            });
-            if (!refOk) rBtn.disabled = true;
-            pop.appendChild(rBtn);
           } else {
-            pop.appendChild(el('div', 'r1', '<small>Allocated (Refundable in Hub)</small>'));
+            const refOk = canRefundNode(hero.tree, selNode.id, hero.cls, extraJewelUnlocks);
+            const nodeRefCost = 15 + (hero.lvl || 1) * 5;
+            const canPayRef = (hero.gold || 0) >= nodeRefCost;
+            const rBtn = btn(
+              !refOk
+                ? 'Locked (Required for path)'
+                : canPayRef
+                  ? `Refund Point (${nodeRefCost}g · +1 Pt)`
+                  : `Need ${nodeRefCost}g to Refund`,
+              () => {
+                if (!refOk) return;
+                if ((hero.gold || 0) < nodeRefCost) {
+                  noticeMsg = `Need ${nodeRefCost}g to refund ${selNode.name}.`;
+                  bagMenu();
+                  return;
+                }
+                hero.gold -= nodeRefCost;
+                if (hero.socketedJewels && hero.socketedJewels[selNode.id]) {
+                  hero.jewelBag = hero.jewelBag || [];
+                  hero.jewelBag.push(hero.socketedJewels[selNode.id]);
+                  delete hero.socketedJewels[selNode.id];
+                }
+                delete hero.tree[selNode.id];
+                sfx('loot');
+                redo();
+              }
+            );
+            if (!refOk || !canPayRef) rBtn.disabled = true;
+            pop.appendChild(rBtn);
           }
         } else if (canAlloc) {
           const aBtn = btn(hero.treePts > 0 ? 'Allocate Node (1 Pt)' : 'Need 1 Skill Point', () => {
@@ -23698,7 +24308,7 @@ export function mountGearAndGrave(elements: {
         if (vpPointers.size === 2 && pinchState) {
           const pts = Array.from(vpPointers.values());
           const d1 = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
-          webView.zoom = clamp(pinchState.zoom0 * (d1 / pinchState.d0), 0.18, 1.85);
+          webView.zoom = clamp(pinchState.zoom0 * (d1 / pinchState.d0), 0.11, 1.85);
           applyViewBox();
           return;
         }
@@ -23712,8 +24322,8 @@ export function mountGearAndGrave(elements: {
           }
           if (panState.moved) {
             const scale = 960 / webView.zoom / Math.max(1, vp.clientWidth);
-            webView.cx = clamp(panState.cx - dx * scale, -1350, 1350);
-            webView.cy = clamp(panState.cy - dy * scale, -1350, 1350);
+            webView.cx = clamp(panState.cx - dx * scale, -2750, 2750);
+            webView.cy = clamp(panState.cy - dy * scale, -2750, 2750);
             applyViewBox();
           }
         }
@@ -23754,7 +24364,7 @@ export function mountGearAndGrave(elements: {
         'wheel',
         (e: WheelEvent) => {
           e.preventDefault();
-          webView.zoom = clamp(webView.zoom * (e.deltaY < 0 ? 1.15 : 0.87), 0.18, 1.85);
+          webView.zoom = clamp(webView.zoom * (e.deltaY < 0 ? 1.15 : 0.87), 0.11, 1.85);
           webView.popoverOpen = false;
           closeNodePopover();
           applyViewBox();
@@ -23776,17 +24386,24 @@ export function mountGearAndGrave(elements: {
       const mainBase = hero.gear.main?.base || null;
       const offBase = hero.gear.off?.base || null;
       const linkerCount = (hero.craft && hero.craft.linker) || 0;
+      const kbSkills = { ...DEFAULT_KEY_BINDINGS, ...(settings.keyBindings || {}) };
+      const ks = [
+        fmtKeyLabel(kbSkills.s1),
+        fmtKeyLabel(kbSkills.s2),
+        fmtKeyLabel(kbSkills.s3),
+        fmtKeyLabel(kbSkills.s4),
+        fmtKeyLabel(kbSkills.s5)
+      ];
       menu.appendChild(
         el(
           'p',
           'dim',
-          `Equip up to 3 active Skill Gems on [Z], [X], [C] and link compatible Support Gems (Base ${baseMaxSocks}/3 sockets by level; expand any skill slot up to ${MAX_SUPPORT_SOCKETS} sockets using Gleaner's Linker Prisms: <b>${linkerCount}</b> owned).`
+          `Equip up to 5 active Skill Gems on [${ks.join('], [')}] and link compatible Support Gems (Base ${baseMaxSocks}/3 sockets by level; expand any skill slot up to ${MAX_SUPPORT_SOCKETS} sockets using Gleaner's Linker Prisms: <b>${linkerCount}</b> owned).`
         )
       );
 
       const eqRow = el('div', 'cols skill-slots-row');
-      const ks = ['Z', 'X', 'C'];
-      for (let si = 0; si < 3; si++) {
+      for (let si = 0; si < 5; si++) {
         ((slotI: number) => {
           const sid = hero.eqSkills[slotI];
           const bonusSocks = (hero.skillBonusSockets && hero.skillBonusSockets[slotI]) || 0;
@@ -23896,7 +24513,7 @@ export function mountGearAndGrave(elements: {
                   return;
                 }
                 hero.craft.linker--;
-                hero.skillBonusSockets = hero.skillBonusSockets || [0, 0, 0];
+                hero.skillBonusSockets = hero.skillBonusSockets || [0, 0, 0, 0, 0];
                 hero.skillBonusSockets[slotI] = (hero.skillBonusSockets[slotI] || 0) + 1;
                 sfx('loot');
                 noticeMsg = `Expanded Slot ${slotI + 1} to ${Math.min(MAX_SUPPORT_SOCKETS, slotMaxSocks + 1)} Support Sockets!`;
@@ -23968,10 +24585,10 @@ export function mountGearAndGrave(elements: {
         const bRow = el('div', 'cust-row');
         if (!lvlOk) bRow.appendChild(el('span', 'r4', `Level-Locked · Requires Lv ${sk.req}`));
         else
-          [0, 1, 2].forEach((slotI) => {
+          [0, 1, 2, 3, 4].forEach((slotI) => {
             bRow.appendChild(
               btn(`Set [${ks[slotI]}]`, () => {
-                for (let j = 0; j < 3; j++) if (hero.eqSkills[j] === sid) hero.eqSkills[j] = null;
+                for (let j = 0; j < 5; j++) if (hero.eqSkills[j] === sid) hero.eqSkills[j] = null;
                 hero.eqSkills[slotI] = sid;
                 redo();
               })
@@ -25876,7 +26493,7 @@ export function mountGearAndGrave(elements: {
           hero.skills[sid] = (hero.skills[sid] || 0) + 1;
           const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok;
           if (wOk && (hero.lvl || 1) >= sk.req) {
-            for (let j = 0; j < 3; j++)
+            for (let j = 0; j < 5; j++)
               if (!hero.eqSkills[j] && hero.eqSkills.indexOf(sid) < 0) {
                 hero.eqSkills[j] = sid;
                 break;

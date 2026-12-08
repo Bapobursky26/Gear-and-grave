@@ -160,6 +160,27 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
         });
       }
     }
+  },
+  {
+    from: '1.3.0',
+    to: '1.4.0',
+    description: 'Expand active skill hotbar, support sockets, and bonus socket arrays from 3 slots to 5 slots',
+    apply: (sv: any) => {
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (!Array.isArray(c.eqSkills)) c.eqSkills = [];
+          while (c.eqSkills.length < 5) c.eqSkills.push(null);
+          c.eqSkills = c.eqSkills.slice(0, 5);
+          if (!Array.isArray(c.eqSupports)) c.eqSupports = [];
+          while (c.eqSupports.length < 5) c.eqSupports.push([]);
+          c.eqSupports = c.eqSupports.slice(0, 5);
+          if (!Array.isArray(c.skillBonusSockets)) c.skillBonusSockets = [];
+          while (c.skillBonusSockets.length < 5) c.skillBonusSockets.push(0);
+          c.skillBonusSockets = c.skillBonusSockets.slice(0, 5);
+        });
+      }
+    }
   }
 ];
 

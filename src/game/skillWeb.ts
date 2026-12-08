@@ -3080,6 +3080,392 @@ function buildWeb(): SkillWebData {
     ks.anchors.forEach((a) => link(a, ks.id));
   });
 
+  // =========================================================================
+  // SUMMONER SKILL WEB EXPANSION: +100 DEDICATED SUMMONER NODES
+  // 16 Inner Summoner Sanctum nodes directly off start_summoner (Lv.1 access)
+  // + 72 Grand Necropolis Summoner Wheel nodes (12 x 6-node wheels, r=2140..2430)
+  // + 6 Summoner Jewel Sockets (r=2500) + 6 Summoner Keystones (r=2540) = 100 nodes
+  // =========================================================================
+
+  // 1. Inner Summoner Sanctum (16 nodes radiating directly from start_summoner at 0°, 120°, 180°, 240°)
+  const innerSumBranches: {
+    id: string;
+    deg: number;
+    attr: AttrKind;
+    outerLink: string;
+    n1: { name: string; desc: string; effects: Record<string, number> };
+    n2: { name: string; desc: string; effects: Record<string, number> };
+    maj: { name: string; desc: string; effects: Record<string, number> };
+    br: { name: string; desc: string; effects: Record<string, number> };
+  }[] = [
+    {
+      id: 'sum_in_swarm',
+      deg: 0,
+      attr: 'int',
+      outerLink: 'sp_dex_1',
+      n1: { name: 'Risen Cadence', desc: '+10% Minion Damage & +5% Minion Attack/Move Speed.', effects: { minionDmgPct: 10, minionSpdPct: 5 } },
+      n2: { name: 'Houndmaster Whip', desc: '+12% Minion Damage & +6% Minion Crit Chance.', effects: { minionDmgPct: 12, minionCrit: 6 } },
+      maj: { name: 'MAJOR: Shepherd of the First Bell', desc: '+1 Max Minions, +20% Minion Damage & +10% Minion Speed.', effects: { maxMinions: 1, minionDmgPct: 20, minionSpdPct: 10 } },
+      br: { name: 'Marked Quarry', desc: '+16% Minion Damage vs Marked Targets & +5% Minion Speed.', effects: { minionMarkedDmgPct: 16, minionSpdPct: 5 } }
+    },
+    {
+      id: 'sum_in_bulwark',
+      deg: 120,
+      attr: 'hybrid',
+      outerLink: 'sp_str_1',
+      n1: { name: 'Calcified Bones', desc: '+14% Minion Max Life & +8% Minion Damage.', effects: { minionLifePct: 14, minionDmgPct: 8 } },
+      n2: { name: 'Ossuary Plating', desc: '+16% Minion Max Life & +10% Armor.', effects: { minionLifePct: 16, armorPct: 10 } },
+      maj: { name: 'MAJOR: Grave-Warden Covenant', desc: '+30% Minion Max Life, +18% Minion Damage & +12% Max Life.', effects: { minionLifePct: 30, minionDmgPct: 18, maxLifePct: 12 } },
+      br: { name: 'Iron Tether', desc: '+10% Minion Max Life & +6% Aura Effect.', effects: { minionLifePct: 10, auraEffPct: 6 } }
+    },
+    {
+      id: 'sum_in_cistern',
+      deg: 180,
+      attr: 'hybrid',
+      outerLink: 'sp_strint_1',
+      n1: { name: 'Essence Tap', desc: '+6 Max Essence & +4% Essence Reservation Efficiency.', effects: { essenceFlat: 6, essenceResEffPct: 4 } },
+      n2: { name: 'Choir Discipline', desc: '+7% Aura Effect & +5% Essence Reservation Efficiency.', effects: { auraEffPct: 7, essenceResEffPct: 5 } },
+      maj: { name: 'MAJOR: Cistern Bell-Keeper', desc: '+14 Max Essence, +10% Reservation Efficiency & +12% Aura Effect.', effects: { essenceFlat: 14, essenceResEffPct: 10, auraEffPct: 12 } },
+      br: { name: 'Resonant Vessel', desc: '+8% Max Essence & +12% Trigger Energy Gain.', effects: { essencePct: 8, triggerEnergyPct: 12 } }
+    },
+    {
+      id: 'sum_in_veil',
+      deg: 240,
+      attr: 'int',
+      outerLink: 'sp_int_1',
+      n1: { name: 'Spectral Loom', desc: '+10% Minion Damage & +12 Max Energy Shield.', effects: { minionDmgPct: 10, maxES: 12 } },
+      n2: { name: 'Meta-Spark Channel', desc: '+12% Trigger Energy Gain & +10% Triggered Skill Damage.', effects: { triggerEnergyPct: 12, triggerDmgPct: 10 } },
+      maj: { name: 'MAJOR: Soul-Censer Conduit', desc: '+22% Minion Damage, +18% Trigger Energy Gain & +15% Spectral Duration.', effects: { minionDmgPct: 22, triggerEnergyPct: 18, soulDurPct: 15 } },
+      br: { name: 'Wraith Filament', desc: '+12% Energy Shield & +8% Minion Damage.', effects: { esPct: 12, minionDmgPct: 8 } }
+    }
+  ];
+
+  innerSumBranches.forEach((b) => {
+    const p1 = polar(b.deg, 54);
+    const p2 = polar(b.deg, 96);
+    const pM = polar(b.deg, 138);
+    const pB = polar(b.deg, 182);
+    const id1 = `${b.id}_1`;
+    const id2 = `${b.id}_2`;
+    const idM = `${b.id}_m`;
+    const idB = `${b.id}_b`;
+    add({ id: id1, name: b.n1.name, kind: 'attr', attr: b.attr, x: p1.x, y: p1.y, desc: b.n1.desc, effects: b.n1.effects });
+    add({ id: id2, name: b.n2.name, kind: 'lesser', attr: b.attr, x: p2.x, y: p2.y, desc: b.n2.desc, effects: b.n2.effects });
+    add({ id: idM, name: b.maj.name, kind: 'major', attr: b.attr, x: pM.x, y: pM.y, desc: b.maj.desc, effects: b.maj.effects });
+    add({ id: idB, name: b.br.name, kind: 'attr', attr: b.attr, x: pB.x, y: pB.y, desc: b.br.desc, effects: b.br.effects });
+    link('start_summoner', id1);
+    link(id1, id2);
+    link(id2, idM);
+    link(idM, idB);
+    link(idB, b.outerLink);
+  });
+  // Ring-connect the 4 Inner Sanctum initiation nodes around start_summoner
+  link('sum_in_swarm_1', 'sum_in_bulwark_1');
+  link('sum_in_bulwark_1', 'sum_in_cistern_1');
+  link('sum_in_cistern_1', 'sum_in_veil_1');
+  link('sum_in_veil_1', 'sum_in_swarm_1');
+
+  // 2. Grand Outer Necropolis Halo: 12 Summoner Archetype Wheels x 6 nodes = 72 nodes (r=2140..2430)
+  const necropolisWheels: {
+    id: string;
+    deg: number;
+    attr: AttrKind;
+    anchors: string[];
+    gate: { name: string; desc: string; effects: Record<string, number> };
+    wL: { name: string; desc: string; effects: Record<string, number> };
+    wR: { name: string; desc: string; effects: Record<string, number> };
+    lL: { name: string; desc: string; effects: Record<string, number> };
+    lR: { name: string; desc: string; effects: Record<string, number> };
+    maj: { name: string; desc: string; effects: Record<string, number> };
+  }[] = [
+    {
+      id: 'sum_w_horde',
+      deg: 15,
+      attr: 'hybrid',
+      anchors: ['exp_dagger_1_m', 'exp_scimitar_1_m'],
+      gate: { name: 'Ossuary Gate', desc: '+10% Minion Damage & +5% Minion Speed.', effects: { minionDmgPct: 10, minionSpdPct: 5 } },
+      wL: { name: 'Risen Ranks', desc: '+12% Minion Damage & +6% Minion Max Life.', effects: { minionDmgPct: 12, minionLifePct: 6 } },
+      wR: { name: 'Clattering Rush', desc: '+8% Minion Attack/Move Speed & +6% Minion Damage.', effects: { minionSpdPct: 8, minionDmgPct: 6 } },
+      lL: { name: 'Relentless Pack', desc: '+16% Minion Damage & +6% Minion Crit Chance.', effects: { minionDmgPct: 16, minionCrit: 6 } },
+      lR: { name: 'Grave Momentum', desc: '+10% Minion Attack/Move Speed & +12% Minion Life.', effects: { minionSpdPct: 10, minionLifePct: 12 } },
+      maj: { name: 'MAJOR: Lord of the Endless Host', desc: '+1 Max Minions, +26% Minion Damage & +12% Minion Speed.', effects: { maxMinions: 1, minionDmgPct: 26, minionSpdPct: 12 } }
+    },
+    {
+      id: 'sum_w_mark',
+      deg: 45,
+      attr: 'dex',
+      anchors: ['exp_xbow_1_m', 'exp_evasion_1_m'],
+      gate: { name: 'Bell-Ringer Focus', desc: '+14% Minion Damage vs Marked Targets.', effects: { minionMarkedDmgPct: 14 } },
+      wL: { name: 'Toll of Condemnation', desc: '+16% Minion Damage vs Marked & +5% Minion Crit.', effects: { minionMarkedDmgPct: 16, minionCrit: 5 } },
+      wR: { name: 'Echoing Sceptre', desc: '+10% Minion Damage & +8% Attack Speed.', effects: { minionDmgPct: 10, haste: 8 } },
+      lL: { name: 'Chained Quarry', desc: '+1 Sceptre Mark Chain & +12% Minion Damage vs Marked.', effects: { sceptreMarkChain: 1, minionMarkedDmgPct: 12 } },
+      lR: { name: 'Hunted Prey', desc: '+10% Minion Crit Chance & +14% Minion Damage vs Marked.', effects: { minionCrit: 10, minionMarkedDmgPct: 14 } },
+      maj: { name: 'MAJOR: Grand Bell-Ringer', desc: '+1 Sceptre Mark Chain, +38% Minion Damage vs Marked & +14% Minion Speed.', effects: { sceptreMarkChain: 1, minionMarkedDmgPct: 38, minionSpdPct: 14 } }
+    },
+    {
+      id: 'sum_w_frenzy',
+      deg: 75,
+      attr: 'hybrid',
+      anchors: ['exp_duel_1_m', 'exp_double_1_m'],
+      gate: { name: 'Spectral Spurs', desc: '+8% Minion Attack/Move Speed & +4% Move Speed.', effects: { minionSpdPct: 8, move: 4 } },
+      wL: { name: 'Rabid Cadence', desc: '+10% Minion Attack/Move Speed & +8% Minion Damage.', effects: { minionSpdPct: 10, minionDmgPct: 8 } },
+      wR: { name: 'Lashing Spirits', desc: '+8% Minion Crit Chance & +8% Minion Speed.', effects: { minionCrit: 8, minionSpdPct: 8 } },
+      lL: { name: 'Phantom Stampede', desc: '+12% Minion Speed & +14% Minion Damage.', effects: { minionSpdPct: 12, minionDmgPct: 14 } },
+      lR: { name: 'Feral Packleader', desc: '+10% Haste & +10% Minion Attack/Move Speed.', effects: { haste: 10, minionSpdPct: 10 } },
+      maj: { name: 'MAJOR: Herald of the Stampede', desc: '+22% Minion Attack/Move Speed, +20% Minion Damage & +10% Move Speed.', effects: { minionSpdPct: 22, minionDmgPct: 20, move: 10 } }
+    },
+    {
+      id: 'sum_w_titan',
+      deg: 105,
+      attr: 'str',
+      anchors: ['exp_leech_1_m', 'exp_plunder_1_m'],
+      gate: { name: 'Marrow Fortification', desc: '+16% Minion Max Life & +6% Minion Damage.', effects: { minionLifePct: 16, minionDmgPct: 6 } },
+      wL: { name: 'Golem Foundry', desc: '+18% Minion Max Life & +10% Minion Damage.', effects: { minionLifePct: 18, minionDmgPct: 10 } },
+      wR: { name: 'Ironbound Servitors', desc: '+18% Minion Max Life & +12% Armor.', effects: { minionLifePct: 18, armorPct: 12 } },
+      lL: { name: 'Crushing Phalanx', desc: '+20% Minion Damage & +16% Minion Max Life.', effects: { minionDmgPct: 20, minionLifePct: 16 } },
+      lR: { name: 'Titan’s Marrow', desc: '+24% Minion Max Life & +10% Max Life.', effects: { minionLifePct: 24, maxLifePct: 10 } },
+      maj: { name: 'MAJOR: Colossus Architect', desc: '+45% Minion Max Life, +28% Minion Damage & +1 Max Minions.', effects: { minionLifePct: 45, minionDmgPct: 28, maxMinions: 1 } }
+    },
+    {
+      id: 'sum_w_aegis',
+      deg: 135,
+      attr: 'str',
+      anchors: ['exp_fortress_1_m', 'exp_titan_1_m'],
+      gate: { name: 'Phalanx Ward', desc: '+12% Minion Max Life & +12% Armor.', effects: { minionLifePct: 12, armorPct: 12 } },
+      wL: { name: 'Shared Bastion', desc: '+14% Armor & +10% Minion Max Life.', effects: { armorPct: 14, minionLifePct: 10 } },
+      wR: { name: 'Living Shieldwall', desc: '+8% Max Life & +14% Minion Max Life.', effects: { maxLifePct: 8, minionLifePct: 14 } },
+      lL: { name: 'Oath of the Guard', desc: '+5% Damage Reduction & +16% Minion Max Life.', effects: { dmgReduce: 5, minionLifePct: 16 } },
+      lR: { name: 'Vanguard Discipline', desc: '+10% Aura Effect & +15% Armor.', effects: { auraEffPct: 10, armorPct: 15 } },
+      maj: { name: 'MAJOR: Sovereign Vanguard', desc: '+35% Minion Max Life, +15% Aura Effect & +6% Damage Reduction.', effects: { minionLifePct: 35, auraEffPct: 15, dmgReduce: 6 } }
+    },
+    {
+      id: 'sum_w_choir',
+      deg: 165,
+      attr: 'hybrid',
+      anchors: ['exp_vitality_1_m', 'exp_thorns_1_m'],
+      gate: { name: 'Choir Acolyte', desc: '+7% Aura Effect & +4% Reservation Efficiency.', effects: { auraEffPct: 7, essenceResEffPct: 4 } },
+      wL: { name: 'Harmonic Chant', desc: '+9% Aura Effect & +6% All Elemental Resistances.', effects: { auraEffPct: 9, resAll: 6 } },
+      wR: { name: 'Disciplined Hymn', desc: '+6% Essence Reservation Efficiency & +6 Max Essence.', effects: { essenceResEffPct: 6, essenceFlat: 6 } },
+      lL: { name: 'Cathedral Resonance', desc: '+12% Aura Effect & +10% Minion Damage.', effects: { auraEffPct: 12, minionDmgPct: 10 } },
+      lR: { name: 'Sovereign Tithe', desc: '+8% Essence Reservation Efficiency & +8% Aura Effect.', effects: { essenceResEffPct: 8, auraEffPct: 8 } },
+      maj: { name: 'MAJOR: Arch-Cantor of the Choir', desc: '+20% Aura Effect, +12% Essence Reservation Efficiency & +10% All Res.', effects: { auraEffPct: 20, essenceResEffPct: 12, resAll: 10 } }
+    },
+    {
+      id: 'sum_w_cistern',
+      deg: 195,
+      attr: 'hybrid',
+      anchors: ['exp_templar_1_m', 'exp_fire_1_m'],
+      gate: { name: 'Cistern Siphon', desc: '+8 Max Essence & +5% Max Essence.', effects: { essenceFlat: 8, essencePct: 5 } },
+      wL: { name: 'Deep Reservoir', desc: '+10 Max Essence & +6% Max Essence.', effects: { essenceFlat: 10, essencePct: 6 } },
+      wR: { name: 'Sealed Conduit', desc: '+6% Essence Reservation Efficiency & +6% Max Essence.', effects: { essenceResEffPct: 6, essencePct: 6 } },
+      lL: { name: 'Flooded Reliquary', desc: '+14 Max Essence & +8% Aura Effect.', effects: { essenceFlat: 14, auraEffPct: 8 } },
+      lR: { name: 'Pure Compression', desc: '+9% Essence Reservation Efficiency & +10% Max Essence.', effects: { essenceResEffPct: 9, essencePct: 10 } },
+      maj: { name: 'MAJOR: Abyssal Wellspring', desc: '+28 Max Essence, +18% Max Essence & +10% Reservation Efficiency.', effects: { essenceFlat: 28, essencePct: 18, essenceResEffPct: 10 } }
+    },
+    {
+      id: 'sum_w_caston',
+      deg: 225,
+      attr: 'int',
+      anchors: ['exp_aura_1_m', 'exp_minion_1_m'],
+      gate: { name: 'Meta-Spark Coil', desc: '+14% Cast-On Trigger Energy Gain.', effects: { triggerEnergyPct: 14 } },
+      wL: { name: 'Kinetic Dynamo', desc: '+16% Trigger Energy Gain & +8% Triggered Skill Damage.', effects: { triggerEnergyPct: 16, triggerDmgPct: 8 } },
+      wR: { name: 'Arcane Relay', desc: '+14% Triggered Skill Damage & +6% Skill CDR.', effects: { triggerDmgPct: 14, cdr: 6 } },
+      lL: { name: 'Minion Conduit', desc: '+18% Trigger Energy Gain & +14% Minion Damage.', effects: { triggerEnergyPct: 18, minionDmgPct: 14 } },
+      lR: { name: 'Overcharged Loom', desc: '+20% Triggered Skill Damage & +8% Skill CDR.', effects: { triggerDmgPct: 20, cdr: 8 } },
+      maj: { name: 'MAJOR: Sovereign Meta-Engine', desc: '+32% Cast-On Trigger Energy Gain, +30% Triggered Skill Damage & +10% CDR.', effects: { triggerEnergyPct: 32, triggerDmgPct: 30, cdr: 10 } }
+    },
+    {
+      id: 'sum_w_veil',
+      deg: 255,
+      attr: 'int',
+      anchors: ['exp_cold_1_m', 'exp_light_1_m'],
+      gate: { name: 'Silk Ossuary', desc: '+18 Max Energy Shield & +8% Energy Shield.', effects: { maxES: 18, esPct: 8 } },
+      wL: { name: 'Astral Weave', desc: '+14% Energy Shield & +10% Minion Damage.', effects: { esPct: 14, minionDmgPct: 10 } },
+      wR: { name: 'Siphoned Ward', desc: '+14% ES Recharge Rate & +18 Max Energy Shield.', effects: { esRechargePct: 14, maxES: 18 } },
+      lL: { name: 'Phantom Bulwark', desc: '+18% Energy Shield & +15% Minion Max Life.', effects: { esPct: 18, minionLifePct: 15 } },
+      lR: { name: 'Quickened Shroud', desc: '+16% Faster ES Recharge Start & +14% ES Recharge Rate.', effects: { esRechargeDelayPct: 16, esRechargePct: 14 } },
+      maj: { name: 'MAJOR: Shroud of the Shepherd', desc: '+45 Max Energy Shield, +26% Energy Shield & +22% Minion Damage.', effects: { maxES: 45, esPct: 26, minionDmgPct: 22 } }
+    },
+    {
+      id: 'sum_w_soul',
+      deg: 285,
+      attr: 'int',
+      anchors: ['exp_trigger_1_m', 'exp_arcane_1_m'],
+      gate: { name: 'Censer Incense', desc: '+12% Spectral Form Duration & +8% Minion Damage.', effects: { soulDurPct: 12, minionDmgPct: 8 } },
+      wL: { name: 'Pale Tether', desc: '+14% Spectral Form Duration & +12% Spectral Buff Power.', effects: { soulDurPct: 14, soulBuffPct: 12 } },
+      wR: { name: 'Shortened Veil', desc: '+12% Spectral Lockout Reduction & +10% Spectral Speed.', effects: { soulLockoutRed: 12, soulSpeedPct: 10 } },
+      lL: { name: 'Banishing Choir', desc: '+18% Soul Banish Power & +16% Minion Damage.', effects: { soulBanishPower: 18, minionDmgPct: 16 } },
+      lR: { name: 'Undying Lantern', desc: '+18% Spectral Form HP & +16% Spectral Duration.', effects: { soulHpPct: 18, soulDurPct: 16 } },
+      maj: { name: 'MAJOR: Arch-Medium of the Veil', desc: '+30% Spectral Duration, +22% Spectral Lockout Reduction & +26% Minion Damage.', effects: { soulDurPct: 30, soulLockoutRed: 22, minionDmgPct: 26 } }
+    },
+    {
+      id: 'sum_w_blight',
+      deg: 315,
+      attr: 'hybrid',
+      anchors: ['exp_shadow_1_m', 'exp_chaos_1_m'],
+      gate: { name: 'Plague Rites', desc: '+10% Minion Damage & +10% Chaos/Poison Damage.', effects: { minionDmgPct: 10, poisonPct: 10 } },
+      wL: { name: 'Venomous Claws', desc: '+14% Minion Damage & +14% Poison Damage.', effects: { minionDmgPct: 14, poisonPct: 14 } },
+      wR: { name: 'Rot-Touched Host', desc: '+12% Minion Max Life & +14% Chaos Damage.', effects: { minionLifePct: 12, chaosPct: 14 } },
+      lL: { name: 'Festering Swarm', desc: '+18% Minion Damage & +8% Minion Speed.', effects: { minionDmgPct: 18, minionSpdPct: 8 } },
+      lR: { name: 'Blight Catalyst', desc: '+16% Trigger Energy Gain & +16% Poison/Chaos Damage.', effects: { triggerEnergyPct: 16, poisonPct: 16 } },
+      maj: { name: 'MAJOR: Blight-Swarm Sovereign', desc: '+32% Minion Damage, +24% Poison Damage & +16% Trigger Energy Gain.', effects: { minionDmgPct: 32, poisonPct: 24, triggerEnergyPct: 16 } }
+    },
+    {
+      id: 'sum_w_crit',
+      deg: 345,
+      attr: 'hybrid',
+      anchors: ['exp_flask_1_m', 'exp_wind_1_m'],
+      gate: { name: 'Sharpened Scythes', desc: '+8% Minion Crit Chance & +8% Minion Damage.', effects: { minionCrit: 8, minionDmgPct: 8 } },
+      wL: { name: 'Precision Servitors', desc: '+10% Minion Crit Chance & +12% Minion Damage.', effects: { minionCrit: 10, minionDmgPct: 12 } },
+      wR: { name: 'Gilded Talons', desc: '+16% Crit Damage & +8% Minion Speed.', effects: { critDmg: 16, minionSpdPct: 8 } },
+      lL: { name: 'Executioner’s Pack', desc: '+12% Minion Crit Chance & +18% Minion Damage vs Marked.', effects: { minionCrit: 12, minionMarkedDmgPct: 18 } },
+      lR: { name: 'Reaper’s Cadence', desc: '+12% Minion Attack/Move Speed & +10% Minion Crit.', effects: { minionSpdPct: 12, minionCrit: 10 } },
+      maj: { name: 'MAJOR: Gilded Reaper’s Host', desc: '+1 Max Minions, +20% Minion Crit Chance & +26% Minion Damage.', effects: { maxMinions: 1, minionCrit: 20, minionDmgPct: 26 } }
+    }
+  ];
+
+  const necroGateIds: string[] = [];
+  const necroMajIds: string[] = [];
+  necropolisWheels.forEach((w) => {
+    const pG = polar(w.deg, 2140);
+    const pWL = polar(w.deg - 5.2, 2235);
+    const pWR = polar(w.deg + 5.2, 2235);
+    const pLL = polar(w.deg - 4.4, 2335);
+    const pLR = polar(w.deg + 4.4, 2335);
+    const pM = polar(w.deg, 2430);
+    const gId = `${w.id}_g`;
+    const wlId = `${w.id}_wl`;
+    const wrId = `${w.id}_wr`;
+    const llId = `${w.id}_ll`;
+    const lrId = `${w.id}_lr`;
+    const mId = `${w.id}_m`;
+    add({ id: gId, name: w.gate.name, kind: 'attr', attr: w.attr, x: pG.x, y: pG.y, desc: w.gate.desc, effects: w.gate.effects });
+    add({ id: wlId, name: w.wL.name, kind: 'attr', attr: w.attr, x: pWL.x, y: pWL.y, desc: w.wL.desc, effects: w.wL.effects });
+    add({ id: wrId, name: w.wR.name, kind: 'attr', attr: w.attr, x: pWR.x, y: pWR.y, desc: w.wR.desc, effects: w.wR.effects });
+    add({ id: llId, name: w.lL.name, kind: 'lesser', attr: w.attr, x: pLL.x, y: pLL.y, desc: w.lL.desc, effects: w.lL.effects });
+    add({ id: lrId, name: w.lR.name, kind: 'lesser', attr: w.attr, x: pLR.x, y: pLR.y, desc: w.lR.desc, effects: w.lR.effects });
+    add({ id: mId, name: w.maj.name, kind: 'major', attr: w.attr, x: pM.x, y: pM.y, desc: w.maj.desc, effects: w.maj.effects });
+
+    w.anchors.forEach((a) => link(a, gId));
+    link(gId, wlId);
+    link(gId, wrId);
+    link(wlId, llId);
+    link(wrId, lrId);
+    link(llId, mId);
+    link(lrId, mId);
+    necroGateIds.push(gId);
+    necroMajIds.push(mId);
+  });
+
+  // Connect all 12 Grand Necropolis gates into a continuous 360° Summoner Halo Ring
+  for (let i = 0; i < necroGateIds.length; i++) {
+    link(necroGateIds[i], necroGateIds[(i + 1) % necroGateIds.length]);
+  }
+
+  // 3. +6 Summoner Necropolis Jewel Sockets (r=2500 at 0°, 60°, 120°, 180°, 240°, 300°)
+  const sumJewels = [
+    { id: 'jewel_sum_1', name: 'Jewel Socket · Ossuary Halo', deg: 0, anchors: ['sum_w_crit_m', 'sum_w_horde_m'] },
+    { id: 'jewel_sum_2', name: 'Jewel Socket · Bell-Ringer Halo', deg: 60, anchors: ['sum_w_mark_m', 'sum_w_frenzy_m'] },
+    { id: 'jewel_sum_3', name: 'Jewel Socket · Colossus Halo', deg: 120, anchors: ['sum_w_titan_m', 'sum_w_aegis_m'] },
+    { id: 'jewel_sum_4', name: 'Jewel Socket · Cistern Halo', deg: 180, anchors: ['sum_w_choir_m', 'sum_w_cistern_m'] },
+    { id: 'jewel_sum_5', name: 'Jewel Socket · Loom Halo', deg: 240, anchors: ['sum_w_caston_m', 'sum_w_veil_m'] },
+    { id: 'jewel_sum_6', name: 'Jewel Socket · Pale Veil Halo', deg: 300, anchors: ['sum_w_soul_m', 'sum_w_blight_m'] }
+  ];
+  sumJewels.forEach((js) => {
+    const pt = polar(js.deg, 2500);
+    add({
+      id: js.id,
+      name: js.name,
+      kind: 'jewel',
+      attr: 'int',
+      x: pt.x,
+      y: pt.y,
+      desc: 'Necropolis Summoner Jewel Socket · Allocate to slot any Normal, Magic, Rare, or Unique Radius Jewel!',
+      effects: {}
+    });
+    js.anchors.forEach((a) => link(a, js.id));
+  });
+
+  // 4. +6 Summoner Sovereign Keystones (r=2540 at 30°, 90°, 150°, 210°, 270°, 330°)
+  const sumKeystones: {
+    id: string;
+    name: string;
+    deg: number;
+    attr: AttrKind;
+    anchors: string[];
+    desc: string;
+    effects: Record<string, number>;
+  }[] = [
+    {
+      id: 'ks_sum_undying_choir',
+      name: 'KEYSTONE: Undying Choir',
+      deg: 30,
+      attr: 'hybrid',
+      anchors: ['sum_w_horde_m', 'sum_w_mark_m'],
+      desc: '+2 Max Minions, +45% Minion Max Life & +24% Minion Attack/Move Speed, but -15% Player Max Life.',
+      effects: { maxMinions: 2, minionLifePct: 45, minionSpdPct: 24, maxLifePct: -15 }
+    },
+    {
+      id: 'ks_sum_bell_sovereign',
+      name: 'KEYSTONE: Sovereign Bell-Ringer',
+      deg: 90,
+      attr: 'hybrid',
+      anchors: ['sum_w_frenzy_m', 'sum_w_titan_m'],
+      desc: '+65% Minion Damage vs Marked Targets, +2 Sceptre Mark Chain & +18% Minion Crit, but -25% Direct Weapon Damage.',
+      effects: { minionMarkedDmgPct: 65, sceptreMarkChain: 2, minionCrit: 18, dmgPct: -25 }
+    },
+    {
+      id: 'ks_sum_living_banner',
+      name: 'KEYSTONE: Living War-Banner',
+      deg: 150,
+      attr: 'str',
+      anchors: ['sum_w_aegis_m', 'sum_w_choir_m'],
+      desc: '+35% Aura Effect & +16% Essence Reservation Efficiency, but -20% Direct Active Skill Damage.',
+      effects: { auraEffPct: 35, essenceResEffPct: 16, skillDmgPct: -20 }
+    },
+    {
+      id: 'ks_sum_abyssal_cistern',
+      name: 'KEYSTONE: Abyssal Cistern',
+      deg: 210,
+      attr: 'int',
+      anchors: ['sum_w_cistern_m', 'sum_w_caston_m'],
+      desc: '+50 Max Essence, +25% Max Essence & +35% Cast-On Trigger Energy Gain, but -20% Armor.',
+      effects: { essenceFlat: 50, essencePct: 25, triggerEnergyPct: 35, armorPct: -20 }
+    },
+    {
+      id: 'ks_sum_mirror_host',
+      name: 'KEYSTONE: Astral Mirror-Host',
+      deg: 270,
+      attr: 'int',
+      anchors: ['sum_w_veil_m', 'sum_w_soul_m'],
+      desc: '+45% Minion Damage, +40% Energy Shield & +25% ES Recharge Rate, but -15% Evasion.',
+      effects: { minionDmgPct: 45, esPct: 40, esRechargePct: 25, evasionPct: -15 }
+    },
+    {
+      id: 'ks_sum_reaper_covenant',
+      name: 'KEYSTONE: Covenant of the Pale Host',
+      deg: 330,
+      attr: 'hybrid',
+      anchors: ['sum_w_blight_m', 'sum_w_crit_m'],
+      desc: '+1 Max Minions, +32% Triggered Skill Damage, +30% Spectral Duration & +20% Minion Crit, but -20% Leech.',
+      effects: { maxMinions: 1, triggerDmgPct: 32, soulDurPct: 30, minionCrit: 20, leech: -20 }
+    }
+  ];
+  sumKeystones.forEach((ks) => {
+    const pt = polar(ks.deg, 2540);
+    add({
+      id: ks.id,
+      name: ks.name,
+      kind: 'keystone',
+      attr: ks.attr,
+      x: pt.x,
+      y: pt.y,
+      desc: ks.desc,
+      effects: ks.effects
+    });
+    ks.anchors.forEach((a) => link(a, ks.id));
+  });
+
   return { nodes, byId, edges, adj };
 }
 

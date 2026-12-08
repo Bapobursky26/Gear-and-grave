@@ -9,8 +9,8 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.6.2';
-export const SAVE_SCHEMA_VERSION = '1.3.0';
+export const APP_VERSION = '1.7.0';
+export const SAVE_SCHEMA_VERSION = '1.4.0';
 export const COOP_PROTOCOL_VERSION = '1.4.0';
 
 /**
@@ -198,6 +198,25 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.7.0',
+    date: '2026-12-07',
+    title: '100 Summoner Skill Web Nodes, 5 Active Skill Slots, Rare Secret Side Rooms, Gold Refunds & Responsive Menus',
+    saveSchema: '1.4.0',
+    coopProtocol: '1.4.0',
+    changes: {
+      added: [
+        '+100 Dedicated Summoner Skill Web Nodes: Added 16 Inner Summoner Sanctum nodes radiating directly off the Summoner origin for immediate Lv.1 builds, plus 72 Grand Necropolis Halo wheel nodes, 6 Summoner Jewel Sockets, and 6 Summoner Sovereign Keystones covering Minion Damage/Speed/Life/Crit, Max Minions, Marked Targets, Essence, Reservation Efficiency, Aura Effect, Energy Shield, Cast-On Triggers, and Spectral synergy.',
+        '5 Active Skill Slots: Expanded active skill hotbars, support socket arrays, HUD slots, keybinds (Q/R/C/Z/H), controller bindings, mobile touch buttons (S1–S5), and automatic 1.4.0 save migration from 3 slots to 5.',
+        'Rare Secret Side Rooms (Alcoves): Regular explore chambers can now spawn glowing side-room doorways leading into safe smaller chambers (Scriptorium of Choice, Gilded Relic Alcove, Alchemist’s Sanctum) with a Return Door back to your exact spot, Run Blessing shrines, Relic caches, and an interactive Targeted Boon Lectern letting you search, filter, and choose any specific Boon.'
+      ],
+      changed: [
+        'Gold-Per-Point Refunding (Full Respec Removed): Removed the full Respec Web button and updated every individual Passive Skill Web node and Ascendancy node refund to cost Gold per point.',
+        'Retire Grants Full Grave Spite: Retiring a hero on the character screen now awards their full Grave Value of Spite directly into your Spite total.',
+        'Responsive Cross-Platform Menu Sizing: Scaled up menu typography, buttons, cards, Skill Web viewport, popovers, and 5-skill layouts across PC monitors, laptops, tablets, and mobile screens for comfortable access.'
+      ]
+    }
+  },
   {
     version: '1.6.2',
     date: '2026-12-07',

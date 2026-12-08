@@ -7,6 +7,21 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.7.0] - 2026-12-07
+- **App Version**: `1.7.0`
+- **Save Schema Version**: `1.4.0`
+- **Co-op Protocol Version**: `1.4.0`
+
+### Added
+- **+100 Dedicated Summoner Skill Web Nodes**: Added 16 Inner Summoner Sanctum nodes directly off `start_summoner` plus 12 Grand Necropolis Summoner Wheels (72 nodes), 6 Summoner Jewel Sockets, and 6 Summoner Keystones.
+- **5 Active Skill Slots**: Expanded equipped active skills, support gem arrays, bonus sockets, HUD skill bar, keyboard/controller/touch bindings, and save migration (`1.3.0 → 1.4.0`) to 5 slots.
+- **Rare Special Side Rooms Inside Chambers**: Added glowing Alcove Doorways leading into compact sanctuary side rooms (Scriptorium of Choice, Gilded Relic Alcove, Alchemist’s Sanctum) with a Return Door, Run Blessing shrines, Gilded Relic caches, and a searchable Targeted Boon Picker lectern.
+
+### Changed
+- **Gold-Per-Node Refunds**: Removed the full Respec Web button and made every individual Skill Web and Ascendancy point refund cost Gold.
+- **Full Grave Spite on Retire**: Retiring a hero now awards their full Grave Value of Spite.
+- **Responsive Menu Sizing**: Adapted menu typography, buttons, grids, popovers, and viewports generously across wide PC displays, tablets, and mobile devices.
+
 ## [1.6.2] - 2026-12-07
 - **App Version**: `1.6.2`
 - **Save Schema Version**: `1.3.0`

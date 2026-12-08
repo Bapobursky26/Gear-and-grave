@@ -60,6 +60,8 @@ export default function App() {
               <span className="pad-btn pad-sm" data-k="s1">S1</span>
               <span className="pad-btn pad-sm" data-k="s2">S2</span>
               <span className="pad-btn pad-sm" data-k="s3">S3</span>
+              <span className="pad-btn pad-sm" data-k="s4">S4</span>
+              <span className="pad-btn pad-sm" data-k="s5">S5</span>
               <span className="pad-btn pad-sm" data-k="flask">Flask</span>
             </div>
             <div className="pad-combat">

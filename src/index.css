@@ -2736,4 +2736,262 @@ canvas#c {
   opacity: 0.85;
 }
 
+/* =========================================================================
+   v1.7.0 — Responsive Menu Sizing & Cross-Platform Adaptation (PC / Tablet / Mobile)
+   + 5-Skill Slot Layouts & Targeted Boon Picker Modal
+   ========================================================================= */
+
+#menu {
+  padding: clamp(14px, 2vw, 28px) clamp(16px, 3vw, 48px);
+  font-size: clamp(13.5px, 0.95vw, 15.5px);
+  line-height: 1.48;
+  scrollbar-gutter: stable;
+}
+
+#menu h1 {
+  font-size: clamp(22px, 2vw, 30px);
+  margin: 0 0 10px;
+  letter-spacing: 0.03em;
+}
+
+#menu h2 {
+  font-size: clamp(17px, 1.45vw, 23px);
+  margin: 0 0 10px;
+}
+
+#menu h3 {
+  font-size: clamp(14.5px, 1.15vw, 18px);
+  margin: 12px 0 8px;
+}
+
+#menu button,
+#item-popover button,
+#web-node-popover button,
+.spite-popover button {
+  min-height: 38px;
+  padding: 8px 14px;
+  font-size: clamp(13px, 0.9vw, 14.5px);
+  transition: border-color 0.12s ease, background-color 0.12s ease, transform 0.08s ease;
+}
+
+#menu button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+#menu input,
+#menu select,
+#menu textarea {
+  font-size: clamp(13.5px, 0.95vw, 15px);
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
+/* 5-Slot Active Skills Responsive Grid */
+.skill-slots-row {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.skill-slot-card {
+  min-width: 0;
+  padding: 10px 12px !important;
+}
+
+/* Targeted Boon Picker Modal (Secret Side Rooms) */
+.targeted-boon-modal {
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.targeted-boon-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  background: rgba(20, 24, 38, 0.9);
+  border: 2px solid var(--line);
+}
+
+.targeted-boon-controls .web-search {
+  width: 100%;
+  max-width: 460px;
+}
+
+.targeted-boon-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+/* Touch Pad 5-Skill Compact Grid (S1-S5 + Flask) */
+.pad-skills {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(46px, auto));
+  gap: 6px;
+  justify-content: end;
+}
+
+/* Generous Desktop / Wide PC Adaptation (>= 1024px) */
+@media (min-width: 1024px) {
+  #menu {
+    font-size: 15px;
+    padding: 22px clamp(26px, 3.6vw, 58px);
+  }
+
+  #menu .tabs {
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  #menu .tabs button {
+    min-height: 40px;
+    padding: 8px 16px;
+    font-size: 14px;
+  }
+
+  .inv-layout {
+    gap: 20px;
+    align-items: flex-start;
+  }
+
+  .paperdoll {
+    width: clamp(296px, 24vw, 356px);
+  }
+
+  .web-viewport {
+    height: clamp(460px, 66vh, 720px) !important;
+    min-height: 460px;
+  }
+
+  .web-vp-controls button {
+    min-height: 36px;
+    min-width: 44px;
+    font-size: 14px;
+  }
+
+  #item-popover {
+    width: min(370px, calc(100vw - 24px)) !important;
+    font-size: 13.5px;
+    padding: 12px 14px;
+  }
+
+  #web-node-popover,
+  .spite-popover {
+    width: min(340px, calc(100vw - 24px)) !important;
+    font-size: 13.5px;
+    padding: 12px 14px;
+  }
+
+  .char-grid {
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px;
+  }
+
+  .char-card {
+    padding: 14px 16px;
+  }
+
+  .draft-grid {
+    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+    gap: 14px;
+  }
+
+  .draft-card {
+    padding: 14px 16px;
+  }
+
+  .skill-list-grid {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+  }
+
+  .forge-orb-tile {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px;
+  }
+
+  .world-map-stage,
+  .world-map-svg {
+    min-height: 440px;
+  }
+}
+
+/* Ultra-Wide PC Monitors (>= 1480px) */
+@media (min-width: 1480px) {
+  #menu {
+    font-size: 15.5px;
+    padding: 26px clamp(42px, 5vw, 84px);
+  }
+
+  .skill-slots-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .web-viewport {
+    height: clamp(540px, 70vh, 780px) !important;
+  }
+
+  #menu button {
+    min-height: 42px;
+    padding: 9px 16px;
+    font-size: 14.5px;
+  }
+}
+
+/* Tablet & Compact Landscape Adaptation (601px .. 1023px) */
+@media (max-width: 1023px) and (min-width: 601px) {
+  #menu {
+    font-size: 14px;
+    padding: 16px 20px;
+  }
+
+  .web-viewport {
+    height: clamp(360px, 56vh, 520px) !important;
+  }
+
+  .skill-slots-row {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+}
+
+/* Mobile & Narrow Screens (<= 600px) */
+@media (max-width: 600px) {
+  #menu {
+    font-size: 13.5px;
+    padding: 12px 12px 24px;
+  }
+
+  #menu button,
+  #item-popover button,
+  #web-node-popover button,
+  .spite-popover button {
+    min-height: 44px;
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+
+  .skill-slots-row,
+  .targeted-boon-grid,
+  .char-grid,
+  .draft-grid,
+  .skill-list-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .web-viewport {
+    height: clamp(310px, 52vh, 430px) !important;
+  }
+
+  .targeted-boon-controls .web-search {
+    max-width: none;
+  }
+}
+
 

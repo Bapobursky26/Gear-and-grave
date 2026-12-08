@@ -589,6 +589,8 @@ export type RemappableActionId =
   | 's1'
   | 's2'
   | 's3'
+  | 's4'
+  | 's5'
   | 'spectral'
   | 'reload'
   | 'bag'
@@ -608,6 +610,8 @@ export const DEFAULT_KEY_BINDINGS: Record<RemappableActionId, string> = {
   s1: 'q',
   s2: 'r',
   s3: 'c',
+  s4: 'z',
+  s5: 'h',
   spectral: 'g',
   reload: 'x',
   bag: 'i',
@@ -629,7 +633,9 @@ export const DEFAULT_PAD_BINDINGS: Record<Exclude<RemappableActionId, 'left' | '
   bag: 9,       // Start / Options
   spectral: 10, // L3
   map: 11,      // R3
-  reload: 12    // D-pad Up
+  reload: 12,   // D-pad Up
+  s4: 13,       // D-pad Down
+  s5: 14        // D-pad Left
 };
 
 export interface TouchControlOffset {
