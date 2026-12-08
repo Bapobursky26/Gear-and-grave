@@ -501,6 +501,7 @@ canvas#c {
   height: 76px;
 }
 
+.ring-grid-wrap,
 .eq-slot.ring-grid-wrap {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -517,8 +518,13 @@ canvas#c {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  pointer-events: auto;
   user-select: none;
   touch-action: none;
+}
+
+.ring-slot > * {
+  pointer-events: none;
 }
 
 .flask-bar {
@@ -627,6 +633,28 @@ canvas#c {
 .ring-slot.selected,
 .flask-slot.selected {
   box-shadow: 0 0 0 2px #fff inset;
+}
+
+.grid-item.multi-sel {
+  border-color: #ff6b6b !important;
+  box-shadow: 0 0 0 2px #ff6b6b inset, 0 0 10px rgba(255, 107, 107, 0.55);
+  background: rgba(255, 93, 108, 0.2);
+}
+
+.enhance-badge {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 800;
+  color: #ffe066;
+  background: rgba(12, 15, 26, 0.86);
+  padding: 1px 2px;
+  border-radius: 2px;
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #000;
+  z-index: 3;
 }
 
 .drop-ok {
@@ -1448,6 +1476,33 @@ canvas#c {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.support-select {
+  min-height: 30px;
+  max-width: 190px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: #eef2ff;
+  background: #141928;
+  border: 2px solid #465378;
+  cursor: pointer;
+  outline: none;
+}
+
+.support-select:hover:not(:disabled),
+.support-select:focus-visible {
+  border-color: var(--gold);
+  background: #1b2236;
+}
+
+.support-select.locked-sock,
+.support-select:disabled {
+  opacity: 0.45;
+  border-style: dashed;
+  cursor: not-allowed;
 }
 
 .skill-list-grid {
@@ -2639,6 +2694,14 @@ canvas#c {
   border-color: #ffffff !important;
   box-shadow: 0 0 0 2px var(--orb-col, var(--gold)), 0 0 12px var(--orb-col, var(--gold)) !important;
   transform: scale(1.06);
+}
+
+.rune-tray {
+  margin-top: 4px;
+}
+
+.rune-tile svg {
+  pointer-events: none;
 }
 
 .forge-orb-cnt {

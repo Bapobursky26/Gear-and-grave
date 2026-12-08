@@ -3466,6 +3466,58 @@ function buildWeb(): SkillWebData {
     ks.anchors.forEach((a) => link(a, ks.id));
   });
 
+  // Deterministic overlap-resolution pass: gently separates any crowded node pairs (keeping class start hubs pinned)
+  // so zero nodes overlap visually or interactively across all rings, spokes, clusters, and outer summoner webs.
+  const minNodeDist = 34;
+  const minDistSq = minNodeDist * minNodeDist;
+  for (let pass = 0; pass < 60; pass++) {
+    let movedAny = false;
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < minDistSq) {
+          const dist = Math.sqrt(dSq);
+          const overlap = minNodeDist - dist + 0.5;
+          let ux = 1;
+          let uy = 0;
+          if (dist > 0.001) {
+            ux = dx / dist;
+            uy = dy / dist;
+          } else {
+            const ang = ((i * 73 + j * 37) % 360) * (Math.PI / 180);
+            ux = Math.cos(ang);
+            uy = Math.sin(ang);
+          }
+          const aPinned = a.kind === 'start';
+          const bPinned = b.kind === 'start';
+          if (aPinned && !bPinned) {
+            b.x += ux * overlap;
+            b.y += uy * overlap;
+          } else if (bPinned && !aPinned) {
+            a.x -= ux * overlap;
+            a.y -= uy * overlap;
+          } else if (!aPinned && !bPinned) {
+            const half = overlap * 0.5;
+            a.x -= ux * half;
+            a.y -= uy * half;
+            b.x += ux * half;
+            b.y += uy * half;
+          }
+          movedAny = true;
+        }
+      }
+    }
+    if (!movedAny) break;
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    nodes[i].x = Math.round(nodes[i].x);
+    nodes[i].y = Math.round(nodes[i].y);
+  }
+
   return { nodes, byId, edges, adj };
 }
 

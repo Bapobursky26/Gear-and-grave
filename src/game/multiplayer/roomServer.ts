@@ -234,7 +234,7 @@ export class AuthoritativePartyHub {
         isPublic: Boolean(msg.isPublic),
         seed: crypto.randomInt(1, 1_000_000_000),
         leaderId: peer.id,
-        zoneId: sanitizeText(msg.zoneId, 40) || 'hub',
+        zoneId: sanitizeText(msg.zoneId, 64) || 'hub',
         areaLvl: Math.floor(clampNum(msg.areaLvl, 1, 120, 1)),
         prestigeLvl: Math.floor(clampNum(msg.player?.prestige, 0, 9999, 0)),
         players: {},
@@ -503,7 +503,7 @@ export class AuthoritativePartyHub {
       }
 
       if (msg.zoneId !== undefined) {
-        const nz = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+        const nz = sanitizeText(msg.zoneId, 64) || sender.zoneId;
         if (nz !== sender.zoneId) {
           sender.zoneId = nz;
           sameZoneDelta.zoneId = nz;
@@ -641,6 +641,8 @@ export class AuthoritativePartyHub {
               );
             }
           }
+          // Prune ground drops & stale enemy cache if nobody remains in the zone sender just left (including hub!)
+          this.pruneEmptyZoneState(roomId, prevZone);
         } else {
           const sameRaw = hasSameZoneChange ? JSON.stringify(sameZoneDelta) : '';
           const crossRaw = hasCrossZoneChange ? JSON.stringify(crossZoneDelta) : '';
@@ -672,7 +674,7 @@ export class AuthoritativePartyHub {
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const a = msg.action;
       const kind = a.kind === 'melee' || a.kind === 'shoot' || a.kind === 'skill' ? a.kind : 'melee';
-      const targetZone = sanitizeText(a.zoneId, 48) || sender.zoneId;
+      const targetZone = sanitizeText(a.zoneId, 64) || sender.zoneId;
       this.broadcastZone(
         roomId,
         targetZone,
@@ -712,7 +714,7 @@ export class AuthoritativePartyHub {
       const dmg = Math.max(1, Math.round(clampNum(msg.dmg, 0, 1_000_000_000, 0)));
       const enemyId = sanitizeText(msg.enemyId, 40);
       if (!enemyId || !msg.dmg || msg.dmg <= 0) return;
-      const targetZone = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
       // Ignore hits targeting already-confirmed dead enemies
       if (this.killedByRoom.get(roomId)?.has(`${targetZone}:${enemyId}`)) return;
       this.broadcastZone(
@@ -735,9 +737,10 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'enemies:sync') {
-      const targetZone = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
       const cache = this.getOrCreateZoneCache(roomId, targetZone, sender.playerId);
       cache.hostId = sender.playerId;
+      const killedSet = this.killedByRoom.get(roomId);
 
       const sanitizeFullEnemy = (e: any): NetEnemyState => ({
         id: sanitizeText(e?.id, 32),
@@ -757,6 +760,13 @@ export class AuthoritativePartyHub {
         elem: sanitizeText(e?.elem, 20) || undefined,
         boss: e?.boss ? true : undefined,
         bossId: sanitizeText(e?.bossId, 40) || undefined,
+        sprite: sanitizeText(e?.sprite, 40) || undefined,
+        defId: sanitizeText(e?.defId, 40) || undefined,
+        role: sanitizeText(e?.role, 24) || undefined,
+        projColor: sanitizeText(e?.projColor, 24) || undefined,
+        pinnacleId: sanitizeText(e?.pinnacleId, 40) || undefined,
+        secretId: sanitizeText(e?.secretId, 40) || undefined,
+        essenceBossId: sanitizeText(e?.essenceBossId, 40) || undefined,
         affixes: Array.isArray(e?.affixes) && e.affixes.length ? e.affixes.slice(0, 6).map((x: any) => sanitizeText(x, 24)) : undefined,
         mods: Array.isArray(e?.mods) && e.mods.length ? e.mods.slice(0, 6).map((x: any) => sanitizeText(x, 32)) : undefined,
         st: Array.isArray(e?.st) && e.st.length ? e.st.slice(0, 6).map((x: any) => sanitizeText(x, 16)) : undefined,
@@ -794,7 +804,10 @@ export class AuthoritativePartyHub {
       }
 
       if (msg.full || Array.isArray(msg.enemies)) {
-        const safeList = (msg.enemies || []).slice(0, 36).map(sanitizeFullEnemy).filter((e) => e.id);
+        const safeList = (msg.enemies || [])
+          .slice(0, 36)
+          .map(sanitizeFullEnemy)
+          .filter((e) => e.id && e.hp > 0 && !(killedSet && killedSet.has(`${targetZone}:${e.id}`)));
         cache.enemies.clear();
         safeList.forEach((e) => cache.enemies.set(e.id, e));
         outMsg.full = true;
@@ -802,7 +815,10 @@ export class AuthoritativePartyHub {
         hasPayload = true;
       } else {
         if (Array.isArray(msg.spawned) && msg.spawned.length > 0) {
-          const sp = msg.spawned.slice(0, 36).map(sanitizeFullEnemy).filter((e) => e.id);
+          const sp = msg.spawned
+            .slice(0, 36)
+            .map(sanitizeFullEnemy)
+            .filter((e) => e.id && e.hp > 0 && !(killedSet && killedSet.has(`${targetZone}:${e.id}`)));
           if (sp.length > 0) {
             sp.forEach((e) => cache.enemies.set(e.id, e));
             outMsg.spawned = sp;
@@ -928,7 +944,7 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'enemies:request') {
-      const targetZone = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
       // Serve immediately from authoritative server cache if present, AND still notify host if empty
       if (this.sendFullCachedZoneEnemies(peer, roomId, targetZone)) {
         return;
@@ -951,7 +967,7 @@ export class AuthoritativePartyHub {
       const evId = sanitizeText(msg.eventId, 48) || `eatk_${Date.now()}`;
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const atk = msg.attack;
-      const targetZone = sanitizeText(atk.zoneId, 48) || sender.zoneId;
+      const targetZone = sanitizeText(atk.zoneId, 64) || sender.zoneId;
       this.broadcastZone(
         roomId,
         targetZone,
@@ -982,7 +998,7 @@ export class AuthoritativePartyHub {
       const kl = msg.kill;
       const eid = sanitizeText(kl.enemyId, 40);
       if (!eid) return;
-      const targetZone = sanitizeText(kl.zoneId, 48) || sender.zoneId;
+      const targetZone = sanitizeText(kl.zoneId, 64) || sender.zoneId;
       const evId = sanitizeText(msg.eventId, 48) || `ek_${targetZone}_${eid}`;
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       // Guarantee each enemy death broadcasts at most once across the zone!
@@ -1037,7 +1053,7 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'coop:party_wipe') {
-      const z = sanitizeText(msg.zoneId, 48) || sender.zoneId;
+      const z = sanitizeText(msg.zoneId, 64) || sender.zoneId;
       Object.values(room.players).forEach((pl) => {
         if (pl.zoneId === z) pl.downed = false;
       });
@@ -1082,7 +1098,7 @@ export class AuthoritativePartyHub {
         ownerName: sender.name,
         x: clampNum(msg.x, 0, 6000, sender.x),
         y: clampNum(msg.y, 0, 3000, sender.y),
-        zoneId: sanitizeText(msg.zoneId, 32) || sender.zoneId,
+        zoneId: sanitizeText(msg.zoneId, 64) || sender.zoneId,
         item: msg.item
       };
       room.groundDrops[dropId] = drop;
@@ -1288,7 +1304,7 @@ export class AuthoritativePartyHub {
       spectral: Boolean(rawPlayer?.spectral),
       downed: false,
       minions: [],
-      zoneId: sanitizeText(rawPlayer?.zoneId, 32) || room.zoneId,
+      zoneId: sanitizeText(rawPlayer?.zoneId, 64) || room.zoneId,
       roomId,
       role: existingCount === 0 ? 'leader' : 'member',
       updatedAt: Date.now()
@@ -1349,6 +1365,7 @@ export class AuthoritativePartyHub {
     });
 
     const p = peers.get(playerId);
+    const departingZone = room.players[playerId]?.zoneId || '';
     if (p) p.roomId = undefined;
     delete room.players[playerId];
     peers.delete(playerId);
@@ -1374,6 +1391,41 @@ export class AuthoritativePartyHub {
       this.seenEventsByRoom.delete(roomId);
       this.killedByRoom.delete(roomId);
       this.zoneEnemiesByRoom.delete(roomId);
+    } else if (departingZone) {
+      this.pruneEmptyZoneState(roomId, departingZone);
+    }
+  }
+
+  private pruneEmptyZoneState(roomId: string, zoneId: string): void {
+    if (!zoneId) return;
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const anyLeftInZone = Object.values(room.players).some((pl) => pl && pl.zoneId === zoneId);
+    if (anyLeftInZone) return;
+
+    // Clear all ground drops belonging to this now-empty zone (including Hub!)
+    let removedDrops = 0;
+    for (const dropId of Object.keys(room.groundDrops)) {
+      if (room.groundDrops[dropId]?.zoneId === zoneId) {
+        delete room.groundDrops[dropId];
+        removedDrops++;
+      }
+    }
+    if (removedDrops > 0) {
+      this.broadcast(roomId, { type: 'drop:zone_cleared', zoneId });
+    }
+
+    // Clear cached enemies & kill log for empty non-hub dungeon zone so re-entry starts clean with zero ghosts
+    if (zoneId !== 'hub') {
+      const zMap = this.zoneEnemiesByRoom.get(roomId);
+      if (zMap) zMap.delete(zoneId);
+      const kSet = this.killedByRoom.get(roomId);
+      if (kSet) {
+        const prefix = `${zoneId}:`;
+        kSet.forEach((entry) => {
+          if (entry.startsWith(prefix)) kSet.delete(entry);
+        });
+      }
     }
   }
 

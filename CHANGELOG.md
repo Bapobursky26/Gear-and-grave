@@ -7,6 +7,32 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.8.0] - 2026-12-07
+- **App Version**: `1.8.0`
+- **Save Schema Version**: `1.4.0`
+- **Co-op Protocol Version**: `1.4.0`
+
+### Added
+- **Item Enhancement (+1 to +10)**: Enhance weapons, armor, rings, amulets, and belts up to `+10` at the Blacksmith or Dry Harbor item popover, appending `+N` to the item name and scaling all stats and substats.
+- **Trial of Penance (+1 Life)**: Challenge the Penance Warden from the Altar of Spite or Death screen to recover a lost Life.
+- **Downed Bleed Out**: Press `[X]` or click the HUD prompt while downed in co-op to bleed out immediately.
+- **Bag Multi-Drop & Stash Auto-Sort**: Multi-select bag items to drop together and sort the Stash by item type in one click.
+- **Flat Elemental Damage on Weapons**: Weapons can now roll flat Fire, Frost, Lightning, Poison, and Void damage prefixes.
+- **Drag-to-Socket & Overwrite Runes**: Runes now use the same drag-and-drop / tap-to-apply UX as Forge Orbs and can overwrite existing runes on full sockets.
+
+### Changed
+- **Support Gem Dropdowns**: Replaced support socket pickers with clean dropdown menus.
+- **Weapon-Appropriate Affixes**: Split melee, bow, crossbow, and sceptre affix pools so weapons only roll matching stats.
+- **Freeze Diminishing Returns & Active Frozen Bosses**: Bosses take Chill/Freeze debuffs for procs while staying mobile and lethal (28% slow while Frozen), and thawed enemies become progressively harder to re-freeze.
+- **Thorns & Enemy Penetration Balance**: Lowered Thorns scaling by 25% across all sources and steepened enemy Precision, Armor Penetration, and Elemental Penetration scaling.
+- **Decluttered Run HUD & Exclusive Private Alcoves**: Simplified top HUD layout to eliminate overlap, synced Alcove doors for all party members, isolated players inside their private side room, and enforced a 1-of-3 choice inside Alcoves.
+
+### Fixed
+- **Co-op Synchronization Overhaul**: Deterministic room generation (platforms, gates, doors, traps, chests, side rooms) for late joiners, full enemy visual/sprite sync, dead/ghost enemy filtering, no duplicate boss spawn when teleporting into boss arenas, reliable shared drops across all zone IDs, and automatic drop cleanup when all players leave a room (including Dry Harbor).
+- **Live Downed State & Safe Grounding**: Downed players never freeze the world, enemies, or projectiles; downed bodies land on the nearest standable platform; DoTs and health bar status effects reset cleanly on down/revive.
+- **All Active Skills & Shatter Shards**: Fixed Shatter Shards and five other projectile skills so every skill fires and behaves properly.
+- **Summon Kill/Hit Procs, Slotted Rings, Skill Web Spacing, Level-Up Death Safety & Orin UI**: Minions now trigger all on-kill/on-hit procs; slotted rings are fully interactive; all Skill Web nodes are cleanly spaced without overlap; level-up death edge cases are guarded; Orin Cartographer typos are fixed.
+
 ## [1.7.0] - 2026-12-07
 - **App Version**: `1.7.0`
 - **Save Schema Version**: `1.4.0`

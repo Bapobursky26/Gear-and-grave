@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 export const SAVE_SCHEMA_VERSION = '1.4.0';
 export const COOP_PROTOCOL_VERSION = '1.4.0';
 
@@ -198,6 +198,38 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.8.0',
+    date: '2026-12-07',
+    title: 'Co-op Sync Overhaul, +1–+10 Gear Enhancement, Trial of Penance, Drag-to-Socket Runes & Combat Balance',
+    saveSchema: '1.4.0',
+    coopProtocol: '1.4.0',
+    changes: {
+      added: [
+        'Item Enhancement (+1 to +10): Upgrade any weapon, armor, belt, ring, or amulet at the Blacksmith (or item popover in Dry Harbor) up to +10, appending +N to its name and scaling base damage, defenses, implicits, and affixes.',
+        'Trial of Penance (+1 Life Recovery): Defy fate from the Altar of Spite or Death screen to challenge the scaled Penance Warden in a dedicated arena and reclaim a lost Life (once per character).',
+        'Bleed Out Option While Downed: Downed players in co-op can now choose to Bleed Out immediately via [X] or clicking the HUD prompt.',
+        'Bag Multi-Select Drop & Stash Auto-Sort: Select multiple bag items at once to drop together, and sort your Stash cleanly by item type with one click.',
+        'Flat Elemental Damage on Weapons: Weapons can now roll flat Fire, Frost, Lightning, Poison, and Void added damage prefixes.',
+        'Draggable Rune Slotting & Overwriting: Drag or tap-to-slot Runes directly onto socketed gear just like Forge Orbs, with full support for overwriting existing runes in full sockets.'
+      ],
+      changed: [
+        'Support Gem Dropdown Menus: Replaced cramped support socket button grids with clean native dropdown selectors.',
+        'Weapon-Appropriate Affix Pools: Separated melee, bow, crossbow, and sceptre affix pools so melee weapons never roll projectile stats and ranged weapons never roll melee stats.',
+        'Active Frozen Bosses & Freeze Diminishing Returns: Bosses can still receive Chilled/Frozen debuffs for shatter/status procs while continuing to move and attack (28% slow while Frozen), and thawed enemies stack Freeze resistance each thaw.',
+        'Thorns & Defense Penetration Rebalance: Reduced all Thorns scaling by 25%, and made enemy Precision, Armor Penetration, and Elemental Penetration scale faster against late-game defenses.',
+        'Decluttered Run HUD: Compacted top bars and moved contextual status indicators into clean bottom-center chips with zero overlap.',
+        'Exclusive Secret Side Room Choices: Players entering an Alcove Side Room enter a private instance hidden from the main chamber and can claim strictly ONE of the three offerings.'
+      ],
+      fixed: [
+        'Complete Co-op Sync Overhaul: Deterministic seeded platforms, gates, doors, traps, chests, and secret doors across all players; full enemy sprite/boss visual metadata sync; eliminated ghost/dead enemies; prevented duplicate boss spawns on co-op teleport; synced shared ground drops and auto-cleared ground loot when all players leave a room (including Dry Harbor).',
+        'Co-op Downed Physics & Live Simulation: Downed players (host or guest) never pause/freeze the world, enemies, or projectiles; downed bodies land on the nearest standable platform instead of falling into walls; DoTs and chill timers clear cleanly on down/revive.',
+        'All Active Skills Audited & Fixed: Repaired Shatter Shards and 5 other projectile skills so every skill fires, splits, chills, and detonates properly.',
+        'Full Summon Hit & Kill Proc Inheritance: Minion kills and hits now trigger on-kill/on-hit effects from weapons, armor, drafts, skill web, and sets.',
+        'Slotted Rings, Skill Web Overlap, Level-Up Death Safety & Orin Typos: Fixed ring slot clicks/drags, resolved all overlapping Skill Web nodes with a repulsion pass, guarded level-up popups against death races, and fixed Orin Cartographer UI text.'
+      ]
+    }
+  },
   {
     version: '1.7.0',
     date: '2026-12-07',

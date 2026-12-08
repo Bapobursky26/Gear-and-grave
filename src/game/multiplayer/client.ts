@@ -1684,6 +1684,12 @@ export class MultiplayerClient {
       this.sharedDrops[msg.drop.dropId] = msg.drop;
     } else if (msg.type === 'drop:claimed') {
       delete this.sharedDrops[msg.dropId];
+    } else if (msg.type === 'drop:zone_cleared') {
+      Object.keys(this.sharedDrops).forEach((did) => {
+        if (this.sharedDrops[did]?.zoneId === msg.zoneId) {
+          delete this.sharedDrops[did];
+        }
+      });
     } else if (msg.type === 'chat:broadcast') {
       this.chatLog.push({ name: msg.name, text: msg.text, at: msg.at });
       if (this.chatLog.length > 40) this.chatLog.shift();

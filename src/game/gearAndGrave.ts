@@ -869,6 +869,7 @@ export function mountGearAndGrave(elements: {
     wFireFlat: ['Scorching', 2.5, 4.2, 3.1, ' local fire damage', true, true],
     wColdFlat: ['Glacial', 2.5, 4.2, 3.1, ' local cold damage', true, true],
     wLightFlat: ['Crackling', 2.5, 4.4, 3.2, ' local lightning damage', true, true],
+    wVoidFlat: ['Umbral', 2.5, 4.2, 3.1, ' local void damage', true, true],
     wChaosFlat: ['Blighted', 2.4, 4.0, 3.0, ' local chaos damage', true, true, 3],
     wExec: ["Executioner's", 8, 15, 6, '% damage to low-life foes', true, false],
     wCritFlat: ["Deadeye's", 0.6, 1.1, 0.35, '% to weapon base crit chance', false, true, 5],
@@ -884,6 +885,28 @@ export function mountGearAndGrave(elements: {
     aoePct: ['of Reach', 6, 12, 5, '% area of effect', false, false],
     projPct: ['of Flight', 8, 14, 6, '% projectile damage', true, false],
     cdr: ['of Cadence', 3, 6, 3, '% skill cooldown recovery', false, false]
+  };
+  // Sensible class-specific weapon suffix pools (no projectile dmg on swords/cutlasses, no melee reach on bows/crossbows!)
+  const MELEE_WEP_SUF: Record<string, any[]> = {
+    wHaste: WEP_SUF.wHaste,
+    wCrit: WEP_SUF.wCrit,
+    wCritDmg: WEP_SUF.wCritDmg,
+    wLeech: WEP_SUF.wLeech,
+    burnPct: WEP_SUF.burnPct,
+    poisonPct: WEP_SUF.poisonPct,
+    aoePct: WEP_SUF.aoePct,
+    cdr: WEP_SUF.cdr
+  };
+  const BOW_WEP_SUF: Record<string, any[]> = {
+    wHaste: WEP_SUF.wHaste,
+    wCrit: WEP_SUF.wCrit,
+    wCritDmg: WEP_SUF.wCritDmg,
+    wLeech: WEP_SUF.wLeech,
+    burnPct: WEP_SUF.burnPct,
+    poisonPct: WEP_SUF.poisonPct,
+    projPct: WEP_SUF.projPct,
+    bonusPierce: ['of Piercing', 1, 2, 0, ' arrow & bolt pierce', false, false],
+    cdr: WEP_SUF.cdr
   };
   const ARM_PRE: Record<string, any[]> = {
     armor: ['Plated', 3, 6, 5, ' armor', true, false],
@@ -1005,7 +1028,7 @@ export function mountGearAndGrave(elements: {
     maxMinions: ['Sovereign', 1, 1, 0, ' Max Passive Minions', false, false, 4, 2]
   };
   const SCEPTRE_SUF: Record<string, any[]> = {
-    ...WEP_SUF,
+    ...MELEE_WEP_SUF,
     minionSpdPct: ['of the Pack', 6, 12, 5, '% Minion Attack Speed', false, false],
     minionCrit: ['of the Grave', 8, 14, 5, '% Minion Crit Chance', false, false],
     minionMarkedDmgPct: ['of the Brand', 8, 15, 6, '% Minion Dmg vs Marked', false, false],
@@ -1028,7 +1051,7 @@ export function mountGearAndGrave(elements: {
     maxES: ['Glimmering', 10, 20, 9, ' Energy Shield', true, false]
   };
   const XBOW_SUF: Record<string, any[]> = {
-    ...WEP_SUF,
+    ...BOW_WEP_SUF,
     reloadSpeed: ['of Quickload', 10, 18, 6, '% crossbow reload speed', false, false]
   };
   const EXTRA_MOD_META: Record<string, any[]> = {
@@ -1633,6 +1656,8 @@ export function mountGearAndGrave(elements: {
     if (base && base.startsWith('sceptre_')) return [SCEPTRE_PRE, SCEPTRE_SUF];
     if (base && base.startsWith('ball_')) return [BALL_PRE, BALL_SUF];
     if (isCrossbow(base)) return [WEP_PRE, XBOW_SUF];
+    if (isBow(base)) return [WEP_PRE, BOW_WEP_SUF];
+    if (isMelee(base)) return [WEP_PRE, MELEE_WEP_SUF];
     if (B.slot === 'main') return [WEP_PRE, WEP_SUF];
     if (base === 'ring') return [RING_PRE, { ...RING_SUF, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
     if (base === 'amulet') return [AMULET_PRE, { ...CHAOS_ARM_SUF_POOL, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
@@ -2132,11 +2157,53 @@ export function mountGearAndGrave(elements: {
     return { ok: false, msg: 'Unknown craft.' };
   }
 
+  function enhanceMult(it: any): number {
+    return 1 + clamp(it?.enhance || 0, 0, 10) * 0.06;
+  }
+  function displayItemName(it: any): string {
+    if (!it) return '';
+    const lv = clamp(it.enhance || 0, 0, 10);
+    return lv > 0 ? `${it.name} +${lv}` : it.name;
+  }
+  function enhanceCost(it: any): { gold: number; shards: number } {
+    const lv = clamp(it?.enhance || 0, 0, 10);
+    return {
+      gold: Math.round((45 + (it?.ilvl || 1) * 8) * Math.pow(1.42, lv)),
+      shards: Math.max(0, Math.floor((lv + 1) / 2))
+    };
+  }
+  function canEnhanceItem(it: any): boolean {
+    return !!(it && !it.corrupted && it.base !== 'flask' && (it.enhance || 0) < 10);
+  }
+  function scaledModValue(it: any, key: string, raw: number): number {
+    const em = enhanceMult(it);
+    if (em === 1 || typeof raw !== 'number') return raw;
+    const def = ALL_MODS[key];
+    const scaled = raw * em;
+    return def && def[6] ? Math.round(scaled * 10) / 10 : Math.round(scaled);
+  }
+  function enhanceItem(it: any): { ok: boolean; msg: string } {
+    if (!hero || !it) return { ok: false, msg: 'Invalid item.' };
+    if (it.corrupted) return { ok: false, msg: 'Corrupted items cannot be enhanced.' };
+    if (it.base === 'flask') return { ok: false, msg: 'Flasks cannot be enhanced.' };
+    const lv = clamp(it.enhance || 0, 0, 10);
+    if (lv >= 10) return { ok: false, msg: `${displayItemName(it)} is already at max +10.` };
+    const cost = enhanceCost(it);
+    if ((hero.gold || 0) < cost.gold) return { ok: false, msg: `Need ${cost.gold}g to enhance to +${lv + 1}.` };
+    if ((hero.shards || 0) < cost.shards) return { ok: false, msg: `Need ${cost.shards} Soul Shards to enhance to +${lv + 1}.` };
+    hero.gold -= cost.gold;
+    hero.shards = (hero.shards || 0) - cost.shards;
+    it.enhance = lv + 1;
+    sfx('craft');
+    return { ok: true, msg: `Enhanced to ${displayItemName(it)} (+${Math.round((enhanceMult(it) - 1) * 100)}% all stats & substats)!` };
+  }
+
   function weaponStats(it: any) {
     if (!it) return null;
     const B = BASES[it.base];
     if (!B || !B.dmg) return null;
-    const basePhys = it.uqDmg ? it.uqDmg : B.dmg * (1 + (it.ilvl - 1) * 0.08);
+    const em = enhanceMult(it);
+    const basePhys = (it.uqDmg ? it.uqDmg : B.dmg * (1 + (it.ilvl - 1) * 0.08)) * em;
     let wFlat = 0,
       wPct = 0,
       wElemFlat = 0,
@@ -2146,14 +2213,15 @@ export function mountGearAndGrave(elements: {
       wCritFlat = 0,
       wCritDmg = 0;
     (it.mods || []).forEach((m: any) => {
-      if (m[0] === 'wFlat') wFlat += m[1];
-      else if (m[0] === 'wPct') wPct += m[1];
-      else if (m[0] === 'wElemFlat' || m[0] === 'wFireFlat' || m[0] === 'wColdFlat' || m[0] === 'wLightFlat' || m[0] === 'wChaosFlat') wElemFlat += m[1];
-      else if (m[0] === 'wElemPct') wElemPct += m[1];
-      else if (m[0] === 'wHaste') wHaste += m[1];
-      else if (m[0] === 'wCrit') wCritPct += m[1];
-      else if (m[0] === 'wCritFlat' || m[0] === 'wFlatBaseCrit') wCritFlat += m[1];
-      else if (m[0] === 'wCritDmg') wCritDmg += m[1];
+      const val = scaledModValue(it, m[0], m[1]);
+      if (m[0] === 'wFlat') wFlat += val;
+      else if (m[0] === 'wPct') wPct += val;
+      else if (m[0] === 'wElemFlat' || m[0] === 'wFireFlat' || m[0] === 'wColdFlat' || m[0] === 'wLightFlat' || m[0] === 'wVoidFlat' || m[0] === 'wChaosFlat') wElemFlat += val;
+      else if (m[0] === 'wElemPct') wElemPct += val;
+      else if (m[0] === 'wHaste') wHaste += val;
+      else if (m[0] === 'wCrit') wCritPct += val;
+      else if (m[0] === 'wCritFlat' || m[0] === 'wFlatBaseCrit') wCritFlat += val;
+      else if (m[0] === 'wCritDmg') wCritDmg += val;
     });
     if (it.u === 'viper') wHaste += 25;
     if (it.u === 'harborneedle') wHaste += 40;
@@ -2176,37 +2244,39 @@ export function mountGearAndGrave(elements: {
     return false;
   }
 
-  /** Computes local defense totals for an armor/shield/orb piece: (base + local flat) * (1 + local % / 100). */
+  /** Computes local defense totals for an armor/shield/orb piece: (base + local flat) * (1 + local % / 100), scaled by +1..+10 enhancement. */
   function armorItemDefenses(it: any): { ar: number; ev: number; es: number; essenceFlat: number; hasLocalMod: boolean } {
     const B = BASES[it.base] || {};
     const n = it.ilvl || 1;
+    const em = enhanceMult(it);
     const scale = 1 + (n - 1) * 0.15;
-    let baseAr = B.def || it.uqDef ? (it.uqDef ? it.uqDef : Math.round(B.def * scale)) : 0;
-    let baseEv = B.evasion || it.uqEv ? (it.uqEv ? it.uqEv : Math.round(B.evasion * scale)) : 0;
-    let baseEs = B.es || it.uqEs ? (it.uqEs ? it.uqEs : Math.round(B.es * scale)) : 0;
-    const essenceFlat = B.essenceFlat || 0;
+    let baseAr = B.def || it.uqDef ? Math.round((it.uqDef ? it.uqDef : Math.round(B.def * scale)) * em) : 0;
+    let baseEv = B.evasion || it.uqEv ? Math.round((it.uqEv ? it.uqEv : Math.round(B.evasion * scale)) * em) : 0;
+    let baseEs = B.es || it.uqEs ? Math.round((it.uqEs ? it.uqEs : Math.round(B.es * scale)) * em) : 0;
+    const essenceFlat = B.essenceFlat ? Math.round(B.essenceFlat * em) : 0;
     let locArPct = 0;
     let locEvPct = 0;
     let locEsPct = 0;
     let hasLocalMod = false;
     (it.mods || []).forEach((m: any) => {
+      const val = scaledModValue(it, m[0], m[1]);
       if (m[0] === 'armor') {
-        baseAr += m[1];
+        baseAr += val;
         hasLocalMod = true;
       } else if (m[0] === 'armorPct') {
-        locArPct += m[1];
+        locArPct += val;
         hasLocalMod = true;
       } else if (m[0] === 'evasion') {
-        baseEv += m[1];
+        baseEv += val;
         hasLocalMod = true;
       } else if (m[0] === 'evasionPct' || m[0] === 'evadeChance') {
-        locEvPct += m[1];
+        locEvPct += val;
         hasLocalMod = true;
       } else if (m[0] === 'maxES') {
-        baseEs += m[1];
+        baseEs += val;
         hasLocalMod = true;
       } else if (m[0] === 'esPct') {
-        locEsPct += m[1];
+        locEsPct += val;
         hasLocalMod = true;
       }
     });
@@ -2230,7 +2300,8 @@ export function mountGearAndGrave(elements: {
   function implicit(it: any) {
     if (!it) return null;
     const B = BASES[it.base],
-      n = it.ilvl || 1;
+      n = it.ilvl || 1,
+      em = enhanceMult(it);
     if (!B) return null;
     if (B.dmg) {
       const ws = weaponStats(it)!;
@@ -2240,10 +2311,13 @@ export function mountGearAndGrave(elements: {
       const xCfg = crossbowConfig(it);
       const xbowNote = xCfg ? ` · Mag ${xCfg.magSize} · Reload ${xCfg.reloadSec.toFixed(2)}s` : '';
       const baseImpParts: string[] = [];
+      const scaledEff: Record<string, number> = {};
       if (B.implicit && typeof B.implicit === 'object') {
         Object.keys(B.implicit).forEach((ik) => {
-          const iv = B.implicit[ik];
-          if (!iv) return;
+          const rawV = B.implicit[ik];
+          if (!rawV) return;
+          const iv = ik === 'flatBaseCrit' ? Math.round(rawV * em * 10) / 10 : Math.round(rawV * em);
+          scaledEff[ik] = iv;
           if (ik === 'crit') baseImpParts.push(`+${iv}% Crit`);
           else if (ik === 'critDmg') baseImpParts.push(`+${iv}% Crit Dmg`);
           else if (ik === 'evasion') baseImpParts.push(`+${iv} Evasion`);
@@ -2261,7 +2335,7 @@ export function mountGearAndGrave(elements: {
       return {
         k: 'weapon',
         v: Math.round(ws.total),
-        effects: B.implicit && typeof B.implicit === 'object' ? B.implicit : undefined,
+        effects: Object.keys(scaledEff).length ? scaledEff : undefined,
         t: `${Math.round(ws.phys)} phys${ws.elem > 0 ? ' + ' + Math.round(ws.elem) + ' elem' : ''} · ${ws.aps.toFixed(1)}/s · ${critStr}% crit${baseNote}${B.two ? ' · 2H' : ''}${xbowNote}${sceptreNote}${impSuffix}`
       };
     }
@@ -2276,15 +2350,16 @@ export function mountGearAndGrave(elements: {
       return { k: 'defenses', v: d.ar, ar: d.ar, ev: d.ev, es: d.es, essenceFlat: d.essenceFlat, t: parts.join(' · ') + localNote };
     }
     if (B.essenceFlat) {
-      return { k: 'essenceFlat', v: B.essenceFlat, t: `+${B.essenceFlat} Base Essence (Essence Orb)` };
+      const ef = Math.round(B.essenceFlat * em);
+      return { k: 'essenceFlat', v: ef, t: `+${ef} Base Essence (Essence Orb)` };
     }
     if (it.base === 'belt') {
-      const l = 6 + n * 2;
+      const l = Math.round((6 + n * 2) * em);
       return { k: 'life', v: l, t: `+${l} max life (Global) · ${it.flasks || 1} flask slots` };
     }
     if (it.base === 'belt_vanguard') {
-      const ar = 16 + n * 5;
-      const arPct = 8 + Math.floor(n * 0.25);
+      const ar = Math.round((16 + n * 5) * em);
+      const arPct = Math.round((8 + Math.floor(n * 0.25)) * em);
       return {
         k: 'belt_implicits',
         v: ar,
@@ -2293,9 +2368,9 @@ export function mountGearAndGrave(elements: {
       };
     }
     if (it.base === 'belt_stalker') {
-      const ev = 24 + n * 7;
-      const mv = 5 + Math.floor(n * 0.16);
-      const pj = 8 + Math.floor(n * 0.25);
+      const ev = Math.round((24 + n * 7) * em);
+      const mv = Math.round((5 + Math.floor(n * 0.16)) * em);
+      const pj = Math.round((8 + Math.floor(n * 0.25)) * em);
       return {
         k: 'belt_implicits',
         v: ev,
@@ -2304,8 +2379,8 @@ export function mountGearAndGrave(elements: {
       };
     }
     if (it.base === 'belt_arcanist') {
-      const es = 14 + n * 4;
-      const cdr = 5 + Math.floor(n * 0.16);
+      const es = Math.round((14 + n * 4) * em);
+      const cdr = Math.round((5 + Math.floor(n * 0.16)) * em);
       return {
         k: 'belt_implicits',
         v: es,
@@ -2314,8 +2389,8 @@ export function mountGearAndGrave(elements: {
       };
     }
     if (it.base === 'belt_shepherd') {
-      const ess = 12 + Math.floor(n * 0.35);
-      const md = 10 + Math.floor(n * 0.35);
+      const ess = Math.round((12 + Math.floor(n * 0.35)) * em);
+      const md = Math.round((10 + Math.floor(n * 0.35)) * em);
       return {
         k: 'belt_implicits',
         v: ess,
@@ -2324,9 +2399,9 @@ export function mountGearAndGrave(elements: {
       };
     }
     if (it.base === 'belt_cutthroat') {
-      const cr = 12 + Math.floor(n * 0.4);
-      const dc = 8 + Math.floor(n * 0.25);
-      const rs = 10 + Math.floor(n * 0.3);
+      const cr = Math.round((12 + Math.floor(n * 0.4)) * em);
+      const dc = Math.round((8 + Math.floor(n * 0.25)) * em);
+      const rs = Math.round((10 + Math.floor(n * 0.3)) * em);
       return {
         k: 'belt_implicits',
         v: cr,
@@ -2335,15 +2410,15 @@ export function mountGearAndGrave(elements: {
       };
     }
     if (it.base === 'quiver') {
-      const q = 8 + n * 2;
+      const q = Math.round((8 + n * 2) * em);
       return { k: 'dmgPct', v: q, t: `+${q}% bow damage (needs Bow)` };
     }
     if (it.base === 'focus') {
-      const f = 8 + n * 2;
+      const f = Math.round((8 + n * 2) * em);
       return { k: 'elem', v: f, t: `+${f}% elemental damage (needs Wand)` };
     }
     if (it.base === 'amulet') {
-      const a = 3 + n;
+      const a = Math.round((3 + n) * em);
       return { k: 'dmgPct', v: a, t: `+${a}% global damage` };
     }
     if (it.base === 'flask') {
@@ -3012,7 +3087,9 @@ export function mountGearAndGrave(elements: {
 
   function currentZoneId(): string {
     if (!S || S.mode !== 'run') return 'hub';
-    return `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
+    const base = `${S.region || 'whisperwood'}:${S.depth || 1}:${S.room || 1}`;
+    if (S.inSideRoom) return `${base}:alcove:${mpClient.localPlayerId || 'local'}`;
+    return base;
   }
 
   function isNetEnemyGuest(): boolean {
@@ -3545,14 +3622,16 @@ export function mountGearAndGrave(elements: {
     const targetDepth = depth;
     const targetRegion = regId;
     const targetRoom = room;
+    // If peer is inside a private side-room alcove, join the parent chamber safely instead of the private alcove
+    const targetZoneBase = `${targetRegion}:${targetDepth}:${targetRoom}`;
+    const peerAlreadyInZone = mpClient.inRoom && mpClient.hasRemotePeerInZone(targetZoneBase);
     // Sync region visit so joining a friend at any depth/place updates local map discovery cleanly
     hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
     if (!hero.visitedRegions.includes(targetRegion)) hero.visitedRegions.push(targetRegion);
-    startRun(targetDepth, 0, targetRegion);
-    if (S.room !== targetRoom) {
-      S.room = targetRoom;
-      enterRoom();
-    }
+    startRun(targetDepth, 0, targetRegion, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+      startRoom: targetRoom,
+      joiningExistingZone: peerAlreadyInZone
+    });
     const safePos = nudgeClearOfSolids(
       clamp(latest.x || P.x, 34, WW - 34),
       clamp(latest.y || curFloor, 56, curFloor),
@@ -3565,7 +3644,8 @@ export function mountGearAndGrave(elements: {
     P.vy = 0;
     P.inv = 1.4;
     P.downed = false;
-    say(P.x, P.y - 40, `Joined ${latest.name} in ${formatZoneLabel(latest.zoneId)}`, '#c084fc');
+    clearPlayerStatuses();
+    say(P.x, P.y - 40, `Joined ${latest.name} in ${formatZoneLabel(targetZoneBase)}`, '#c084fc');
     fx.push({ ring: [P.x, P.y - 10, 38], c: '#c084fc', t: 0.34, maxT: 0.34 });
     hydrateZoneSharedDrops();
     forceEmitLocalMovement();
@@ -3926,12 +4006,19 @@ export function mountGearAndGrave(elements: {
     const out: NetEnemyState[] = [];
     for (let i = 0; i < foes.length; i++) {
       const e = foes[i];
-      if (!e || e.dead || e.type === 'dummy') continue;
+      if (!e || e.dead || e.hp <= 0 || e.type === 'dummy') continue;
       if (!e.netId) e.netId = `e_${++enemyNetSeq}`;
       const isBoss = e.type === 'boss';
       out.push({
         id: e.netId,
         t: e.defId || e.sprite || e.spr || e.type || 'crypt_shambler',
+        sprite: e.sprite || e.spr || undefined,
+        defId: e.defId || undefined,
+        role: e.role || e.type || undefined,
+        projColor: e.projColor || undefined,
+        pinnacleId: e.pinnacleBossId || undefined,
+        secretId: e.secretBossId || undefined,
+        essenceBossId: e.essenceBossDef?.id || undefined,
         name: e.bossDef?.name || e.name || 'Foe',
         rar: Number(e.rarity) || 0,
         x: Math.round(e.x),
@@ -3940,7 +4027,7 @@ export function mountGearAndGrave(elements: {
         vy: Math.round(e.vy || 0),
         w: Math.round(e.w || 16),
         h: Math.round(e.h || 20),
-        hp: Math.max(0, Math.round(e.hp)),
+        hp: Math.max(1, Math.round(e.hp)),
         max: Math.max(1, Math.round(e.max)),
         face: (e.vx || 0) < 0 ? -1 : 1,
         col: e.color || '#c9cde0',
@@ -3961,29 +4048,34 @@ export function mountGearAndGrave(elements: {
 
   function buildGuestEnemyFromNet(ne: NetEnemyState, baseDmg: number): any {
     const isBoss = !!ne.boss;
-    const def = ENEMY_TYPES[ne.t];
-    const pb = ne.bossId && PINNACLE_BOSS_BY_ID[ne.bossId] ? PINNACLE_BOSS_BY_ID[ne.bossId] : null;
-    const sb = ne.bossId && SECRET_BOSS_BY_ID[ne.bossId] ? SECRET_BOSS_BY_ID[ne.bossId] : null;
+    const def = (ne.defId && ENEMY_TYPES[ne.defId]) || ENEMY_TYPES[ne.t];
+    const pbId = ne.pinnacleId || (ne.bossId && PINNACLE_BOSS_BY_ID[ne.bossId] ? ne.bossId : null);
+    const sbId = ne.secretId || (ne.bossId && SECRET_BOSS_BY_ID[ne.bossId] ? ne.bossId : null);
+    const pb = pbId ? PINNACLE_BOSS_BY_ID[pbId] : null;
+    const sb = sbId ? SECRET_BOSS_BY_ID[sbId] : null;
+    const eb = ne.essenceBossId ? ESSENCE_BOSSES.find((b) => b.id === ne.essenceBossId) || null : null;
     const bKey = ne.bossId && BOSSES[ne.bossId] ? ne.bossId : 'gate';
     const bDef = isBoss
       ? { ...(pb || sb || BOSSES[bKey] || BOSSES.gate), name: ne.name || 'BOSS', color: ne.col || '#d9534f' }
       : undefined;
-    const spr = pb ? pb.spr : sb ? sb.spr : def ? def.sprite : bDef?.spr || 'walker';
+    const spr = ne.sprite || (pb ? pb.spr : sb ? sb.spr : def ? def.sprite : bDef?.spr || 'walker');
     const el = (ne.elem || def?.elem || 'phys') as ElementType;
     return {
       netId: ne.id,
       isRemoteSynced: true,
-      type: isBoss ? 'boss' : def?.behavior || 'walker',
-      defId: def ? def.id : ne.t || 'crypt_shambler',
+      type: isBoss ? 'boss' : def?.behavior || (ne.role as any) || 'walker',
+      role: ne.role || def?.role || undefined,
+      defId: ne.defId || (def ? def.id : ne.t || 'crypt_shambler'),
       kind: ne.bossId || undefined,
       bossDef: bDef,
       pinnacleBossId: pb ? pb.id : null,
       secretBossId: sb ? sb.id : null,
+      essenceBossDef: eb,
       sprite: spr,
       spr,
       name: ne.name || def?.name || 'Foe',
       color: ne.col || def?.color || '#c9cde0',
-      projColor: def?.projColor || (el !== 'phys' ? ELEM_META[el]?.color : '#ff6b6b'),
+      projColor: ne.projColor || def?.projColor || (el !== 'phys' ? ELEM_META[el]?.color : '#ff6b6b'),
       elem: el,
       elemRatio: el !== 'phys' ? 0.7 : 0,
       rarity: ne.rar || 0,
@@ -4058,7 +4150,7 @@ export function mountGearAndGrave(elements: {
       const nextFoes: any[] = [];
       for (let i = 0; i < list.length; i++) {
         const ne = list[i];
-        if (processedRemoteKills.has(`${curZoneKey}:${ne.id}`)) continue;
+        if (!ne || ne.hp <= 0 || processedRemoteKills.has(`${curZoneKey}:${ne.id}`)) continue;
         const prev = existingById.get(ne.id);
         if (prev) {
           prev.netTargetX = ne.x;
@@ -4072,6 +4164,11 @@ export function mountGearAndGrave(elements: {
           }
           prev.hp = ne.hp;
           prev.max = Math.max(1, ne.max);
+          if (ne.sprite) {
+            prev.sprite = ne.sprite;
+            prev.spr = ne.sprite;
+          }
+          if (ne.defId) prev.defId = ne.defId;
           prev.phaseInvuln = ne.phaseInvuln ? 0.5 : 0;
           prev.spiritShield = !!ne.spiritShield;
           nextFoes.push(prev);
@@ -4087,6 +4184,7 @@ export function mountGearAndGrave(elements: {
     // Sparse delta path: apply only newly spawned enemies, changed dynamic properties, and removed IDs!
     if (Array.isArray(msg.removed) && msg.removed.length > 0) {
       const remSet = new Set(msg.removed);
+      remSet.forEach((id) => processedRemoteKills.add(`${curZoneKey}:${id}`));
       foes = foes.filter((f) => f.type === 'dummy' || !f.netId || !remSet.has(f.netId));
       remSet.forEach((id) => existingById.delete(id));
     }
@@ -4094,7 +4192,7 @@ export function mountGearAndGrave(elements: {
     if (Array.isArray(msg.spawned) && msg.spawned.length > 0) {
       for (let i = 0; i < msg.spawned.length; i++) {
         const ne = msg.spawned[i];
-        if (processedRemoteKills.has(`${curZoneKey}:${ne.id}`)) continue;
+        if (!ne || ne.hp <= 0 || processedRemoteKills.has(`${curZoneKey}:${ne.id}`)) continue;
         if (!existingById.has(ne.id)) {
           const created = buildGuestEnemyFromNet(ne, baseDmg);
           foes.push(created);
@@ -4196,6 +4294,15 @@ export function mountGearAndGrave(elements: {
       if (ev.xp > 0) gainXp(ev.xp);
       gainFlaskFill(ev.boss ? 45 : 8);
       if (ST.onKill > 0 && P) P.hp = Math.min(ST.maxLife, P.hp + ST.onKill);
+      if (P && boonRank('boon_kill_tempo') > 0) {
+        const prevRp = P.reaperStacks || 0;
+        P.reaperStacks = 1;
+        P.reaperT = 4.5;
+        if (P.reaperStacks !== prevRp) markStatsDirty();
+      }
+      if (e && has(e, 'poison') && boonRank('boon_venom_bloom') > 0) {
+        clouds.push({ x: ev.x, y: ev.y, r: 58, t: 4.5, tick: 0, mult: 0.45 * boonRank('boon_venom_bloom') });
+      }
       if (ev.rarity === 3) {
         hero.rareKills = (hero.rareKills || 0) + 1;
         hero.shards = (hero.shards || 0) + ri(1, 2);
@@ -4211,6 +4318,11 @@ export function mountGearAndGrave(elements: {
       bossArenaObjs = [];
       refillFlasks();
       if (hero) {
+        if (S.penanceTrial && (hero.lives ?? 3) < (hero.maxLives ?? 3)) {
+          hero.lives = Math.min(hero.maxLives || 3, (hero.lives || 1) + 1);
+          spawnLvlPulse('#ffe066');
+          say(P.x, P.y - 64, `PENANCE FULFILLED! +1 LIFE RECLAIMED (${hero.lives}/${hero.maxLives})`, '#ffe066');
+        }
         hero.bossKills = (hero.bossKills || 0) + 1;
         hero.shards = (hero.shards || 0) + ri(2, 4);
         hero.craft.aug = (hero.craft.aug || 0) + 1;
@@ -4262,6 +4374,10 @@ export function mountGearAndGrave(elements: {
       }
     } else if (msg.type === 'drop:claimed') {
       drops = drops.filter((d) => d.dropId !== msg.dropId);
+    } else if (msg.type === 'drop:zone_cleared') {
+      if (msg.zoneId === currentZoneId()) {
+        drops = [];
+      }
     } else if (msg.type === 'combat:action_broadcast' && msg.action) {
       spawnRemoteCombatVisual(msg.playerId, msg.action);
     } else if (msg.type === 'combat:hit_broadcast') {
@@ -4280,7 +4396,8 @@ export function mountGearAndGrave(elements: {
         }
       }
     } else if (msg.type === 'enemies:sync_broadcast') {
-      if (isNetEnemyGuest() && msg.zoneId === currentZoneId()) {
+      if ((isNetEnemyGuest() || S?.joiningExistingZone) && msg.zoneId === currentZoneId()) {
+        if (S) S.joiningExistingZone = false;
         applyRemoteEnemiesSnapshot(msg);
       }
     } else if (msg.type === 'enemies:request_broadcast') {
@@ -4298,6 +4415,7 @@ export function mountGearAndGrave(elements: {
     } else if (msg.type === 'coop:revived') {
       if (msg.targetPlayerId === mpClient.localPlayerId && P && P.downed) {
         P.downed = false;
+        clearPlayerStatuses();
         P.hp = Math.max(1, Math.round((ST ? ST.maxLife : 100) * 0.55));
         P.inv = 2.0;
         sfx('heal');
@@ -4574,8 +4692,9 @@ export function mountGearAndGrave(elements: {
         // All Armor / Evasion / Energy Shield flat & % mods on armor pieces are strictly LOCAL!
         // Global defense bonuses come only from Rings, Amulets, Belts, Skill Web, Ascendancies, Spite Web, Drafts & Runes.
         if (localArm && LOCAL_DEF_MOD_KEYS.has(m[0])) return;
-        if (s[m[0]] !== undefined) s[m[0]] += m[1];
-        if (m[0] === 'armor') itemArmor += m[1];
+        const val = scaledModValue(it, m[0], m[1]);
+        if (s[m[0]] !== undefined) s[m[0]] += val;
+        if (m[0] === 'armor') itemArmor += val;
       });
       const im = implicit(it);
       if (im && im.k === 'defenses') {
@@ -5348,6 +5467,7 @@ export function mountGearAndGrave(elements: {
     s.proc = Math.min(60, s.proc);
     s.dmgReduce = clamp(s.dmgReduce, -25, 55);
     s.cdr = Math.min(68, s.cdr);
+    s.thornsPct = Math.round((s.thornsPct || 0) * 0.75);
     s.evadeChance = 0;
     s.weapon = mainBase;
     s.physDamage = phys * Math.max(0.2, 1 + s.dmgPct / 100) * Math.max(0.2, 1 + s.physDmgPct / 100);
@@ -5432,7 +5552,8 @@ export function mountGearAndGrave(elements: {
           if (!chk.ok) return { why: chk.why };
           return { list: [['Equip', 'ring' + i]] };
         }
-      return { why: 'All 10 ring slots full' };
+      const swapChk = canEquipInSlot(it, 'ring1', hero.gear.ring1);
+      return swapChk.ok ? { list: [['Swap Ring 1', 'ring1']] } : { why: swapChk.why };
     }
     if (canDualWieldWeapon(it.base)) {
       const res: any[] = [],
@@ -5674,14 +5795,14 @@ export function mountGearAndGrave(elements: {
 
   // Deferred (Non-Interrupting) Draft Queue — never forces a mid-combat popup!
   function queueDraft(titleStr: string, choiceCount = 3) {
-    if (!hero) return;
+    if (!hero || (S && S.mode === 'dead') || (P && P.downed)) return;
     hero.pendingDrafts = hero.pendingDrafts || [];
     hero.pendingDrafts.push({ title: titleStr, count: choiceCount });
     sfx('draft');
     if (P) say(P.x, P.y - 50, `Draft Ready (${hero.pendingDrafts.length})! Press [P] or Click HUD`, '#ffe066');
   }
   function claimNextPendingDraft() {
-    if (!hero || !hero.pendingDrafts || !hero.pendingDrafts.length) return;
+    if (!hero || (S && S.mode === 'dead') || (P && P.downed) || !hero.pendingDrafts || !hero.pendingDrafts.length) return;
     const next = hero.pendingDrafts.shift();
     if (next) openDraftModal(next.title, next.count || 3);
   }
@@ -6124,7 +6245,8 @@ export function mountGearAndGrave(elements: {
     mapModIds?: string[],
     endlessFloor?: number,
     pinnacleTier?: number,
-    astrolabe?: AstrolabeItem | null
+    astrolabe?: AstrolabeItem | null,
+    opts?: { startRoom?: number; joiningExistingZone?: boolean; penanceTrial?: boolean }
   ) {
     persist();
     ensureCharShape(hero);
@@ -6133,6 +6255,7 @@ export function mountGearAndGrave(elements: {
     const sb = secretBossId ? SECRET_BOSS_BY_ID[secretBossId] : null;
     const pb = pinnacleBossId ? PINNACLE_BOSS_BY_ID[pinnacleBossId] : null;
     const astStats: ComputedAstrolabeStats | null = astrolabe ? computeAstrolabeStats(astrolabe) : null;
+    const isPenance = !!opts?.penanceTrial;
     let d = astrolabe
       ? Math.max(20, Math.round(astrolabe.areaLvl / 5) + Math.floor(astrolabe.prestigeLvl / 3))
       : efStats
@@ -6144,7 +6267,7 @@ export function mountGearAndGrave(elements: {
             : startDepth || 1;
     let reg = regionForDepth(d, astrolabe ? (astrolabe.region as RegionId) : efStats ? efStats.region : pb ? pb.region : sb ? sb.region : regionId);
     // Strict Campaign Act Order: prevent entering a later Act before defeating the previous Act's boss!
-    if (!astrolabe && !efStats && !pb && !sb && !trialTier && !isActRegionUnlocked(reg.id)) {
+    if (!astrolabe && !efStats && !pb && !sb && !trialTier && !isPenance && !opts?.joiningExistingZone && !isActRegionUnlocked(reg.id)) {
       let fallbackId: RegionId = REGION_ORDER[0];
       for (let i = 0; i < REGION_ORDER.length; i++) {
         if (isActRegionUnlocked(REGION_ORDER[i])) fallbackId = REGION_ORDER[i];
@@ -6155,16 +6278,17 @@ export function mountGearAndGrave(elements: {
     }
     hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : [REGION_ORDER[0]];
     if (hero.visitedRegions.indexOf(reg.id) < 0) hero.visitedRegions.push(reg.id);
-    const isArena = !!(trialTier || forcedBoss || sb || pb || (efStats && efStats.isBossFloor));
-    const useMods = pb || trialTier ? [] : Array.isArray(mapModIds) ? mapModIds : hero.selectedMapMods || [];
-    const useRains: RainId[] = pb || trialTier ? [] : ((hero.selectedForecastRains || []) as RainId[]).slice(0, save.awningTier || 1);
+    const isArena = !!(trialTier || forcedBoss || sb || pb || isPenance || (efStats && efStats.isBossFloor) || (opts?.startRoom && opts.startRoom > ROOMS));
+    const useMods = pb || trialTier || isPenance ? [] : Array.isArray(mapModIds) ? mapModIds : hero.selectedMapMods || [];
+    const useRains: RainId[] = pb || trialTier || isPenance ? [] : ((hero.selectedForecastRains || []) as RainId[]).slice(0, save.awningTier || 1);
     const resolvedPinnacleTier = pb ? Math.max(1, Math.floor(pinnacleTier || (hero.pinnacleTiers && hero.pinnacleTiers[pb.id]) || 1)) : 1;
     S = {
       mode: 'run',
       depth: d,
       alcoveBuffs: null,
-      room: isArena ? ROOMS + 1 : 1,
+      room: opts?.startRoom ? opts.startRoom : isArena ? ROOMS + 1 : 1,
       trial: trialTier || 0,
+      penanceTrial: isPenance,
       forcedBoss: forcedBoss || null,
       secretBoss: sb ? sb.id : null,
       pinnacleBoss: pb ? pb.id : null,
@@ -6195,7 +6319,7 @@ export function mountGearAndGrave(elements: {
       hero.visitedPois[`${reg.id}:${poiKind}`] = true;
     }
     resetPlayer(55, curFloor);
-    enterRoom();
+    enterRoom(undefined, { joiningExistingZone: !!opts?.joiningExistingZone });
     closeMenu();
     if (poiKind === 'cursed_altar') {
       queueDraft('Cursed Altar Offering · Choose a Boon or Corrupted Decree', 4);
@@ -6393,17 +6517,18 @@ export function mountGearAndGrave(elements: {
     return { x: origX, y: Math.max(minY, origY - h - 12) };
   }
 
-  function enterRoom(fromEdge?: 'left' | 'right' | 'top' | 'bottom') {
+  function enterRoom(fromEdge?: 'left' | 'right' | 'top' | 'bottom', opts?: { joiningExistingZone?: boolean }) {
     clearAll();
     processedRemoteKills.clear();
     mpClient.resetEnemyZoneSync();
     const efStats = activeEndlessStats();
     const mMod = activeMapModStats();
     const astS: ComputedAstrolabeStats | null = S.astStats || null;
-    S.boss = S.room > ROOMS || !!(efStats && efStats.isBossFloor);
+    S.boss = S.room > ROOMS || !!S.penanceTrial || !!(efStats && efStats.isBossFloor);
     S.done = false;
     S.door = !(S.boss || S.trial);
     S.roomCleared = false;
+    S.joiningExistingZone = false;
     S.kills = 0;
     const baseNeed = 14 + Math.min(16, S.depth) + S.room * 3;
     S.need = Math.round(baseNeed * mMod.packSizeMult * (astS ? astS.packSizeMult : 1) * (efStats ? 1.15 : 1));
@@ -6498,16 +6623,47 @@ export function mountGearAndGrave(elements: {
         t: S.pinnacleBoss ? 0 : 3.1,
         max: 3.1
       };
-      if (isNetEnemyGuest()) {
-        // Guest waits for authoritative boss/trial enemy snapshot from zone host
-        const curZ = currentZoneId();
+      const curZBoss = currentZoneId();
+      const deferBossToExistingPeer =
+        !!(opts?.joiningExistingZone && mpClient.inRoom && mpClient.hasRemotePeerInZone(curZBoss));
+      if (isNetEnemyGuest() || deferBossToExistingPeer) {
+        // Guest OR leader teleporting into an active boss arena waits for the authoritative boss snapshot (never spawns a 2nd boss!)
+        S.joiningExistingZone = deferBossToExistingPeer;
         hydrateZoneSharedDrops();
-        mpClient.requestEnemiesSync(curZ);
+        mpClient.requestEnemiesSync(curZBoss);
         setTimeout(() => {
-          if (!destroyed && isNetEnemyGuest() && currentZoneId() === curZ && !foes.length) {
-            mpClient.requestEnemiesSync(curZ);
+          if (!destroyed && (isNetEnemyGuest() || S.joiningExistingZone) && currentZoneId() === curZBoss && !foes.length) {
+            mpClient.requestEnemiesSync(curZBoss);
           }
         }, 450);
+        rebuildPassiveMinions();
+        return;
+      }
+      if (S.penanceTrial) {
+        S.chamberBanner = {
+          region: 'TRIAL OF PENANCE',
+          chamber: 'Warden of the Unforgiven Grave',
+          act: 'DEFEAT THE PENANCE WARDEN TO RECLAIM +1 LIFE',
+          t: 3.4,
+          max: 3.4
+        };
+        spawnBoss('warden');
+        if (foes[0]) {
+          foes[0].hp = Math.round(foes[0].hp * 1.45);
+          foes[0].max = foes[0].hp;
+          foes[0].dmg = Math.round(foes[0].dmg * 1.22);
+          foes[0].isPenanceWarden = true;
+          foes[0].color = '#ff5d6c';
+          foes[0].affixes = ['frenzied', 'brutal'];
+          foes[0].bossDef = {
+            ...foes[0].bossDef,
+            name: 'PENANCE WARDEN · GRAVE COLLECTOR',
+            color: '#ff5d6c',
+            elem: 'void',
+            elemRatio: 0.5
+          };
+        }
+        if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(curZBoss)) emitZoneEnemiesSync(true);
         rebuildPassiveMinions();
         return;
       }
@@ -6597,8 +6753,11 @@ export function mountGearAndGrave(elements: {
     let i: number;
     let flip: boolean;
     let width: number;
+    const roomRng: () => number = mpClient.inRoom
+      ? createSeededRng(`${mpClient.snapshot?.seed || 1337}:${currentZoneId()}`)
+      : Math.random;
+    const rngPick = <T,>(arr: T[]): T => arr[Math.floor(roomRng() * arr.length) % arr.length];
     if (mpClient.inRoom) {
-      const roomRng = createSeededRng(`${mpClient.snapshot?.seed || 1337}:${currentZoneId()}`);
       i = Math.floor(roomRng() * VERTICAL_LAYOUTS.length);
       flip = roomRng() < 0.5;
       const widths = [2280, 2400, 2560];
@@ -6688,12 +6847,17 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Build distinct destinations per door so exits never all lead to the exact same room, AND enforce >=240px safe distance from player spawn!
+    // Canonical entrance position (independent of fromEdge) so ALL co-op players generate identical gates, traps & interactables!
+    const canonRawX = clamp((flip ? EXPLORE_W_BASE - lay.startX : lay.startX) * k, 46, WW - 46);
+    const canonRawY = lay.startY;
+    const canonSpawn = nudgeClearOfSolids(canonRawX, canonRawY, 8, 20);
+
+    // Build distinct destinations per door so exits never all lead to the exact same room, AND enforce >=240px safe distance from canonical spawn!
     const usedDestKeys = new Set<string>();
     const otherPois = regPois.filter((p: any) => p.id !== S.poiId);
     const farCandidates = [
-      ...PLATS.filter((pl) => pl.w >= 54 && Math.hypot(pl.x + pl.w / 2 - P.x, pl.y - P.y) >= 260).map((pl) => ({ x: pl.x + pl.w / 2, y: pl.y })),
-      { x: P.x < WW * 0.5 ? WW - 56 : 56, y: curFloor }
+      ...PLATS.filter((pl) => pl.w >= 54 && Math.hypot(pl.x + pl.w / 2 - canonSpawn.x, pl.y - canonSpawn.y) >= 260).map((pl) => ({ x: pl.x + pl.w / 2, y: pl.y })),
+      { x: canonSpawn.x < WW * 0.5 ? WW - 56 : 56, y: curFloor }
     ];
     let fallbackCursor = 0;
 
@@ -6763,7 +6927,7 @@ export function mountGearAndGrave(elements: {
       const hasHigh = rawExitSpecs.some((e) => e.kind === 'high');
       const hasLow = rawExitSpecs.some((e) => e.kind === 'low');
       const altCand = farCandidates.find((c) => !rawExitSpecs.some((e) => Math.hypot(e.x * k - c.x, e.y - c.y) < 160)) || {
-        x: P.x < WW * 0.5 ? WW - 96 : 96,
+        x: canonSpawn.x < WW * 0.5 ? WW - 96 : 96,
         y: Math.max(96, curFloor - 120)
       };
       rawExitSpecs.push({
@@ -6784,8 +6948,8 @@ export function mountGearAndGrave(elements: {
     S.exits = rawExitSpecs.map((ex, exIdx) => {
       let rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 42, WW - 42);
       let rawEy = ex.y;
-      if (Math.hypot(rawEx - P.x, rawEy - P.y) < 240) {
-        const cand = farCandidates[fallbackCursor % farCandidates.length] || { x: P.x < WW * 0.5 ? WW - 56 : 56, y: curFloor };
+      if (Math.hypot(rawEx - canonSpawn.x, rawEy - canonSpawn.y) < 240) {
+        const cand = farCandidates[fallbackCursor % farCandidates.length] || { x: canonSpawn.x < WW * 0.5 ? WW - 56 : 56, y: curFloor };
         fallbackCursor++;
         rawEx = clamp(cand.x, 42, WW - 42);
         rawEy = cand.y;
@@ -6911,14 +7075,14 @@ export function mountGearAndGrave(elements: {
     const trapMult = mMod.trapMult * (astS ? astS.trapMult : 1) * (efStats ? efStats.trapMult : 1);
     const envSeedStr = `${mpClient.inRoom && mpClient.snapshot ? mpClient.snapshot.seed : S.roomSeed || S.depth || 1}:${currentZoneId()}:env`;
     const envSafeZones: { x: number; y: number; r: number }[] = [
-      { x: P.x, y: P.y, r: 88 },
+      { x: canonSpawn.x, y: canonSpawn.y, r: 88 },
       ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 84 }))
     ];
     S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult, createSeededRng(envSeedStr), envSafeZones);
 
-    // Non-overlapping interactable placement registry (seeded with player spawn, exits, and any flood chests)
+    // Non-overlapping interactable placement registry (seeded with canonical spawn, exits, and any flood chests)
     const occupiedInteractables: { x: number; y: number; r: number }[] = [
-      { x: P.x, y: P.y, r: 56 },
+      { x: canonSpawn.x, y: canonSpawn.y, r: 56 },
       ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 62 })),
       ...(S.chests || []).map((ch: any) => ({ x: ch.x, y: ch.y, r: 28 }))
     ];
@@ -7010,7 +7174,7 @@ export function mountGearAndGrave(elements: {
     lay.secrets.forEach((sc, idx) => {
       const sx = clamp((flip ? EXPLORE_W_BASE - sc.x : sc.x) * k, 44, WW - 44);
       let scAnchorX = sx;
-      if (isReliqPoi || idx < 2 || Math.random() < 0.72) {
+      if (isReliqPoi || idx < 2 || roomRng() < 0.72) {
         const sPos = placeClearInteractable(sx, sc.y, 30, 12, 24);
         if (sPos) {
           scAnchorX = sPos.x;
@@ -7023,7 +7187,7 @@ export function mountGearAndGrave(elements: {
           });
         }
       }
-      if (isReliqPoi || idx <= 1 || Math.random() < 0.65) {
+      if (isReliqPoi || idx <= 1 || roomRng() < 0.65) {
         const cx = clamp(scAnchorX + (scAnchorX > WW / 2 ? -64 : 64), 44, WW - 44);
         const cPos = placeClearInteractable(cx, sc.y, 26, 11, 16);
         if (cPos) {
@@ -7037,7 +7201,7 @@ export function mountGearAndGrave(elements: {
     const nextTrial = TRIAL_CONFIGS[clearedTrials];
     const al = areaLevel(S.depth);
     if (nextTrial && (al >= nextTrial.minAreaLvl || (hero && hero.lvl >= nextTrial.reqLvl))) {
-      const altAnchor = pick(lay.secrets);
+      const altAnchor = rngPick(lay.secrets);
       const axRaw = clamp((flip ? EXPLORE_W_BASE - altAnchor.x : altAnchor.x) * k + (altAnchor.kind === 'low' ? 68 : -68), 54, WW - 54);
       const aPos = placeClearInteractable(axRaw, altAnchor.y, 36, 13, 30);
       if (aPos) {
@@ -7104,16 +7268,19 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Rare Special Side Room Door ("Secret Alcove / Scriptorium / Sanctum") inside regular explore rooms
+    // Rare Special Side Room Door ("Secret Alcove / Scriptorium / Sanctum") deterministically seeded so ALL co-op players see it!
     S.sideDoor = null;
-    if (!S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom && Math.random() < 0.24) {
+    const sideDoorRng = mpClient.inRoom
+      ? createSeededRng(`${mpClient.snapshot?.seed || 1337}:${currentZoneId()}:sideDoor`)
+      : roomRng;
+    if (!S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom && sideDoorRng() < 0.24) {
       const sdFlavors: { kind: 'boon_scriptorium' | 'relic_vault' | 'alchemist_sanctum'; name: string; color: string }[] = [
         { kind: 'boon_scriptorium', name: 'Scriptorium of Choice', color: '#ffe066' },
         { kind: 'relic_vault', name: 'Gilded Relic Alcove', color: '#7fe0ff' },
         { kind: 'alchemist_sanctum', name: 'Alchemist’s Sanctum', color: '#54d17a' }
       ];
-      const flav = pick(sdFlavors);
-      const sdPrefX = clamp(WW * (0.35 + Math.random() * 0.34), 130, WW - 130);
+      const flav = sdFlavors[Math.floor(sideDoorRng() * sdFlavors.length) % sdFlavors.length];
+      const sdPrefX = clamp(WW * (0.35 + sideDoorRng() * 0.34), 130, WW - 130);
       const sdPos = placeClearInteractable(sdPrefX, curFloor, 42, 18, 38);
       if (sdPos) {
         S.sideDoor = {
@@ -7187,14 +7354,16 @@ export function mountGearAndGrave(elements: {
     S.fog = new Array(FOG_COLS * FOG_ROWS).fill(false);
     revealFog();
 
-    if (isNetEnemyGuest()) {
-      // Guest receives authoritative enemy population from the zone host
-      const curZ = currentZoneId();
+    const curZExp = currentZoneId();
+    const deferExpToPeer = !!(opts?.joiningExistingZone && mpClient.inRoom && mpClient.hasRemotePeerInZone(curZExp));
+    if (isNetEnemyGuest() || deferExpToPeer) {
+      // Guest or leader joining an active party room receives authoritative enemy population from the peer already inside
+      S.joiningExistingZone = deferExpToPeer;
       hydrateZoneSharedDrops();
-      mpClient.requestEnemiesSync(curZ);
+      mpClient.requestEnemiesSync(curZExp);
       setTimeout(() => {
-        if (!destroyed && isNetEnemyGuest() && currentZoneId() === curZ && !foes.length) {
-          mpClient.requestEnemiesSync(curZ);
+        if (!destroyed && (isNetEnemyGuest() || S.joiningExistingZone) && currentZoneId() === curZExp && !foes.length) {
+          mpClient.requestEnemiesSync(curZExp);
         }
       }, 450);
     } else {
@@ -7237,93 +7406,50 @@ export function mountGearAndGrave(elements: {
     S.trans = { phase: 'out', t: 0, dur: 0.28, exitObj, edge, dirX, dirY };
   }
 
+  function sealOtherSideFixtures(claimedFix: any) {
+    const list = (S && S.sideFixtures) || (S?.sideDoor && S.sideDoor.fixtures) || [];
+    list.forEach((f: any) => {
+      if (f && f !== claimedFix) {
+        f.used = true;
+        f.sealed = true;
+      }
+    });
+  }
+
   function enterSideRoom() {
     if (!S || S.mode !== 'run' || !S.sideDoor || S.inSideRoom || !P) return;
     const sd = S.sideDoor;
-    // Create fixtures once so player can enter/leave freely without duplicating rewards
+    // Create all 3 choice fixtures once — claiming ANY ONE seals the other two!
     if (!sd.fixtures) {
-      if (sd.kind === 'boon_scriptorium') {
-        sd.fixtures = [
-          {
-            id: 'boon_altar',
-            kind: 'boon_altar',
-            x: 265,
-            y: 232,
-            name: 'Lectern of Chosen Boons',
-            color: '#ffe066',
-            used: false
-          },
-          {
-            id: 'buff_shrine',
-            kind: 'buff_shrine',
-            x: 392,
-            y: 232,
-            name: 'Sanctum Brazier (+Run Buff & Heal)',
-            color: '#d9a8ff',
-            used: false
-          }
-        ];
-      } else if (sd.kind === 'relic_vault') {
-        sd.fixtures = [
-          {
-            id: 'buff_shrine',
-            kind: 'buff_shrine',
-            x: 225,
-            y: 232,
-            name: 'Shrine of Empowerment',
-            color: '#7fe0ff',
-            used: false
-          },
-          {
-            id: 'relic_chest',
-            kind: 'relic_chest',
-            x: 345,
-            y: 232,
-            name: 'Gilded Relic Cache',
-            color: '#ffe066',
-            used: false
-          },
-          {
-            id: 'boon_altar',
-            kind: 'boon_altar',
-            x: 432,
-            y: 232,
-            name: 'Tome of Focused Boon',
-            color: '#d9a8ff',
-            used: false
-          }
-        ];
-      } else {
-        sd.fixtures = [
-          {
-            id: 'buff_shrine',
-            kind: 'buff_shrine',
-            x: 220,
-            y: 232,
-            name: 'Alchemist’s Blessing Brazier',
-            color: '#54d17a',
-            used: false
-          },
-          {
-            id: 'relic_chest',
-            kind: 'relic_chest',
-            x: 330,
-            y: 232,
-            name: 'Flask & Orb Reliquary',
-            color: '#7fe0ff',
-            used: false
-          },
-          {
-            id: 'boon_altar',
-            kind: 'boon_altar',
-            x: 432,
-            y: 232,
-            name: 'Scriptorium Lectern',
-            color: '#ffe066',
-            used: false
-          }
-        ];
-      }
+      sd.fixtures = [
+        {
+          id: 'buff_shrine',
+          kind: 'buff_shrine',
+          x: 215,
+          y: 232,
+          name: sd.kind === 'alchemist_sanctum' ? 'Alchemist’s Blessing Brazier' : 'Sanctum Brazier (+Run Buff & Heal)',
+          color: sd.kind === 'alchemist_sanctum' ? '#54d17a' : '#d9a8ff',
+          used: false
+        },
+        {
+          id: 'relic_chest',
+          kind: 'relic_chest',
+          x: 328,
+          y: 232,
+          name: sd.kind === 'alchemist_sanctum' ? 'Flask & Orb Reliquary' : 'Gilded Relic Cache',
+          color: '#7fe0ff',
+          used: false
+        },
+        {
+          id: 'boon_altar',
+          kind: 'boon_altar',
+          x: 438,
+          y: 232,
+          name: 'Lectern of Chosen Boons',
+          color: '#ffe066',
+          used: false
+        }
+      ];
     }
     sd.entered = true;
     S.parentRoomSnapshot = {
@@ -7395,21 +7521,23 @@ export function mountGearAndGrave(elements: {
     cam = 0;
     camY = 0;
     sfx('seal_open');
-    say(P.x, P.y - 34, `Entered ${sd.name}`, sd.color);
+    say(P.x, P.y - 34, `Entered ${sd.name} · Choose 1 of 3!`, sd.color);
     S.chamberBanner = {
-      region: 'SECRET SANCTUM',
+      region: 'PRIVATE SANCTUM',
       chamber: sd.name,
-      act: 'SAFE ALCOVE · CLAIM BLESSINGS & RETURN THROUGH THE DOOR',
-      t: 2.8,
-      max: 2.8
+      act: 'CHOOSE 1 OF 3 OFFERINGS · THE OTHERS WILL SEAL',
+      t: 3.0,
+      max: 3.0
     };
     rebuildPassiveMinions();
+    // Broadcast new private alcove zoneId immediately so this player leaves the parent map in co-op!
+    forceEmitLocalMovement();
   }
 
   function exitSideRoom() {
     if (!S || !S.inSideRoom || !S.parentRoomSnapshot || !P) return;
     const snap = S.parentRoomSnapshot;
-    // Collect any floor drops remaining in side room? Keep side room drops on snapshot so player can re-enter if bag was full
+    // Keep any floor drops left in side room on snapshot so player can re-enter if bag was full
     snap.sideDoor.savedDrops = drops.slice();
     WW = snap.WW;
     WH = snap.WH;
@@ -7457,6 +7585,13 @@ export function mountGearAndGrave(elements: {
     say(P.x, P.y - 34, 'Returned to Chamber', '#7fe0ff');
     ST = stats();
     rebuildPassiveMinions();
+    forceEmitLocalMovement();
+    if (mpClient.inRoom) {
+      hydrateZoneSharedDrops();
+      if (mpClient.hasRemotePeerInZone(currentZoneId())) {
+        mpClient.requestEnemiesSync(currentZoneId());
+      }
+    }
   }
 
   function interactSideFixture(fix: any) {
@@ -7467,6 +7602,7 @@ export function mountGearAndGrave(elements: {
     }
     if (fix.kind === 'buff_shrine') {
       fix.used = true;
+      sealOtherSideFixtures(fix);
       S.alcoveBuffs = S.alcoveBuffs || { dmgPct: 0, move: 0, crit: 0, maxLifePct: 0, minionDmgPct: 0, count: 0 };
       S.alcoveBuffs.dmgPct += 15;
       S.alcoveBuffs.move += 10;
@@ -7480,20 +7616,21 @@ export function mountGearAndGrave(elements: {
       refillFlasks();
       sfx('level');
       fx.push({ ring: [fix.x, fix.y - 16, 48], c: fix.color || '#d9a8ff', t: 0.45, maxT: 0.45 });
-      say(fix.x, fix.y - 42, 'SANCTUM BLESSING! +15% Dmg · +10% Spd · +10% Life · Full Heal!', fix.color || '#d9a8ff');
+      say(fix.x, fix.y - 42, 'SANCTUM BLESSING CLAIMED! (Other offerings sealed)', fix.color || '#d9a8ff');
       persist();
       return;
     }
     if (fix.kind === 'relic_chest') {
       fix.used = true;
+      sealOtherSideFixtures(fix);
       sfx('loot');
       const dLv = (S.depth || 1) + 2;
       const isUniqueRoll = Math.random() < 0.34;
-      dropOnFloor(makeItem(dLv, { minRarity: isUniqueRoll ? 4 : 3 }), fix.x - 14, fix.y, true);
+      dropOnFloor(makeItem(dLv, { minRarity: isUniqueRoll ? 4 : 3 }), fix.x - 14, fix.y, true, true);
       if (S.sideRoomKind === 'alchemist_sanctum') {
-        dropOnFloor(makeFlask(dLv, 3), fix.x + 14, fix.y, true);
+        dropOnFloor(makeFlask(dLv, 3), fix.x + 14, fix.y, true, true);
       } else {
-        dropOnFloor(makeItem(dLv, { minRarity: 2 }), fix.x + 14, fix.y, true);
+        dropOnFloor(makeItem(dLv, { minRarity: 2 }), fix.x + 14, fix.y, true, true);
       }
       const orbPool = ['regal', 'sovereign', 'augGreater', 'augExalted', 'reforge', 'lock', 'linker'];
       const o1 = pick(orbPool);
@@ -7504,7 +7641,7 @@ export function mountGearAndGrave(elements: {
       const bonusG = Math.round(65 + (S.depth || 1) * 18);
       hero.gold = (hero.gold || 0) + bonusG;
       fx.push({ ring: [fix.x, fix.y - 14, 42], c: '#ffe066', t: 0.4, maxT: 0.4 });
-      say(fix.x, fix.y - 40, `Reliquary Claimed! +Gear · +2 Forge Orbs · +${bonusG}g`, '#ffe066');
+      say(fix.x, fix.y - 40, `Reliquary Claimed! +Gear · +2 Orbs · +${bonusG}g (Others sealed)`, '#ffe066');
       persist();
     }
   }
@@ -7875,8 +8012,7 @@ export function mountGearAndGrave(elements: {
         foes.slice().forEach((f) => {
           if (Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
             if (!sup.physOnly) {
-              f.st.chill = { t: 3, n: 3 };
-              if (!isUnstoppableBoss(f)) f.st.freeze = { t: f.type === 'boss' ? 0.7 : 1.8 };
+              applyChillAndFreeze(f, 3, 1.8, true);
             }
             strike(f, 1.6 * multScale, true, false, sup);
           }
@@ -7893,7 +8029,7 @@ export function mountGearAndGrave(elements: {
         foes.slice().forEach((f) => {
           if (Math.hypot(f.x - (P.x + Math.cos(aimAng) * 18), f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
             if (f.type !== 'boss' && f.type !== 'dummy' && !isUnstoppableBoss(f)) {
-              f.st.freeze = { t: Math.max(f.st.freeze?.t || 0, 1.3) };
+              f.st.stun = { t: Math.max(f.st.stun?.t || 0, 1.3) };
               f.vx = (f.x >= P.x ? 1 : -1) * 160;
             }
             strike(f, 1.35 * armorScale * multScale, true, false, sup);
@@ -8302,8 +8438,7 @@ export function mountGearAndGrave(elements: {
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - aimX, f.y - f.h / 2 - aimY) < rad + f.w / 2) {
             if (!sup.physOnly) {
-              f.st.chill = { t: 4, n: 3 };
-              if (!isUnstoppableBoss(f)) f.st.freeze = { t: f.type === 'boss' ? 0.75 : 2.1 };
+              applyChillAndFreeze(f, 3, 2.1, true);
             }
             strike(f, 2.5 * multScale, true, false, sup);
           }
@@ -8412,45 +8547,50 @@ export function mountGearAndGrave(elements: {
           }
         });
       } else if (id === 'frost_shot') {
-        const count = 1 + (sup.extraProj || 0);
+        const count = 1 + extraProj;
         for (let i = 0; i < count; i++) {
           const sp = count === 1 ? 0 : (i - (count - 1) / 2) * 0.12;
           const a = aimAng + sp;
           shots.push({
-            from: 'p',
-            x: P.x,
-            y: P.y - 10,
-            vx: Math.cos(a) * 320,
-            vy: Math.sin(a) * 320,
-            m: 1.35 * multScale,
-            c: '#7fe0ff',
-            pierce: 1 + (sup.pierce || 0),
-            chain: sup.chain || 0,
+            mine: true,
+            x: P.x + Math.cos(a) * 8,
+            y: P.y - 10 + Math.sin(a) * 8,
+            vx: Math.cos(a) * 345,
+            vy: Math.sin(a) * 345,
+            ang: a,
+            mult: 1.35 * multScale,
+            col: '#7fe0ff',
+            pierce: 1 + bonusPierce,
+            chainLeft: bonusChain,
             sup,
             coldCone: true,
-            r: Math.round(42 * aoeScale),
-            life: 1.2,
-            hit: []
+            chillOnHit: true,
+            coneR: Math.round(52 * aoeScale),
+            t: 1.35,
+            hits: []
           });
         }
         sfx('cold');
       } else if (id === 'chain_frost') {
-        const count = 3 + (sup.extraProj || 0);
+        const count = 3 + extraProj;
         for (let i = 0; i < count; i++) {
           const a = aimAng + (i - (count - 1) / 2) * 0.18;
           shots.push({
-            from: 'p',
-            x: P.x,
-            y: P.y - 10,
-            vx: Math.cos(a) * 290,
-            vy: Math.sin(a) * 290,
-            m: 0.85 * multScale,
-            c: '#bdefff',
-            pierce: sup.pierce || 0,
-            chain: 2 + (sup.chain || 0),
+            mine: true,
+            x: P.x + Math.cos(a) * 8,
+            y: P.y - 10 + Math.sin(a) * 8,
+            vx: Math.cos(a) * 315,
+            vy: Math.sin(a) * 315,
+            ang: a,
+            mult: 0.92 * multScale,
+            col: '#bdefff',
+            pierce: bonusPierce,
+            chainLeft: 2 + bonusChain,
+            shatterCold: true,
+            chillOnHit: true,
             sup,
-            life: 1.3,
-            hit: []
+            t: 1.45,
+            hits: []
           });
         }
         sfx('cold');
@@ -8463,25 +8603,29 @@ export function mountGearAndGrave(elements: {
           if (f.dead || f.born > 0) return;
           if (Math.hypot(f.x - (P.x + Math.cos(aimAng) * 18), f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
             strike(f, 1.45 * multScale, true, false, sup);
-            if (!sup.physOnly) f.st.burn = { t: 4, dps: Math.max((f.st.burn && f.st.burn.dps) || 0, ST.damage * 0.55) };
+            if (!sup.physOnly) f.st.burn = { t: 4, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.55) };
           }
         });
-        const orbs = 5 + (sup.extraProj || 0);
+        const orbs = 5 + extraProj;
         for (let i = 0; i < orbs; i++) {
           const ang = -Math.PI / 2 + (i - (orbs - 1) / 2) * 0.28 + rnd(-0.08, 0.08);
           shots.push({
-            from: 'p',
+            mine: true,
             x: P.x + Math.cos(aimAng) * 16,
             y: P.y - 14,
             vx: Math.cos(ang) * 185 + Math.cos(aimAng) * 75,
             vy: Math.sin(ang) * 190 - 40,
+            ang,
             grav: 420,
-            m: 0.65 * multScale,
-            c: '#ff7a3d',
-            boom: Math.round(28 * aoeScale),
+            mult: 0.72 * multScale,
+            col: '#ff7a3d',
+            boom: Math.round(34 * aoeScale),
+            burnOnBoom: true,
+            pierce: 0,
+            chainLeft: 0,
             sup,
-            life: 1.1,
-            hit: []
+            t: 1.35,
+            hits: []
           });
         }
         sfx('fire');
@@ -8503,22 +8647,24 @@ export function mountGearAndGrave(elements: {
         }
         sfx('slash');
       } else if (id === 'piercing_snipe') {
-        const count = 1 + (sup.extraProj || 0);
+        const count = 1 + extraProj;
         for (let i = 0; i < count; i++) {
           const a = aimAng + (count === 1 ? 0 : (i - (count - 1) / 2) * 0.07);
           shots.push({
-            from: 'p',
-            x: P.x,
-            y: P.y - 10,
+            mine: true,
+            x: P.x + Math.cos(a) * 8,
+            y: P.y - 10 + Math.sin(a) * 8,
             vx: Math.cos(a) * 480,
             vy: Math.sin(a) * 480,
-            m: 2.4 * multScale,
-            c: '#ffe066',
+            ang: a,
+            mult: 2.4 * multScale,
+            col: '#ffe066',
             pierce: 99,
-            chain: sup.chain || 0,
-            sup: { ...sup, critDmgBonus: (sup.critDmgBonus || 0) + 45 },
-            life: 1.1,
-            hit: []
+            chainLeft: bonusChain,
+            critDmgExtra: 45,
+            sup,
+            t: 1.25,
+            hits: []
           });
         }
         addShake(3.2, 0.12);
@@ -8565,23 +8711,25 @@ export function mountGearAndGrave(elements: {
         });
         sfx('slam');
       } else if (id === 'splitting_steel') {
-        const count = 1 + (sup.extraProj || 0);
+        const count = 1 + extraProj;
         for (let i = 0; i < count; i++) {
           const a = aimAng + (count === 1 ? 0 : (i - (count - 1) / 2) * 0.14);
           shots.push({
-            from: 'p',
-            x: P.x,
-            y: P.y - 10,
-            vx: Math.cos(a) * 350,
-            vy: Math.sin(a) * 350,
-            m: 1.65 * multScale,
-            c: '#cfd6eb',
-            pierce: sup.pierce || 0,
-            chain: 2 + (sup.chain || 0),
+            mine: true,
+            x: P.x + Math.cos(a) * 8,
+            y: P.y - 10 + Math.sin(a) * 8,
+            vx: Math.cos(a) * 365,
+            vy: Math.sin(a) * 365,
+            ang: a,
+            mult: 1.65 * multScale,
+            col: '#cfd6eb',
+            pierce: bonusPierce,
+            chainLeft: 2 + bonusChain,
             boom: Math.round(44 * aoeScale),
+            splitShards: 5,
             sup,
-            life: 1.1,
-            hit: []
+            t: 1.25,
+            hits: []
           });
         }
         sfx('slash');
@@ -8626,22 +8774,24 @@ export function mountGearAndGrave(elements: {
         });
         sfx('slam');
       } else if (id === 'eclipse_volley') {
-        const count = 8 + (sup.extraProj || 0);
+        const count = 8 + extraProj;
         for (let i = 0; i < count; i++) {
           const a = aimAng + (i - (count - 1) / 2) * 0.1;
           shots.push({
-            from: 'p',
-            x: P.x,
-            y: P.y - 10,
-            vx: Math.cos(a) * 370,
-            vy: Math.sin(a) * 370,
-            m: 0.92 * multScale,
-            c: '#c98aff',
-            pierce: 3 + (sup.pierce || 0),
-            chain: sup.chain || 0,
+            mine: true,
+            x: P.x + Math.cos(a) * 8,
+            y: P.y - 10 + Math.sin(a) * 8,
+            vx: Math.cos(a) * 380,
+            vy: Math.sin(a) * 380,
+            ang: a,
+            mult: 0.92 * multScale,
+            col: '#c98aff',
+            pierce: 3 + bonusPierce,
+            chainLeft: bonusChain,
+            chillOnHit: true,
             sup: { ...sup, chillForce: true, witherForce: true },
-            life: 1.35,
-            hit: []
+            t: 1.4,
+            hits: []
           });
         }
         sfx('bow');
@@ -8712,16 +8862,18 @@ export function mountGearAndGrave(elements: {
         }
         sfx('bow');
       } else if (id === 'soul_offering') {
-        // Summoner Active: Empower all minions with speed & life recovery + nova
-        const rad = Math.round(74 * aoeScale);
-        P.overdriveT = Math.max(P.overdriveT || 0, 4.5);
+        // Summoner Active: Empower all minions with speed, warcry, soul tether & life recovery + nova
+        const rad = Math.round(80 * aoeScale);
+        P.overdriveT = Math.max(P.overdriveT || 0, 5.0);
+        P.warcryT = Math.max(P.warcryT || 0, 6.0);
+        P.soulTetherT = Math.max(P.soulTetherT || 0, 6.0);
         minions.forEach((m) => {
           m.hp = m.maxHp;
           m.cd = 0;
           fx.push({ ring: [m.x, m.y - 10, 26], c: '#9bf2ea', t: 0.24, maxT: 0.24 });
         });
         fx.push({ ring: [P.x, P.y - 12, rad], c: '#9bf2ea', t: 0.3, maxT: 0.3 });
-        blast(P.x, P.y - 12, rad, 1.15 * multScale * (1 + (ST.minionDmgPct || 0) / 100), '#9bf2ea', undefined, sup);
+        blast(P.x, P.y - 12, rad, 1.55 * multScale * (1 + (ST.minionDmgPct || 0) / 100), '#9bf2ea', undefined, sup);
         markStatsDirty();
         sfx('skill');
       } else if (id === 'wraith_nova') {
@@ -9185,18 +9337,6 @@ export function mountGearAndGrave(elements: {
           });
         }
         heal(ST.maxLife * 0.06);
-      } else if (id === 'soul_offering') {
-        const rad = Math.round(82 * aoeScale);
-        const mScale = 1 + (ST.minionDmgPct || 0) / 100;
-        P.warcryT = Math.max(P.warcryT || 0, 6.0);
-        P.soulTetherT = Math.max(P.soulTetherT || 0, 6.0);
-        ST = stats();
-        fx.push({ ring: [P.x, P.y - 12, rad], c: '#e056fd', t: 0.34, maxT: 0.34 });
-        blast(P.x, P.y - 12, rad, 1.95 * multScale * mScale, '#e056fd', undefined, sup);
-        minions.forEach((m) => {
-          fx.push({ ring: [m.x, m.y - 10, 26], c: '#e056fd', t: 0.26, maxT: 0.26 });
-        });
-        say(P.x, P.y - 34, 'SOVEREIGN OFFERING!', '#e056fd');
       } else if (id === 'necrotic_pillar') {
         const mScale = 1 + (ST.minionDmgPct || 0) / 100;
         addShake(5.5, 0.24);
@@ -9504,7 +9644,7 @@ export function mountGearAndGrave(elements: {
               fx.push({ ring: [fxX, P.y - 6, rad], c: '#f97316', t: 0.26, maxT: 0.26 });
               foes.slice().forEach((f) => {
                 if (!f.dead && f.born <= 0 && Math.hypot(f.x - fxX, f.y - P.y) < rad + f.w / 2) {
-                  if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.freeze = { t: 0.65 };
+                  if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.stun = { t: 0.65 };
                   strike(f, 1.6 * multScale, false, false, sup);
                 }
               });
@@ -9995,6 +10135,22 @@ export function mountGearAndGrave(elements: {
       d: Math.min(maxDps, (v.d || 0) + addDps)
     };
   }
+  function applyChillAndFreeze(e: any, stacks = 1, baseDur = 1.5, forceInitialFreeze = false) {
+    if (!e || e.dead || e.type === 'dummy') return;
+    if (!e.st) e.st = {};
+    const fc = e.freezeCount || 0;
+    const threshold = 3 + fc * 2;
+    const prevN = has(e, 'chill') ? e.st.chill.n || 0 : 0;
+    const nextN = prevN + Math.max(1, stacks);
+    e.st.chill = { t: Math.max(2.6, e.st.chill?.t || 0), n: nextN };
+    const shouldFreeze = !has(e, 'freeze') && (nextN >= threshold || (forceInitialFreeze && fc === 0));
+    if (shouldFreeze) {
+      const baseF = e.type === 'boss' ? Math.max(1.4, baseDur) : baseDur;
+      const dur = Math.max(0.45, baseF / (1 + fc * 0.45));
+      e.st.freeze = { t: dur };
+      e.st.chill.n = 0;
+    }
+  }
   function isUnstoppableBoss(e: any) {
     return !!(e && (e.pinnacleBossId || e.raidBossDef));
   }
@@ -10179,12 +10335,7 @@ export function mountGearAndGrave(elements: {
     if (hasU('siege')) d *= 1 + Math.min(0.45, dist / 350);
 
     if (hasU('shatter') && !has(e, 'freeze') && Math.random() < 0.35) {
-      const k = has(e, 'chill') ? e.st.chill.n + 1 : 1;
-      e.st.chill = { t: 2.5, n: k };
-      if (k >= 3) {
-        if (!isUnstoppableBoss(e)) e.st.freeze = { t: e.type === 'boss' ? 0.6 : 1.5 };
-        e.st.chill.n = 0;
-      }
+      applyChillAndFreeze(e, 1, 1.5);
     }
     if (hasU('shatter') && has(e, 'freeze')) d *= 3;
 
@@ -10223,12 +10374,7 @@ export function mountGearAndGrave(elements: {
           e.st.burn = { t: 3.5, d: Math.max(e.st.burn ? e.st.burn.d : 0, ST.damage * 0.42 * (1 + ST.burnPct / 100)) };
         }
         if (sup.chillForce) {
-          const c = has(e, 'chill') ? e.st.chill.n + 1 : 1;
-          e.st.chill = { t: 2.8, n: c };
-          if (c >= 3) {
-            if (!isUnstoppableBoss(e)) e.st.freeze = { t: e.type === 'boss' ? 0.6 : 1.5 };
-            e.st.chill.n = 0;
-          }
+          applyChillAndFreeze(e, 1, 1.5);
         }
         if (sup.shockChance > 0 && Math.random() < sup.shockChance) {
           e.st.shock = { t: 3.5 };
@@ -10331,13 +10477,8 @@ export function mountGearAndGrave(elements: {
       ailmentApplied = true;
     }
     if (proc('frost') || ((!sup || !sup.physOnly) && (hasU('eclipsefeather') || (ST.chillBonus && Math.random() * 100 < ST.chillBonus)))) {
-      const c = has(e, 'chill') ? e.st.chill.n + 1 : 1;
-      e.st.chill = { t: 2.5, n: c };
+      applyChillAndFreeze(e, 1, 1.5);
       ailmentApplied = true;
-      if (c >= 3) {
-        if (!isUnstoppableBoss(e)) e.st.freeze = { t: e.type === 'boss' ? 0.6 : 1.5 };
-        e.st.chill.n = 0;
-      }
     }
     if (ailmentApplied || (sup && !sup.physOnly && (sup.chillForce || sup.witherForce || sup.burnChance > 0 || sup.shockChance > 0))) {
       chargeCastOnMeter('cast_on_ailment', 18);
@@ -10910,6 +11051,16 @@ export function mountGearAndGrave(elements: {
         }
       }
 
+      if (S.penanceTrial) {
+        if ((hero.lives ?? 3) < (hero.maxLives ?? 3)) {
+          hero.lives = Math.min(hero.maxLives || 3, (hero.lives || 1) + 1);
+          spawnLvlPulse('#ffe066');
+          say(P.x, P.y - 78, `PENANCE FULFILLED! +1 LIFE RECLAIMED (${hero.lives}/${hero.maxLives})`, '#ffe066');
+        } else {
+          say(P.x, P.y - 78, 'PENANCE WARDEN VANQUISHED!', '#ffe066');
+        }
+        persist();
+      }
       if (S.trial) {
         const prevTrials = hero.trials || 0;
         const targetTrials = Math.min(4, Math.max(prevTrials, S.trial));
@@ -11112,6 +11263,7 @@ export function mountGearAndGrave(elements: {
     say(P.x, P.y - 46, '+ ' + RUNES[k].name, RUNES[k].color);
   }
   function gainXp(v: number) {
+    if (!hero || (S && S.mode === 'dead')) return;
     const gained = Math.round(v * (1 + ST.xpPct / 100));
     if (hero.lvl >= MAX_LEVEL) {
       hero.xp = 0;
@@ -11119,7 +11271,7 @@ export function mountGearAndGrave(elements: {
       const pCap = prestigeCapFromRaids(hero.clearedRaidBosses || {});
       if (hero.prestige >= pCap && !sandboxActive) {
         hero.prestigeXp = 0;
-        if (Math.random() < 0.08) say(P.x, P.y - 54, `Prestige Cap (${pCap}) reached · Clear Deep Raid Tier ${Math.floor(pCap / 100)}!`, '#f59e0b');
+        if (Math.random() < 0.08 && P) say(P.x, P.y - 54, `Prestige Cap (${pCap}) reached · Clear Deep Raid Tier ${Math.floor(pCap / 100)}!`, '#f59e0b');
         return;
       }
       hero.prestigeXp = (hero.prestigeXp || 0) + gained;
@@ -11128,7 +11280,7 @@ export function mountGearAndGrave(elements: {
         hero.prestige++;
         sfx('lvl');
         spawnLvlPulse('#60a5fa');
-        say(P.x, P.y - 56, `LV 100 (${hero.prestige}/${pCap}) · +1 PRESTIGE PT!`, '#60a5fa');
+        if (P) say(P.x, P.y - 56, `LV 100 (${hero.prestige}/${pCap}) · +1 PRESTIGE PT!`, '#60a5fa');
       }
       return;
     }
@@ -11139,19 +11291,22 @@ export function mountGearAndGrave(elements: {
       hero.lvl++;
       hero.treePts = Math.max(0, earnedSkillPts(hero) - spentTreePts(hero));
       ST = stats();
-      P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.3);
+      // Never revive a dead or downed hero from a level-up heal!
+      if (P && !P.downed && P.hp > 0 && S && S.mode !== 'dead') {
+        P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.3);
+      }
       sfx('lvl');
       spawnLvlPulse('#f2c14e');
       if (hero.lvl >= MAX_LEVEL) {
         hero.campaignCleared = true;
-        say(P.x, P.y - 58, 'LEVEL 100! Prestige Levels & Deep Raids Unlocked!', '#e056fd');
+        if (P) say(P.x, P.y - 58, 'LEVEL 100! Prestige Levels & Deep Raids Unlocked!', '#e056fd');
       } else {
-        say(P.x, P.y - 54, 'LEVEL ' + hero.lvl, '#f2c14e');
+        if (P) say(P.x, P.y - 54, 'LEVEL ' + hero.lvl, '#f2c14e');
       }
       if (hero.lvl % 5 === 0) triggerDraftLvl = hero.lvl;
     }
     if (hero.lvl >= MAX_LEVEL) hero.xp = 0;
-    if (triggerDraftLvl > 0 && S.mode === 'run') {
+    if (triggerDraftLvl > 0 && S && S.mode === 'run' && P && !P.downed && P.hp > 0) {
       queueDraft(`Level ${triggerDraftLvl} Milestone · Draft a Synergy Boon or Decree`, 3);
     }
   }
@@ -11173,13 +11328,39 @@ export function mountGearAndGrave(elements: {
     }
     return P.status;
   }
+  function clearPlayerStatuses() {
+    if (!P) return;
+    P.chillT = 0;
+    const st = ensurePlayerStatus();
+    if (!st) return;
+    st.poison.t = 0;
+    st.poison.dps = 0;
+    st.poison.stacks = 0;
+    st.bleed.t = 0;
+    st.bleed.dps = 0;
+    st.burn.t = 0;
+    st.burn.dps = 0;
+    st.chill.t = 0;
+    st.shock.t = 0;
+    st.wither.t = 0;
+    st.corrupt.t = 0;
+    st.corrupt.dps = 0;
+  }
+  function bleedOutNow() {
+    if (!P || !P.downed || !S || S.mode !== 'run') return;
+    P.downed = false;
+    clearPlayerStatuses();
+    sfx('deny');
+    forceEmitLocalMovement();
+    die();
+  }
 
   function applyPlayerStatus(
     kind: 'poison' | 'bleed' | 'burn' | 'chill' | 'shock' | 'wither' | 'corrupt',
     dur: number,
     dps = 0
   ) {
-    if (!P || S.mode !== 'run' || S.done || sbFlags().godMode) return;
+    if (!P || P.downed || S.mode !== 'run' || S.done || sbFlags().godMode) return;
     const st = ensurePlayerStatus();
     if (!st) return;
     const wasActive = (st[kind]?.t || 0) > 0;
@@ -11216,17 +11397,21 @@ export function mountGearAndGrave(elements: {
 
   function damagePlayer(v: number, src?: any, chill?: boolean, elemOverride?: ElementType, elemRatioOverride?: number) {
     if (!P || !hero || !ST || !Number.isFinite(v) || v <= 0) return;
-    if (P.inv > 0 || S.mode !== 'run' || S.done) return;
+    if (P.inv > 0 || P.downed || S.mode !== 'run' || S.done) return;
     if (sbFlags().godMode) {
       P.inv = 0.25;
       say(P.x, P.y - 22, 'GOD', '#7fe0ff');
       return;
     }
-    // Strict Evasion Rating math: (flat Evasion) * (1 + % Evasion) weighed against scaling Enemy Precision!
-    const enemyLvl = Math.max(1, (src && src.lvl) || areaLevel(S.depth || 1));
-    const enemyAcc = calcEnemyAccuracy(enemyLvl, hero.prestige || 0);
+    // Strict Evasion Rating math + steeper progressive Enemy Precision & Defense Penetration!
+    const depthN = Math.max(1, S.depth || 1);
+    const enemyLvl = Math.max(1, (src && src.lvl) || areaLevel(depthN));
+    const isBossSrc = !!(src && (src.type === 'boss' || src.pinnacleBossId || src.isPenanceWarden));
+    const isRareSrc = !!(src && ((src.rarity || 0) >= 2 || (src.mods && src.mods.length > 0)));
+    const accScale = 1 + Math.min(1.65, Math.max(0, depthN - 1) * 0.085 + (enemyLvl / 100) * 0.65) + (isBossSrc ? 0.22 : isRareSrc ? 0.1 : 0);
+    const enemyAcc = calcEnemyAccuracy(enemyLvl, hero.prestige || 0) * accScale;
     const evRatingChance = ST.evasionRating > 0 ? calcEvasionChanceFromRating(ST.evasionRating, enemyAcc) * 100 : 0;
-    const totalEvade = Math.min(80, evRatingChance);
+    const totalEvade = Math.min(78, evRatingChance);
     if (totalEvade > 0 && Math.random() * 100 < totalEvade) {
       P.inv = 0.28;
       if (hasU('zephyrskin')) {
@@ -11245,11 +11430,13 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // Physical-ONLY Armor DR (never mitigates Elemental or Chaos!) + Elemental/Chaos Resistance Split (75% cap)
+    // Physical-ONLY Armor DR (pierced by depth/level Armor Pen!) + Elemental/Chaos Resistance Split (pierced by Elem Pen!)
     const elem: ElementType = elemOverride || (src && src.elem) || 'phys';
     const ratio = elem === 'phys' ? 0 : elemRatioOverride !== undefined ? elemRatioOverride : src && src.elemRatio !== undefined ? src.elemRatio : 0.65;
     const rawPhys = v * (1 - ratio);
-    const physDR = rawPhys > 0 ? calcArmorPhysDR(ST.armor, enemyLvl, rawPhys, hero.prestige || 0) : 0;
+    const armorPen = Math.min(0.62, Math.max(0, depthN - 1) * 0.028 + (enemyLvl / 100) * 0.24 + (isBossSrc ? 0.1 : isRareSrc ? 0.05 : 0));
+    const rawPhysDR = rawPhys > 0 ? calcArmorPhysDR(ST.armor, enemyLvl, rawPhys, hero.prestige || 0) : 0;
+    const physDR = rawPhysDR * (1 - armorPen);
     const physPart = rawPhys * (1 - physDR);
     const resKey =
       elem === 'fire'
@@ -11265,6 +11452,10 @@ export function mountGearAndGrave(elements: {
                 : null;
     const astS: ComputedAstrolabeStats | null = S.astStats || null;
     let resVal = resKey ? Math.min(75, ST[resKey] || 0) : 0;
+    if (resKey) {
+      const elemPen = Math.min(42, Math.floor(Math.max(0, depthN - 1) * 1.9 + (enemyLvl / 100) * 14 + (isBossSrc ? 6 : isRareSrc ? 3 : 0)));
+      resVal -= elemPen;
+    }
     if (astS && resKey) {
       if (elem === 'chaos' && astS.ignoreChaosRes) resVal -= astS.ignoreChaosRes;
       else if (elem !== 'chaos' && astS.ignoreElemRes) resVal -= astS.ignoreElemRes;
@@ -11394,16 +11585,17 @@ export function mountGearAndGrave(elements: {
     burstParticles(P.x, P.y - 10, 14, '#ff5d6c', 55, 165, { grav: 240, altCol: '#ffe066', size: 2.6 });
     say(P.x, P.y - 22, `-${Math.round(remDmg)}${tag}`, col);
     if (P.hp <= 0) {
-      // Co-op Exclusive Downed System: enter Downed state instead of losing a life unless ENTIRE party wipes!
+      // Co-op Exclusive Downed System: enter Downed state instead of losing a life unless ENTIRE party wipes or player chooses Bleed Out!
       if (mpClient.inRoom && mpClient.playerCount > 1 && S.mode === 'run') {
         P.downed = true;
+        clearPlayerStatuses();
         P.hp = 1;
         P.vx = 0;
-        P.vy = 0;
+        P.vy = Math.max(0, P.vy || 0);
         P.inv = 1.0;
         cancelRecall();
         sfx('deny');
-        say(P.x, P.y - 38, 'DOWNED! Waiting for ally revive...', '#ff5d6c');
+        say(P.x, P.y - 38, 'DOWNED! Wait for revive or press [X] to Bleed Out', '#ff5d6c');
         forceEmitLocalMovement();
         checkCoopPartyWipe();
         return;
@@ -11416,10 +11608,34 @@ export function mountGearAndGrave(elements: {
     const bastRk = boonRank('boon_bastion_pulse');
     if (bastRk > 0) blast(P.x, P.y - 9, 66, 0.9 * bastRk, '#7fa8ff');
   }
+  function startPenanceTrial() {
+    if (!hero) return;
+    ensureCharShape(hero);
+    if ((hero.lives ?? 3) >= (hero.maxLives ?? 3)) {
+      noticeMsg = 'Lives are already full!';
+      return;
+    }
+    const penCost = Math.min(hero.gold || 0, 100 + (hero.lvl || 1) * 10);
+    if ((hero.gold || 0) >= 100 + (hero.lvl || 1) * 10) {
+      hero.gold -= 100 + (hero.lvl || 1) * 10;
+    } else if (penCost > 0 && (hero.gold || 0) < 100 + (hero.lvl || 1) * 10) {
+      noticeMsg = `Need ${100 + (hero.lvl || 1) * 10}g to enter the Trial of Penance.`;
+      spiteMenu();
+      return;
+    }
+    persist();
+    const penDepth = Math.max(1, hero.deep || 1);
+    startRun(penDepth, 0, undefined, undefined, undefined, undefined, undefined, [], 0, 1, null, { penanceTrial: true });
+  }
   function die() {
+    if (S && S.mode === 'dead') return;
     recallActive = false;
     recallChannelT = 0;
     recallFxTick = 0;
+    clearPlayerStatuses();
+    if (P) P.downed = false;
+    hideItemPopover();
+    cancelOrReturnDrag();
     const h = hero,
       d = S.depth || 1,
       ef = S.endlessFloor || 0;
@@ -11439,12 +11655,15 @@ export function mountGearAndGrave(elements: {
       save.totalSpite = (save.totalSpite || 0) + partialSpite;
       S = { mode: 'dead' };
       persist();
+      const penGold = 100 + (h.lvl || 1) * 10;
       show(
         `<h1>${h.name} fell in ${locStr}</h1>` +
           `<p>Lost 1 Life · <b class="lives-pips">${'♥'.repeat(h.lives)}${'♡'.repeat(Math.max(0, h.maxLives - h.lives))}</b> (${h.lives}/${h.maxLives} remaining).</p>` +
-          `<p class="spite-tag">${partialSpite > 0 ? `Harvested <b>+${partialSpite} Spite</b> (Total: ${save.spite} Spite). Full Grave Value on final death: ${fullVal} Spite.` : 'No Spite harvested (reach Level 5, Depth 2, or slay a Boss to build Grave Value).' }</p>`,
+          `<p class="spite-tag">${partialSpite > 0 ? `Harvested <b>+${partialSpite} Spite</b> (Total: ${save.spite} Spite). Full Grave Value on final death: ${fullVal} Spite.` : 'No Spite harvested (reach Level 5, Depth 2, or slay a Boss to build Grave Value).' }</p>` +
+          `<p class="dim">Lost a life? Face the <b>Trial of Penance</b> at the Altar of Spite (or below) to reclaim +1 Life!</p>`,
         [
           ['Return to Hub', toHub],
+          [`Trial of Penance · Reclaim +1 Life (${penGold}g)`, () => { toHub(); startPenanceTrial(); }],
           [`Altar of Spite (${save.spite} Spite)`, () => spiteMenu(toHub)],
           ['Character Select', title]
         ]
@@ -11527,6 +11746,7 @@ export function mountGearAndGrave(elements: {
       '3': 'f3',
       '4': 'f4',
       '5': 'f5',
+      x: 'bleedout',
       t: 'sandbox'
     };
     (Object.keys(kb) as RemappableActionId[]).forEach((act) => {
@@ -12846,42 +13066,19 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // Co-op Downed State: player kneels in place awaiting revive; check party wipe continuously
+    // Co-op Downed State: NEVER freeze or pause world simulation!
+    // Downed player settles cleanly onto the nearest standable platform/ground via physics(), can choose to Bleed Out [X], while enemies & projectiles keep running!
     if (P.downed) {
+      clearPlayerStatuses();
+      if (pressed.bleedout) {
+        bleedOutNow();
+        return;
+      }
       P.vx = 0;
-      P.vy = Math.min(480, (P.vy || 0) + 900 * dt);
-      P.y = Math.min(curFloor, P.y + P.vy * dt);
-      if (P.y >= curFloor) {
-        P.y = curFloor;
-        P.vy = 0;
-        P.onGround = true;
-      }
-      if (mpClient.inRoom && hero) {
-        mpClient.emitMovement({
-          x: P.x,
-          y: P.y,
-          vx: 0,
-          vy: 0,
-          face: (P.face >= 0 ? 1 : -1) as -1 | 1,
-          aimAngle: P.aimAngle,
-          onGround: !!P.onGround,
-          roll: 0,
-          swing: 0,
-          hp: 1,
-          maxHp: ST.maxLife,
-          es: 0,
-          maxEs: ST.maxES || 0,
-          spectral: false,
-          downed: true,
-          minions: serializeLocalMinions(),
-          zoneId: currentZoneId(),
-          lvl: hero.lvl || 1,
-          prestige: hero.prestige || 0,
-          rarityLuck: ST.rarityPct || 0
-        });
-        checkCoopPartyWipe();
-      }
-      return;
+      P.dropT = 0;
+      if (mpClient.inRoom) checkCoopPartyWipe();
+      // Lock local player movement/skills/combat controls without returning early so foes, shots, hazards & net sync stay live!
+      uiOpen = true;
     }
 
     if (P.standPlat && P.standPlat.moving && P.onGround) {
@@ -12981,13 +13178,14 @@ export function mountGearAndGrave(elements: {
           if (P.hp <= 0) {
             if (mpClient.inRoom && mpClient.playerCount > 1) {
               P.downed = true;
+              clearPlayerStatuses();
               P.hp = 1;
               P.vx = 0;
-              P.vy = 0;
+              P.vy = Math.max(0, P.vy || 0);
               P.inv = 1.0;
               cancelRecall();
               sfx('deny');
-              say(P.x, P.y - 38, 'DOWNED! Waiting for ally revive...', '#ff5d6c');
+              say(P.x, P.y - 38, 'DOWNED! Wait for revive or press [X] to Bleed Out', '#ff5d6c');
               forceEmitLocalMovement();
               checkCoopPartyWipe();
             } else {
@@ -13189,33 +13387,76 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Helper: Summon hits trigger Cast-On Crit & Cast-On Ailment meters and inflict matching ailments
+    // Helper: Summon hits trigger Cast-On meters AND inherit player's weapon/armor runes, uniques, drafts & skill-web procs so summon kills proc EVERYTHING!
     const applyMinionHitEffects = (target: any, dmg: number, isCrit: boolean, elem: string, col: string) => {
       if (!target || target.dead) return;
       if (isCrit) {
         chargeCastOnMeter('cast_on_crit', 22);
+        const arcRk = boonRank('boon_arc_crit');
+        if (arcRk > 0) {
+          const tgts = foes.filter((f) => f !== target && !f.dead && f.born <= 0 && Math.hypot(f.x - target.x, f.y - target.y) < 170).slice(0, 1 + arcRk);
+          tgts.forEach((o) => {
+            fx.push({ line: [target.x, target.y - target.h / 2, o.x, o.y - o.h / 2], c: '#7fe0ff', t: 0.14 });
+            hurt(o, ST.damage * 0.35 * arcRk * (1 + ST.elem / 100), '#7fe0ff');
+            if (o.hp <= 0) kill(o);
+          });
+        }
+        const sangRk = boonRank('boon_sanguine_crit');
+        if (sangRk > 0) {
+          if ((P.sangCd || 0) <= 0) {
+            P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.015 * sangRk);
+            P.sangCd = 0.35;
+          }
+          const prevFr = P.frenzy || 0;
+          P.frenzy = 1;
+          P.frenzyT = 4;
+          if (P.frenzy !== prevFr) markStatsDirty();
+        }
+      }
+      if (ST.frenzyOnHit) {
+        const prevFr = P.frenzy || 0;
+        P.frenzy = 1;
+        P.frenzyT = 4;
+        if (P.frenzy !== prevFr) markStatsDirty();
+      }
+      if (ST.leech > 0 && dmg > 0) {
+        heal((dmg * ST.leech) / 200);
       }
       if (!target.st) target.st = {};
+      const em = (1 + ST.elem / 100) * (hasAffix(target, 'warded') ? 0.25 : 1);
+      const R = ST.runes || {};
+      const mProc = (k: string) => !!R[k] && Math.random() * 100 < 22 + R[k] * 10 + ST.proc;
       let inflictedAilment = false;
-      if (elem === 'fire') {
-        target.st.burn = { t: 3.2, d: Math.max(target.st.burn?.d || 0, dmg * 0.45) };
+      if (elem === 'fire' || mProc('fire') || mProc('solar') || hasU('pyre') || hasU('sunreaver') || hasU('wickbow')) {
+        target.st.burn = { t: 3.2, d: Math.max(target.st.burn?.d || 0, Math.max(dmg * 0.45, ST.damage * 0.32 * ((R.fire || 0) + (R.solar || 0) || 1) * em * (1 + ST.burnPct / 100))) };
         inflictedAilment = true;
-      } else if (elem === 'cold') {
-        target.st.chill = { t: 3.0, n: Math.min(3, (target.st.chill?.n || 0) + 1) };
+      }
+      if (elem === 'cold' || mProc('frost') || hasU('eclipsefeather') || hasU('shatter') || (ST.chillBonus && Math.random() * 100 < ST.chillBonus)) {
+        applyChillAndFreeze(target, 1, 1.5);
         inflictedAilment = true;
-      } else if (elem === 'light') {
-        if (Math.random() < 0.55) {
-          target.st.shock = { t: 3.0 };
-          inflictedAilment = true;
+      }
+      if (elem === 'light' && Math.random() < 0.55) {
+        target.st.shock = { t: 3.0 };
+        inflictedAilment = true;
+      }
+      if (elem === 'chaos' || mProc('chaos') || hasU('archivequill')) {
+        target.st.wither = { t: 3.8 };
+        inflictedAilment = true;
+      }
+      if (elem === 'chaos' || mProc('venom') || mProc('blight') || hasU('plague') || hasU('viper') || (ST.poisonChance && Math.random() * 100 < ST.poisonChance) || Math.random() < 0.3) {
+        addPoisonStack(target, Math.max(dmg * 0.25, ST.damage * 0.09 * ((R.venom || 0) + (R.blight || 0) || 1) * em * (1 + ST.poisonPct / 100)), 1, 3.8);
+        inflictedAilment = true;
+      }
+      if (mProc('storm') || hasU('spine') || hasU('spark') || hasU('lensblade')) {
+        const o = foes.filter((f) => f !== target && !f.dead && Math.hypot(f.x - target.x, f.y - target.y) < 150)[0];
+        if (o) {
+          fx.push({ line: [target.x, target.y - target.h / 2, o.x, o.y - o.h / 2], c: '#d9a8ff', t: 0.12 });
+          hurt(o, ST.damage * 0.48 * em * (R.storm || 1) * (1 + ST.chainPct / 100), '#d9a8ff');
+          if (o.hp <= 0) kill(o);
         }
-      } else if (elem === 'chaos') {
-        target.st.wither = { t: 3.5 };
-        addPoisonStack(target, dmg * 0.3, 1, 3.5);
-        inflictedAilment = true;
-      } else if (Math.random() < 0.35) {
-        // Physical laceration bleed/poison stack so melee summons reliably charge Cast-On-Ailment
-        addPoisonStack(target, dmg * 0.25, 1, 3.2);
-        inflictedAilment = true;
+      }
+      if (isCrit && ST.burnCritBoom && has(target, 'burn')) {
+        blast(target.x, target.y - target.h / 2, 52 * (1 + ST.aoePct / 100), 1.0, '#ff7a3d', target);
       }
       if (inflictedAilment) {
         chargeCastOnMeter('cast_on_ailment', 16);
@@ -13973,14 +14214,14 @@ export function mountGearAndGrave(elements: {
             run: () =>
               hasNpc('scribe')
                 ? openScribeModal()
-                : say(HUB.scribe, curFloor - 38, 'Rescue Lyra of the Prism in Act II Thornmire!', '#a855f7')
+                : say(HUB.scribe, curFloor - 38, 'Rescue Lyra of the Prism in Act I Whisperwood!', '#a855f7')
           },
           {
             x: HUB.apothecary,
             run: () =>
               hasNpc('apothecary')
                 ? openApothecaryModal()
-                : say(HUB.apothecary, curFloor - 38, 'Rescue Apothecary Vex in Act III Fungal Hollows!', '#4ade80')
+                : say(HUB.apothecary, curFloor - 38, 'Rescue Apothecary Vex in Act II Moss Crypt!', '#4ade80')
           },
           { x: HUB.mirror, run: () => mirrorMenu() },
           { x: HUB.party, run: () => openMultiplayerModal() },
@@ -13991,14 +14232,14 @@ export function mountGearAndGrave(elements: {
             run: () =>
               hasNpc('cartographer')
                 ? openCartographerModal()
-                : say(HUB.cartographer, curFloor - 38, 'Rescue Orin Star-Chart in Act IV Obsidian Vault!', '#38bdf8')
+                : say(HUB.cartographer, curFloor - 38, 'Rescue Orin Star-Chart in Act III Sunken Aqueduct!', '#38bdf8')
           },
           {
             x: HUB.classmaster,
             run: () =>
               hasNpc('classmaster')
                 ? openClassMasterModal()
-                : say(HUB.classmaster, curFloor - 38, 'Rescue Warden Kaelen in Act V Ashen Citadel!', '#ef4444')
+                : say(HUB.classmaster, curFloor - 38, 'Rescue Warden Kaelen in Act IV Thornmire!', '#ef4444')
           },
           ...(hasNpc('spirit_broker') ? [{ x: HUB.spirit_broker, run: () => openSpiritBrokerModal() }] : []),
           { x: HUB.vow, run: () => openVowModal(false) },
@@ -14229,11 +14470,16 @@ export function mountGearAndGrave(elements: {
       }
       if (e.phaseInvuln > 0) e.phaseInvuln = Math.max(0, e.phaseInvuln - dt);
       const s = e.st;
+      const wasFrozen = has(e, 'freeze');
       ['burn', 'poison', 'chill', 'freeze', 'stun', 'shock', 'wither'].forEach((k) => {
         if (s[k]) s[k].t -= dt;
       });
+      if (wasFrozen && (!s.freeze || s.freeze.t <= 0)) {
+        delete s.freeze;
+        e.freezeCount = (e.freezeCount || 0) + 1;
+      }
       if (isUnstoppableBoss(e)) {
-        if (s.freeze) delete s.freeze;
+        // Bosses keep Chilled/Frozen debuffs for proc synergy, only ignore full stuns
         if (s.stun) delete s.stun;
       }
       s.tick = (s.tick || 0) + dt;
@@ -14263,7 +14509,8 @@ export function mountGearAndGrave(elements: {
           return;
         }
       }
-      if (e.type === 'dummy' || S.mode !== 'run' || (!isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))) return;
+      // Bosses can carry the Frozen debuff so shatter/frost synergies proc, but still move & attack!
+      if (e.type === 'dummy' || S.mode !== 'run' || (e.type !== 'boss' && !isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))) return;
       if (isNetEnemyGuest()) {
         // Guest smoothly interpolates enemy position with exponential velocity decay so dropped/delayed packets never snap
         const tx = e.netTargetX !== undefined ? e.netTargetX : e.x;
@@ -14299,7 +14546,8 @@ export function mountGearAndGrave(elements: {
       const swiftMult = hasAffix(e, 'swift') ? 1.38 : 1;
       const frenzyMult = (hasAffix(e, 'frenzied') || hasEnemyMod(e, 'em_curse_berserk')) && e.hp < e.max * 0.55 ? 1.55 : 1;
       const tgt = pickEnemyTarget(e, zoneTargets, dt);
-      const slow = (has(e, 'chill') ? 0.55 : 1) * swiftMult * frenzyMult * (e.spdMult || 1),
+      const coldSlow = e.type === 'boss' && has(e, 'freeze') ? 0.72 : has(e, 'chill') ? (e.type === 'boss' ? 0.82 : 0.55) : 1;
+      const slow = coldSlow * swiftMult * frenzyMult * (e.spdMult || 1),
         dx = tgt.x - e.x,
         dy = tgt.y - 9 - (e.y - e.h / 2),
         dist = Math.hypot(dx, dy) || 1;
@@ -14715,11 +14963,26 @@ export function mountGearAndGrave(elements: {
       if (s.grav) s.vy += s.grav * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      if (s.x < 0 || s.x > WW || s.y > curFloor || s.y < -20) s.t = 0;
+      if (s.x < 0 || s.x > WW || s.y > curFloor || s.y < -20) {
+        if (s.mine && s.boom && s.y >= curFloor) {
+          blast(clamp(s.x, 8, WW - 8), curFloor - 4, s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
+          if (s.burnOnBoom && (!s.sup || !s.sup.physOnly)) {
+            foes.forEach((f) => {
+              if (!f.dead && Math.hypot(f.x - s.x, f.y - curFloor) < s.boom + f.w / 2) {
+                f.st.burn = { t: 3.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.45) };
+              }
+            });
+          }
+        }
+        s.t = 0;
+      }
       if (s.t > 0 && !s.wave && SOLIDS.length) {
         for (let bi = 0; bi < SOLIDS.length; bi++) {
           const b = SOLIDS[bi];
           if (s.x >= b.x && s.x <= b.x + b.w && s.y >= b.y && s.y <= b.y + b.h) {
+            if (s.mine && s.boom) {
+              blast(s.x, s.y, s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
+            }
             s.t = 0;
             fx.push({ ring: [s.x, s.y, 7], c: s.col || '#cfd6eb', t: 0.1 });
             break;
@@ -14798,6 +15061,51 @@ export function mountGearAndGrave(elements: {
               blast(s.x, s.y, rad, hitMult, s.smallMagic ? '#7fe0ff' : '#f2c14e', undefined, s.sup);
             } else {
               const res = strike(e, hitMult, false, true, s.sup, s.critDmgExtra || 0);
+              if (s.chillOnHit && (!s.sup || !s.sup.physOnly)) {
+                applyChillAndFreeze(e, 1, 1.6);
+              }
+              if (s.coldCone) {
+                const cRad = s.coneR || 48;
+                const dirA = s.ang !== undefined ? s.ang : Math.atan2(s.vy || 0, s.vx || 1);
+                const cx2 = e.x + Math.cos(dirA) * (cRad * 0.45);
+                const cy2 = e.y - e.h / 2 + Math.sin(dirA) * (cRad * 0.45);
+                fx.push({ ring: [cx2, cy2, cRad], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+                foes.slice().forEach((f) => {
+                  if (f !== e && !f.dead && f.born <= 0 && Math.hypot(f.x - cx2, f.y - f.h / 2 - cy2) < cRad + f.w / 2) {
+                    if (!s.sup || !s.sup.physOnly) applyChillAndFreeze(f, 2, 1.6);
+                    strike(f, hitMult * 0.68, true, true, s.sup);
+                  }
+                });
+              }
+              if (s.boom) {
+                blast(e.x, e.y - e.h / 2, s.boom, hitMult * 0.72, s.col || '#ff7a3d', e, s.sup);
+                if (s.burnOnBoom && (!s.sup || !s.sup.physOnly)) {
+                  e.st.burn = { t: 3.5, d: Math.max((e.st.burn && (e.st.burn.d || e.st.burn.dps)) || 0, ST.damage * 0.48) };
+                }
+              }
+              if (s.splitShards && s.splitShards > 0) {
+                const nSh = s.splitShards;
+                s.splitShards = 0;
+                const baseA = s.ang !== undefined ? s.ang : Math.atan2(s.vy || 0, s.vx || 1);
+                for (let si = 0; si < nSh; si++) {
+                  const sa = baseA + ((si - (nSh - 1) / 2) * 0.45);
+                  shots.push({
+                    mine: true,
+                    x: e.x,
+                    y: e.y - e.h / 2,
+                    vx: Math.cos(sa) * 340,
+                    vy: Math.sin(sa) * 340,
+                    ang: sa,
+                    mult: hitMult * 0.55,
+                    col: '#cfd6eb',
+                    pierce: 1,
+                    chainLeft: 0,
+                    sup: s.sup,
+                    t: 0.55,
+                    hits: [e]
+                  });
+                }
+              }
               if (s.applyRend && (!s.sup || !s.sup.physOnly)) {
                 addPoisonStack(e, ST.damage * 0.22, 2, 4.5);
               }
@@ -16986,65 +17294,81 @@ export function mountGearAndGrave(elements: {
       infoY,
       ST.maxES > 0 ? hudPal.canvasEs : hudPal.canvasText
     );
-    text(`Lives ${'♥'.repeat(lvLives)}${'♡'.repeat(Math.max(0, lvMax - lvLives))}`, 118, 16, hudPal.canvasHp);
-    box(118, 20, 46, 13, hudPal.canvasBg);
+    text(`${'♥'.repeat(lvLives)}${'♡'.repeat(Math.max(0, lvMax - lvLives))}`, 116, 15, hudPal.canvasHp);
+    // Compact top micro-strip (fits cleanly at x=116..226, NEVER overlaps zone title or minimap!)
+    box(116, 19, 36, 12, hudPal.canvasBg);
     g.strokeStyle = hudPal.canvasAccent;
     g.lineWidth = 1;
-    g.strokeRect(118.5, 20.5, 45, 12);
-    text('MAP [M]', 141, 30, hudPal.canvasAccent, 'center');
+    g.strokeRect(116.5, 19.5, 35, 11);
+    text('MAP', 134, 28, hudPal.canvasAccent, 'center');
 
-    box(167, 20, 28, 13, hudPal.canvasBg);
+    box(155, 19, 26, 12, hudPal.canvasBg);
     g.strokeStyle = hudPal.canvasBorder;
     g.lineWidth = 1;
-    g.strokeRect(167.5, 20.5, 27, 12);
-    text('SET', 181, 30, hudPal.canvasText, 'center');
+    g.strokeRect(155.5, 19.5, 25, 11);
+    text('SET', 168, 28, hudPal.canvasText, 'center');
 
-    box(198, 20, 48, 13, mpClient.inRoom ? '#13302a' : '#142436');
+    box(184, 19, 42, 12, mpClient.inRoom ? '#13302a' : '#142436');
     g.strokeStyle = mpClient.inRoom ? '#54d17a' : '#7fe0ff';
     g.lineWidth = 1;
-    g.strokeRect(198.5, 20.5, 47, 12);
-    text(mpClient.inRoom ? `CO-OP ${mpClient.playerCount}P` : 'CO-OP', 222, 30, mpClient.inRoom ? '#54d17a' : '#7fe0ff', 'center');
+    g.strokeRect(184.5, 19.5, 41, 11);
+    text(mpClient.inRoom ? `MP ${mpClient.playerCount}P` : 'CO-OP', 205, 28, mpClient.inRoom ? '#54d17a' : '#7fe0ff', 'center');
 
-    let hudBtnX = 249;
+    // Contextual action chips anchored cleanly along the bottom-center edge (zero top-bar clutter!)
+    const botChips: { label: string; bg: string; border: string; col: string; w: number }[] = [];
     if (sandboxActive) {
-      box(hudBtnX, 20, 70, 13, '#182838');
-      g.strokeStyle = '#7fe0ff';
-      g.lineWidth = 1;
-      g.strokeRect(hudBtnX + 0.5, 20.5, 69, 12);
-      text('SANDBOX [T]', hudBtnX + 35, 30, '#7fe0ff', 'center');
-      hudBtnX += 73;
+      botChips.push({ label: 'SBX [T]', bg: '#182838', border: '#7fe0ff', col: '#7fe0ff', w: 46 });
     }
     if (hero.soulUnlocked || sandboxActive) {
       const locked = (P.soulLockout || 0) > 0;
-      box(hudBtnX, 20, 58, 13, P.spectral ? '#184452' : hudPal.canvasBg);
-      g.strokeStyle = P.spectral ? '#9bf2ea' : locked ? '#ff5d6c' : hudPal.canvasBorder;
-      g.lineWidth = 1;
-      g.strokeRect(hudBtnX + 0.5, 20.5, 57, 12);
-      text(locked ? `SOUL ${Math.ceil(P.soulLockout)}s` : P.spectral ? 'SPECTRAL' : 'SOUL [R]', hudBtnX + 29, 30, P.spectral ? '#9bf2ea' : hudPal.canvasText, 'center');
-      hudBtnX += 61;
+      botChips.push({
+        label: locked ? `SOUL ${Math.ceil(P.soulLockout)}s` : P.spectral ? 'SPECTRAL' : 'SOUL [R]',
+        bg: P.spectral ? '#184452' : hudPal.canvasBg,
+        border: P.spectral ? '#9bf2ea' : locked ? '#ff5d6c' : hudPal.canvasBorder,
+        col: P.spectral ? '#9bf2ea' : hudPal.canvasText,
+        w: 54
+      });
     }
     if (hero.pendingDrafts && hero.pendingDrafts.length > 0) {
       const pulseCol = Math.floor(S.t * 4) % 2 ? '#ffe066' : '#ff9a47';
-      box(hudBtnX, 20, 74, 13, '#2d2110');
-      g.strokeStyle = pulseCol;
-      g.lineWidth = 1;
-      g.strokeRect(hudBtnX + 0.5, 20.5, 73, 12);
-      text(`DRAFT [P] (${hero.pendingDrafts.length})`, hudBtnX + 37, 30, pulseCol, 'center');
-      hudBtnX += 77;
+      botChips.push({ label: `DRAFT [P] (${hero.pendingDrafts.length})`, bg: '#2d2110', border: pulseCol, col: pulseCol, w: 68 });
     }
     if (S.mode === 'run') {
       const bossBlocked = isInBossRoom();
       const rem = Math.max(0, RECALL_DURATION - recallChannelT);
-      const recBg = recallActive ? '#153b4d' : bossBlocked ? '#28161d' : '#122230';
-      const recBorder = recallActive ? '#ffe066' : bossBlocked ? '#8a3a46' : '#7fe0ff';
-      const recTxtCol = recallActive ? '#ffe066' : bossBlocked ? '#c97b87' : '#bcefff';
-      const recLabel = recallActive ? `HUB ${rem.toFixed(1)}s` : bossBlocked ? 'NO RECALL' : 'RECALL [B]';
-      box(hudBtnX, 20, 64, 13, recBg);
-      g.strokeStyle = recBorder;
+      botChips.push({
+        label: recallActive ? `HUB ${rem.toFixed(1)}s` : bossBlocked ? 'NO RECALL' : 'RECALL [B]',
+        bg: recallActive ? '#153b4d' : bossBlocked ? '#28161d' : '#122230',
+        border: recallActive ? '#ffe066' : bossBlocked ? '#8a3a46' : '#7fe0ff',
+        col: recallActive ? '#ffe066' : bossBlocked ? '#c97b87' : '#bcefff',
+        w: 58
+      });
+    }
+    if (botChips.length > 0 && !P.downed) {
+      const totalBW = botChips.reduce((sum, c) => sum + c.w, 0) + (botChips.length - 1) * 4;
+      let bx = Math.round((W - totalBW) / 2);
+      const by = H - 15;
+      botChips.forEach((c) => {
+        box(bx, by, c.w, 12, c.bg);
+        g.strokeStyle = c.border;
+        g.lineWidth = 1;
+        g.strokeRect(bx + 0.5, by + 0.5, c.w - 1, 11);
+        text(c.label, bx + Math.round(c.w / 2), by + 9, c.col, 'center');
+        bx += c.w + 4;
+      });
+    }
+
+    // Co-op Downed Banner with explicit Bleed Out button
+    if (P.downed && S.mode === 'run') {
+      box(W / 2 - 110, H - 54, 220, 44, 'rgba(18,10,16,0.92)');
+      g.strokeStyle = '#ff5d6c';
       g.lineWidth = 1;
-      g.strokeRect(hudBtnX + 0.5, 20.5, 63, 12);
-      text(recLabel, hudBtnX + 32, 30, recTxtCol, 'center');
-      hudBtnX += 67;
+      g.strokeRect(W / 2 - 109.5, H - 53.5, 219, 43);
+      text('DOWNED · AWAITING ALLY REVIVE [E]', W / 2, H - 41, '#ff9aa4', 'center');
+      box(W / 2 - 54, H - 32, 108, 16, '#45121d');
+      g.strokeStyle = '#ff5d6c';
+      g.strokeRect(W / 2 - 53.5, H - 31.5, 107, 15);
+      text('BLEED OUT [X]', W / 2, H - 21, '#ffffff', 'center');
     }
 
     // ===== HUB (SPAWN) HUD vs DIVING (RUN) HUD =====
@@ -18106,7 +18430,7 @@ export function mountGearAndGrave(elements: {
       pending = null;
       return;
     }
-    if (drag.kind === 'orb') {
+    if (drag.kind === 'orb' || drag.kind === 'rune') {
       clearGhost();
       return;
     }
@@ -18144,9 +18468,27 @@ export function mountGearAndGrave(elements: {
     document.body.appendChild(gEl);
     return gEl;
   }
+  function makeRuneGhost(runeKey: string, x: number, y: number) {
+    const gEl = document.createElement('div');
+    gEl.id = 'drag-ghost';
+    gEl.className = 'orb-ghost';
+    const def = RUNES[runeKey];
+    const sz = 34;
+    const cnt = (hero && hero.runes && hero.runes[runeKey]) || 0;
+    gEl.style.width = sz + 'px';
+    gEl.style.height = sz + 'px';
+    if (def) gEl.style.borderColor = def.color;
+    gEl.innerHTML =
+      (def ? `<svg viewBox="0 0 16 16" width="22" height="22">${def.svg}</svg>` : '') +
+      `<span class="orb-ghost-cnt">${cnt}</span>`;
+    gEl.style.left = x - sz / 2 + 'px';
+    gEl.style.top = y - sz / 2 + 'px';
+    document.body.appendChild(gEl);
+    return gEl;
+  }
   function moveGhost(x: number, y: number) {
     if (!drag || !drag.ghost) return;
-    if (drag.kind === 'orb') {
+    if (drag.kind === 'orb' || drag.kind === 'rune') {
       const sz = 34;
       drag.ghost.style.left = x - sz / 2 + 'px';
       drag.ghost.style.top = y - sz / 2 + 'px';
@@ -21409,6 +21751,23 @@ export function mountGearAndGrave(elements: {
       inGame ? 'spite' : undefined
     );
 
+    if (inGame && hero && (hero.lives ?? 3) < (hero.maxLives ?? 3)) {
+      const penCost = 100 + (hero.lvl || 1) * 10;
+      const penBar = el('div', 'cust-row');
+      penBar.style.marginBottom = '8px';
+      penBar.appendChild(
+        el(
+          'div',
+          null,
+          `<b style="color:#ffe066">Trial of Penance</b> · Lives: <b style="color:#ff5d6c">${hero.lives}/${hero.maxLives}</b> · Slay the Penance Warden to reclaim <b>+1 Life</b>.`
+        )
+      );
+      const pBtn = btn(`Enter Trial of Penance (${penCost}g)`, () => startPenanceTrial());
+      if ((hero.gold || 0) < penCost) pBtn.disabled = true;
+      penBar.appendChild(pBtn);
+      menu.appendChild(penBar);
+    }
+
     const vp = el('div', 'web-viewport');
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
@@ -21905,7 +22264,7 @@ export function mountGearAndGrave(elements: {
   let selectedZoneNodeId: string = '';
 
   function openDraftModal(titleStr: string, choiceCount = 3) {
-    if (!hero) return;
+    if (!hero || (S && S.mode === 'dead') || (P && P.downed)) return;
     ensureCharShape(hero);
     const choices = rollDraftChoices(hero.boons || {}, choiceCount, hero.lvl || 1);
     if (!choices.length) return;
@@ -22069,13 +22428,14 @@ export function mountGearAndGrave(elements: {
         card.appendChild(
           btn(boon.corrupted ? `Claim Decree (R${nextRk})` : `Choose ${boon.name} (R${nextRk})`, () => {
             fixture.used = true;
+            sealOtherSideFixtures(fixture);
             hero.boons = hero.boons || {};
             hero.boons[boon.id] = nextRk;
             ST = stats();
             if (P) P.hp = Math.min(ST.maxLife, P.hp);
             sfx('level');
             persist();
-            if (P) say(P.x, P.y - 34, `Chosen Boon: ${boon.name} (R${nextRk})!`, boon.color);
+            if (P) say(P.x, P.y - 34, `Chosen Boon: ${boon.name} (R${nextRk})! (Others sealed)`, boon.color);
             closeMenu();
           })
         );
@@ -23542,8 +23902,9 @@ export function mountGearAndGrave(elements: {
     const rarName = ['Common', 'Uncommon', 'Magic', 'Rare', 'Unique'][it.rar];
     const pTierTag = it.pinnacleTier ? ` · <span style="color:#ff9a47">Pinnacle T${it.pinnacleTier}</span>` : '';
     const corrTag = it.corrupted ? ' <span style="color:#ff3b5c;font-weight:700">[CORRUPTED]</span>' : '';
+    const enhTag = (it.enhance || 0) > 0 ? ` <span style="color:#ffe066;font-weight:700">[+${it.enhance} · +${Math.round((enhanceMult(it) - 1) * 100)}%]</span>` : '';
     const baseMeta = BASES[it.base] || BASES.ring;
-    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${it.name}</b>${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${it.ilvl} · Req Lv ${it.req}${pTierTag}</small></div></div>`;
+    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${it.ilvl} · Req Lv ${it.req}${pTierTag}</small></div></div>`;
     const im = implicit(it);
     if (im) h += `<div style="margin-top:4px">${im.t}</div>`;
     if (it.corruptImplicit && it.corruptImplicit.label) {
@@ -23561,7 +23922,8 @@ export function mountGearAndGrave(elements: {
         const tStr = m[3] === 'U' ? 'Unique' : 'T' + m[3];
         const lockTag = m[4] ? ' <span class="locked-mod-tag">[LOCKED]</span>' : '';
         const localTag = localArmItem && LOCAL_DEF_MOD_KEYS.has(m[0]) ? ' <span class="dim">[Local]</span>' : '';
-        h += `<div class="r${Math.min(3, Math.max(1, it.rar))}"><span class="part-tag">[${pLbl}]</span> +${m[1]}${t[4]} <span class="tier-tag">[${tStr}]</span>${localTag}${lockTag}</div>`;
+        const valDisp = scaledModValue(it, m[0], m[1]);
+        h += `<div class="r${Math.min(3, Math.max(1, it.rar))}"><span class="part-tag">[${pLbl}]</span> +${valDisp}${t[4]} <span class="tier-tag">[${tStr}]</span>${localTag}${lockTag}</div>`;
       }
     });
     if (it.utext) h += `<div class="r4" style="margin-top:3px">${it.utext}</div>`;
@@ -23576,7 +23938,7 @@ export function mountGearAndGrave(elements: {
       h += '</div>';
     }
     if (it.corrupted) {
-      h += `<div style="margin-top:4px;font-size:11px;color:#ff5d6c;font-weight:700">CORRUPTED — Permanently locked against crafting or rune changes.</div>`;
+      h += `<div style="margin-top:4px;font-size:11px;color:#ff5d6c;font-weight:700">CORRUPTED — Permanently locked against crafting, enhancing, or rune changes.</div>`;
     }
     d.innerHTML = h;
     if (actions && actions.length) {
@@ -23587,6 +23949,8 @@ export function mountGearAndGrave(elements: {
     return d;
   }
 
+  let multiDropMode = false;
+  let multiDropSet = new Set<any>();
   function bagMenu() {
     S.closable = true;
     hero.runes = hero.runes || {};
@@ -24426,83 +24790,65 @@ export function mountGearAndGrave(elements: {
               `<div class="skill-weapon-line" style="color:${wChk.ok && lvlOk ? '#54d17a' : '#ff5d6c'}">${!lvlOk ? `Locked: Req Lv ${sk.req}` : wChk.ok ? `Ready · ${WEAPON_REQ_LABELS[sk.weaponReq]}` : wChk.reason}</div>` +
               `<small class="dim">${sk.desc}</small>`;
 
-            // Support Gem Sockets Row (up to 6 sockets)
+            // Support Gem Sockets Row (Drop-Down Menus — up to 6 sockets)
             const sockBar = el('div', 'support-sockets-bar');
             const showCount = Math.min(MAX_SUPPORT_SOCKETS, Math.max(3, slotMaxSocks));
             for (let k = 0; k < showCount; k++) {
               ((sockI: number) => {
                 const locked = sockI >= slotMaxSocks;
                 const reqLv = sockI === 0 ? 1 : sockI === 1 ? 15 : 35;
-                const curSupId = linked[sockI];
+                const curSupId = linked[sockI] || '';
                 const curSup = curSupId && SUPPORT_GEMS[curSupId] ? SUPPORT_GEMS[curSupId] : null;
                 const compat = curSup ? isSupportCompatible(sid, curSup.id) : true;
-                const isOpen = openSocketPicker && openSocketPicker.slot === slotI && openSocketPicker.sock === sockI;
-                const sb = document.createElement('button');
-                sb.type = 'button';
-                sb.className = 'support-sock-btn' + (isOpen ? ' active-opt' : '') + (locked ? ' locked-sock' : '');
+                const selEl = document.createElement('select');
+                selEl.className = 'support-select' + (locked ? ' locked-sock' : '');
                 if (locked) {
-                  sb.disabled = true;
-                  sb.textContent = `Lock Lv${reqLv}`;
-                } else if (curSup) {
-                  sb.style.borderColor = compat ? curSup.color : '#ff5d6c';
-                  sb.style.color = compat ? curSup.color : '#ff5d6c';
-                  sb.textContent = `${curSup.code} R${hero.supports[curSup.id] || 1}${compat ? '' : ' !'}`;
-                  sb.title = `${curSup.name}: ${curSup.desc}`;
+                  selEl.disabled = true;
+                  const opt = document.createElement('option');
+                  opt.value = '';
+                  opt.textContent = `Lock Lv${reqLv}`;
+                  selEl.appendChild(opt);
                 } else {
-                  sb.textContent = `+ Gem ${sockI + 1}`;
+                  if (curSup) {
+                    selEl.style.borderColor = compat ? curSup.color : '#ff5d6c';
+                    selEl.style.color = compat ? curSup.color : '#ff5d6c';
+                    selEl.title = `${curSup.name}: ${curSup.desc}`;
+                  }
+                  const emptyOpt = document.createElement('option');
+                  emptyOpt.value = '';
+                  emptyOpt.textContent = `Socket ${sockI + 1}: — None —`;
+                  selEl.appendChild(emptyOpt);
+                  const compatOwned = ownedSupIds.filter((supId) => {
+                    const sg = SUPPORT_GEMS[supId];
+                    if (!sg || !isSupportCompatible(sid, supId)) return false;
+                    if ((hero.lvl || 1) < sg.req) return false;
+                    if (linked.some((x: string | null, idx2: number) => idx2 !== sockI && x === supId)) return false;
+                    return true;
+                  });
+                  if (curSup && !compatOwned.includes(curSup.id)) {
+                    const curOpt = document.createElement('option');
+                    curOpt.value = curSup.id;
+                    curOpt.textContent = `${curSup.name} (R${hero.supports[curSup.id] || 1})${compat ? '' : ' !'}`;
+                    selEl.appendChild(curOpt);
+                  }
+                  compatOwned.forEach((supId) => {
+                    const sg = SUPPORT_GEMS[supId];
+                    const opt = document.createElement('option');
+                    opt.value = supId;
+                    opt.textContent = `${sg.name} (R${hero.supports[supId] || 1})`;
+                    selEl.appendChild(opt);
+                  });
+                  selEl.value = curSupId;
+                  selEl.onchange = () => {
+                    hero.eqSupports[slotI][sockI] = selEl.value || null;
+                    openSocketPicker = null;
+                    redo();
+                  };
                 }
-                sb.onclick = () => {
-                  openSocketPicker = isOpen ? null : { slot: slotI, sock: sockI };
-                  redo();
-                };
-                sockBar.appendChild(sb);
+                sockBar.appendChild(selEl);
               })(k);
             }
             card.appendChild(sockBar);
-
-            // Inline Support Gem Picker when this slot's socket is clicked
-            if (openSocketPicker && openSocketPicker.slot === slotI) {
-              const sockI = openSocketPicker.sock;
-              const picker = el('div', 'support-picker');
-              picker.innerHTML = `<small class="dim">Link Support Gem into Socket ${sockI + 1} (${sk.name}):</small>`;
-              const pRow = el('div', 'cust-row');
-              const curLinkedHere = linked[sockI];
-              if (curLinkedHere) {
-                pRow.appendChild(
-                  btn('Remove Gem', () => {
-                    hero.eqSupports[slotI][sockI] = null;
-                    openSocketPicker = null;
-                    redo();
-                  })
-                );
-              }
-              const compatOwned = ownedSupIds.filter((supId) => {
-                const sg = SUPPORT_GEMS[supId];
-                if (!isSupportCompatible(sid, supId)) return false;
-                if ((hero.lvl || 1) < sg.req) return false;
-                if (linked.some((x: string | null, idx2: number) => idx2 !== sockI && x === supId)) return false;
-                return true;
-              });
-              if (!compatOwned.length) {
-                picker.appendChild(
-                  el('div', 'dim', 'No compatible unlocked Support Gems owned yet. Find them as drops or buy them at the Hub Gem Trainer.')
-                );
-              } else {
-                compatOwned.forEach((supId) => {
-                  const sg = SUPPORT_GEMS[supId];
-                  const b = btn(`${sg.name} (R${hero.supports[supId]})`, () => {
-                    hero.eqSupports[slotI][sockI] = supId;
-                    openSocketPicker = null;
-                    redo();
-                  });
-                  b.style.borderColor = sg.color;
-                  b.title = sg.desc;
-                  pRow.appendChild(b);
-                });
-              }
-              picker.appendChild(pRow);
-              card.appendChild(picker);
-            }
 
             const actRow = el('div', 'cust-row');
             if (slotMaxSocks < MAX_SUPPORT_SOCKETS) {
@@ -24968,24 +25314,21 @@ export function mountGearAndGrave(elements: {
         it = hero.gear[sl];
       const boxEl = el('div', 'eq-slot' + (tall ? ' tall' : '') + (it ? ' b' + it.rar : ''));
       boxEl.setAttribute('data-drop-gear', sl);
-      boxEl.innerHTML = `<span class="slot-lbl">${lbl}</span>${it ? itemSVG(it, 32) + socketsHTML(it) : '<span class="dim" style="font-size:10px">empty</span>'}`;
+      boxEl.innerHTML = `<span class="slot-lbl">${lbl}</span>${it ? itemSVG(it, 32) + socketsHTML(it) + ((it.enhance || 0) > 0 ? `<span class="enhance-badge">+${it.enhance}</span>` : '') : '<span class="dim" style="font-size:10px">empty</span>'}`;
       if (selectedRef && selectedRef.type === 'gear' && selectedRef.slot === sl) boxEl.classList.add('selected');
       slotEls[sl] = boxEl;
       pdGrid.appendChild(boxEl);
     });
     pd.appendChild(pdGrid);
 
-    pd.appendChild(el('div', 'dim', '<small>Rings (10 slots)</small>'));
-    const rgWrap = el('div', 'eq-slot ring-grid-wrap');
-    rgWrap.style.height = 'auto';
-    rgWrap.style.border = 'none';
-    rgWrap.style.background = 'transparent';
+    pd.appendChild(el('div', 'dim', '<small>Rings (10 slots · tap to inspect/unequip/craft)</small>'));
+    const rgWrap = el('div', 'ring-grid-wrap');
     for (let ri2 = 1; ri2 <= 10; ri2++) {
       ((sl: string) => {
         const it = hero.gear[sl],
           rEl = el('div', 'ring-slot' + (it ? ' b' + it.rar : ''));
         rEl.setAttribute('data-drop-gear', sl);
-        rEl.innerHTML = `<span class="slot-lbl">R${ri2}</span>${it ? itemSVG(it, 22) : ''}`;
+        rEl.innerHTML = `<span class="slot-lbl">R${ri2}</span>${it ? itemSVG(it, 22) + ((it.enhance || 0) > 0 ? `<span class="enhance-badge">+${it.enhance}</span>` : '') : ''}`;
         if (selectedRef && selectedRef.type === 'gear' && selectedRef.slot === sl) rEl.classList.add('selected');
         ringEls[sl] = rEl;
         rgWrap.appendChild(rEl);
@@ -25014,9 +25357,14 @@ export function mountGearAndGrave(elements: {
     pd.appendChild(flBar);
     layout.appendChild(pd);
 
+    // Prune any multiDropSet entries that are no longer in bag
+    multiDropSet.forEach((it) => {
+      if (hero.bag.indexOf(it) < 0) multiDropSet.delete(it);
+    });
+
     const bagArea = el('div', 'bag-area');
-    const bagTop = el('div');
-    bagTop.appendChild(el('b', null, `Bag (${GRID_W}x${GRID_H} · ${hero.bag.length} items) `));
+    const bagTop = el('div', 'cust-row');
+    bagTop.appendChild(el('b', null, `Bag (${GRID_W}x${GRID_H} · ${hero.bag.length} items)`));
     bagTop.appendChild(
       btn('Auto-Sort', () => {
         selectedRef = null;
@@ -25025,7 +25373,41 @@ export function mountGearAndGrave(elements: {
         redo();
       })
     );
-    bagTop.appendChild(el('span', 'dim', '<small>Tap any item to inspect or forge · Drag to equip or move</small>'));
+    const mdToggle = btn(multiDropMode ? 'Multi-Drop: ON' : 'Multi-Drop', () => {
+      multiDropMode = !multiDropMode;
+      if (!multiDropMode) multiDropSet.clear();
+      selectedRef = null;
+      hideItemPopover();
+      bagMenu();
+    });
+    if (multiDropMode) mdToggle.classList.add('active-opt');
+    bagTop.appendChild(mdToggle);
+    if (multiDropMode) {
+      const dropSelBtn = btn(`Drop Selected (${multiDropSet.size})`, () => {
+        if (!multiDropSet.size) return;
+        const list = Array.from(multiDropSet);
+        list.forEach((it) => dropItemFromBag(it));
+        multiDropSet.clear();
+        multiDropMode = false;
+        noticeMsg = `Dropped ${list.length} item${list.length === 1 ? '' : 's'} onto the floor.`;
+        redo();
+      });
+      if (!multiDropSet.size) dropSelBtn.disabled = true;
+      bagTop.appendChild(dropSelBtn);
+      bagTop.appendChild(
+        btn('Clear Sel', () => {
+          multiDropSet.clear();
+          bagMenu();
+        })
+      );
+    }
+    bagTop.appendChild(
+      el(
+        'span',
+        'dim',
+        `<small>${multiDropMode ? 'Tap bag items to toggle selection, then Drop Selected' : 'Tap any item to inspect · Drag to equip/move'}</small>`
+      )
+    );
     bagArea.appendChild(bagTop);
 
     const gridWrap = el('div', 'grid-wrap');
@@ -25043,7 +25425,7 @@ export function mountGearAndGrave(elements: {
     const itemEls: { it: any; el: HTMLElement }[] = [];
     hero.bag.forEach((it: any, bagIdx: number) => {
       const sz = itemSize(it),
-        bEl = el('div', 'grid-item b' + it.rar);
+        bEl = el('div', 'grid-item b' + it.rar + (multiDropMode && multiDropSet.has(it) ? ' multi-sel' : ''));
       bEl.setAttribute('data-bag-idx', String(bagIdx));
       bEl.style.left = it.gx * CELL + 'px';
       bEl.style.top = it.gy * CELL + 'px';
@@ -25052,6 +25434,7 @@ export function mountGearAndGrave(elements: {
       bEl.innerHTML =
         itemSVG(it, Math.min(sz.w, sz.h) * 22) +
         socketsHTML(it) +
+        ((it.enhance || 0) > 0 ? `<span class="enhance-badge">+${it.enhance}</span>` : '') +
         (it.base === 'flask' ? `<span class="item-badge">${flaskUses(it)}/${flaskMaxUses(it)}</span>` : '');
       if (selectedRef && selectedRef.type === 'grid' && selectedRef.item === it) bEl.classList.add('selected');
       itemEls.push({ it, el: bEl });
@@ -25126,19 +25509,63 @@ export function mountGearAndGrave(elements: {
     forgeBox.appendChild(orbInfoBar);
     bagArea.appendChild(forgeBox);
 
-    const rp = el('div', 'item', `<b>Runes Pouch</b>`);
-    if (!have.length) rp.appendChild(el('div', 'dim', 'No runes yet.'));
-    else
-      have.forEach((k) => {
-        const pill = el('span', 'rune-pill', `<svg viewBox="0 0 16 16" width="13" height="13">${RUNES[k].svg}</svg>${RUNES[k].name} x${hero.runes[k]}`);
-        pill.title = RUNES[k].text;
-        rp.appendChild(pill);
+    // Interactive Runes Pouch — drag-and-drop OR tap-rune -> tap-item just like Forge Orbs (supports overwriting!)
+    const rp = el('div', 'item forge-orb-panel');
+    rp.appendChild(
+      el(
+        'div',
+        'forge-orb-hdr',
+        `<b>Runes Pouch</b> <span class="dim" style="font-size:11px">Drag onto socketed gear (or tap rune, then tap item — overwrites full sockets!)</span>`
+      )
+    );
+    const runeTray = el('div', 'forge-orb-tray rune-tray');
+    const runeTileEls: Record<string, HTMLButtonElement> = {};
+    const runeInfoBar = el('div', 'forge-orb-info dim', 'Hover or select a Rune to inspect. Drag onto any socketed item to socket or overwrite.');
+    const setRuneInfo = (runeKey: string | null, customHtml?: string) => {
+      if (customHtml !== undefined) {
+        runeInfoBar.innerHTML = customHtml;
+        return;
+      }
+      if (!runeKey || !RUNES[runeKey]) {
+        runeInfoBar.innerHTML = 'Hover or select a Rune to inspect. Drag onto any socketed item to socket or overwrite.';
+        return;
+      }
+      const def = RUNES[runeKey];
+      const cnt = hero.runes[runeKey] || 0;
+      const activeTag =
+        drag && drag.kind === 'rune' && drag.runeKey === runeKey
+          ? ' <b style="color:#ffe066">[ACTIVE — Tap glowing item or right-click to cancel]</b>'
+          : '';
+      runeInfoBar.innerHTML = `<b style="color:${def.color}">${def.name}</b> <span style="color:#eef0f7">(x${cnt})</span> — ${def.text}${activeTag}`;
+    };
+    const allRuneKeys = Object.keys(RUNES);
+    allRuneKeys.forEach((rk) => {
+      const def = RUNES[rk];
+      const cnt = hero.runes[rk] || 0;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'forge-orb-tile rune-tile' + (cnt > 0 ? ' has-orb' : ' empty-orb');
+      tile.setAttribute('data-rune-key', rk);
+      tile.style.setProperty('--orb-col', def.color);
+      tile.title = `${def.name} (x${cnt})\n${def.text}`;
+      tile.innerHTML = `<svg viewBox="0 0 16 16" width="22" height="22">${def.svg}</svg><span class="forge-orb-cnt">${cnt}</span>`;
+      if (drag && drag.kind === 'rune' && drag.runeKey === rk) tile.classList.add('orb-active');
+      tile.addEventListener('pointerenter', () => {
+        if (!drag || drag.kind !== 'rune') setRuneInfo(rk);
       });
+      tile.addEventListener('focus', () => {
+        if (!drag || drag.kind !== 'rune') setRuneInfo(rk);
+      });
+      runeTileEls[rk] = tile;
+      runeTray.appendChild(tile);
+    });
+    rp.appendChild(runeTray);
+    rp.appendChild(runeInfoBar);
     rp.appendChild(
       el(
         'div',
         'dim',
-        `<small>Hover any Rune to inspect its full effect. Synergies: ${SYN.map((x) => (s.runes[x[0]] && s.runes[x[1]] ? '<b style="color:#54d17a">[ACTIVE]</b> ' : '') + x[2]).join(' · ')}</small>`
+        `<small>Synergies: ${SYN.map((x) => (s.runes[x[0]] && s.runes[x[1]] ? '<b style="color:#54d17a">[ACTIVE]</b> ' : '') + x[2]).join(' · ')}</small>`
       )
     );
     bagArea.appendChild(rp);
@@ -25368,18 +25795,31 @@ export function mountGearAndGrave(elements: {
           }
         ]);
       }
-      if (!sel.corrupted && sel.sock && sel.runes.length < sel.sock)
+      if (canEnhanceItem(sel)) {
+        const ec = enhanceCost(sel);
+        const nxtLv = (sel.enhance || 0) + 1;
+        const costStr = ec.shards > 0 ? `${ec.gold}g + ${ec.shards} Shards` : `${ec.gold}g`;
+        acts.push([
+          `Enhance → +${nxtLv} (${costStr})`,
+          () => {
+            const res = enhanceItem(sel);
+            noticeMsg = res.msg;
+            if (!res.ok) sfx('deny');
+            redo();
+          }
+        ]);
+      }
+      if (!sel.corrupted && sel.sock) {
         have.forEach((k) => {
+          const isOver = sel.runes.length >= sel.sock;
           acts.push([
-            `Socket ${RUNES[k].name} — ${RUNES[k].text.slice(0, 38)}`,
+            `${isOver ? 'Overwrite' : 'Socket'} ${RUNES[k].name}`,
             () => {
-              sel.runes.push(k);
-              hero.runes[k]--;
-              sfx('socket');
-              redo();
+              executeRuneOnItem(k, sel, anchorEl, ref);
             }
           ]);
         });
+      }
 
       const pop = el('div', 'b' + sel.rar);
       pop.id = 'item-popover';
@@ -25502,12 +25942,110 @@ export function mountGearAndGrave(elements: {
       else selectedRef = null;
     }
 
+    function canApplyRuneToItem(runeKey: string, it: any): { ok: boolean; why?: string; overwrite?: boolean } {
+      if (!it || !RUNES[runeKey]) return { ok: false, why: 'Invalid item.' };
+      if (it.corrupted) return { ok: false, why: 'Corrupted item is sealed.' };
+      if (!it.sock || it.sock <= 0) return { ok: false, why: 'Item has no rune sockets.' };
+      if ((it.runes || []).length >= it.sock) return { ok: true, overwrite: true };
+      return { ok: true, overwrite: false };
+    }
+
+    function openRuneOverwritePicker(runeKey: string, targetItem: any, anchorEl: HTMLElement | null, selRef: any) {
+      hideItemPopover();
+      const def = RUNES[runeKey];
+      const pop = el('div', 'orb-mod-picker b' + (targetItem.rar || 0));
+      pop.id = 'item-popover';
+      if (def) pop.style.borderColor = def.color;
+      const pHdr = el('div', 'popover-hdr');
+      pHdr.innerHTML = `<span class="orb-picker-title"><svg viewBox="0 0 16 16" width="16" height="16">${def?.svg || ''}</svg> <b style="color:${def?.color || '#ffe066'}">Overwrite Rune Socket</b></span>`;
+      const clsBtn = btn('×', () => hideItemPopover());
+      clsBtn.className = 'popover-close';
+      pHdr.appendChild(clsBtn);
+      pop.appendChild(pHdr);
+      pop.appendChild(
+        el(
+          'div',
+          'dim',
+          `<small>Replace a socketed rune on <b class="r${targetItem.rar || 0}">${displayItemName(targetItem)}</b> with <b style="color:${def?.color}">${def?.name}</b>:</small>`
+        )
+      );
+      const list = el('div', 'orb-picker-list');
+      (targetItem.runes || []).forEach((oldRk: string, idx: number) => {
+        const oldDef = RUNES[oldRk];
+        const b = btn(`Socket ${idx + 1}: Replace ${oldDef?.name || oldRk}`, () => {
+          if ((hero.runes[runeKey] || 0) <= 0) {
+            sfx('deny');
+            hideItemPopover();
+            return;
+          }
+          targetItem.runes[idx] = runeKey;
+          hero.runes[runeKey]--;
+          sfx('socket');
+          noticeMsg = `Overwrote ${oldDef?.name || oldRk} with ${def?.name || runeKey} on ${displayItemName(targetItem)}!`;
+          selectedRef = selRef;
+          hideItemPopover();
+          redo();
+        });
+        list.appendChild(b);
+      });
+      pop.appendChild(list);
+      document.body.appendChild(pop);
+      activeItemPopover = pop;
+      const refRect = anchorEl ? anchorEl.getBoundingClientRect() : menu.getBoundingClientRect();
+      placeOverlayNearRect(pop, refRect, { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 }, 'around');
+    }
+
+    function executeRuneOnItem(runeKey: string, targetItem: any, anchorEl: HTMLElement | null, selRef: any) {
+      if ((hero.runes[runeKey] || 0) <= 0) {
+        noticeMsg = `No ${RUNES[runeKey]?.name || 'Rune'} remaining.`;
+        sfx('deny');
+        cancelOrbMode();
+        bagMenu();
+        return;
+      }
+      const chk = canApplyRuneToItem(runeKey, targetItem);
+      if (!chk.ok) {
+        noticeMsg = chk.why || 'Cannot socket rune on that item.';
+        sfx('deny');
+        cancelOrbMode();
+        bagMenu();
+        return;
+      }
+      targetItem.runes = targetItem.runes || [];
+      if (targetItem.runes.length < targetItem.sock) {
+        targetItem.runes.push(runeKey);
+        hero.runes[runeKey]--;
+        sfx('socket');
+        noticeMsg = `Socketed ${RUNES[runeKey].name} into ${displayItemName(targetItem)}!`;
+        cancelOrbMode();
+        selectedRef = selRef;
+        redo();
+        return;
+      }
+      if (targetItem.sock === 1) {
+        const prev = RUNES[targetItem.runes[0]]?.name || targetItem.runes[0];
+        targetItem.runes[0] = runeKey;
+        hero.runes[runeKey]--;
+        sfx('socket');
+        noticeMsg = `Overwrote ${prev} with ${RUNES[runeKey].name} on ${displayItemName(targetItem)}!`;
+        cancelOrbMode();
+        selectedRef = selRef;
+        redo();
+        return;
+      }
+      cancelOrbMode();
+      selectedRef = selRef;
+      syncSelectedClasses();
+      openRuneOverwritePicker(runeKey, targetItem, anchorEl, selRef);
+    }
+
     function clearOrbValidTargets() {
       itemEls.forEach((o) => o.el.classList.remove('orb-valid', 'drop-ok', 'drop-swap', 'drop-bad'));
       Object.keys(slotEls).forEach((k) => slotEls[k].classList.remove('orb-valid'));
       Object.keys(ringEls).forEach((k) => ringEls[k].classList.remove('orb-valid'));
       flaskEls.forEach((e) => e.classList.remove('orb-valid'));
       Object.keys(orbTileEls).forEach((k) => orbTileEls[k].classList.remove('orb-active', 'dragging'));
+      Object.keys(runeTileEls).forEach((k) => runeTileEls[k].classList.remove('orb-active', 'dragging'));
     }
 
     function markValidOrbTargets(orbKey: string) {
@@ -25528,6 +26066,21 @@ export function mountGearAndGrave(elements: {
       setOrbInfo(orbKey);
     }
 
+    function markValidRuneTargets(runeKey: string) {
+      clearOrbValidTargets();
+      if (runeTileEls[runeKey]) runeTileEls[runeKey].classList.add('orb-active');
+      itemEls.forEach((o) => {
+        if (canApplyRuneToItem(runeKey, o.it).ok) o.el.classList.add('orb-valid');
+      });
+      Object.keys(slotEls).forEach((sl) => {
+        if (hero.gear[sl] && canApplyRuneToItem(runeKey, hero.gear[sl]).ok) slotEls[sl].classList.add('orb-valid');
+      });
+      Object.keys(ringEls).forEach((sl) => {
+        if (hero.gear[sl] && canApplyRuneToItem(runeKey, hero.gear[sl]).ok) ringEls[sl].classList.add('orb-valid');
+      });
+      setRuneInfo(runeKey);
+    }
+
     function clearHighlights() {
       hlEl.hidden = true;
       hlEl.className = 'grid-hl';
@@ -25542,6 +26095,7 @@ export function mountGearAndGrave(elements: {
       clearOrbValidTargets();
       clearGhost();
       setOrbInfo(null);
+      setRuneInfo(null);
     }
 
     function removeOriginItem(fr: any, it: any) {
@@ -25580,6 +26134,27 @@ export function mountGearAndGrave(elements: {
     function evaluateTarget(px: number, py: number) {
       clearHighlights();
       if (!drag) return null;
+      if (drag.kind === 'rune') {
+        const runeKey = drag.runeKey as string;
+        const hit = findGearTargetAt(px, py);
+        if (!hit) {
+          setRuneInfo(runeKey);
+          return { type: 'rune_empty' };
+        }
+        const chk = canApplyRuneToItem(runeKey, hit.item);
+        const def = RUNES[runeKey];
+        if (chk.ok) {
+          hit.anchorEl.classList.add('drop-ok');
+          setRuneInfo(
+            runeKey,
+            `<b style="color:#54d17a">${chk.overwrite ? 'Overwrite socket on' : 'Socket'} ${def?.name || runeKey}</b> → <b class="r${hit.item.rar || 0}">${displayItemName(hit.item)}</b>`
+          );
+          return { type: 'rune_apply', runeKey, item: hit.item, anchorEl: hit.anchorEl, selRef: hit.selRef };
+        }
+        hit.anchorEl.classList.add('drop-bad');
+        setRuneInfo(runeKey, `<b style="color:#ff5d6c">Cannot socket into ${displayItemName(hit.item)}:</b> ${chk.why || 'No sockets.'}`);
+        return { type: 'rune_bad', why: chk.why || 'No sockets.' };
+      }
       if (drag.kind === 'orb') {
         const orbKey = drag.orbKey as string;
         const hit = findGearTargetAt(px, py);
@@ -25593,14 +26168,14 @@ export function mountGearAndGrave(elements: {
           hit.anchorEl.classList.add('drop-ok');
           setOrbInfo(
             orbKey,
-            `<b style="color:#54d17a">Apply ${def?.name || orbKey}</b> → <b class="r${hit.item.rar || 0}">${hit.item.name}</b>`
+            `<b style="color:#54d17a">Apply ${def?.name || orbKey}</b> → <b class="r${hit.item.rar || 0}">${displayItemName(hit.item)}</b>`
           );
           return { type: 'orb_apply', orbKey, item: hit.item, anchorEl: hit.anchorEl, selRef: hit.selRef };
         }
         hit.anchorEl.classList.add('drop-bad');
         setOrbInfo(
           orbKey,
-          `<b style="color:#ff5d6c">Cannot apply to ${hit.item.name}:</b> ${chk.why || 'Incompatible item.'}`
+          `<b style="color:#ff5d6c">Cannot apply to ${displayItemName(hit.item)}:</b> ${chk.why || 'Incompatible item.'}`
         );
         return { type: 'orb_bad', why: chk.why || 'Incompatible item.' };
       }
@@ -25718,6 +26293,25 @@ export function mountGearAndGrave(elements: {
     function commitDrop(res: any, keepOrbHeld = false) {
       clearHighlights();
       if (!drag) return;
+      if (drag.kind === 'rune') {
+        if (!res || res.type === 'rune_empty') {
+          cancelOrbMode();
+          return;
+        }
+        if (res.type === 'rune_bad') {
+          sfx('deny');
+          noticeMsg = res.why || 'Cannot socket rune on that item.';
+          cancelOrbMode();
+          bagMenu();
+          return;
+        }
+        if (res.type === 'rune_apply') {
+          executeRuneOnItem(res.runeKey, res.item, res.anchorEl, res.selRef);
+          return;
+        }
+        cancelOrbMode();
+        return;
+      }
       if (drag.kind === 'orb') {
         if (!res || res.type === 'orb_empty') {
           cancelOrbMode();
@@ -25841,9 +26435,39 @@ export function mountGearAndGrave(elements: {
       markValidOrbTargets(orbKey);
     }
 
+    function activateRuneCursor(runeKey: string, dom: HTMLElement, x: number, y: number) {
+      const cnt = (hero.runes && hero.runes[runeKey]) || 0;
+      if (cnt <= 0) {
+        sfx('deny');
+        const def = RUNES[runeKey];
+        setRuneInfo(runeKey, `<b style="color:#ff5d6c">None owned:</b> ${def?.name || runeKey} (0) — ${def?.text || ''}`);
+        return;
+      }
+      if (drag && drag.kind === 'rune' && drag.runeKey === runeKey) {
+        cancelOrbMode();
+        return;
+      }
+      if (drag) cancelOrReturnDrag();
+      hideItemPopover();
+      selectedRef = null;
+      syncSelectedClasses();
+      drag = {
+        kind: 'rune',
+        runeKey,
+        from: { type: 'rune_cursor' },
+        dom,
+        ghost: makeRuneGhost(runeKey, x, y),
+        moved: true
+      };
+      markValidRuneTargets(runeKey);
+    }
+
     // Re-apply valid highlights if orb_cursor was preserved across a Shift-craft redo()
     if (drag && drag.kind === 'orb' && drag.from.type === 'orb_cursor') {
       markValidOrbTargets(drag.orbKey);
+    }
+    if (drag && drag.kind === 'rune' && drag.from.type === 'rune_cursor') {
+      markValidRuneTargets(drag.runeKey);
     }
 
     let lastPtr = { x: 0, y: 0 };
@@ -25865,6 +26489,17 @@ export function mountGearAndGrave(elements: {
               moved: true
             };
             markValidOrbTargets(p.orbKey);
+          } else if (p.kind === 'rune') {
+            p.dom.classList.add('dragging');
+            drag = {
+              kind: 'rune',
+              runeKey: p.runeKey,
+              from: { type: 'rune_drag' },
+              dom: p.dom,
+              ghost: makeRuneGhost(p.runeKey, e.clientX, e.clientY),
+              moved: true
+            };
+            markValidRuneTargets(p.runeKey);
           } else {
             p.dom.classList.add('dragging');
             drag = { item: p.item, from: p.from, dom: p.dom, ghost: makeGhost(p.item, e.clientX, e.clientY), moved: true };
@@ -25884,14 +26519,24 @@ export function mountGearAndGrave(elements: {
             activateOrbCursor(p.orbKey, p.dom, e.clientX, e.clientY);
             return;
           }
+          if (p.kind === 'rune') {
+            activateRuneCursor(p.runeKey, p.dom, e.clientX, e.clientY);
+            return;
+          }
+          if (multiDropMode && p.sel && p.sel.type === 'grid' && p.item) {
+            if (multiDropSet.has(p.item)) multiDropSet.delete(p.item);
+            else multiDropSet.add(p.item);
+            bagMenu();
+            return;
+          }
           selectedRef = p.sel;
           syncSelectedClasses();
           openItemPopoverForRef(p.sel, p.dom);
           return;
         }
         if (drag && drag.moved) {
-          if (drag.kind === 'orb') {
-            if (drag.from.type === 'orb_cursor') {
+          if (drag.kind === 'orb' || drag.kind === 'rune') {
+            if (drag.from.type === 'orb_cursor' || drag.from.type === 'rune_cursor') {
               if (e.button === 2) cancelOrbMode();
               return;
             }
@@ -25912,7 +26557,7 @@ export function mountGearAndGrave(elements: {
           return;
         }
         if (drag) {
-          if (drag.kind === 'orb') {
+          if (drag.kind === 'orb' || drag.kind === 'rune') {
             cancelOrbMode();
             return;
           }
@@ -25936,7 +26581,7 @@ export function mountGearAndGrave(elements: {
         if (e.button === 2) {
           if (drag) {
             e.preventDefault();
-            if (drag.kind === 'orb') cancelOrbMode();
+            if (drag.kind === 'orb' || drag.kind === 'rune') cancelOrbMode();
             else {
               cancelOrReturnDrag();
               redo();
@@ -25950,8 +26595,8 @@ export function mountGearAndGrave(elements: {
           activateOrbCursor(orbKey, tile, e.clientX, e.clientY);
           return;
         }
-        if (drag && drag.kind === 'orb') {
-          if (drag.orbKey === orbKey) {
+        if (drag && (drag.kind === 'orb' || drag.kind === 'rune')) {
+          if (drag.kind === 'orb' && drag.orbKey === orbKey) {
             cancelOrbMode();
             return;
           }
@@ -25972,12 +26617,56 @@ export function mountGearAndGrave(elements: {
       });
     });
 
+    // Bind Runes Pouch tiles (drag onto socketed gear OR tap/click just like Forge Orbs!)
+    allRuneKeys.forEach((runeKey) => {
+      const tile = runeTileEls[runeKey];
+      if (!tile) return;
+      tile.addEventListener('pointerdown', (e: PointerEvent) => {
+        if (e.button === 2) {
+          if (drag) {
+            e.preventDefault();
+            if (drag.kind === 'orb' || drag.kind === 'rune') cancelOrbMode();
+            else {
+              cancelOrReturnDrag();
+              redo();
+            }
+          }
+          return;
+        }
+        e.preventDefault();
+        lastPtr = { x: e.clientX, y: e.clientY };
+        if ((hero.runes[runeKey] || 0) <= 0) {
+          activateRuneCursor(runeKey, tile, e.clientX, e.clientY);
+          return;
+        }
+        if (drag && (drag.kind === 'orb' || drag.kind === 'rune')) {
+          if (drag.kind === 'rune' && drag.runeKey === runeKey) {
+            cancelOrbMode();
+            return;
+          }
+          cancelOrbMode();
+        } else if (drag && drag.from.type === 'cursor') {
+          cancelOrReturnDrag();
+          redo();
+          return;
+        }
+        pending = { kind: 'rune', runeKey, dom: tile, x: e.clientX, y: e.clientY };
+      });
+      tile.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          const r = tile.getBoundingClientRect();
+          activateRuneCursor(runeKey, tile, r.left + r.width / 2, r.top + r.height / 2);
+        }
+      });
+    });
+
     function bindSource(dom: HTMLElement, item: any, from: any, sel: any) {
       dom.addEventListener('pointerdown', (e: PointerEvent) => {
         if (e.button === 2) {
           if (drag) {
             e.preventDefault();
-            if (drag.kind === 'orb') cancelOrbMode();
+            if (drag.kind === 'orb' || drag.kind === 'rune') cancelOrbMode();
             else {
               cancelOrReturnDrag();
               redo();
@@ -25986,7 +26675,7 @@ export function mountGearAndGrave(elements: {
           return;
         }
         lastPtr = { x: e.clientX, y: e.clientY };
-        if (drag && drag.kind === 'orb' && drag.from.type === 'orb_cursor') {
+        if (drag && (drag.kind === 'orb' || drag.kind === 'rune') && (drag.from.type === 'orb_cursor' || drag.from.type === 'rune_cursor')) {
           e.preventDefault();
           commitDrop(evaluateTarget(e.clientX, e.clientY), e.shiftKey);
           return;
@@ -26006,7 +26695,7 @@ export function mountGearAndGrave(elements: {
       else
         slotEls[sl].addEventListener('pointerdown', () => {
           hideItemPopover();
-          if (drag && drag.kind === 'orb') cancelOrbMode();
+          if (drag && (drag.kind === 'orb' || drag.kind === 'rune')) cancelOrbMode();
           else if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
         });
     });
@@ -26015,7 +26704,7 @@ export function mountGearAndGrave(elements: {
       else
         ringEls[sl].addEventListener('pointerdown', () => {
           hideItemPopover();
-          if (drag && drag.kind === 'orb') cancelOrbMode();
+          if (drag && (drag.kind === 'orb' || drag.kind === 'rune')) cancelOrbMode();
           else if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
         });
     });
@@ -26024,12 +26713,12 @@ export function mountGearAndGrave(elements: {
       else
         fEl.addEventListener('pointerdown', () => {
           hideItemPopover();
-          if (drag && drag.kind === 'orb') cancelOrbMode();
+          if (drag && (drag.kind === 'orb' || drag.kind === 'rune')) cancelOrbMode();
           else if (drag && drag.from.type === 'cursor') commitDrop(evaluateTarget(lastPtr.x, lastPtr.y));
         });
     });
     gridWrap.addEventListener('pointerdown', (e) => {
-      if (drag && drag.kind === 'orb' && e.target === gridWrap) {
+      if (drag && (drag.kind === 'orb' || drag.kind === 'rune') && e.target === gridWrap) {
         cancelOrbMode();
         return;
       }
@@ -26037,12 +26726,12 @@ export function mountGearAndGrave(elements: {
     });
     menu.onpointerdown = (e) => {
       const tgt = e.target as Element | null;
-      if (drag && drag.kind === 'orb' && drag.from.type === 'orb_cursor') {
-        if (tgt && !tgt.closest('.forge-orb-tile,.grid-item,.eq-slot,.ring-slot,.flask-slot,#item-popover')) {
+      if (drag && (drag.kind === 'orb' || drag.kind === 'rune') && (drag.from.type === 'orb_cursor' || drag.from.type === 'rune_cursor')) {
+        if (tgt && !tgt.closest('.forge-orb-tile,.rune-tile,.grid-item,.eq-slot,.ring-slot,.flask-slot,#item-popover')) {
           cancelOrbMode();
         }
       }
-      if (tgt && !tgt.closest('#item-popover,.grid-item,.eq-slot,.ring-slot,.flask-slot,.forge-orb-tile')) {
+      if (tgt && !tgt.closest('#item-popover,.grid-item,.eq-slot,.ring-slot,.flask-slot,.forge-orb-tile,.rune-tile')) {
         if (activeItemPopover) {
           selectedRef = null;
           hideItemPopover();
@@ -26053,7 +26742,7 @@ export function mountGearAndGrave(elements: {
     menu.oncontextmenu = (e) => {
       if (drag) {
         e.preventDefault();
-        if (drag.kind === 'orb') {
+        if (drag.kind === 'orb' || drag.kind === 'rune') {
           cancelOrbMode();
         } else {
           cancelOrReturnDrag();
@@ -26064,6 +26753,32 @@ export function mountGearAndGrave(elements: {
     menu.scrollTop = top;
   }
 
+  function sortStashByType() {
+    const slotOrder: Record<string, number> = {
+      main: 0,
+      off: 1,
+      armor: 2,
+      helm: 3,
+      gloves: 4,
+      belt: 5,
+      greaves: 6,
+      boots: 7,
+      amulet: 8,
+      ring: 9,
+      flask: 10
+    };
+    save.stash.sort((a: any, b: any) => {
+      const sa = slotOrder[(BASES[a?.base] || {}).slot] ?? 99;
+      const sb = slotOrder[(BASES[b?.base] || {}).slot] ?? 99;
+      if (sa !== sb) return sa - sb;
+      if ((b?.rar || 0) !== (a?.rar || 0)) return (b?.rar || 0) - (a?.rar || 0);
+      if ((b?.enhance || 0) !== (a?.enhance || 0)) return (b?.enhance || 0) - (a?.enhance || 0);
+      if ((b?.ilvl || 0) !== (a?.ilvl || 0)) return (b?.ilvl || 0) - (a?.ilvl || 0);
+      return String(a?.name || '').localeCompare(String(b?.name || ''));
+    });
+    persist();
+  }
+
   function stashMenu() {
     S.closable = true;
     const top = menu.scrollTop;
@@ -26071,6 +26786,14 @@ export function mountGearAndGrave(elements: {
       `<h2>Shared stash (${save.stash.length} items)</h2><p class="dim">Every character can reach it. Open the bag to put items in.</p>`,
       [
         ['Close', closeMenu],
+        [
+          'Auto-Sort (Type)',
+          () => {
+            sortStashByType();
+            noticeMsg = 'Sorted Shared Stash by item type, rarity, and item level.';
+            stashMenu();
+          }
+        ],
         [
           'Open bag',
           () => {
@@ -27232,6 +27955,52 @@ export function mountGearAndGrave(elements: {
       ]
     );
 
+    menu.appendChild(el('h2', null, 'Enhance Gear (+1 to +10 · Boosts All Base Stats & Substats)'));
+    const enhList: { it: any; loc: string }[] = [];
+    Object.keys(hero.gear || {}).forEach((sl) => {
+      if (hero.gear[sl] && hero.gear[sl].base !== 'flask') enhList.push({ it: hero.gear[sl], loc: `Equipped (${sl})` });
+    });
+    (hero.bag || []).forEach((it: any) => {
+      if (it && it.base !== 'flask') enhList.push({ it, loc: 'Bag' });
+    });
+    if (!enhList.length) {
+      menu.appendChild(el('p', 'dim', 'No enhanceable gear found.'));
+    } else {
+      const enhGrid = el('div', 'essence-grid');
+      enhList.forEach(({ it, loc }) => {
+        const lv = clamp(it.enhance || 0, 0, 10);
+        const ec = enhanceCost(it);
+        const card = el(
+          'div',
+          'item b' + (it.rar || 0),
+          `<b class="r${it.rar || 0}">${displayItemName(it)}</b> <small class="dim">${loc} · +${Math.round((enhanceMult(it) - 1) * 100)}% stats</small>`
+        );
+        if (it.corrupted) {
+          card.appendChild(el('small', 'dim', 'Corrupted — cannot enhance.'));
+        } else if (lv >= 10) {
+          card.appendChild(el('small', null, '<b style="color:#ffe066">MAX ENHANCED (+10 · +60% all stats)</b>'));
+        } else {
+          const costLbl = ec.shards > 0 ? `${ec.gold}g + ${ec.shards} Shards` : `${ec.gold}g`;
+          const eb = btn(`Enhance → +${lv + 1} (${costLbl})`, () => {
+            const r = enhanceItem(it);
+            noticeMsg = r.msg;
+            if (r.ok) {
+              if (hero && P) {
+                ST = stats();
+                P.hp = Math.min(ST.maxLife, P.hp);
+              }
+              persist();
+            } else sfx('deny');
+            openBlacksmithModal();
+          });
+          if ((hero.gold || 0) < ec.gold || (hero.shards || 0) < ec.shards) eb.disabled = true;
+          card.appendChild(eb);
+        }
+        enhGrid.appendChild(card);
+      });
+      menu.appendChild(enhGrid);
+    }
+
     menu.appendChild(el('h2', null, `Commission Masterwork Gear (${rollCost}g each)`));
     const grid = el('div', 'essence-grid');
     forgeBases.forEach((baseKey) => {
@@ -27553,8 +28322,8 @@ export function mountGearAndGrave(elements: {
         `<p class="dim"><i>"${npc.greeting}"</i></p>` +
         `<p>Gold: <b style="color:var(--gold)">${hero.gold}g</b> · Deepest Depth: <b>${hero.deep || 1}</b> · Astrolabes Owned: <b style="color:#7fe0ff">${(hero.astrolabes || []).length}</b></p>`,
       [
-        ['Open World Atlas &amp; Sub-Maps', () => worldMapMenu(() => openCartographerModal())],
-        ['Open Deep Raids &amp; Raid Chest', () => openRaidsModal(() => openCartographerModal())],
+        ['Open World Atlas & Sub-Maps', () => worldMapMenu(() => openCartographerModal())],
+        ['Open Deep Raids & Raid Chest', () => openRaidsModal(() => openCartographerModal())],
         ['Leave Chart Table', closeMenu]
       ]
     );
@@ -27580,7 +28349,7 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(chartRow);
 
     // Pinnacle Keys Overview
-    menu.appendChild(el('h2', null, 'Pinnacle Boss Keys &amp; Ascendancy Trial Keys'));
+    menu.appendChild(el('h2', null, 'Pinnacle Boss Keys & Ascendancy Trial Keys'));
     const kGrid = el('div', 'essence-grid');
     (['trial_key_1', 'trial_key_2', 'trial_key_3', 'trial_key_4'] as TrialKeyId[]).forEach((tk) => {
       const def = TRIAL_KEYS[tk];
@@ -28411,61 +29180,60 @@ export function mountGearAndGrave(elements: {
     aimInput.mouseX = cx;
     aimInput.mouseY = cy;
     aimInput.mouseAt = Date.now();
-    if (P && hero && (S.mode === 'hub' || S.mode === 'run') && menu.hidden) {
-      if (cy >= 16 && cy <= 35) {
-        if (cx >= 116 && cx <= 165) {
+    const tryClickHudButtons = (cx: number, cy: number): boolean => {
+      if (!P || !hero || (S.mode !== 'hub' && S.mode !== 'run')) return false;
+      if (P.downed && S.mode === 'run' && cy >= H - 36 && cy <= H - 12 && cx >= W / 2 - 58 && cx <= W / 2 + 58) {
+        bleedOutNow();
+        return true;
+      }
+      if (cy >= 16 && cy <= 33) {
+        if (cx >= 114 && cx <= 153) {
           worldMapMenu();
-          return;
+          return true;
         }
-        if (cx >= 166 && cx <= 196) {
+        if (cx >= 154 && cx <= 182) {
           settingsMenu();
-          return;
+          return true;
         }
-        if (cx >= 197 && cx <= 247) {
+        if (cx >= 183 && cx <= 228) {
           openMultiplayerModal();
-          return;
-        }
-        let hx = 249;
-        if (sandboxActive) {
-          if (cx >= hx - 1 && cx <= hx + 71) {
-            sandboxMenu();
-            return;
-          }
-          hx += 73;
-        }
-        if (hero.soulUnlocked || sandboxActive) {
-          if (cx >= hx - 2 && cx <= hx + 60) {
-            toggleSpectralForm();
-            return;
-          }
-          hx += 61;
-        }
-        if (hero.pendingDrafts && hero.pendingDrafts.length > 0) {
-          if (cx >= hx - 2 && cx <= hx + 76) {
-            claimNextPendingDraft();
-            return;
-          }
-          hx += 77;
-        }
-        if (S.mode === 'run' && cx >= hx - 2 && cx <= hx + 66) {
-          startOrToggleRecall();
-          return;
+          return true;
         }
       }
-      if (S.mode === 'hub' && cy >= 34 && cy <= 50) {
+      if (!P.downed && cy >= H - 18 && cy <= H) {
+        const chips: { w: number; run: () => void }[] = [];
+        if (sandboxActive) chips.push({ w: 46, run: () => sandboxMenu() });
+        if (hero.soulUnlocked || sandboxActive) chips.push({ w: 54, run: () => toggleSpectralForm() });
+        if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 68, run: () => claimNextPendingDraft() });
+        if (S.mode === 'run') chips.push({ w: 58, run: () => startOrToggleRecall() });
+        if (chips.length > 0) {
+          const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 4;
+          let bx = Math.round((W - totalBW) / 2);
+          for (let i = 0; i < chips.length; i++) {
+            if (cx >= bx - 2 && cx <= bx + chips[i].w + 2) {
+              chips[i].run();
+              return true;
+            }
+            bx += chips[i].w + 4;
+          }
+        }
+      }
+      if (S.mode === 'hub' && cy >= 34 && cy <= 51) {
         const wpW = 42,
           wpGap = 3;
         const totalWpW = HUB_WAYPOINTS.length * wpW + (HUB_WAYPOINTS.length - 1) * wpGap;
         const wpStartX = W - totalWpW - 8;
         for (let i = 0; i < HUB_WAYPOINTS.length; i++) {
           const bx = wpStartX + i * (wpW + wpGap);
-          if (cx >= bx - 1 && cx <= bx + wpW + 1) {
+          if (cx >= bx - 2 && cx <= bx + wpW + 2) {
             jumpHubWaypoint(HUB_WAYPOINTS[i]);
-            return;
+            return true;
           }
         }
       }
-    }
+      return false;
+    };
+    if (menu.hidden && tryClickHudButtons(cx, cy)) return;
     if (device === 'keys') {
       if (S.mode === 'run') {
         const fy0 = ST && ST.maxES > 0 ? 44 : 38;
@@ -28477,9 +29245,9 @@ export function mountGearAndGrave(elements: {
           }
         }
         const sy0 = fy0 + 22;
-        if (cy >= sy0 && cy <= sy0 + 17 && cx >= 8 && cx <= 74) {
+        if (cy >= sy0 && cy <= sy0 + 17 && cx >= 8 && cx <= 118) {
           const si = Math.floor((cx - 8) / 22);
-          if (si >= 0 && si < 3) {
+          if (si >= 0 && si < 5) {
             useSkill(si);
             return;
           }
@@ -28511,44 +29279,40 @@ export function mountGearAndGrave(elements: {
     const cx = ((t.clientX - rect.left) / Math.max(1, rect.width)) * W;
     const cy = ((t.clientY - rect.top) / Math.max(1, rect.height)) * H;
     if (P && hero && (S.mode === 'hub' || S.mode === 'run')) {
+      if (P.downed && S.mode === 'run' && cy >= H - 38 && cy <= H - 10 && cx >= W / 2 - 60 && cx <= W / 2 + 60) {
+        bleedOutNow();
+        return;
+      }
       if (cy >= 14 && cy <= 35) {
-        if (cx >= 115 && cx <= 166) {
+        if (cx >= 112 && cx <= 154) {
           worldMapMenu();
           return;
         }
-        if (cx >= 166 && cx <= 197) {
+        if (cx >= 154 && cx <= 183) {
           settingsMenu();
           return;
         }
-        if (cx >= 197 && cx <= 248) {
+        if (cx >= 183 && cx <= 230) {
           openMultiplayerModal();
           return;
         }
-        let hx = 249;
-        if (sandboxActive) {
-          if (cx >= hx - 2 && cx <= hx + 72) {
-            sandboxMenu();
-            return;
+      }
+      if (!P.downed && cy >= H - 20 && cy <= H) {
+        const chips: { w: number; run: () => void }[] = [];
+        if (sandboxActive) chips.push({ w: 46, run: () => sandboxMenu() });
+        if (hero.soulUnlocked || sandboxActive) chips.push({ w: 54, run: () => toggleSpectralForm() });
+        if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 68, run: () => claimNextPendingDraft() });
+        if (S.mode === 'run') chips.push({ w: 58, run: () => startOrToggleRecall() });
+        if (chips.length > 0) {
+          const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 4;
+          let bx = Math.round((W - totalBW) / 2);
+          for (let i = 0; i < chips.length; i++) {
+            if (cx >= bx - 3 && cx <= bx + chips[i].w + 3) {
+              chips[i].run();
+              return;
+            }
+            bx += chips[i].w + 4;
           }
-          hx += 73;
-        }
-        if (hero.soulUnlocked || sandboxActive) {
-          if (cx >= hx - 3 && cx <= hx + 61) {
-            toggleSpectralForm();
-            return;
-          }
-          hx += 61;
-        }
-        if (hero.pendingDrafts && hero.pendingDrafts.length > 0) {
-          if (cx >= hx - 2 && cx <= hx + 76) {
-            claimNextPendingDraft();
-            return;
-          }
-          hx += 77;
-        }
-        if (S.mode === 'run' && cx >= hx - 2 && cx <= hx + 66) {
-          startOrToggleRecall();
-          return;
         }
       }
       if (S.mode === 'hub' && cy >= 34 && cy <= 51) {
@@ -28575,9 +29339,9 @@ export function mountGearAndGrave(elements: {
         }
       }
       const sy0 = fy0 + 22;
-      if (cy >= sy0 - 2 && cy <= sy0 + 18 && cx >= 6 && cx <= 76) {
+      if (cy >= sy0 - 2 && cy <= sy0 + 18 && cx >= 6 && cx <= 118) {
         const si = Math.floor((cx - 8) / 22);
-        if (si >= 0 && si < 3) {
+        if (si >= 0 && si < 5) {
           useSkill(si);
           return;
         }

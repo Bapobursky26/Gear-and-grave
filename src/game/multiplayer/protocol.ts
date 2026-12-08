@@ -155,6 +155,13 @@ export interface NetEnemyState {
   elem?: string;
   boss?: boolean;
   bossId?: string;
+  sprite?: string;
+  defId?: string;
+  role?: string;
+  projColor?: string;
+  pinnacleId?: string;
+  secretId?: string;
+  essenceBossId?: string;
   affixes?: string[];
   mods?: string[];
   st?: string[];
@@ -392,6 +399,7 @@ export type ServerNetMessage =
   | { type: 'coop:progress_broadcast'; eventId: string; playerId: string; progress: CoopProgressPayload }
   | { type: 'drop:spawned'; eventId: string; drop: SharedGroundDrop }
   | { type: 'drop:claimed'; eventId: string; dropId: string; playerId: string }
+  | { type: 'drop:zone_cleared'; zoneId: string }
   | { type: 'chat:broadcast'; eventId: string; playerId: string; name: string; text: string; at: number }
   | { type: 'trade:incoming'; trade: TradeSessionState }
   | { type: 'trade:state'; trade: TradeSessionState }
