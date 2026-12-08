@@ -36,6 +36,7 @@ export interface CoopProgressPayload {
   best: number;
   overflowUnlocked?: boolean;
   bossKilled?: string;
+  clearedActs?: Record<string, boolean>;
 }
 
 export interface PlayerPresence {

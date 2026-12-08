@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.6.1';
+export const APP_VERSION = '1.6.2';
 export const SAVE_SCHEMA_VERSION = '1.3.0';
 export const COOP_PROTOCOL_VERSION = '1.4.0';
 
@@ -198,6 +198,29 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '1.6.2',
+    date: '2026-12-07',
+    title: 'Multiplayer Live Inventory, Strict Act Order, Co-op Proximity AI, Summon Wall/Cast-On Fixes & Earned Essence Skills',
+    saveSchema: '1.3.0',
+    coopProtocol: '1.4.0',
+    changes: {
+      added: [
+        'Active-Only Cast-On HUD Meters: Each Cast-On Meta Gem now displays its own compact pixel progress bar on the HUD exclusively when that specific Cast-On gem is activated, flashing bright white on trigger.',
+        'Earned & Purchased Essence/Aura/Cast-On Unlocks: Essence Auras, Passive Minions, and Cast-On Meta Gems are now unlocked by purchasing them from the Dry Harbor Trainer, Scribe Lyra, or Essence UI (Shards + Gold) or earned from Campaign Bosses and Essence Wardens.'
+      ],
+      changed: [
+        'Strict Sequential Act Progression & Same-Act Branching: Players must defeat each Act’s boss in order to unlock the next Act across World Map, Portal, Direct Depth Jump, and Co-op Teleport. Room exits never cross into other Acts while keeping 2–3 distinct non-linear pathways (Vaults, Gauntlets, Cursed Altars, Side Wings) within the current Act.',
+        'Rebalanced Shard Economy & Skill Costs: Kept Tier 1 active skill and support costs unchanged while moderately increasing T2–T4 skill, T2–T3 support, and Essence Support shard costs and trimming excess shard drops across enemies, chests, room clears, puzzles, and salvaging.',
+        'Summons Charge Cast-On Meters: Summon critical hits and summon-inflicted ailments (burn, chill, shock, wither/poison, laceration) now charge Cast-On Crit and Cast-On Ailment meters cleanly for both melee and ranged summons.'
+      ],
+      fixed: [
+        'No Pause on Inventory in Multiplayer: Opening inventory or in-run overlays while in a multiplayer room no longer pauses simulation or freezes enemies for the party (solo play continues to pause cleanly).',
+        'Co-op Enemy Proximity Pathing: Enemies now target the closest standing party member (ignoring downed players) with sticky hysteresis to eliminate target oscillation and erratic co-op pathing.',
+        'Summons Blocked by Solid Walls: Enforced solid wall collision on summon movement and strict line-of-sight checks before summon target acquisition or melee/ranged attacks so minions cannot attack or phase through walls.'
+      ]
+    }
+  },
   {
     version: '1.6.1',
     date: '2026-12-07',

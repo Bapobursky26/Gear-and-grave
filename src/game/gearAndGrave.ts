@@ -57,6 +57,8 @@ import {
   MAX_SUPPORT_SOCKETS,
   isSupportCompatible,
   aggregateSupports,
+  skillPurchaseShardCost,
+  supportPurchaseShardCost,
   type SkillDef,
   type AggregatedSupportMods
 } from './skillsAndSupports';
@@ -2600,7 +2602,7 @@ export function mountGearAndGrave(elements: {
     if (!c.essenceBossesDefeated || typeof c.essenceBossesDefeated !== 'object') c.essenceBossesDefeated = {};
     if (!Array.isArray(c.activeAuras)) c.activeAuras = [];
     if (!c.activeMinions || typeof c.activeMinions !== 'object') {
-      c.activeMinions = c.cls === 'summoner' ? { skel_vanguard: 2 } : {};
+      c.activeMinions = {};
     }
     if (!Array.isArray(c.jewelBag)) c.jewelBag = [];
     if (!c.socketedJewels || typeof c.socketedJewels !== 'object') c.socketedJewels = {};
@@ -2651,6 +2653,50 @@ export function mountGearAndGrave(elements: {
     if (!c.essenceSupports || typeof c.essenceSupports !== 'object') c.essenceSupports = {};
     if (!c.auraSupports || typeof c.auraSupports !== 'object') c.auraSupports = {};
     if (!c.minionSupports || typeof c.minionSupports !== 'object') c.minionSupports = {};
+    // Earned/purchased Essence Auras, Passive Minion Gems & Cast-On Meta Gems (NOT intrinsic on new heroes!)
+    if (!c.unlockedAuras || typeof c.unlockedAuras !== 'object') {
+      c.unlockedAuras = {};
+      // Preserve any already-active auras on legacy saves
+      if (Array.isArray(c.activeAuras)) {
+        c.activeAuras.forEach((aid: string) => {
+          if (aid) c.unlockedAuras[aid] = true;
+        });
+      }
+    }
+    if (!c.unlockedMinions || typeof c.unlockedMinions !== 'object') {
+      c.unlockedMinions = {};
+      // Preserve any already-active passive minions on legacy saves
+      if (c.activeMinions && typeof c.activeMinions === 'object') {
+        Object.keys(c.activeMinions).forEach((mid) => {
+          if ((c.activeMinions[mid] || 0) > 0) c.unlockedMinions[mid] = true;
+        });
+      }
+    }
+    if (!c.unlockedCastOn || typeof c.unlockedCastOn !== 'object') {
+      c.unlockedCastOn = {};
+      CAST_ON_GEMS.forEach((cg) => {
+        if (c.castOn && c.castOn[cg.id] && c.castOn[cg.id].active) {
+          c.unlockedCastOn[cg.id] = true;
+        }
+      });
+    }
+    // Strict sequential Act clearance tracker (must beat Act N boss before entering Act N+1)
+    if (!c.clearedActs || typeof c.clearedActs !== 'object') {
+      c.clearedActs = {};
+      if (c.campaignCleared) {
+        REGION_ORDER.forEach((rid) => {
+          c.clearedActs[rid] = true;
+        });
+      } else if ((c.deep || 1) > 1) {
+        // Legacy save migration: mark prior acts whose next act's baseDepth was already reached
+        for (let riIdx = 0; riIdx < REGION_ORDER.length - 1; riIdx++) {
+          const nextReg = REGIONS[REGION_ORDER[riIdx + 1]];
+          if (nextReg && (c.deep || 1) >= nextReg.baseDepth) {
+            c.clearedActs[REGION_ORDER[riIdx]] = true;
+          }
+        }
+      }
+    }
     // Sanitize equipped gear bases, skill slots & bag items so legacy/invalid refs can never crash
     c.eqSkills = (c.eqSkills || [null, null, null]).slice(0, 3).map((sid: any) => (sid && SKILLS[sid] ? sid : null));
     while (c.eqSkills.length < 3) c.eqSkills.push(null);
@@ -3006,22 +3052,25 @@ export function mountGearAndGrave(elements: {
 
   function getZoneCombatTargets(): CombatTarget[] {
     const out: CombatTarget[] = [];
+    const fallback: CombatTarget[] = [];
     if (P) {
-      out.push({
+      const localTgt: CombatTarget = {
         id: mpClient.localPlayerId || 'local',
         x: P.x,
         y: P.y,
         face: P.face >= 0 ? 1 : -1,
         isLocal: true,
         spectral: !!P.spectral
-      });
+      };
+      if (!P.downed && !P.spectral) out.push(localTgt);
+      else fallback.push(localTgt);
     }
     if (isNetEnemyHost()) {
       const curZ = currentZoneId();
       const peers = Object.values(mpClient.remotePlayers);
       for (let i = 0; i < peers.length; i++) {
         const rp = peers[i];
-        if (!rp || rp.zoneId !== curZ || rp.hp <= 0 || rp.spectral) continue;
+        if (!rp || rp.zoneId !== curZ || rp.hp <= 0 || rp.spectral || rp.downed) continue;
         out.push({
           id: rp.playerId,
           x: rp.x,
@@ -3032,31 +3081,127 @@ export function mountGearAndGrave(elements: {
         });
       }
     }
-    const nonSpectral = out.filter((t) => !t.spectral);
-    return nonSpectral.length ? nonSpectral : out;
+    return out.length ? out : fallback;
   }
 
   function pickEnemyTarget(e: any, targets: CombatTarget[], dt: number): CombatTarget {
-    if (targets.length <= 1) return targets[0] || { id: 'local', x: P.x, y: P.y, face: P.face || 1, isLocal: true };
+    if (targets.length <= 1) {
+      const only = targets[0] || { id: 'local', x: P.x, y: P.y, face: P.face || 1, isLocal: true };
+      e.aggroTargetId = only.id;
+      return only;
+    }
     if (e.aggroLockT > 0) e.aggroLockT = Math.max(0, e.aggroLockT - dt);
+    if (e.retargetCd > 0) e.retargetCd = Math.max(0, e.retargetCd - dt);
     const isBoss = e.type === 'boss';
+    const scoreFor = (t: CombatTarget): number => {
+      // Proximity-first targeting with slight vertical weight so enemies pick the closest reachable player cleanly
+      const d = Math.hypot(t.x - e.x, (t.y - e.y) * 1.15);
+      const los = isBoss ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, t.x, t.y - 10);
+      return d + (los ? 0 : 75);
+    };
     let best = targets[0];
-    let bestScore = Infinity;
+    let bestScore = scoreFor(best);
+    let currentTgt: CombatTarget | null = null;
+    let currentScore = Infinity;
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i];
-      const d = Math.hypot(t.x - e.x, t.y - 9 - (e.y - e.h / 2));
-      const los = isBoss ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, t.x, t.y - 10);
-      let score = d + (los ? 0 : 280);
-      if (e.aggroTargetId === t.id) {
-        score -= e.aggroLockT > 0 ? 160 : 38;
+      const sc = scoreFor(t);
+      if (t.id === e.aggroTargetId) {
+        currentTgt = t;
+        currentScore = sc;
       }
-      if (score < bestScore) {
-        bestScore = score;
+      if (sc < bestScore) {
+        bestScore = sc;
         best = t;
       }
     }
+    // Keep current target cleanly until another player is clearly closer (prevents rapid co-op pathing oscillation)
+    if (currentTgt && currentTgt.id !== best.id) {
+      const switchThreshold = e.aggroLockT > 0 ? 115 : e.retargetCd > 0 ? 85 : 48;
+      if (bestScore + switchThreshold >= currentScore) {
+        return currentTgt;
+      }
+      e.retargetCd = 0.65;
+    }
     e.aggroTargetId = best.id;
     return best;
+  }
+
+  function isActRegionUnlocked(rid: RegionId): boolean {
+    if (sandboxActive) return true;
+    const idx = REGION_ORDER.indexOf(rid);
+    if (idx <= 0) return true;
+    if (hero && isEndgameUnlocked(hero)) return true;
+    const prevId = REGION_ORDER[idx - 1];
+    return !!(hero && hero.clearedActs && hero.clearedActs[prevId]);
+  }
+
+  function prevActRegion(rid: RegionId) {
+    const idx = REGION_ORDER.indexOf(rid);
+    return idx > 0 ? REGIONS[REGION_ORDER[idx - 1]] : null;
+  }
+
+  function maxUnlockedActDepth(): number {
+    if (sandboxActive || (hero && isEndgameUnlocked(hero))) return Math.max(24, (hero && hero.deep) || 1);
+    let highestIdx = 0;
+    for (let i = 0; i < REGION_ORDER.length; i++) {
+      if (isActRegionUnlocked(REGION_ORDER[i])) highestIdx = i;
+    }
+    const nextReg = highestIdx + 1 < REGION_ORDER.length ? REGIONS[REGION_ORDER[highestIdx + 1]] : null;
+    // Allow depths inside unlocked acts, never jumping into a locked act's baseDepth
+    const capDepth = nextReg ? Math.max(1, nextReg.baseDepth - 1) : 22;
+    return Math.min(capDepth, Math.max(REGIONS[REGION_ORDER[highestIdx]].baseDepth, (hero && hero.deep) || 1));
+  }
+
+  function recordActCleared(rid: RegionId) {
+    if (!hero || !REGIONS[rid]) return;
+    hero.clearedActs = hero.clearedActs || {};
+    const wasCleared = !!hero.clearedActs[rid];
+    hero.clearedActs[rid] = true;
+    const idx = REGION_ORDER.indexOf(rid);
+    if (!wasCleared && idx >= 0 && idx + 1 < REGION_ORDER.length) {
+      const nextReg = REGIONS[REGION_ORDER[idx + 1]];
+      if (P && nextReg) {
+        say(P.x, P.y - 74, `${REGIONS[rid].act} CLEARED! ${nextReg.name} (${nextReg.act}) UNLOCKED!`, '#ffe066');
+      }
+    }
+  }
+
+  function isAuraUnlocked(aid: string): boolean {
+    return !!(sandboxActive || (hero && hero.unlockedAuras && hero.unlockedAuras[aid]));
+  }
+  function isMinionUnlocked(mid: MinionArchetypeId): boolean {
+    return !!(sandboxActive || (hero && hero.unlockedMinions && hero.unlockedMinions[mid]));
+  }
+  function isCastOnUnlocked(cid: CastOnGemId): boolean {
+    return !!(sandboxActive || (hero && hero.unlockedCastOn && hero.unlockedCastOn[cid]));
+  }
+
+  function grantRandomEssenceSkillUnlock(x: number, y: number, preferAny = true): boolean {
+    if (!hero) return false;
+    hero.unlockedAuras = hero.unlockedAuras || {};
+    hero.unlockedMinions = hero.unlockedMinions || {};
+    hero.unlockedCastOn = hero.unlockedCastOn || {};
+    const lockedPool: { kind: 'aura' | 'minion' | 'cast_on'; id: string; name: string; color: string }[] = [];
+    ESSENCE_AURAS.forEach((a) => {
+      if (!hero.unlockedAuras[a.id]) lockedPool.push({ kind: 'aura', id: a.id, name: a.name, color: a.color });
+    });
+    MINION_ORDER.forEach((mid) => {
+      const bp = MINION_BLUEPRINTS[mid];
+      if (!hero.unlockedMinions[mid]) lockedPool.push({ kind: 'minion', id: mid, name: bp.name, color: bp.color });
+    });
+    if (preferAny) {
+      CAST_ON_GEMS.forEach((cg) => {
+        if (!hero.unlockedCastOn[cg.id]) lockedPool.push({ kind: 'cast_on', id: cg.id, name: cg.name, color: cg.color });
+      });
+    }
+    if (!lockedPool.length) return false;
+    const chosen = pick(lockedPool);
+    if (chosen.kind === 'aura') hero.unlockedAuras[chosen.id] = true;
+    else if (chosen.kind === 'minion') hero.unlockedMinions[chosen.id] = true;
+    else hero.unlockedCastOn[chosen.id] = true;
+    say(x, y - 58, `ESSENCE SKILL UNLOCKED: ${chosen.name}!`, chosen.color);
+    return true;
   }
 
   function emitNetEnemyShot(x: number, y: number, vx: number, vy: number, dmg: number, col: string, elem: ElementType, elemRatio: number, t: number): void {
@@ -3253,6 +3398,7 @@ export function mountGearAndGrave(elements: {
       storyAct: save.storyAct || 1,
       best: save.best || 1,
       overflowUnlocked: !!save.overflowUnlocked,
+      clearedActs: hero.clearedActs ? { ...hero.clearedActs } : {},
       ...extra
     });
   }
@@ -3320,11 +3466,13 @@ export function mountGearAndGrave(elements: {
     if (!hero) return { ok: false, reason: 'Load a hero before teleporting.' };
 
     const maxUnlockedLvl = getMaxUnlockedZoneLevel();
-    const visited = Array.isArray(hero.visitedRegions) && hero.visitedRegions.includes(regId);
-    if (!sandboxActive && !visited && maxUnlockedLvl < reg.minLvl) {
+    if (!isActRegionUnlocked(regId)) {
+      const prevAct = prevActRegion(regId);
       return {
         ok: false,
-        reason: `Locked: requires Lv ${reg.minLvl} or campaign progress to ${reg.name}`
+        reason: prevAct
+          ? `Locked: defeat ${prevAct.bossName} in ${prevAct.name} (${prevAct.act}) first`
+          : `Locked: beat the previous Act first`
       };
     }
     const targetAreaLvl = areaLevel(depth);
@@ -4050,7 +4198,7 @@ export function mountGearAndGrave(elements: {
       if (ST.onKill > 0 && P) P.hp = Math.min(ST.maxLife, P.hp + ST.onKill);
       if (ev.rarity === 3) {
         hero.rareKills = (hero.rareKills || 0) + 1;
-        hero.shards = (hero.shards || 0) + ri(2, 4);
+        hero.shards = (hero.shards || 0) + ri(1, 2);
         hero.craft.aug = (hero.craft.aug || 0) + 1;
         say(ev.x, ev.y - 38, '+1 Augment & Shards', '#ffe066');
       }
@@ -4064,7 +4212,7 @@ export function mountGearAndGrave(elements: {
       refillFlasks();
       if (hero) {
         hero.bossKills = (hero.bossKills || 0) + 1;
-        hero.shards = (hero.shards || 0) + ri(4, 7);
+        hero.shards = (hero.shards || 0) + ri(2, 4);
         hero.craft.aug = (hero.craft.aug || 0) + 1;
         const dNow = S.depth || 1;
         hero.deep = Math.max(hero.deep || 1, dNow);
@@ -4073,6 +4221,12 @@ export function mountGearAndGrave(elements: {
         if (S.region && REGIONS[S.region as RegionId]) {
           hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
           if (!hero.visitedRegions.includes(S.region)) hero.visitedRegions.push(S.region);
+          if (!S.trial && !S.secretBoss && !S.pinnacleBoss && !(S.endlessFloor > 0)) {
+            recordActCleared(S.region as RegionId);
+          }
+        }
+        if (Math.random() < 0.3) {
+          grantRandomEssenceSkillUnlock(clamp(ev.x, 70, WW - 110), curFloor);
         }
         const dropOriginX = clamp(ev.x, 70, WW - 110);
         // Personal instanced boss loot for co-op guests so every party member gets boss rewards
@@ -4184,6 +4338,15 @@ export function mountGearAndGrave(elements: {
           hero.visitedRegions.push(pr.region);
           changed = true;
         }
+      }
+      if (pr.clearedActs && typeof pr.clearedActs === 'object') {
+        hero.clearedActs = hero.clearedActs || {};
+        Object.keys(pr.clearedActs).forEach((aid) => {
+          if (pr.clearedActs && pr.clearedActs[aid] && !hero.clearedActs[aid]) {
+            hero.clearedActs[aid] = true;
+            changed = true;
+          }
+        });
       }
       if (changed) {
         persist();
@@ -4560,6 +4723,7 @@ export function mountGearAndGrave(elements: {
     let reserved = 0;
     const baseAuraScale = Math.max(0.5, 1 + (s.auraEffPct || 0) / 100);
     (hero.activeAuras || []).forEach((aid: string) => {
+      if (!isAuraUnlocked(aid)) return;
       const ad = ESSENCE_AURAS.find((a) => a.id === aid);
       if (!ad) return;
       const linked = ((hero.auraSupports && hero.auraSupports[aid]) || []).filter((x: any) => x && isEssenceSupportCompatible('aura', x));
@@ -4586,6 +4750,7 @@ export function mountGearAndGrave(elements: {
 
     // Reserve 100 Essence (modified by efficiency/supports) for each active Cast-On Meta Gem!
     CAST_ON_GEMS.forEach((cg) => {
+      if (!isCastOnUnlocked(cg.id)) return;
       const cfg = hero.castOn && hero.castOn[cg.id];
       if (!cfg || !cfg.active) return;
       const linked = (cfg.supports || []).filter((x: any) => x && isEssenceSupportCompatible('cast_on', x));
@@ -4609,6 +4774,7 @@ export function mountGearAndGrave(elements: {
     const canMinionStat = hero.cls === 'summoner' || mainBStat.startsWith('sceptre_') || offBStat.startsWith('ball_') || (s.maxMinions || 0) > 0;
     if (canMinionStat && hero.activeMinions) {
       MINION_ORDER.forEach((mid) => {
+        if (!isMinionUnlocked(mid)) return;
         const cnt = Math.max(0, Math.floor(hero.activeMinions[mid] || 0));
         const bp = MINION_BLUEPRINTS[mid];
         if (cnt > 0 && bp) {
@@ -5567,6 +5733,7 @@ export function mountGearAndGrave(elements: {
       let essUsed = 0;
       const maxEss = (ST && ST.maxEssence) || 25;
       (hero.activeAuras || []).forEach((aid: string) => {
+        if (!isAuraUnlocked(aid)) return;
         const ad = ESSENCE_AURAS.find((a) => a.id === aid);
         if (!ad) return;
         const linked = ((hero.auraSupports && hero.auraSupports[aid]) || []).filter((x: any) => x && isEssenceSupportCompatible('aura', x));
@@ -5574,6 +5741,7 @@ export function mountGearAndGrave(elements: {
         if (essUsed + c <= maxEss) essUsed += c;
       });
       CAST_ON_GEMS.forEach((cg) => {
+        if (!isCastOnUnlocked(cg.id)) return;
         const cfg = hero.castOn && hero.castOn[cg.id];
         if (!cfg || !cfg.active) return;
         const linked = (cfg.supports || []).filter((x: any) => x && isEssenceSupportCompatible('cast_on', x));
@@ -5582,6 +5750,7 @@ export function mountGearAndGrave(elements: {
       });
       const cap = 6 + ((ST && ST.maxMinions) || 0);
       MINION_ORDER.forEach((mid) => {
+        if (!isMinionUnlocked(mid)) return;
         const bp = MINION_BLUEPRINTS[mid];
         const req = Math.max(0, Math.floor(hero.activeMinions[mid] || 0));
         const linked = ((hero.minionSupports && hero.minionSupports[mid]) || []).filter((x: any) => x && isEssenceSupportCompatible('minion', x));
@@ -5955,7 +6124,7 @@ export function mountGearAndGrave(elements: {
     const sb = secretBossId ? SECRET_BOSS_BY_ID[secretBossId] : null;
     const pb = pinnacleBossId ? PINNACLE_BOSS_BY_ID[pinnacleBossId] : null;
     const astStats: ComputedAstrolabeStats | null = astrolabe ? computeAstrolabeStats(astrolabe) : null;
-    const d = astrolabe
+    let d = astrolabe
       ? Math.max(20, Math.round(astrolabe.areaLvl / 5) + Math.floor(astrolabe.prestigeLvl / 3))
       : efStats
         ? 20 + Math.floor((efStats.floor - 1) / 2)
@@ -5964,7 +6133,17 @@ export function mountGearAndGrave(elements: {
           : sb
             ? sb.depth
             : startDepth || 1;
-    const reg = regionForDepth(d, astrolabe ? (astrolabe.region as RegionId) : efStats ? efStats.region : pb ? pb.region : sb ? sb.region : regionId);
+    let reg = regionForDepth(d, astrolabe ? (astrolabe.region as RegionId) : efStats ? efStats.region : pb ? pb.region : sb ? sb.region : regionId);
+    // Strict Campaign Act Order: prevent entering a later Act before defeating the previous Act's boss!
+    if (!astrolabe && !efStats && !pb && !sb && !trialTier && !isActRegionUnlocked(reg.id)) {
+      let fallbackId: RegionId = REGION_ORDER[0];
+      for (let i = 0; i < REGION_ORDER.length; i++) {
+        if (isActRegionUnlocked(REGION_ORDER[i])) fallbackId = REGION_ORDER[i];
+      }
+      reg = REGIONS[fallbackId];
+      d = Math.min(d, maxUnlockedActDepth());
+      noticeMsg = `Defeat the ${reg.name} (${reg.act}) boss first to unlock the next Act!`;
+    }
     hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : [REGION_ORDER[0]];
     if (hero.visitedRegions.indexOf(reg.id) < 0) hero.visitedRegions.push(reg.id);
     const isArena = !!(trialTier || forcedBoss || sb || pb || (efStats && efStats.isBossFloor));
@@ -6470,7 +6649,6 @@ export function mountGearAndGrave(elements: {
     P.bodyFace = P.face || 1;
 
     const regId = regIdNow;
-    const branches = pickBranchRegions(regId, S.depth);
     const regPois = (REGIONS[regId]?.pois || []).filter((p: any) => p.kind !== 'secret_boss');
     // Record current region & POI as visited on entry so Zone Map (incl. Cured Orchard) reveals explored rooms & pathways!
     if (hero) {
@@ -6563,7 +6741,31 @@ export function mountGearAndGrave(elements: {
       return pos;
     };
 
-    S.exits = lay.exits.map((ex, exIdx) => {
+    // Guarantee at least 2 distinct non-linear pathways inside the SAME Act (never cross-Act doors!)
+    const rawExitSpecs = lay.exits.slice();
+    if (S.room < ROOMS && rawExitSpecs.length < 2) {
+      const hasHigh = rawExitSpecs.some((e) => e.kind === 'high');
+      const hasLow = rawExitSpecs.some((e) => e.kind === 'low');
+      const altCand = farCandidates.find((c) => !rawExitSpecs.some((e) => Math.hypot(e.x * k - c.x, e.y - c.y) < 160)) || {
+        x: P.x < WW * 0.5 ? WW - 96 : 96,
+        y: Math.max(96, curFloor - 120)
+      };
+      rawExitSpecs.push({
+        x: clamp(altCand.x / Math.max(0.1, k), 42, EXPLORE_W_BASE - 42),
+        y: altCand.y,
+        kind: !hasHigh ? 'high' : !hasLow ? 'low' : 'mid',
+        edge: undefined
+      });
+    }
+
+    const wingFallbacks = [
+      { kind: 'reliquary', name: 'Reliquary Vault', col: '#7fe0ff' },
+      { kind: 'gauntlet', name: 'Sunken Gauntlet', col: '#ffe066' },
+      { kind: 'cursed_altar', name: 'Cursed Sanctum', col: '#d9a8ff' },
+      { kind: 'side_wing', name: 'Hidden Side Wing', col: '#f2c14e' }
+    ];
+
+    S.exits = rawExitSpecs.map((ex, exIdx) => {
       let rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 42, WW - 42);
       let rawEy = ex.y;
       if (Math.hypot(rawEx - P.x, rawEy - P.y) < 240) {
@@ -6590,43 +6792,11 @@ export function mountGearAndGrave(elements: {
           discovered: false
         };
       }
-      // Assign distinct destination POI / branch region for each exit
-      if (ex.kind === 'high' && branches.upper.id !== regId && !usedDestKeys.has(`reg:${branches.upper.id}`)) {
-        usedDestKeys.add(`reg:${branches.upper.id}`);
-        const upPoi = (REGIONS[branches.upper.id]?.pois || [])[0];
-        return {
-          x: exPos.x,
-          y: exPos.y,
-          kind: ex.kind,
-          edge: edgeSide,
-          nextRegion: branches.upper.id,
-          poiId: upPoi?.id,
-          poiKind: upPoi?.kind,
-          label: `Climb -> ${branches.upper.name}`,
-          color: branches.upper.palette.accent,
-          discovered: false
-        };
-      }
-      if (ex.kind === 'low' && branches.lower.id !== regId && !usedDestKeys.has(`reg:${branches.lower.id}`)) {
-        usedDestKeys.add(`reg:${branches.lower.id}`);
-        const loPoi = (REGIONS[branches.lower.id]?.pois || [])[0];
-        return {
-          x: exPos.x,
-          y: exPos.y,
-          kind: ex.kind,
-          edge: edgeSide,
-          nextRegion: branches.lower.id,
-          poiId: loPoi?.id,
-          poiKind: loPoi?.kind,
-          label: `Descend -> ${branches.lower.name}`,
-          color: branches.lower.palette.accent,
-          discovered: false
-        };
-      }
-      // Distinct wing / POI inside the current region (so Cured Orchard doors lead to distinct orchard chambers!)
+      // Always stay inside the current Act (regId), offering 2-3 distinct non-linear wings & POIs within this Act!
       const nextPoi =
         otherPois.find((p: any) => !usedDestKeys.has(`poi:${p.id}`)) ||
-        regPois[(exIdx + (S.room || 1)) % Math.max(1, regPois.length)];
+        regPois.find((p: any) => !usedDestKeys.has(`poi:${p.id}`));
+      const pathPrefix = ex.kind === 'high' ? 'Upper Trail' : ex.kind === 'low' ? 'Lower Passage' : 'Main Path';
       if (nextPoi) {
         usedDestKeys.add(`poi:${nextPoi.id}`);
         const pCol =
@@ -6636,7 +6806,7 @@ export function mountGearAndGrave(elements: {
               ? '#7fe0ff'
               : nextPoi.kind === 'gauntlet'
                 ? '#ffe066'
-                : '#f2c14e';
+                : REGIONS[regId]?.palette?.accent || '#f2c14e';
         return {
           x: exPos.x,
           y: exPos.y,
@@ -6645,19 +6815,22 @@ export function mountGearAndGrave(elements: {
           nextRegion: regId,
           poiId: nextPoi.id,
           poiKind: nextPoi.kind,
-          label: `${ex.kind === 'high' ? 'Upper Trail' : ex.kind === 'low' ? 'Lower Passage' : 'Path'} -> ${nextPoi.name}`,
+          label: `${pathPrefix} -> ${nextPoi.name}`,
           color: pCol,
           discovered: false
         };
       }
+      const fb = wingFallbacks[(exIdx + (S.room || 1)) % wingFallbacks.length];
       return {
         x: exPos.x,
         y: exPos.y,
         kind: ex.kind,
         edge: edgeSide,
         nextRegion: regId,
-        label: `Passage -> ${REGIONS[regId].name}`,
-        color: '#f2c14e',
+        poiId: `${regId}_${fb.kind}_${exIdx}`,
+        poiKind: fb.kind,
+        label: `${pathPrefix} -> ${fb.name}`,
+        color: fb.col,
         discovered: false
       };
     });
@@ -6902,7 +7075,7 @@ export function mountGearAndGrave(elements: {
           solved: false,
           onSolve: () => {
             dropOnFloor(makeItem(S.depth || 1, { minRarity: 2 }), spPos.x, spPos.y, true);
-            hero.shards = (hero.shards || 0) + ri(3, 6);
+            hero.shards = (hero.shards || 0) + ri(1, 3);
             if (Math.random() < 0.35) {
               const rel = makeSoulRelic();
               hero.soulRelicBag = hero.soulRelicBag || [];
@@ -7052,6 +7225,7 @@ export function mountGearAndGrave(elements: {
     closeMenu();
   }
   function nextDepth(targetRegion?: RegionId) {
+    const prevRegId = (S.region || regionForDepth(S.depth || 1).id) as RegionId;
     S.depth++;
     S.room = 1;
     S.poiId = undefined;
@@ -7060,8 +7234,19 @@ export function mountGearAndGrave(elements: {
     S.trialUnlocked = 0;
     S.trial = 0;
     S.returnState = null;
-    if (targetRegion && REGIONS[targetRegion]) S.region = targetRegion;
-    else S.region = regionForDepth(S.depth).id;
+    let nextRegId: RegionId = targetRegion && REGIONS[targetRegion] ? targetRegion : regionForDepth(S.depth).id;
+    // If the next Act was just unlocked by beating this Act's boss, allow advancing smoothly to it; never skip into a locked Act
+    if (!isActRegionUnlocked(nextRegId)) {
+      nextRegId = prevRegId;
+      S.depth = Math.min(S.depth, maxUnlockedActDepth());
+    } else if (!targetRegion && hero?.clearedActs?.[prevRegId]) {
+      const curIdx = REGION_ORDER.indexOf(prevRegId);
+      if (curIdx >= 0 && curIdx + 1 < REGION_ORDER.length) {
+        const nextAct = REGIONS[REGION_ORDER[curIdx + 1]];
+        if (nextAct && S.depth >= nextAct.baseDepth) nextRegId = nextAct.id;
+      }
+    }
+    S.region = nextRegId;
     if (hero) {
       hero.deep = Math.max(hero.deep || 1, S.depth);
       if (S.depth > (save.best || 0)) save.best = S.depth;
@@ -9056,12 +9241,14 @@ export function mountGearAndGrave(elements: {
   let castOnRecurseGuard = false;
   function chargeCastOnMeter(metaId: CastOnGemId, baseGain: number) {
     if (castOnRecurseGuard || !hero || !P || S.mode === 'dead' || P.spectral) return;
+    if (!isCastOnUnlocked(metaId)) return;
     const cfg = hero.castOn && hero.castOn[metaId];
     if (!cfg || !cfg.active || !cfg.skillId || !SKILLS[cfg.skillId]) return;
     const def = CAST_ON_BY_ID[metaId];
     if (!def) return;
     P.metaMeters = P.metaMeters || { cast_on_crit: 0, cast_on_evade: 0, cast_on_ailment: 0 };
     P.metaCds = P.metaCds || { cast_on_crit: 0, cast_on_evade: 0, cast_on_ailment: 0 };
+    P.metaFlash = P.metaFlash || { cast_on_crit: 0, cast_on_evade: 0, cast_on_ailment: 0 };
     if ((P.metaCds[metaId] || 0) > 0) return;
 
     // Aggregate linked Essence Support Gems on this Cast-On meta gem
@@ -9087,6 +9274,7 @@ export function mountGearAndGrave(elements: {
     if (P.metaMeters[metaId] >= 100) {
       P.metaMeters[metaId] = 0;
       P.metaCds[metaId] = def.internalCd;
+      P.metaFlash[metaId] = 0.5;
       const trigMult = Math.max(0.5, 1 + dmgPct / 100);
       castOnRecurseGuard = true;
       try {
@@ -10066,17 +10254,19 @@ export function mountGearAndGrave(elements: {
       });
     }
 
-    // Campaign Essence Boss Kill -> Permanent +25 Base Essence (up to 100!)
+    // Campaign Essence Boss Kill -> Permanent +25 Base Essence (up to 100!) + Guaranteed Essence Skill Unlock!
     if (e.essenceBossDef) {
       const eb = e.essenceBossDef;
+      const essGain = eb.rewardEssence || eb.essenceReward || 25;
       hero.essenceBossesDefeated = hero.essenceBossesDefeated || {};
       if (!hero.essenceBossesDefeated[eb.id]) {
         hero.essenceBossesDefeated[eb.id] = true;
-        hero.baseEssence = Math.min(100, (hero.baseEssence || 0) + eb.essenceReward);
+        hero.baseEssence = Math.min(100, (hero.baseEssence || 0) + essGain);
         ST = stats();
         spawnLvlPulse('#b99cff');
-        say(P.x, P.y - 68, `ESSENCE BOSS SLAIN! +${eb.essenceReward} Permanent Base Essence (${hero.baseEssence}/100)`, '#b99cff');
+        say(P.x, P.y - 68, `ESSENCE BOSS SLAIN! +${essGain} Permanent Base Essence (${hero.baseEssence}/100)`, '#b99cff');
       }
+      grantRandomEssenceSkillUnlock(e.x, e.y, true);
       dropOnFloor(makeItem(d, { boss: true, minRarity: 3 }), e.x, e.y, true);
       persist();
     }
@@ -10171,7 +10361,7 @@ export function mountGearAndGrave(elements: {
         const starterTier = (hero.maxMapTierCleared || 0) >= 6 && Math.random() < 0.25 ? 2 : 1;
         grantAstrolabeDrop(dropOriginX, curFloor, { tier: starterTier });
       }
-      hero.shards = (hero.shards || 0) + Math.round((ri(2, 4) + (e.secretBossId ? 3 : 0)) * craftMult);
+      hero.shards = (hero.shards || 0) + Math.max(1, Math.round((ri(1, 3) + (e.secretBossId ? 2 : 0)) * craftMult));
       hero.craft.awake = (hero.craft.awake || 0) + (Math.random() < mMod.craftBonus / 100 ? 2 : 1);
       if (Math.random() < 0.72 * craftMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
       if (alCur >= 18 && Math.random() < 0.42 * craftMult) {
@@ -10208,12 +10398,16 @@ export function mountGearAndGrave(elements: {
         say(dropOriginX, curFloor - 82, '+1 Orb of Corruption', '#ff3b5c');
       }
       if (Math.random() < 0.55 * craftMult) hero.craft.reforge = (hero.craft.reforge || 0) + 1;
-      if (Math.random() < 0.5) dropSkillTome(d);
-      if (Math.random() < 0.55) dropSupportGem(d);
+      if (Math.random() < 0.35) dropSkillTome(d);
+      if (Math.random() < 0.48) dropSupportGem(d);
+      if (!S.trial && Math.random() < 0.32) grantRandomEssenceSkillUnlock(dropOriginX, curFloor, true);
       rune();
       hero.deep = Math.max(hero.deep || 1, d);
       if (d > save.best) save.best = d;
       save.storyAct = Math.max(save.storyAct || 1, storyActFromProgress(save.best, !!save.overflowUnlocked));
+      if (!S.trial && !S.secretBoss && !S.pinnacleBoss && !(S.endlessFloor > 0) && S.region && REGIONS[S.region as RegionId]) {
+        recordActCleared(S.region as RegionId);
+      }
       const isKeeperClear = (d >= 20 || S.region === 'ashen_citadel' || e.pinnacleBossId) && !S.trial;
       let justUnlockedOverflow = false;
       if (isKeeperClear && !hero.campaignCleared) {
@@ -10470,7 +10664,7 @@ export function mountGearAndGrave(elements: {
           grantAstrolabeDrop(e.x, e.y, { tier: curT });
         }
         hero.rareKills = (hero.rareKills || 0) + 1;
-        const sh = ri(2, 4);
+        const sh = ri(1, 2);
         hero.shards = (hero.shards || 0) + sh;
         hero.craft.aug = (hero.craft.aug || 0) + 1;
         if (Math.random() < 0.45 * shardMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
@@ -10503,15 +10697,15 @@ export function mountGearAndGrave(elements: {
           say(e.x, e.y - 56, '+1 Linker Prism', '#54d17a');
         }
         if (Math.random() < 0.42 * shardMult) hero.craft.reforge = (hero.craft.reforge || 0) + 1;
-        say(e.x, e.y - 34, `Rare Loot! +${sh} Shards · +Verdant Aug`, '#ffe066');
+        say(e.x, e.y - 34, `Rare Loot! +${sh} Shard${sh > 1 ? 's' : ''} · +Verdant Aug`, '#ffe066');
         if (Math.random() < Math.min(0.95, 0.72 * astQtyMult)) {
           dropOnFloor(makeItem(d, { minRarity: 2, rarity: Math.random() < Math.min(0.032, 0.01 * Math.min(2.5, lootBoost)) ? 4 : 3 }), e.x, e.y);
         } else {
           dropOnFloor(makeFlask(d, 3), e.x, e.y);
         }
         if (Math.random() < 0.4) rune();
-        if (Math.random() < 0.15) dropSkillTome(d);
-        if (Math.random() < 0.2) dropSupportGem(d);
+        if (Math.random() < 0.1) dropSkillTome(d);
+        if (Math.random() < 0.16) dropSupportGem(d);
         // Extremely rare Pinnacle Key drop from Lv 75+ Rare foes (boosted by Juiced Map Mods & Endless Spire)
         if ((alMob >= 75 || (efStats && efStats.floor >= 1)) && Math.random() < 0.012 + mMod.keyDropBonus / 250) {
           dropPinnacleKey(e.x, e.y);
@@ -10524,7 +10718,7 @@ export function mountGearAndGrave(elements: {
         }
       } else {
         if (rar >= 1) {
-          if (Math.random() < (rar === 2 ? 0.78 : 0.45) * shardMult) hero.shards = (hero.shards || 0) + 1;
+          if (Math.random() < (rar === 2 ? 0.32 : 0.14) * shardMult) hero.shards = (hero.shards || 0) + 1;
           if (Math.random() < (rar === 2 ? 0.32 : 0.16) * shardMult) {
             hero.craft.awake = (hero.craft.awake || 0) + 1;
             say(e.x, e.y - 28, '+1 Sprout Transmute Orb', '#54d17a');
@@ -10551,20 +10745,20 @@ export function mountGearAndGrave(elements: {
           say(P.x, P.y - 36, '+1 Sprout Transmute Orb', '#54d17a');
         }
         if (Math.random() < (rar === 2 ? 0.06 : 0.018)) rune();
-        if (Math.random() < (rar === 2 ? 0.04 : 0.014)) dropSkillTome(d);
-        if (Math.random() < (rar === 2 ? 0.06 : 0.014)) dropSupportGem(d);
+        if (Math.random() < (rar === 2 ? 0.025 : 0.008)) dropSkillTome(d);
+        if (Math.random() < (rar === 2 ? 0.045 : 0.01)) dropSupportGem(d);
       }
     }
   }
   function dropSkillTome(d: number) {
     // Active Skills are learned exclusively from Scribe Lyra (Skill Merchant) in Dry Harbor!
     // Dropped tomes instead yield Shards + Gold to spend at the Skill Merchant.
-    const sh = ri(2, 4);
+    const sh = ri(1, 2);
     const goldGain = Math.round(18 + d * 8);
     hero.shards = (hero.shards || 0) + sh;
     hero.gold = (hero.gold || 0) + goldGain;
-    if (Math.random() < 0.4) dropSupportGem(d);
-    say(P.x, P.y - 52, `+${sh} Skill Shards & ${goldGain}g (Learn Skills at Scribe Lyra)`, '#d9a8ff');
+    if (Math.random() < 0.3) dropSupportGem(d);
+    say(P.x, P.y - 52, `+${sh} Skill Shard${sh > 1 ? 's' : ''} & ${goldGain}g (Learn Skills at Scribe Lyra)`, '#d9a8ff');
   }
   function dropSupportGem(d: number) {
     const al = areaLevel(d);
@@ -12245,11 +12439,12 @@ export function mountGearAndGrave(elements: {
     const d = S.depth || 1;
     const gGain = Math.round(ri(12, 24) + d * 6);
     hero.gold = (hero.gold || 0) + gGain;
-    hero.shards = (hero.shards || 0) + 1;
-    say(ch.x, ch.y - 24, `+${gGain}g · +1 Shard`, '#7fe0ff');
+    const gotSh = Math.random() < 0.55;
+    if (gotSh) hero.shards = (hero.shards || 0) + 1;
+    say(ch.x, ch.y - 24, `+${gGain}g${gotSh ? ' · +1 Shard' : ''}`, '#7fe0ff');
     if (Math.random() < 0.75) loot(makeItem(d, { rarity: Math.random() < 0.35 ? 3 : 2 }));
     else hero.craft.aug = (hero.craft.aug || 0) + 1;
-    if (Math.random() < 0.22) dropSupportGem(d);
+    if (Math.random() < 0.18) dropSupportGem(d);
   }
 
   function openSecret(sc: any) {
@@ -12258,10 +12453,10 @@ export function mountGearAndGrave(elements: {
     sfx('loot');
     const d = S.depth || 1;
     if (sc.kind === 'reliquary') {
-      const sh = ri(1, 2);
+      const sh = 1;
       hero.shards = (hero.shards || 0) + sh;
       hero.craft.aug = (hero.craft.aug || 0) + 1;
-      say(sc.x, sc.y - 26, `Secret Reliquary! +${sh} Shards · +1 Augment`, '#7fa8ff');
+      say(sc.x, sc.y - 26, `Secret Reliquary! +${sh} Shard · +1 Augment`, '#7fa8ff');
       if (Math.random() < 0.6) loot(makeItem(d, { minRarity: 1 }));
     } else if (sc.kind === 'shrine') {
       P.hp = ST.maxLife;
@@ -12270,13 +12465,13 @@ export function mountGearAndGrave(elements: {
       say(sc.x, sc.y - 26, 'Secret Shrine! Full Heal +35% Dmg', '#54d17a');
     } else if (sc.kind === 'spite_echo') {
       // Spite is earned exclusively from character death; Echo caches now reward Shards, Gold & Crafting Orbs!
-      const shGain = ri(2, 4);
+      const shGain = ri(1, 2);
       const gGain = Math.round(25 + d * 10);
       hero.shards = (hero.shards || 0) + shGain;
       hero.gold = (hero.gold || 0) + gGain;
       hero.craft.regal = (hero.craft.regal || 0) + 1;
       persist();
-      say(sc.x, sc.y - 26, `Abyssal Cache! +${shGain} Shards · +${gGain}g · +1 Sapphire Orb`, '#60a5fa');
+      say(sc.x, sc.y - 26, `Abyssal Cache! +${shGain} Shard${shGain > 1 ? 's' : ''} · +${gGain}g · +1 Sapphire Orb`, '#60a5fa');
     } else {
       const gGain = Math.round(ri(28, 48) + d * 12);
       hero.gold = (hero.gold || 0) + gGain;
@@ -12285,7 +12480,7 @@ export function mountGearAndGrave(elements: {
     }
   }
 
-  function update(dt: number) {
+  function update(dt: number, uiOpen = false) {
     S.t += dt;
 
     // Update moving platforms smoothly every frame
@@ -12489,6 +12684,7 @@ export function mountGearAndGrave(elements: {
     if (P.metaCds) {
       (['cast_on_crit', 'cast_on_evade', 'cast_on_ailment'] as CastOnGemId[]).forEach((mk) => {
         if ((P.metaCds[mk] || 0) > 0) P.metaCds[mk] = Math.max(0, P.metaCds[mk] - dt);
+        if (P.metaFlash && (P.metaFlash[mk] || 0) > 0) P.metaFlash[mk] = Math.max(0, P.metaFlash[mk] - dt);
       });
     }
     if (delayedActions.length) {
@@ -12672,7 +12868,54 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Passive Essence Minions AI (Summoner & Sceptre innate minions) with Player Leashing, Teleport & Sceptre Mark Priority
+    // Helper: Summon hits trigger Cast-On Crit & Cast-On Ailment meters and inflict matching ailments
+    const applyMinionHitEffects = (target: any, dmg: number, isCrit: boolean, elem: string, col: string) => {
+      if (!target || target.dead) return;
+      if (isCrit) {
+        chargeCastOnMeter('cast_on_crit', 22);
+      }
+      if (!target.st) target.st = {};
+      let inflictedAilment = false;
+      if (elem === 'fire') {
+        target.st.burn = { t: 3.2, d: Math.max(target.st.burn?.d || 0, dmg * 0.45) };
+        inflictedAilment = true;
+      } else if (elem === 'cold') {
+        target.st.chill = { t: 3.0, n: Math.min(3, (target.st.chill?.n || 0) + 1) };
+        inflictedAilment = true;
+      } else if (elem === 'light') {
+        if (Math.random() < 0.55) {
+          target.st.shock = { t: 3.0 };
+          inflictedAilment = true;
+        }
+      } else if (elem === 'chaos') {
+        target.st.wither = { t: 3.5 };
+        addPoisonStack(target, dmg * 0.3, 1, 3.5);
+        inflictedAilment = true;
+      } else if (Math.random() < 0.35) {
+        // Physical laceration bleed/poison stack so melee summons reliably charge Cast-On-Ailment
+        addPoisonStack(target, dmg * 0.25, 1, 3.2);
+        inflictedAilment = true;
+      }
+      if (inflictedAilment) {
+        chargeCastOnMeter('cast_on_ailment', 16);
+      }
+      if (isCrit) {
+        burstParticles(target.x, target.y - target.h * 0.5, 4, '#ffd23f', 24, 72, { grav: 40, altCol: col, size: 2, life: 0.2 });
+      }
+    };
+
+    const minionCollidesSolid = (mx: number, my: number): boolean => {
+      if (!SOLIDS.length) return false;
+      const hw = 6;
+      const hh = 14;
+      for (let bi = 0; bi < SOLIDS.length; bi++) {
+        const b = SOLIDS[bi];
+        if (mx + hw > b.x && mx - hw < b.x + b.w && my > b.y && my - hh < b.y + b.h) return true;
+      }
+      return false;
+    };
+
+    // Passive Essence Minions AI (Summoner & Sceptre innate minions) with Wall Collision, LOS Checks, Player Leashing & Cast-On Triggers
     if (minions.length && S.mode !== 'dead') {
       const mSpdMult = 1 + (ST.minionSpdPct || 0) / 100;
       const mDmgMult = 1 + (ST.minionDmgPct || 0) / 100;
@@ -12703,8 +12946,8 @@ export function mountGearAndGrave(elements: {
         const isFlying = bp.role === 'flyer';
         const homeX = clamp(anchorX + (mi % 2 === 0 ? -1 : 1) * (24 + Math.floor(mi / 2) * 18), 20, WW - 20);
         const homeY = isFlying ? Math.max(40, anchorY - 24 - (mi % 3) * 8) : anchorY;
-        // Teleport / Leash minion immediately if it gets too far from its anchor (prevents getting stuck on dummies or distant foes)
-        if (Math.hypot(m.x - anchorX, m.y - anchorY) > 295) {
+        // Teleport / Leash minion immediately if it gets too far from its anchor or wedged inside geometry
+        if (Math.hypot(m.x - anchorX, m.y - anchorY) > 295 || minionCollidesSolid(m.x, m.y)) {
           fx.push({ ring: [m.x, m.y - 10, 12], c: bp.color, t: 0.16, maxT: 0.16 });
           const safeHome = nudgeClearOfSolids(homeX, homeY, 7, 16, { flyer: isFlying });
           m.x = safeHome.x;
@@ -12713,23 +12956,45 @@ export function mountGearAndGrave(elements: {
           fx.push({ ring: [m.x, m.y - 10, 14], c: '#c98aff', t: 0.18, maxT: 0.18 });
           burstParticles(m.x, m.y - 10, 5, bp.color, 25, 75, { grav: 0, altCol: '#ffffff', life: 0.2, size: 2 });
         }
-        // Prioritize Sceptre-Marked foe; otherwise pick nearest foe near the anchor!
+        // Only target foes with real Line-of-Sight from the minion or its owner anchor (no wall-cheese!)
+        const canSeeFoe = (f: any) =>
+          hasLineOfSight(m.x, m.y - 10, f.x, f.y - f.h * 0.5) ||
+          hasLineOfSight(anchorX, anchorY - 12, f.x, f.y - f.h * 0.5);
         const target =
-          validMark ||
+          (validMark && canSeeFoe(validMark) ? validMark : null) ||
           foes
-            .filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - anchorX, f.y - anchorY) < (f.type === 'dummy' ? 210 : 265))
-            .sort((a, b) => Math.hypot(a.x - anchorX, a.y - anchorY) - Math.hypot(b.x - anchorX, b.y - anchorY))[0];
+            .filter(
+              (f) =>
+                !f.dead &&
+                f.born <= 0 &&
+                Math.hypot(f.x - anchorX, f.y - anchorY) < (f.type === 'dummy' ? 210 : 265) &&
+                canSeeFoe(f)
+            )
+            .sort((a, b) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y))[0];
         const tx = target ? target.x : homeX;
         const ty = target ? (isFlying ? Math.max(40, target.y - target.h - 14) : target.y) : homeY;
         const dist = Math.hypot(tx - m.x, ty - m.y);
         const spd = bp.speed * mSpdMult;
         if (dist > (target ? bp.range * 0.78 : 14)) {
-          m.x = clamp(m.x + ((tx - m.x) / Math.max(1, dist)) * spd * dt, 16, WW - 16);
-          m.y = clamp(m.y + ((ty - m.y) / Math.max(1, dist)) * spd * dt, 36, curFloor);
+          const stepX = ((tx - m.x) / Math.max(1, dist)) * spd * dt;
+          const stepY = ((ty - m.y) / Math.max(1, dist)) * spd * dt;
+          const nextX = clamp(m.x + stepX, 16, WW - 16);
+          if (!minionCollidesSolid(nextX, m.y)) {
+            m.x = nextX;
+          } else if (!minionCollidesSolid(nextX, Math.max(36, m.y - 8))) {
+            // Allow stepping up a tiny ledge lip without phasing through full walls
+            m.x = nextX;
+            m.y = Math.max(36, m.y - 8);
+          }
+          const nextY = clamp(m.y + stepY, 36, curFloor);
+          if (!minionCollidesSolid(m.x, nextY)) {
+            m.y = nextY;
+          }
           m.face = tx >= m.x ? 1 : -1;
         }
         m.cd = Math.max(0, (m.cd || 0) - dt * mSpdMult);
-        if (target && dist <= bp.range + 14 && m.cd <= 0) {
+        // Strictly enforce Line-of-Sight before ANY melee or ranged summon attack fires!
+        if (target && dist <= bp.range + 14 && m.cd <= 0 && hasLineOfSight(m.x, m.y - 10, target.x, target.y - target.h * 0.5)) {
           m.cd = bp.atkCd;
           const isMarkedTgt = !!(validMark && target === validMark);
           const markDmgMult = isMarkedTgt ? 1 + (15 + (ST.minionMarkedDmgPct || 0)) / 100 : 1;
@@ -12745,9 +13010,10 @@ export function mountGearAndGrave(elements: {
               vy: Math.sin(ang) * 320,
               ang,
               mine: true,
-              magic: true,
-              smallMagic: true,
-              mult: Math.max(0.25, dmg / Math.max(1, ST.damage)),
+              isMinion: true,
+              minionDmg: dmg,
+              minionCrit: isCrit,
+              minionElem: bp.elem || 'phys',
               t: 1.1,
               hits: [],
               pierce: 0,
@@ -12756,6 +13022,7 @@ export function mountGearAndGrave(elements: {
           } else {
             hurt(target, dmg, isCrit ? '#ffd23f' : bp.color);
             fx.push({ ring: [target.x, target.y - target.h / 2, 18], c: bp.color, t: 0.16, maxT: 0.16 });
+            applyMinionHitEffects(target, dmg, isCrit, bp.elem || 'phys', bp.color);
             if (target.hp <= 0) kill(target);
           }
         }
@@ -12829,15 +13096,17 @@ export function mountGearAndGrave(elements: {
         P.hp = Math.min(ST.maxLife, P.hp + ST.regen * 0.5 * astH);
       }
     }
-    if (pressed.flask) useFlask();
-    if (pressed.f1) useFlask(0);
-    if (pressed.f2) useFlask(1);
-    if (pressed.f3) useFlask(2);
-    if (pressed.f4) useFlask(3);
-    if (pressed.f5) useFlask(4);
-    if (pressed.s1) useSkill(0);
-    if (pressed.lockon) toggleMobileLockOn();
-    if (pressed.recall) startOrToggleRecall();
+    if (!uiOpen) {
+      if (pressed.flask) useFlask();
+      if (pressed.f1) useFlask(0);
+      if (pressed.f2) useFlask(1);
+      if (pressed.f3) useFlask(2);
+      if (pressed.f4) useFlask(3);
+      if (pressed.f5) useFlask(4);
+      if (pressed.s1) useSkill(0);
+      if (pressed.lockon) toggleMobileLockOn();
+      if (pressed.recall) startOrToggleRecall();
+    }
 
     // Crossbow Magazine Sync, Reload Timer & Manual Reload
     syncCrossbowAmmo();
@@ -12860,7 +13129,7 @@ export function mountGearAndGrave(elements: {
           }
         }
       }
-    } else if (pressed.reload && isCrossbow(ST.weapon) && P.ammo < P.maxAmmo) {
+    } else if (!uiOpen && pressed.reload && isCrossbow(ST.weapon) && P.ammo < P.maxAmmo) {
       startCrossbowReload();
     }
 
@@ -12956,11 +13225,13 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    if (pressed.s2) useSkill(1);
-    if (pressed.s3) useSkill(2);
+    if (!uiOpen) {
+      if (pressed.s2) useSkill(1);
+      if (pressed.s3) useSkill(2);
+    }
 
     // Momentum & Movement Engine (smooth acceleration, air momentum preservation, wall-slide, wall-jump, variable jump)
-    const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0),
+    const dir = uiOpen ? 0 : (keys.right ? 1 : 0) - (keys.left ? 1 : 0),
       chillMult = P.chillT > 0 ? 0.72 : 1,
       hubBoost = S.mode === 'hub' ? 1.38 : 1,
       spd = 112 * (1 + ST.move / 100) * chillMult * hubBoost;
@@ -13003,7 +13274,7 @@ export function mountGearAndGrave(elements: {
       if (Math.floor(P.walkT / 3.4) !== prevStep) sfx('step');
     } else P.walkT = 0;
 
-    if ((pressed.down || (keys.down && Math.abs(P.vy) < 4)) && P.y < curFloor - 2) {
+    if (!uiOpen && (pressed.down || (keys.down && Math.abs(P.vy) < 4)) && P.y < curFloor - 2) {
       P.dropT = 0.24;
       P.y += 2;
     }
@@ -13037,7 +13308,7 @@ export function mountGearAndGrave(elements: {
     }
 
     // Jump buffering, Coyote Time, Wall-Jump & Variable Jump Height
-    if (pressed.jump) P.jumpBuf = 0.14;
+    if (!uiOpen && pressed.jump) P.jumpBuf = 0.14;
     const maxJumps = hasU('sky') ? 3 : 2;
     if (P.jumpBuf > 0) {
       if (P.onGround || P.coyoteT > 0) {
@@ -13105,7 +13376,7 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    if (pressed.dodge && (sbFlags().noCooldowns || P.rollCd <= 0)) {
+    if (!uiOpen && pressed.dodge && (sbFlags().noCooldowns || P.rollCd <= 0)) {
       const canRollTrig = (key: string, cdSec: number): boolean => {
         if (sbFlags().noCooldowns) return true;
         if (!P.rollTrigCds) P.rollTrigCds = {};
@@ -13168,7 +13439,7 @@ export function mountGearAndGrave(elements: {
       }
       ST = stats();
     }
-    if ((keys.attack || pressed.attack || mouse) && P.cd <= 0 && P.roll <= 0) {
+    if (!uiOpen && (keys.attack || pressed.attack || mouse) && P.cd <= 0 && P.roll <= 0) {
       if (!P.spectral || pressed.attack) attack();
     }
     const wasAir = !P.onGround && P.vy > 75;
@@ -13198,7 +13469,7 @@ export function mountGearAndGrave(elements: {
     });
     clouds = clouds.filter((cl) => cl.t > 0);
 
-    if (pressed.use) {
+    if (!uiOpen && pressed.use) {
       // Priority 0: Revive a nearby downed co-op teammate!
       if (mpClient.inRoom && S.mode === 'run') {
         const curZ = currentZoneId();
@@ -13319,7 +13590,7 @@ export function mountGearAndGrave(elements: {
     // Hollow Knight-style seamless edge passageway transition when walking straight into an open edge doorway
     if (S.exitGraceT > 0) S.exitGraceT -= dt;
     if (S.chamberBanner && S.chamberBanner.t > 0) S.chamberBanner.t -= dt;
-    if (S.mode === 'run' && S.door && !S.trans && (S.exitGraceT || 0) <= 0 && S.exits && S.exits.length) {
+    if (!uiOpen && S.mode === 'run' && S.door && !S.trans && (S.exitGraceT || 0) <= 0 && S.exits && S.exits.length) {
       for (let ei = 0; ei < S.exits.length; ei++) {
         const ex = S.exits[ei];
         if (!ex.edge) continue;
@@ -13338,7 +13609,7 @@ export function mountGearAndGrave(elements: {
 
     if (S.mode === 'hub') {
       S.dps = S.dps.filter((h: any) => S.t - h[0] < 4);
-      if (pressed.use) {
+      if (!uiOpen && pressed.use) {
         const hasNpc = (id: HubNpcId) => !!(sandboxActive || (hero && hero.rescuedNpcs && hero.rescuedNpcs[id]));
         const hubActions: { x: number; run: () => void }[] = [
           { x: HUB.leave, run: () => title() },
@@ -13412,10 +13683,11 @@ export function mountGearAndGrave(elements: {
           S.roomCleared = true;
           const bonusGold = Math.round(14 + S.depth * 6);
           hero.gold = (hero.gold || 0) + bonusGold;
-          hero.shards = (hero.shards || 0) + 1;
+          const gotRoomShard = Math.random() < 0.5;
+          if (gotRoomShard) hero.shards = (hero.shards || 0) + 1;
           hero.roomsForDraft = (hero.roomsForDraft || 0) + 1;
           if (!hasU('hungry')) P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.15);
-          say(P.x, P.y - 36, `Room Cleared Bonus! +${bonusGold}g · +1 Shard`, '#54d17a');
+          say(P.x, P.y - 36, `Room Cleared Bonus! +${bonusGold}g${gotRoomShard ? ' · +1 Shard' : ''}`, '#54d17a');
           if (hero.roomsForDraft % 2 === 0) {
             queueDraft('Room Milestone · Draft a Synergy Boon or Decree', 3);
           }
@@ -14161,7 +14433,13 @@ export function mountGearAndGrave(elements: {
               const dd = Math.hypot(e.x - P.x, e.y - P.y);
               hitMult *= 1 + s.distantBonus * Math.min(1, dd / 220);
             }
-            if (s.sceptreMark) {
+            if (s.isMinion) {
+              const mDmg = s.minionDmg || Math.max(8, ST.damage * (hitMult || 0.35));
+              hurt(e, mDmg, s.minionCrit ? '#ffd23f' : s.col || '#7fe0ff');
+              fx.push({ ring: [e.x, e.y - e.h / 2, 16], c: s.col || '#7fe0ff', t: 0.15, maxT: 0.15 });
+              applyMinionHitEffects(e, mDmg, !!s.minionCrit, s.minionElem || 'phys', s.col || '#7fe0ff');
+              if (e.hp <= 0) kill(e);
+            } else if (s.sceptreMark) {
               // Sceptre Command Bolt: low direct damage + marks target so all summons prioritize focusing it!
               const prevMark = S.minionMark;
               S.minionMark = e;
@@ -16456,21 +16734,31 @@ export function mountGearAndGrave(elements: {
         }
         essLineY += 11;
       }
-      const activeCastOns = CAST_ON_GEMS.filter((cg) => hero.castOn && hero.castOn[cg.id]?.active && hero.castOn[cg.id]?.skillId);
+      // Dedicated Cast-On Meta Progress Bars: each bar is ONLY visible when that specific Cast-On gem is activated
+      const activeCastOns = CAST_ON_GEMS.filter((cg) => isCastOnUnlocked(cg.id) && hero.castOn && hero.castOn[cg.id]?.active);
       if (activeCastOns.length > 0) {
         let mx = 76;
-        const my = essLineY - 7;
+        const my = essLineY - 8;
         activeCastOns.forEach((cg) => {
+          const cfg = hero.castOn[cg.id];
           const pct = clamp(Math.round((P.metaMeters && P.metaMeters[cg.id]) || 0), 0, 100);
-          box(mx, my, 42, 8, hudPal.canvasBg);
-          box(mx + 1, my + 1, Math.round((40 * pct) / 100), 6, cg.color);
-          g.strokeStyle = cg.color;
+          const flashing = (P.metaFlash && P.metaFlash[cg.id] > 0) || false;
+          const bw = 58;
+          const bh = 10;
+          box(mx, my, bw, bh, '#0b0e18');
+          const fillW = Math.round(((bw - 2) * (flashing ? 100 : pct)) / 100);
+          if (fillW > 0) {
+            box(mx + 1, my + 1, fillW, bh - 2, flashing ? '#ffffff' : cg.color);
+            box(mx + 1, my + 1, fillW, 2, 'rgba(255,255,255,0.4)');
+          }
+          g.strokeStyle = flashing ? '#ffffff' : cg.color;
           g.lineWidth = 1;
-          g.strokeRect(mx + 0.5, my + 0.5, 41, 7);
-          text(`${cg.shortName} ${pct}%`, mx + 21, my + 7, pct >= 60 ? '#0c0e14' : '#ffffff', 'center');
-          mx += 45;
+          g.strokeRect(mx + 0.5, my + 0.5, bw - 1, bh - 1);
+          const lbl = cfg?.skillId ? `${cg.icon}${cg.shortName} ${pct}%` : `${cg.icon}${cg.shortName} !`;
+          text(lbl, mx + Math.floor(bw / 2), my + 8, flashing || pct >= 55 ? '#0b0e18' : '#f4f7ff', 'center');
+          mx += bw + 4;
         });
-        essLineY += 11;
+        essLineY += 12;
       }
       if (mpClient.inRoom) {
         text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 76, essLineY, '#7fe0ff');
@@ -17186,7 +17474,7 @@ export function mountGearAndGrave(elements: {
       } else if (pressed.draft && menu.hidden && P && hero && hero.pendingDrafts && hero.pendingDrafts.length > 0) {
         claimNextPendingDraft();
       }
-      if (menu.hidden && (S.mode === 'hub' || S.mode === 'run')) {
+      if ((menu.hidden || mpClient.inRoom) && (S.mode === 'hub' || S.mode === 'run')) {
         if (shakeT > 0) {
           shakeT = Math.max(0, shakeT - dt);
           if (shakeT <= 0) shakeMag = 0;
@@ -17208,7 +17496,7 @@ export function mountGearAndGrave(elements: {
         } else if (hitStopT > 0) {
           hitStopT = Math.max(0, hitStopT - dt);
         } else {
-          update(dt);
+          update(dt, !menu.hidden);
         }
         for (let si = slashes.length - 1; si >= 0; si--) {
           slashes[si].t -= dt;
@@ -17251,7 +17539,7 @@ export function mountGearAndGrave(elements: {
     bagHandlers: any = null,
     bagTab = 'gear',
     skillFilter: 'all' | 'usable' | '1' | '2' | '3' | '4' = 'all',
-    trainerTab: 't1' | 't2' | 't34' | 'sup' | 'ess_sup' = 't1',
+    trainerTab: 't1' | 't2' | 't34' | 'sup' | 'ess_skills' | 'ess_sup' = 't1',
     openSocketPicker: { slot: number; sock: number } | null = null,
     activeItemPopover: HTMLElement | null = null,
     webView: {
@@ -21606,8 +21894,6 @@ export function mountGearAndGrave(elements: {
     ensureCharShape(hero);
     const backFn = onBack || closeMenu;
     if (initialTab) mapTab = initialTab;
-    const maxD = sandboxActive ? Math.max(24, hero.deep || 1) : Math.max(1, hero.deep || 1);
-    const maxUnlockedLvl = sandboxActive ? 100 : Math.max(hero.lvl || 1, areaLevel(maxD + 1));
     const curRegion = (S.mode === 'run' && S.region ? S.region : regionForDepth(hero.deep || 1).id) as RegionId;
     if (!REGIONS[selectedMapRegion]) selectedMapRegion = curRegion;
     const sNow = stats();
@@ -21616,29 +21902,18 @@ export function mountGearAndGrave(elements: {
     const prestUnlocked = isPrestigeUnlocked(hero);
     const astCount = (hero.astrolabes || []).length;
 
-    // Fog-of-war progression: show only Dry Harbor, visited/cleared acts, and the NEXT region in progression!
-    const visitedSet = new Set<RegionId>(
-      Array.isArray(hero.visitedRegions) && hero.visitedRegions.length ? (hero.visitedRegions as RegionId[]) : [REGION_ORDER[0]]
-    );
-    visitedSet.add(REGION_ORDER[0]);
-    if (S.mode === 'run' && S.region && REGIONS[S.region as RegionId]) visitedSet.add(S.region as RegionId);
+    // Strict Act-order fog-of-war: unlocked Acts (in sequential order) + the single immediate next locked Act frontier!
+    const visitedSet = new Set<RegionId>([REGION_ORDER[0]]);
     REGION_ORDER.forEach((rid) => {
-      if (sandboxActive || egUnlocked || areaLevel(hero.deep || 1) >= REGIONS[rid].minLvl) {
-        visitedSet.add(rid);
-      }
+      if (isActRegionUnlocked(rid)) visitedSet.add(rid);
     });
     const nextFrontierSet = new Set<RegionId>();
-    let highestVisitedIdx = 0;
+    let highestUnlockedIdx = 0;
     REGION_ORDER.forEach((rid, idx) => {
-      if (visitedSet.has(rid)) {
-        highestVisitedIdx = Math.max(highestVisitedIdx, idx);
-        REGIONS[rid].nextRoutes.forEach((nid) => {
-          if (!visitedSet.has(nid)) nextFrontierSet.add(nid);
-        });
-      }
+      if (visitedSet.has(rid)) highestUnlockedIdx = Math.max(highestUnlockedIdx, idx);
     });
-    if (highestVisitedIdx + 1 < REGION_ORDER.length) {
-      const immediateNext = REGION_ORDER[highestVisitedIdx + 1];
+    if (highestUnlockedIdx + 1 < REGION_ORDER.length) {
+      const immediateNext = REGION_ORDER[highestUnlockedIdx + 1];
       if (!visitedSet.has(immediateNext)) nextFrontierSet.add(immediateNext);
     }
     const isRegionRevealed = (rid: RegionId) => sandboxActive || egUnlocked || visitedSet.has(rid) || nextFrontierSet.has(rid);
@@ -21983,7 +22258,7 @@ export function mountGearAndGrave(elements: {
     // ===== ZONE SUB-MAP VIEW =====
     if (mapTab !== 'atlas' && REGIONS[mapTab]) {
       const zReg = REGIONS[mapTab];
-      const zUnlocked = maxUnlockedLvl >= zReg.minLvl;
+      const zUnlocked = isActRegionUnlocked(zReg.id);
       const zBosses = SECRET_BOSSES.filter((sb) => sb.region === zReg.id);
       const zPois = zReg.pois || [];
       const zAreaLvl = areaLevel(zReg.baseDepth);
@@ -22220,8 +22495,13 @@ export function mountGearAndGrave(elements: {
             if (!canTr) trB.disabled = true;
             actRow.appendChild(trB);
           } else {
+            const prevZ = prevActRegion(zReg.id);
             const goB = btn(
-              zUnlocked ? `Travel to ${poi.name} (Depth ${pDepth})` : `Unlock Zone at Lv ${zReg.minLvl}`,
+              zUnlocked
+                ? `Travel to ${poi.name} (Depth ${pDepth})`
+                : prevZ
+                  ? `Beat ${prevZ.name} (${prevZ.act}) to unlock`
+                  : `Locked`,
               () => startRun(pDepth, 0, zReg.id, undefined, poi.kind)
             );
             if (!zUnlocked) goB.disabled = true;
@@ -22501,8 +22781,8 @@ export function mountGearAndGrave(elements: {
       const tagW = Math.max(96, reg.name.length * 7 + 16);
       nodeMarkup += `<rect x="${reg.mapX - tagW / 2}" y="${reg.mapY + 26}" width="${tagW}" height="15" fill="#0b0f1b" stroke="${isNext ? '#f2c14e' : '#3a4668'}" stroke-width="1"/>`;
       nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY + 36.5}" fill="${isNext ? '#ffe599' : '#eef2fa'}" font-size="10.5" font-weight="bold" text-anchor="middle" font-family="monospace">${reg.name}</text>`;
-      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY + 51}" fill="#a9b4d1" font-size="9" text-anchor="middle" font-family="monospace">${isNext ? `NEXT · Lv ${reg.minLvl}+` : `Lv ${reg.minLvl}+ · ${ELEM_META[reg.elemThreat].name}`}</text>`;
-      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY - 29}" fill="${isNext ? '#ffe066' : '#54d17a'}" font-size="9" font-weight="bold" text-anchor="middle" font-family="monospace">${isNext ? 'NEW FRONTIER' : 'EXPLORED'}</text>`;
+      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY + 51}" fill="#a9b4d1" font-size="9" text-anchor="middle" font-family="monospace">${isNext ? `NEXT ACT · Lv ${reg.minLvl}+` : `Lv ${reg.minLvl}+ · ${ELEM_META[reg.elemThreat].name}`}</text>`;
+      nodeMarkup += `<text x="${reg.mapX}" y="${reg.mapY - 29}" fill="${isNext ? '#ff9a47' : '#54d17a'}" font-size="9" font-weight="bold" text-anchor="middle" font-family="monospace">${isNext ? 'LOCKED · BEAT PREV ACT' : 'UNLOCKED'}</text>`;
 
       // Current player beacon if inside this region
       if (S.mode === 'run' && isCur) {
@@ -22564,14 +22844,15 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(wrapMap);
 
     const selReg = REGIONS[selectedMapRegion];
-    const selUnlocked = maxUnlockedLvl >= selReg.minLvl;
+    const selUnlocked = isActRegionUnlocked(selReg.id);
+    const prevSel = prevActRegion(selReg.id);
     const enterDepth = Math.max(selReg.baseDepth, selReg.id === 'whisperwood' ? 1 : selReg.baseDepth);
     const det = el(
       'div',
       'asc-card active',
       `<h3><span style="color:${selReg.palette.accent}">${selReg.name}</span> · ${selReg.act} · Area Lv ${selReg.minLvl}+ (Depth ${enterDepth})</h3>` +
         `<p>${selReg.desc}</p>` +
-        `<p class="dim">Boss: <b>${selReg.bossName}</b> · Element: <b style="color:${ELEM_META[selReg.elemThreat].color}">${ELEM_META[selReg.elemThreat].name}</b> · Connected Exits: ${selReg.nextRoutes.map((r) => REGIONS[r].name).join(', ')}</p>`
+        `<p class="dim">Boss: <b>${selReg.bossName}</b> · Element: <b style="color:${ELEM_META[selReg.elemThreat].color}">${ELEM_META[selReg.elemThreat].name}</b>${!selUnlocked && prevSel ? ` · <span style="color:#ff9a47">Locked: Defeat ${prevSel.bossName} in ${prevSel.name} (${prevSel.act}) first</span>` : ''}</p>`
     );
     const actRow = el('div', 'item-actions');
     actRow.appendChild(
@@ -22581,8 +22862,13 @@ export function mountGearAndGrave(elements: {
         worldMapMenu(backFn);
       })
     );
-    const goBtn = btn(selUnlocked ? `Travel to ${selReg.name} (Depth ${enterDepth})` : `Unlock at Lv ${selReg.minLvl}`, () =>
-      startRun(enterDepth, 0, selReg.id)
+    const goBtn = btn(
+      selUnlocked
+        ? `Travel to ${selReg.name} (Depth ${enterDepth})`
+        : prevSel
+          ? `Clear ${prevSel.name} (${prevSel.act}) to unlock`
+          : `Locked`,
+      () => startRun(enterDepth, 0, selReg.id)
     );
     if (!selUnlocked) goBtn.disabled = true;
     actRow.appendChild(goBtn);
@@ -22597,9 +22883,9 @@ export function mountGearAndGrave(elements: {
     S.closable = true;
     ensureCharShape(hero);
     const maxD = sandboxActive ? Math.max(24, hero.deep || 1) : Math.max(1, hero.deep || 1);
-    const maxUnlockedLvl = sandboxActive ? 100 : Math.max(hero.lvl || 1, areaLevel(maxD + 1));
+    const actDepthCap = maxUnlockedActDepth();
     show(
-      `<h2>Descent Portal · Campaign Frontier</h2><p class="dim">Climb high canopies, descend sunken crypts, and branch between regions at room exits. Max Lv ${MAX_LEVEL} · Bonus Points: ${hero.bonusPts || 0}/${MAX_BONUS_PTS}.</p>`,
+      `<h2>Descent Portal · Campaign Frontier</h2><p class="dim">Clear each Act’s boss in order to unlock the next Act. Every Act offers branching multi-pathway chambers (Vaults, Gauntlets, Cursed Altars). Max Lv ${MAX_LEVEL} · Bonus Points: ${hero.bonusPts || 0}/${MAX_BONUS_PTS}.</p>`,
       [
         ['Cancel', closeMenu],
         ['Interactive World Map [M]', () => worldMapMenu(portalMenu)]
@@ -22627,21 +22913,24 @@ export function mountGearAndGrave(elements: {
     ascBox.appendChild(trRow);
     menu.appendChild(ascBox);
 
-    menu.appendChild(el('h3', null, 'Campaign Regions (Forestry & Dungeons)'));
+    menu.appendChild(el('h3', null, 'Campaign Acts (Strict Sequential Order)'));
     const regGrid = el('div', 'region-grid');
     REGION_ORDER.forEach((rid) => {
       const reg = REGIONS[rid];
-      const unlocked = maxUnlockedLvl >= reg.minLvl;
+      const unlocked = isActRegionUnlocked(rid);
+      const cleared = !!(hero.clearedActs && hero.clearedActs[rid]);
+      const prevReg = prevActRegion(rid);
       const enterDepth = Math.max(reg.baseDepth, rid === 'whisperwood' ? 1 : reg.baseDepth);
       const card = el(
         'div',
         'region-card' + (unlocked ? '' : ' dim'),
-        `<b style="color:${unlocked ? reg.palette.accent : '#7a829e'}">${reg.name}</b>` +
+        `<b style="color:${unlocked ? reg.palette.accent : '#7a829e'}">${reg.name}${cleared ? ' <span class="r1">[CLEARED]</span>' : ''}</b>` +
           `<small class="dim" style="display:block">${reg.act} · Lv ${reg.minLvl}+ (Depth ${enterDepth}) · Boss: ${reg.bossName}</small>` +
           `<p style="margin:4px 0 6px;font-size:12px">${reg.desc}</p>`
       );
-      const b = btn(unlocked ? `Enter ${reg.name}` : `Reach Lv ${reg.minLvl} to unlock`, () =>
-        startRun(enterDepth, 0, reg.id)
+      const b = btn(
+        unlocked ? `Enter ${reg.name}` : prevReg ? `Beat ${prevReg.name} (${prevReg.act})` : `Locked`,
+        () => startRun(enterDepth, 0, reg.id)
       );
       if (!unlocked) b.disabled = true;
       card.appendChild(b);
@@ -22649,10 +22938,11 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(regGrid);
 
-    menu.appendChild(el('h3', null, 'Direct Depth Jump'));
+    menu.appendChild(el('h3', null, 'Direct Depth Jump (Unlocked Acts Only)'));
     const row = el('div');
+    const maxAllowedDepth = Math.max(1, Math.min(maxD + 1, actDepthCap));
     const depths = [1];
-    for (let d = 2; d <= maxD + 1; d++) if (d <= 6 || d % 2 === 0 || d === maxD + 1) depths.push(d);
+    for (let d = 2; d <= maxAllowedDepth; d++) if (d <= 6 || d % 2 === 0 || d === maxAllowedDepth) depths.push(d);
     depths.forEach((d) => {
       const hasBonus = DEPTH_BONUS_MILESTONES.indexOf(d) >= 0 && !(hero.bonusMilestones && hero.bonusMilestones['d_' + d]);
       row.appendChild(btn(`Depth ${d} (Lv ${areaLevel(d)})${hasBonus ? ' ★+1 Pt' : ''}`, () => startRun(d)));
@@ -23867,9 +24157,9 @@ export function mountGearAndGrave(elements: {
               })
             );
             actR.appendChild(
-              btn('Salvage (+15 Shards)', () => {
+              btn('Salvage (+8 Shards)', () => {
                 hero.setBag.splice(idx, 1);
-                hero.shards = (hero.shards || 0) + 15;
+                hero.shards = (hero.shards || 0) + 8;
                 redoEg();
               })
             );
@@ -23985,10 +24275,10 @@ export function mountGearAndGrave(elements: {
               })
             );
             actR.appendChild(
-              btn(sh.prismatic ? 'Salvage (+40 Shards)' : 'Salvage (+10 Shards)', () => {
+              btn(sh.prismatic ? 'Salvage (+20 Shards)' : 'Salvage (+6 Shards)', () => {
                 if (realIdx < 0) return;
                 hero.colorShards.splice(realIdx, 1);
-                hero.shards = (hero.shards || 0) + (sh.prismatic ? 40 : 10);
+                hero.shards = (hero.shards || 0) + (sh.prismatic ? 20 : 6);
                 redoEg();
               })
             );
@@ -25379,7 +25669,7 @@ export function mountGearAndGrave(elements: {
     clsRetrainBox.appendChild(retrainRow);
     c.appendChild(clsRetrainBox);
 
-    // Tiered Skill Gem, Support Gem & Essence Support Trainer
+    // Tiered Skill Gem, Support Gem, Essence & Aura Skills & Essence Support Trainer
     const tTabs = el('div', 'cust-row');
     (
       [
@@ -25387,6 +25677,7 @@ export function mountGearAndGrave(elements: {
         ['t2', 'Skills T2'],
         ['t34', 'Skills T3–T4'],
         ['sup', 'Skill Supports'],
+        ['ess_skills', 'Essence & Auras'],
         ['ess_sup', 'Essence Supports']
       ] as [typeof trainerTab, string][]
     ).forEach(([tk, tl]) => {
@@ -25399,12 +25690,120 @@ export function mountGearAndGrave(elements: {
     });
     c.appendChild(tTabs);
 
-    if (trainerTab === 'ess_sup') {
+    if (trainerTab === 'ess_skills') {
+      c.appendChild(
+        el(
+          'p',
+          'dim',
+          'Essence Auras, Passive Minion Gems, and Cast-On Meta Gems are NOT intrinsic — purchase them below or earn unlocks by defeating Campaign Bosses and Essence Wardens!'
+        )
+      );
+      // Cast-On Meta Gems
+      CAST_ON_GEMS.forEach((cg) => {
+        const owned = isCastOnUnlocked(cg.id);
+        const lvlOk = sandboxActive || (hero.lvl || 1) >= cg.reqLvl;
+        const canAfford = (hero.shards || 0) >= cg.unlockShards && (hero.gold || 0) >= cg.unlockGold;
+        const sd = el(
+          'div',
+          'item' + (owned ? ' b2' : ''),
+          `<b style="color:${cg.color}">${cg.icon} ${cg.name} ${owned ? '<span class="r1">[UNLOCKED]</span>' : '<span class="dim">[CAST-ON META]</span>'}</b>` +
+            `<small class="dim">Req Lv ${cg.reqLvl} · Reserves ${cg.cost} Essence · Trigger: ${cg.triggerLabel}</small>` +
+            `<small>${cg.desc}</small>`
+        );
+        const buyBtn = btn(
+          owned
+            ? 'Owned (Configure in Essence Tab)'
+            : !lvlOk
+              ? `Requires Lv ${cg.reqLvl}`
+              : `Unlock (${cg.unlockShards} Shards · ${cg.unlockGold}g)`,
+          () => {
+            if (owned || !lvlOk || !canAfford) return;
+            hero.shards -= cg.unlockShards;
+            hero.gold -= cg.unlockGold;
+            hero.unlockedCastOn = hero.unlockedCastOn || {};
+            hero.unlockedCastOn[cg.id] = true;
+            sfx('lvl');
+            noticeMsg = `Unlocked Cast-On Meta Gem: ${cg.name}!`;
+            done();
+          }
+        );
+        if (owned || !lvlOk || !canAfford) buyBtn.disabled = true;
+        sd.appendChild(buyBtn);
+        c.appendChild(sd);
+      });
+      // Essence Auras
+      ESSENCE_AURAS.forEach((au) => {
+        const owned = isAuraUnlocked(au.id);
+        const lvlOk = sandboxActive || (hero.lvl || 1) >= au.reqLvl;
+        const canAfford = (hero.shards || 0) >= au.unlockShards && (hero.gold || 0) >= au.unlockGold;
+        const sd = el(
+          'div',
+          'item' + (owned ? ' b2' : ''),
+          `<b style="color:${au.color}">${au.icon} ${au.name} ${owned ? '<span class="r1">[UNLOCKED]</span>' : '<span class="dim">[ESSENCE AURA]</span>'}</b>` +
+            `<small class="dim">Req Lv ${au.reqLvl} · Reserves ${au.cost} Essence · Ideal: ${au.recommendedFor}</small>` +
+            `<small>${au.desc}</small>`
+        );
+        const buyBtn = btn(
+          owned
+            ? 'Owned (Activate in Essence Tab)'
+            : !lvlOk
+              ? `Requires Lv ${au.reqLvl}`
+              : `Unlock (${au.unlockShards} Shards · ${au.unlockGold}g)`,
+          () => {
+            if (owned || !lvlOk || !canAfford) return;
+            hero.shards -= au.unlockShards;
+            hero.gold -= au.unlockGold;
+            hero.unlockedAuras = hero.unlockedAuras || {};
+            hero.unlockedAuras[au.id] = true;
+            sfx('lvl');
+            noticeMsg = `Unlocked Essence Aura: ${au.name}!`;
+            done();
+          }
+        );
+        if (owned || !lvlOk || !canAfford) buyBtn.disabled = true;
+        sd.appendChild(buyBtn);
+        c.appendChild(sd);
+      });
+      // Passive Minion Gems
+      MINION_ORDER.forEach((mid: MinionArchetypeId) => {
+        const bp = MINION_BLUEPRINTS[mid];
+        const owned = isMinionUnlocked(mid);
+        const lvlOk = sandboxActive || (hero.lvl || 1) >= bp.reqLvl;
+        const canAfford = (hero.shards || 0) >= bp.unlockShards && (hero.gold || 0) >= bp.unlockGold;
+        const sd = el(
+          'div',
+          'item' + (owned ? ' b2' : ''),
+          `<b style="color:${bp.color}">${bp.name} ${owned ? '<span class="r1">[UNLOCKED]</span>' : '<span class="dim">[PASSIVE MINION]</span>'}</b>` +
+            `<small class="dim">Req Lv ${bp.reqLvl} · ${bp.essenceCost} Essence each · ${bp.role.toUpperCase()} · ${bp.elem.toUpperCase()}</small>` +
+            `<small>${bp.desc}</small>`
+        );
+        const buyBtn = btn(
+          owned
+            ? 'Owned (Summon in Essence Tab)'
+            : !lvlOk
+              ? `Requires Lv ${bp.reqLvl}`
+              : `Unlock (${bp.unlockShards} Shards · ${bp.unlockGold}g)`,
+          () => {
+            if (owned || !lvlOk || !canAfford) return;
+            hero.shards -= bp.unlockShards;
+            hero.gold -= bp.unlockGold;
+            hero.unlockedMinions = hero.unlockedMinions || {};
+            hero.unlockedMinions[mid] = true;
+            sfx('lvl');
+            noticeMsg = `Unlocked Passive Minion: ${bp.name}!`;
+            done();
+          }
+        );
+        if (owned || !lvlOk || !canAfford) buyBtn.disabled = true;
+        sd.appendChild(buyBtn);
+        c.appendChild(sd);
+      });
+    } else if (trainerTab === 'ess_sup') {
       ESSENCE_SUPPORT_IDS.forEach((eid) => {
         const eg = ESSENCE_SUPPORTS[eid];
         const cur = (hero.essenceSupports && hero.essenceSupports[eid]) || 0;
         const maxed = cur >= 5;
-        const shardCost = Math.max(2, Math.round((eg.cost || 120) / 45));
+        const shardCost = Math.max(6, Math.round((eg.cost || 16) * 0.55 * (1 + cur * 0.3)));
         const sd = el(
           'div',
           'item',
@@ -25431,6 +25830,7 @@ export function mountGearAndGrave(elements: {
         const sg = SUPPORT_GEMS[supId];
         const cur = (hero.supports && hero.supports[supId]) || 0;
         const maxed = cur >= 5;
+        const costNow = supportPurchaseShardCost(sg, cur);
         const sd = el(
           'div',
           'item',
@@ -25438,15 +25838,15 @@ export function mountGearAndGrave(elements: {
             `<small class="dim">Tier ${sg.tier} · Req Lv ${sg.req} · Supports: ${sg.tags.join(' / ')} · CD ×${sg.cdMult.toFixed(2)}</small>` +
             `<small>${sg.desc}</small>`
         );
-        const buyBtn = btn(maxed ? 'Max Rank (5/5)' : `${cur ? 'Upgrade' : 'Buy'} (${sg.cost} Shards)`, () => {
-          if (maxed || hero.shards < sg.cost) return;
-          hero.shards -= sg.cost;
+        const buyBtn = btn(maxed ? 'Max Rank (5/5)' : `${cur ? 'Upgrade' : 'Buy'} (${costNow} Shards)`, () => {
+          if (maxed || hero.shards < costNow) return;
+          hero.shards -= costNow;
           hero.supports = hero.supports || {};
           hero.supports[supId] = Math.min(5, (hero.supports[supId] || 0) + 1);
           sfx('loot');
           done();
         });
-        if (maxed || hero.shards < sg.cost) buyBtn.disabled = true;
+        if (maxed || hero.shards < costNow) buyBtn.disabled = true;
         sd.appendChild(buyBtn);
         c.appendChild(sd);
       });
@@ -25460,6 +25860,7 @@ export function mountGearAndGrave(elements: {
       showIds.forEach((sid) => {
         const sk = SKILLS[sid],
           cur = (hero.skills && hero.skills[sid]) || 0;
+        const costNow = skillPurchaseShardCost(sk.cost, cur, sk.tier);
         const tCol = SKILL_TIER_COLORS[sk.tier as 1 | 2 | 3 | 4] || '#eef0f7';
         const sd = el(
           'div',
@@ -25468,9 +25869,9 @@ export function mountGearAndGrave(elements: {
             `<small class="dim">Tier ${sk.tier} · Req Lv ${sk.req} · CD ${sk.cd}s · ${WEAPON_REQ_LABELS[sk.weaponReq]}</small>` +
             `<small>${sk.desc}</small>`
         );
-        const buyBtn = btn(`${cur ? 'Upgrade Rank ' : 'Learn '}(${sk.cost} Shards)`, () => {
-          if (hero.shards < sk.cost) return;
-          hero.shards -= sk.cost;
+        const buyBtn = btn(`${cur ? 'Upgrade Rank ' : 'Learn '}(${costNow} Shards)`, () => {
+          if (hero.shards < costNow) return;
+          hero.shards -= costNow;
           hero.skills = hero.skills || {};
           hero.skills[sid] = (hero.skills[sid] || 0) + 1;
           const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok;
@@ -25484,7 +25885,7 @@ export function mountGearAndGrave(elements: {
           sfx('loot');
           done();
         });
-        if (hero.shards < sk.cost) buyBtn.disabled = true;
+        if (hero.shards < costNow) buyBtn.disabled = true;
         sd.appendChild(buyBtn);
         c.appendChild(sd);
       });
@@ -25516,7 +25917,15 @@ export function mountGearAndGrave(elements: {
     if (S.trial && S.returnState) acts.push(['Return to Run', returnFromTrial]);
     acts.push(['Open World Map [M]', () => worldMapMenu(bossMenu)]);
     acts.push(['Leave for the hub', leaveRun]);
-    if (!S.trial && !S.secretBoss && !S.pinnacleBoss && !(S.endlessFloor > 0)) acts.push(['Go to depth ' + (S.depth + 1), nextDepth]);
+    if (!S.trial && !S.secretBoss && !S.pinnacleBoss && !(S.endlessFloor > 0)) {
+      const nextReg = regionForDepth(S.depth + 1);
+      const curReg = S.region ? REGIONS[S.region as RegionId] : null;
+      const advLbl =
+        nextReg && curReg && nextReg.id !== curReg.id
+          ? `Advance to ${nextReg.name} (${nextReg.act})`
+          : `Go to depth ${S.depth + 1}`;
+      acts.push([advLbl, nextDepth]);
+    }
     show(
       `<h1>${titleStr}</h1>${extra}<p>You may stay in the arena to pick up any remaining drops, return to the hub, or continue onward.</p>`,
       acts
@@ -25757,31 +26166,58 @@ export function mountGearAndGrave(elements: {
     );
 
     // 1. "Cast On" Essence Meta Gems Section (100 Essence each, 0->100% Trigger Meter)
-    const activeCastCount = CAST_ON_GEMS.filter((cg) => hero.castOn && hero.castOn[cg.id]?.active).length;
+    const activeCastCount = CAST_ON_GEMS.filter((cg) => isCastOnUnlocked(cg.id) && hero.castOn && hero.castOn[cg.id]?.active).length;
     menu.appendChild(
       el(
         'h2',
         null,
-        `"Cast On" Essence Meta Gems (${activeCastCount}/${CAST_ON_GEMS.length} Active · 100 Base Essence)`
+        `"Cast On" Essence Meta Gems (${activeCastCount}/${CAST_ON_GEMS.length} Active · Earned or Purchased)`
       )
     );
     const ownedSkillIds = SKILL_IDS.filter((sid) => ((hero.skills && hero.skills[sid]) || 0) > 0);
     const castGrid = el('div', 'essence-grid');
     CAST_ON_GEMS.forEach((cg) => {
+      const unlocked = isCastOnUnlocked(cg.id);
       const cfg = (hero.castOn && hero.castOn[cg.id]) || { active: false, skillId: null, supports: [null, null] };
       const linked = Array.isArray(cfg.supports) ? cfg.supports : [null, null];
       const effCost = calcEssCostUI(cg.cost, linked);
-      const isOn = !!cfg.active;
-      const canToggleOn = !isOn && (ST.freeEssence || 0) >= effCost;
+      const isOn = unlocked && !!cfg.active;
+      const canToggleOn = unlocked && !isOn && (ST.freeEssence || 0) >= effCost;
       const meterPct = clamp(Math.round((P && P.metaMeters && P.metaMeters[cg.id]) || 0), 0, 100);
       const slottedSk = cfg.skillId && SKILLS[cfg.skillId] ? SKILLS[cfg.skillId] : null;
       const card = el(
         'div',
-        'item' + (isOn ? ' b2' : ''),
-        `<b style="color:${cg.color}">${cg.icon} ${cg.name} ${isOn ? '<span class="r1">[ACTIVE]</span>' : ''}</b>` +
+        'item' + (isOn ? ' b2' : !unlocked ? ' dim' : ''),
+        `<b style="color:${unlocked ? cg.color : '#8a94b0'}">${cg.icon} ${cg.name} ${isOn ? '<span class="r1">[ACTIVE]</span>' : !unlocked ? `<span style="color:#ff9a47">[LOCKED · Lv ${cg.reqLvl} · ${cg.unlockShards} Shards + ${cg.unlockGold}g]</span>` : ''}</b>` +
           `<small class="dim">Reserves ${effCost} Essence (Base ${cg.cost}) · Trigger: ${cg.triggerLabel}</small>` +
           `<small>${cg.desc}</small>`
       );
+
+      if (!unlocked) {
+        if (S.mode === 'hub') {
+          const lvlOk = sandboxActive || (hero.lvl || 1) >= cg.reqLvl;
+          const canPay = (hero.shards || 0) >= cg.unlockShards && (hero.gold || 0) >= cg.unlockGold;
+          const buyB = btn(
+            !lvlOk ? `Requires Lv ${cg.reqLvl}` : `Purchase & Unlock (${cg.unlockShards} Shards · ${cg.unlockGold}g)`,
+            () => {
+              if (!lvlOk || !canPay) return;
+              hero.shards -= cg.unlockShards;
+              hero.gold -= cg.unlockGold;
+              hero.unlockedCastOn = hero.unlockedCastOn || {};
+              hero.unlockedCastOn[cg.id] = true;
+              persist();
+              sfx('lvl');
+              openEssenceModal(onBack);
+            }
+          );
+          if (!lvlOk || !canPay) buyB.disabled = true;
+          card.appendChild(buyB);
+        } else {
+          card.appendChild(el('small', 'dim', 'Purchase in Dry Harbor (Trainer / Scribe Lyra) or earn from Bosses & Essence Wardens.'));
+        }
+        castGrid.appendChild(card);
+        return;
+      }
 
       // Trigger Meter bar
       const meterWrap = el('div', 'cast-on-meter-bar');
@@ -25871,18 +26307,44 @@ export function mountGearAndGrave(elements: {
     const minGrid = el('div', 'essence-grid');
     MINION_ORDER.forEach((mid: MinionArchetypeId) => {
       const bp = MINION_BLUEPRINTS[mid];
-      const curCnt = (hero.activeMinions && hero.activeMinions[mid]) || 0;
+      const unlocked = isMinionUnlocked(mid);
+      const curCnt = unlocked ? (hero.activeMinions && hero.activeMinions[mid]) || 0 : 0;
       const linked = (hero.minionSupports && hero.minionSupports[mid]) || [null, null];
       const effCost = calcEssCostUI(bp.essenceCost, linked);
       const capCnt = bp.maxBase + (ST.maxMinions || 0);
-      const canAdd = canCommandMinions && curCnt < capCnt && (ST.freeEssence || 0) >= effCost;
+      const canAdd = unlocked && canCommandMinions && curCnt < capCnt && (ST.freeEssence || 0) >= effCost;
       const card = el(
         'div',
-        'item',
-        `<b style="color:${bp.color}">${bp.name} (${curCnt}/${capCnt})</b>` +
+        'item' + (!unlocked ? ' dim' : ''),
+        `<b style="color:${unlocked ? bp.color : '#8a94b0'}">${bp.name} ${unlocked ? `(${curCnt}/${capCnt})` : `<span style="color:#ff9a47">[LOCKED · Lv ${bp.reqLvl} · ${bp.unlockShards} Shards + ${bp.unlockGold}g]</span>`}</b>` +
           `<small class="dim">Cost: ${effCost} Essence (Base ${bp.essenceCost}) · ${bp.role.toUpperCase()} · ${bp.elem.toUpperCase()}</small>` +
           `<small>${bp.desc}</small>`
       );
+      if (!unlocked) {
+        if (S.mode === 'hub') {
+          const lvlOk = sandboxActive || (hero.lvl || 1) >= bp.reqLvl;
+          const canPay = (hero.shards || 0) >= bp.unlockShards && (hero.gold || 0) >= bp.unlockGold;
+          const buyB = btn(
+            !lvlOk ? `Requires Lv ${bp.reqLvl}` : `Purchase & Unlock (${bp.unlockShards} Shards · ${bp.unlockGold}g)`,
+            () => {
+              if (!lvlOk || !canPay) return;
+              hero.shards -= bp.unlockShards;
+              hero.gold -= bp.unlockGold;
+              hero.unlockedMinions = hero.unlockedMinions || {};
+              hero.unlockedMinions[mid] = true;
+              persist();
+              sfx('lvl');
+              openEssenceModal(onBack);
+            }
+          );
+          if (!lvlOk || !canPay) buyB.disabled = true;
+          card.appendChild(buyB);
+        } else {
+          card.appendChild(el('small', 'dim', 'Purchase in Dry Harbor (Trainer / Scribe Lyra) or earn from Bosses & Essence Wardens.'));
+        }
+        minGrid.appendChild(card);
+        return;
+      }
       const row = el('div', 'cust-row');
       const minusB = btn('-1', () => {
         if (curCnt <= 0) return;
@@ -25920,21 +26382,48 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(minGrid);
 
-    // 3. Always-Active Essence Auras (All Classes)
-    menu.appendChild(el('h2', null, `Essence Auras (${(hero.activeAuras || []).length} Active)`));
+    // 3. Always-Active Essence Auras (All Classes — Earned or Purchased)
+    const activeAuraCnt = (hero.activeAuras || []).filter((id: string) => isAuraUnlocked(id)).length;
+    menu.appendChild(el('h2', null, `Essence Auras (${activeAuraCnt} Active · Earned or Purchased)`));
     const auraGrid = el('div', 'essence-grid');
     ESSENCE_AURAS.forEach((au) => {
-      const isOn = (hero.activeAuras || []).includes(au.id);
+      const unlocked = isAuraUnlocked(au.id);
+      const isOn = unlocked && (hero.activeAuras || []).includes(au.id);
       const linked = (hero.auraSupports && hero.auraSupports[au.id]) || [null, null];
       const effCost = calcEssCostUI(au.cost, linked);
-      const canToggleOn = !isOn && (ST.freeEssence || 0) >= effCost;
+      const canToggleOn = unlocked && !isOn && (ST.freeEssence || 0) >= effCost;
       const card = el(
         'div',
-        'item' + (isOn ? ' b2' : ''),
-        `<b style="color:${au.color}">${au.icon} ${au.name} ${isOn ? '<span class="r1">[ACTIVE]</span>' : ''}</b>` +
+        'item' + (isOn ? ' b2' : !unlocked ? ' dim' : ''),
+        `<b style="color:${unlocked ? au.color : '#8a94b0'}">${au.icon} ${au.name} ${isOn ? '<span class="r1">[ACTIVE]</span>' : !unlocked ? `<span style="color:#ff9a47">[LOCKED · Lv ${au.reqLvl} · ${au.unlockShards} Shards + ${au.unlockGold}g]</span>` : ''}</b>` +
           `<small class="dim">Reserves ${effCost} Essence (Base ${au.cost}) · Ideal: ${au.recommendedFor}</small>` +
           `<small>${au.desc}</small>`
       );
+      if (!unlocked) {
+        if (S.mode === 'hub') {
+          const lvlOk = sandboxActive || (hero.lvl || 1) >= au.reqLvl;
+          const canPay = (hero.shards || 0) >= au.unlockShards && (hero.gold || 0) >= au.unlockGold;
+          const buyB = btn(
+            !lvlOk ? `Requires Lv ${au.reqLvl}` : `Purchase & Unlock (${au.unlockShards} Shards · ${au.unlockGold}g)`,
+            () => {
+              if (!lvlOk || !canPay) return;
+              hero.shards -= au.unlockShards;
+              hero.gold -= au.unlockGold;
+              hero.unlockedAuras = hero.unlockedAuras || {};
+              hero.unlockedAuras[au.id] = true;
+              persist();
+              sfx('lvl');
+              openEssenceModal(onBack);
+            }
+          );
+          if (!lvlOk || !canPay) buyB.disabled = true;
+          card.appendChild(buyB);
+        } else {
+          card.appendChild(el('small', 'dim', 'Purchase in Dry Harbor (Trainer / Scribe Lyra) or earn from Bosses & Essence Wardens.'));
+        }
+        auraGrid.appendChild(card);
+        return;
+      }
       card.appendChild(
         buildEssSupRow('aura', linked, (nextSups) => {
           hero.auraSupports = hero.auraSupports || {};
@@ -26256,6 +26745,7 @@ export function mountGearAndGrave(elements: {
     SKILL_IDS.slice(0, 14).forEach((sid) => {
       const sk = SKILLS[sid];
       const cur = (hero.skills && hero.skills[sid]) || 0;
+      const costNow = skillPurchaseShardCost(sk.cost, cur, sk.tier);
       const tCol = SKILL_TIER_COLORS[sk.tier as 1 | 2 | 3 | 4] || '#eef0f7';
       const card = el(
         'div',
@@ -26264,19 +26754,106 @@ export function mountGearAndGrave(elements: {
           `<small class="dim">T${sk.tier} · Req Lv ${sk.req} · ${WEAPON_REQ_LABELS[sk.weaponReq]}</small>` +
           `<small>${sk.desc}</small>`
       );
-      const buyB = btn(`${cur ? 'Upgrade' : 'Learn'} (${sk.cost} Shards)`, () => {
-        if ((hero.shards || 0) < sk.cost) return;
-        hero.shards -= sk.cost;
+      const buyB = btn(`${cur ? 'Upgrade' : 'Learn'} (${costNow} Shards)`, () => {
+        if ((hero.shards || 0) < costNow) return;
+        hero.shards -= costNow;
         hero.skills[sid] = (hero.skills[sid] || 0) + 1;
         sfx('loot');
         persist();
         openScribeModal();
       });
-      if ((hero.shards || 0) < sk.cost) buyB.disabled = true;
+      if ((hero.shards || 0) < costNow) buyB.disabled = true;
       card.appendChild(buyB);
       skGrid.appendChild(card);
     });
     menu.appendChild(skGrid);
+
+    // Essence Auras, Passive Minions & Cast-On Meta Gems (Unlockable at Scribe Lyra)
+    menu.appendChild(el('h2', null, 'Essence Auras, Minions & Cast-On Gems (Shards + Gold)'));
+    const essGrid = el('div', 'essence-grid');
+    CAST_ON_GEMS.forEach((cg) => {
+      const owned = isCastOnUnlocked(cg.id);
+      const lvlOk = sandboxActive || (hero.lvl || 1) >= cg.reqLvl;
+      const canPay = (hero.shards || 0) >= cg.unlockShards && (hero.gold || 0) >= cg.unlockGold;
+      const card = el(
+        'div',
+        'item' + (owned ? ' b2' : ''),
+        `<b style="color:${cg.color}">${cg.icon} ${cg.name} ${owned ? '<span class="r1">[UNLOCKED]</span>' : ''}</b>` +
+          `<small class="dim">Cast-On · Req Lv ${cg.reqLvl} · ${cg.cost} Ess</small><small>${cg.desc}</small>`
+      );
+      const b = btn(
+        owned ? 'Unlocked' : !lvlOk ? `Req Lv ${cg.reqLvl}` : `Unlock (${cg.unlockShards} Shards · ${cg.unlockGold}g)`,
+        () => {
+          if (owned || !lvlOk || !canPay) return;
+          hero.shards -= cg.unlockShards;
+          hero.gold -= cg.unlockGold;
+          hero.unlockedCastOn = hero.unlockedCastOn || {};
+          hero.unlockedCastOn[cg.id] = true;
+          sfx('lvl');
+          persist();
+          openScribeModal();
+        }
+      );
+      if (owned || !lvlOk || !canPay) b.disabled = true;
+      card.appendChild(b);
+      essGrid.appendChild(card);
+    });
+    ESSENCE_AURAS.forEach((au) => {
+      const owned = isAuraUnlocked(au.id);
+      const lvlOk = sandboxActive || (hero.lvl || 1) >= au.reqLvl;
+      const canPay = (hero.shards || 0) >= au.unlockShards && (hero.gold || 0) >= au.unlockGold;
+      const card = el(
+        'div',
+        'item' + (owned ? ' b2' : ''),
+        `<b style="color:${au.color}">${au.icon} ${au.name} ${owned ? '<span class="r1">[UNLOCKED]</span>' : ''}</b>` +
+          `<small class="dim">Aura · Req Lv ${au.reqLvl} · ${au.cost} Ess</small><small>${au.desc}</small>`
+      );
+      const b = btn(
+        owned ? 'Unlocked' : !lvlOk ? `Req Lv ${au.reqLvl}` : `Unlock (${au.unlockShards} Shards · ${au.unlockGold}g)`,
+        () => {
+          if (owned || !lvlOk || !canPay) return;
+          hero.shards -= au.unlockShards;
+          hero.gold -= au.unlockGold;
+          hero.unlockedAuras = hero.unlockedAuras || {};
+          hero.unlockedAuras[au.id] = true;
+          sfx('lvl');
+          persist();
+          openScribeModal();
+        }
+      );
+      if (owned || !lvlOk || !canPay) b.disabled = true;
+      card.appendChild(b);
+      essGrid.appendChild(card);
+    });
+    MINION_ORDER.forEach((mid: MinionArchetypeId) => {
+      const bp = MINION_BLUEPRINTS[mid];
+      const owned = isMinionUnlocked(mid);
+      const lvlOk = sandboxActive || (hero.lvl || 1) >= bp.reqLvl;
+      const canPay = (hero.shards || 0) >= bp.unlockShards && (hero.gold || 0) >= bp.unlockGold;
+      const card = el(
+        'div',
+        'item' + (owned ? ' b2' : ''),
+        `<b style="color:${bp.color}">${bp.name} ${owned ? '<span class="r1">[UNLOCKED]</span>' : ''}</b>` +
+          `<small class="dim">Minion · Req Lv ${bp.reqLvl} · ${bp.essenceCost} Ess</small><small>${bp.desc}</small>`
+      );
+      const b = btn(
+        owned ? 'Unlocked' : !lvlOk ? `Req Lv ${bp.reqLvl}` : `Unlock (${bp.unlockShards} Shards · ${bp.unlockGold}g)`,
+        () => {
+          if (owned || !lvlOk || !canPay) return;
+          hero.shards -= bp.unlockShards;
+          hero.gold -= bp.unlockGold;
+          hero.unlockedMinions = hero.unlockedMinions || {};
+          hero.unlockedMinions[mid] = true;
+          sfx('lvl');
+          persist();
+          openScribeModal();
+        }
+      );
+      if (owned || !lvlOk || !canPay) b.disabled = true;
+      card.appendChild(b);
+      essGrid.appendChild(card);
+    });
+    menu.appendChild(essGrid);
   }
 
   function openApothecaryModal() {

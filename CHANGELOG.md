@@ -7,6 +7,25 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [1.6.2] - 2026-12-07
+- **App Version**: `1.6.2`
+- **Save Schema Version**: `1.3.0`
+- **Co-op Protocol Version**: `1.4.0`
+
+### Added
+- **Dedicated Active-Only Cast-On HUD Bars**: Added individual compact Cast-On progress bars on the HUD that appear strictly when each corresponding Cast-On gem is activated, with trigger flashes.
+- **Earned & Purchased Essence, Aura & Cast-On Skills**: Essence Auras, Passive Minions, and Cast-On Meta Gems are no longer intrinsic — unlock them via Dry Harbor Trainer, Scribe Lyra, or the Essence Hub UI (Shards + Gold), or earn them from Campaign Bosses and Essence Wardens.
+
+### Changed
+- **Strict Act Progression & Same-Act Multi-Pathways**: Enforced sequential Act completion (beat previous Act boss to unlock the next Act) and removed cross-Act doors while preserving 2–3 distinct non-linear pathways inside every Act.
+- **Rebalanced Shard & Skill Economy**: Preserved Tier 1 skill/support costs while raising T2–T4 skill, T2–T3 support, and Essence Support costs moderately and reducing excess shard drop rates across combat, chests, room clears, puzzles, and salvaging.
+- **Summons Trigger Cast-On Meters**: Both melee and ranged summon crits and ailments now charge Cast-On Crit and Cast-On Ailment meters.
+
+### Fixed
+- **Multiplayer Live Inventory**: Opening inventory or menus in multiplayer no longer pauses the game or freezes enemies for party members (solo pause preserved).
+- **Co-op Enemy Proximity Targeting**: Enemies cleanly target the nearest standing player with anti-jitter hysteresis.
+- **Summon Wall Collision & Line-of-Sight**: Prevented minions from phasing or attacking through solid walls.
+
 ## [1.6.1] - 2026-12-07
 - **App Version**: `1.6.1`
 - **Save Schema Version**: `1.3.0`

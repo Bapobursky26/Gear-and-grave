@@ -78,6 +78,9 @@ export interface EssenceAuraDef {
   id: string;
   name: string;
   cost: number; // Essence reserved while active
+  unlockShards: number;
+  unlockGold: number;
+  reqLvl: number;
   color: string;
   icon: string;
   recommendedFor: string;
@@ -90,6 +93,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_haste',
     name: 'Haste Aura',
     cost: 35,
+    unlockShards: 8,
+    unlockGold: 180,
+    reqLvl: 6,
     color: '#54d17a',
     icon: '⚡',
     recommendedFor: 'Ranger / Swift',
@@ -100,6 +106,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_thorns',
     name: 'Thorn Skin Aura',
     cost: 35,
+    unlockShards: 8,
+    unlockGold: 180,
+    reqLvl: 6,
     color: '#ff9a47',
     icon: '✴',
     recommendedFor: 'Warrior / Tank',
@@ -110,6 +119,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_clarity',
     name: 'Arcane Clarity Aura',
     cost: 40,
+    unlockShards: 10,
+    unlockGold: 240,
+    reqLvl: 10,
     color: '#7fe0ff',
     icon: '✦',
     recommendedFor: 'Mage / Caster',
@@ -120,6 +132,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_grace',
     name: 'Phantom Grace Aura',
     cost: 35,
+    unlockShards: 8,
+    unlockGold: 200,
+    reqLvl: 8,
     color: '#a8f288',
     icon: '◈',
     recommendedFor: 'Ranger / Evasion',
@@ -130,6 +145,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_discipline',
     name: 'Discipline Ward Aura',
     cost: 40,
+    unlockShards: 10,
+    unlockGold: 240,
+    reqLvl: 10,
     color: '#60a5fa',
     icon: '❖',
     recommendedFor: 'Mage / Summoner',
@@ -140,6 +158,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_purity',
     name: 'Purity of the Rains',
     cost: 45,
+    unlockShards: 12,
+    unlockGold: 290,
+    reqLvl: 14,
     color: '#ffe066',
     icon: '❂',
     recommendedFor: 'All Classes',
@@ -150,6 +171,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_precision',
     name: 'Deadeye Precision Aura',
     cost: 30,
+    unlockShards: 7,
+    unlockGold: 160,
+    reqLvl: 4,
     color: '#f2c14e',
     icon: '◎',
     recommendedFor: 'Crit Builds',
@@ -160,6 +184,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_vitality',
     name: 'Sanguine Vitality Aura',
     cost: 30,
+    unlockShards: 7,
+    unlockGold: 160,
+    reqLvl: 4,
     color: '#ff5d7a',
     icon: '♥',
     recommendedFor: 'Sustain',
@@ -170,6 +197,9 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     id: 'aura_command',
     name: 'Sovereign Command Aura',
     cost: 45,
+    unlockShards: 12,
+    unlockGold: 290,
+    reqLvl: 14,
     color: '#c98aff',
     icon: '♛',
     recommendedFor: 'Summoner',
@@ -194,6 +224,9 @@ export interface CastOnGemDef {
   name: string;
   shortName: string;
   cost: number; // 100 Essence each
+  unlockShards: number;
+  unlockGold: number;
+  reqLvl: number;
   color: string;
   icon: string;
   triggerLabel: string;
@@ -209,19 +242,25 @@ export const CAST_ON_GEMS: CastOnGemDef[] = [
     name: 'Cast on Crit',
     shortName: 'CoC',
     cost: 100,
+    unlockShards: 16,
+    unlockGold: 380,
+    reqLvl: 18,
     color: '#ffe066',
     icon: '✦',
-    triggerLabel: 'Critical Strikes',
+    triggerLabel: 'Critical Strikes (incl. Summons)',
     meterPerProc: 28,
     meterSecondary: 14,
     internalCd: 0.35,
-    desc: 'Reserves 100 Essence: Critical Hits charge Energy (+28%, +14% on echoes/chains). At 100%, automatically casts the slotted Skill Gem for free!'
+    desc: 'Reserves 100 Essence: Critical Hits from you or your summons charge Energy (+28%, +22% summon crits). At 100%, auto-casts the slotted Skill Gem!'
   },
   {
     id: 'cast_on_evade',
     name: 'Cast on Evade',
     shortName: 'CoE',
     cost: 100,
+    unlockShards: 13,
+    unlockGold: 300,
+    reqLvl: 12,
     color: '#54d17a',
     icon: '◈',
     triggerLabel: 'Evades & Dodges',
@@ -235,13 +274,16 @@ export const CAST_ON_GEMS: CastOnGemDef[] = [
     name: 'Cast on Ailment',
     shortName: 'CoA',
     cost: 100,
+    unlockShards: 14,
+    unlockGold: 340,
+    reqLvl: 16,
     color: '#e056fd',
     icon: '☣',
-    triggerLabel: 'Ailments & DoT Ticks',
+    triggerLabel: 'Ailments & DoTs (incl. Summons)',
     meterPerProc: 18,
     meterSecondary: 7,
     internalCd: 0.4,
-    desc: 'Reserves 100 Essence: Inflicting Burn, Poison, Chill, Shock, or Wither (+18%) and DoT ticks (+7%) charge Energy. At 100%, auto-casts the slotted Skill Gem!'
+    desc: 'Reserves 100 Essence: Inflicting Burn, Poison, Chill, Shock, or Wither (including from summons, +16–18%) and DoT ticks (+7%) charge Energy!'
   }
 ];
 
@@ -421,6 +463,9 @@ export interface MinionBlueprint {
   id: MinionArchetypeId;
   name: string;
   essenceCost: number;
+  unlockShards: number;
+  unlockGold: number;
+  reqLvl: number;
   maxBase: number; // default max copies without bonus maxMinions
   role: 'melee' | 'ranged' | 'tank' | 'flyer';
   elem: 'phys' | 'fire' | 'cold' | 'light' | 'chaos';
@@ -439,6 +484,9 @@ export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
     id: 'skel_vanguard',
     name: 'Saltbone Vanguard',
     essenceCost: 22,
+    unlockShards: 4,
+    unlockGold: 90,
+    reqLvl: 1,
     maxBase: 3,
     role: 'melee',
     elem: 'phys',
@@ -455,6 +503,9 @@ export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
     id: 'glass_wraith',
     name: 'Prism Wraith',
     essenceCost: 28,
+    unlockShards: 7,
+    unlockGold: 165,
+    reqLvl: 6,
     maxBase: 3,
     role: 'flyer',
     elem: 'cold',
@@ -471,6 +522,9 @@ export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
     id: 'ink_sentinel',
     name: 'Inkbound Construct',
     essenceCost: 34,
+    unlockShards: 10,
+    unlockGold: 230,
+    reqLvl: 12,
     maxBase: 2,
     role: 'ranged',
     elem: 'chaos',
@@ -487,6 +541,9 @@ export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
     id: 'tallow_golem',
     name: 'Tallow Iron Golem',
     essenceCost: 48,
+    unlockShards: 13,
+    unlockGold: 320,
+    reqLvl: 18,
     maxBase: 1,
     role: 'tank',
     elem: 'fire',
@@ -503,6 +560,9 @@ export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
     id: 'storm_sprite',
     name: 'Cistern Storm Sprite',
     essenceCost: 26,
+    unlockShards: 6,
+    unlockGold: 140,
+    reqLvl: 4,
     maxBase: 3,
     role: 'flyer',
     elem: 'light',
@@ -519,6 +579,9 @@ export const MINION_BLUEPRINTS: Record<MinionArchetypeId, MinionBlueprint> = {
     id: 'abyss_reaper',
     name: 'Hollow Sovereign Reaper',
     essenceCost: 55,
+    unlockShards: 16,
+    unlockGold: 420,
+    reqLvl: 26,
     maxBase: 1,
     role: 'melee',
     elem: 'chaos',
