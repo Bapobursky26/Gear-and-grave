@@ -621,6 +621,16 @@ function buildOffhandSprite(off: any): HTMLCanvasElement | null {
       pc.vline(12, 6, 16, t.light);
       pc.hline(6, 12, 12, t.light);
       pc.circle(12, 12, 2.5, gl.glint);
+    } else if (base === 'buckler' || base.startsWith('buckler_')) {
+      // Round Duelist Buckler with metallic rim, radial rivets, and parry boss
+      pc.shadedEllipse(12, 14, 8, 8, t);
+      pc.shadedEllipse(12, 14, 6.2, 6.2, r);
+      pc.shadedEllipse(12, 14, 2.6, 2.6, gl);
+      pc.px(12, 14, '#ffffff');
+      pc.px(12, 7, t.glint);
+      pc.px(12, 21, t.glint);
+      pc.px(5, 14, t.glint);
+      pc.px(19, 14, t.glint);
     } else if (base === 'focus') {
       // Floating glowing Grimoire
       pc.shadedRect(5, 5, 14, 18, r);

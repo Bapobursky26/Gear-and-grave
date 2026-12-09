@@ -438,13 +438,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 3,
     req: 32,
     cost: 25,
-    cd: 7.4,
+    cd: 5.2,
     kind: 'melee',
     weaponReq: 'onehand_blade',
     tags: ['melee', 'strike', 'phys', 'crit'],
     color: '#ff5d6c',
-    desc: 'Unleash 5 rapid aimed thrusts (68% dmg each). Every critical hit refunds 0.65s of cooldown.',
-    synergyNote: 'Narrow arc & lower per-hit base than Cleave, but high-crit 1H builds can loop it nearly nonstop!'
+    desc: 'Unleash 5 rapid aimed thrusts (88% dmg each). Every critical hit refunds 0.55s of cooldown.',
+    synergyNote: 'Fast high-DPS 1H combo finisher that rewards critical strike stacking!'
   },
   rain_of_arrows: {
     id: 'rain_of_arrows',
@@ -482,13 +482,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 4,
     req: 52,
     cost: 36,
-    cd: 11.5,
+    cd: 8.0,
     kind: 'melee',
     weaponReq: 'twohand_melee',
     tags: ['melee', 'aoe', 'fire', 'phys'],
     color: '#ff6b3d',
-    desc: 'Vault forward and smash the earth for 260% dmg + 1.2% per Str, igniting twin molten shockwaves.',
-    synergyNote: 'Longer cooldown than Cleave or Earthshatter, but rewards Strength/Fire stacking with room-shaking burst.'
+    desc: 'Vault forward and smash the earth for 440% dmg (scaled cleanly by Strength up to +140%), igniting twin molten shockwaves.',
+    synergyNote: 'True Tier-4 2H titan smash — devastating single-hit burst paired with Fire & Strength scaling.'
   },
   astral_barrage: {
     id: 'astral_barrage',
@@ -750,12 +750,12 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 4,
     req: 55,
     cost: 40,
-    cd: 9.6,
+    cd: 7.0,
     kind: 'melee',
     weaponReq: 'twohand_melee',
     tags: ['melee', 'aoe', 'fire', 'light', 'crit'],
     color: '#ffe066',
-    desc: 'Call down a titanic radiant greatsword arc for 320% dmg + twin lightning-fire fissures.',
+    desc: 'Call down a titanic radiant greatsword arc for 480% dmg + twin lightning-fire fissures.',
     synergyNote: '2H apex nuke. Scales with Elemental Focus, Multistrike, and Empower.'
   },
   eclipse_volley: {
@@ -778,12 +778,12 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 4,
     req: 66,
     cost: 46,
-    cd: 11.4,
+    cd: 7.8,
     kind: 'magic',
     weaponReq: 'staff',
     tags: ['spell', 'aoe', 'fire', 'cold', 'light', 'elem'],
     color: '#ff9a47',
-    desc: 'Detonate a tri-elemental star (360% dmg) applying Burn, Freeze-Chill, and Shock across a massive radius.',
+    desc: 'Detonate a tri-elemental star (520% dmg) applying Burn, Freeze-Chill, and Shock across a massive radius.',
     synergyNote: 'Staff apex catastrophe. Guaranteed triple-ailment setup for Hex Detonation and Elemental Focus.'
   },
   // === 8 SUMMONER ACTIVE SKILLS (SCEPTRE / ESSENCE SYNERGY) ===
@@ -1063,12 +1063,12 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 4,
     req: 54,
     cost: 42,
-    cd: 9.8,
+    cd: 7.2,
     kind: 'magic',
     weaponReq: 'magic',
     tags: ['spell', 'aoe', 'fire', 'cold', 'elem', 'crit'],
     color: '#7fe0ff',
-    desc: 'Call down a colossal astral comet at your target that obliterates a massive radius for 360% Cosmic Fire-Cold damage.',
+    desc: 'Call down a colossal astral comet at your target that obliterates a massive radius for 510% Cosmic Fire-Cold damage.',
     synergyNote: 'Signature Tier-4 Mage nuke. Devastating when triggered via Cast on Crit or Awakened Unleash!'
   },
   // --- SUMMONER (4) ---
@@ -1430,12 +1430,12 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 3,
     req: 28,
     cost: 26,
-    cd: 6.2,
+    cd: 5.0,
     kind: 'melee',
     weaponReq: 'blade',
     tags: ['melee', 'strike', 'crit', 'blood', 'phys'],
     color: '#ff4d79',
-    desc: 'Lethal cross-slash (200% dmg). Consumes MARKED, BRITTLE, or SUNDERED for +110% MORE damage, Bleed burst & 18% Cull!',
+    desc: 'Lethal cross-slash (285% dmg). Consumes MARKED, BRITTLE, or SUNDERED for +110% MORE damage, Bleed burst & 18% Cull!',
     synergyNote: 'Combo Payoff: pairs with Crippling Feint, Sundering Uppercut, or Perfect Parry!'
   },
   blight_command: {
@@ -1543,9 +1543,9 @@ export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
     cost: 7,
     color: '#ff9a47',
     tags: ['aoe'],
-    cdMult: 1.12,
-    desc: '-26% area radius, +44% MORE hit damage. (+12% CD)',
-    mods: { aoePct: -26, dmgMult: 0.44 }
+    cdMult: 1.14,
+    desc: '-28% area radius, +32% MORE hit damage. (+14% CD)',
+    mods: { aoePct: -28, dmgMult: 0.32 }
   },
   sup_added_light: {
     id: 'sup_added_light',
@@ -2026,9 +2026,9 @@ export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
     cost: 26,
     color: '#54d17a',
     tags: ['projectile'],
-    cdMult: 1.16,
-    desc: '+4 extra projectiles in a wide barrage with ZERO damage penalty! (+16% CD)',
-    mods: { extraProj: 4, dmgMult: 0.08 }
+    cdMult: 1.18,
+    desc: '+4 extra projectiles in a wide barrage, -18% hit damage per projectile. (+18% CD)',
+    mods: { extraProj: 4, dmgMult: -0.18 }
   },
   sup_awakened_aoe: {
     id: 'sup_awakened_aoe',

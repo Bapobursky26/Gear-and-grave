@@ -7,6 +7,26 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [2.0.0] - 2026-12-08
+- **App Version**: `2.0.0`
+- **Save Schema Version**: `1.6.0`
+- **Co-op Protocol Version**: `2.0.0`
+
+### Added
+- **36 Legendary Gems & Resonance System**: 36 unique Legendary Gems (12× 1★, 12× 2★, 12× 5★ with 2/5–5/5 star quality), 6 gear gem slots, Rank 1–10 upgrades via Gem Power + duplicate copies, star quality upgrades, salvage-to-GP, Resonance gear-stat scaling, and active combat procs with internal cooldowns.
+- **Bucklers & Item-Specific Parry / Guard**: 4 Buckler bases and 4 Unique Bucklers (`Mirror Targe`, `Warden's Riposte`, `Quicksilver Parrier`, `Sunglass Rondache`); Bucklers enable Active Parry & projectile reflect while Shields enable Active Guard (70% DR + bash stagger).
+- **Perfect Dodge & Last Stand**: Dodging past enemy projectiles/wind-ups grants Perfect Dodge (`+25%` Move Speed, `+15%` Damage for `2.5s`, `3s` CD); fatal hits trigger Last Stand (`1 HP` + `1.2s` invulnerability + `20%` ES burst, `90s` CD).
+- **Mobile Enhanced Touch Controls**: Optional left-stick upward flick to Jump & Double Jump and double-tap left stick to Dodge Roll.
+- **Combat EHP Debug HUD**: Toggleable live overlay displaying EHP, Phys/Elem/Chaos DR, Trauma, Grievous Wound, and recovery rates.
+
+### Changed
+- **Combat Scaling, Anti-One-Shot & Recovery Overhaul**: Sub-linear late-game enemy damage past depth 18, single-hit damage caps (`38%` normal / `44%` deep & Astrolabe / `50%` Pinnacle / `85%` telegraphed Cataclysm), capped enemy penetration, `28%` Armor floor, faster ES recharge, rolling leaky-bucket recovery limits (`20%/s` leech, `20%/s` regen, `32%/s` soft / `42%/s` hard cap), `40%` instant + `60%` HoT flasks, Fight Trauma, and Boss Grievous Wound.
+- **Skill, Tester & Economy Rebalance**: `1.5s` manual skill CD floor, diminishing Armor/Strength skill formulas, 6 buffed underperforming skills, stronger Quick Class Testers with starter gems and Buckler/Shield swaps, vendors restricted to Sprout Transmute & Sapphire Ascension orbs, boss rooms seal exits while alive and allow Recall after boss defeat, Trial of Penance capped at 2 Hardcore recoveries with escalating gold cost, and Softcore HUD hides the 3-Lives pips.
+
+### Fixed
+- **WebSocket 2.0 Bandwidth & Security**: 60ms server-side outgoing batching, 100ms client `combat:hit` coalescing, zone-scoped compact ground drop summaries with claimer-only validated item delivery, context-takeover `perMessageDeflate`, strict server-side item/trade validation (`5M` gold cap, max `6` mods), per-IP socket & room caps, 4-minute idle timeout, and token-bucket rate limiting.
+- **Save Integrity & Co-op Fixes**: Automatic raw backup preservation with visible HUD warning on load failure, mid-run checkpoints on major drops, per-peer enemy network ID prefixes, run-token guarded delayed callbacks, and Blacksmith slot filter fixes.
+
 ## [1.9.0] - 2026-12-08
 - **App Version**: `1.9.0`
 - **Save Schema Version**: `1.5.0`

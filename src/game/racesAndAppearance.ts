@@ -850,6 +850,8 @@ export interface GameSettings {
   showDmgNumbers: boolean;
   touchHud: TouchHudMode;
   touchOpacity: number;
+  mobileFlickControls: boolean;
+  combatDebug: boolean;
   showKeybinds: boolean;
   padPrompts: PadPromptSetting;
   cursorSpeed: number;
@@ -877,6 +879,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showDmgNumbers: true,
   touchHud: 'auto',
   touchOpacity: 0.48,
+  mobileFlickControls: false,
+  combatDebug: false,
   showKeybinds: true,
   padPrompts: 'auto',
   cursorSpeed: 1.0,
@@ -970,6 +974,8 @@ export function loadSettings(): GameSettings {
       showDmgNumbers: p.showDmgNumbers !== false,
       touchHud: p.touchHud === 'on' || p.touchHud === 'off' ? p.touchHud : 'auto',
       touchOpacity: typeof p.touchOpacity === 'number' ? Math.max(0.15, Math.min(1, p.touchOpacity)) : DEFAULT_SETTINGS.touchOpacity,
+      mobileFlickControls: Boolean(p.mobileFlickControls),
+      combatDebug: Boolean(p.combatDebug),
       showKeybinds: p.showKeybinds !== false,
       padPrompts: validPadPrompts,
       cursorSpeed: typeof p.cursorSpeed === 'number' && Number.isFinite(p.cursorSpeed) ? Math.max(0.4, Math.min(2.2, p.cursorSpeed)) : 1.0,

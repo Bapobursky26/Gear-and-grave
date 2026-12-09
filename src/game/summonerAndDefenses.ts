@@ -744,17 +744,27 @@ export function calcArmorPhysDR(armorRating: number, enemyLvl: number, incomingP
   if (ar <= 0) return 0;
   const lvl = Math.max(1, enemyLvl || 1);
   const enemyPhysPen =
-    100 + (lvl - 1) * 24 + Math.pow(lvl - 1, 1.3) * 2.2 + Math.max(0, incomingPhysHit) * 2.4 + (prestigeLvl > 0 ? prestigeLvl * 28 : 0);
-  const raw = ar / (ar + enemyPhysPen * 1.5);
-  return Math.min(0.82, Math.max(0, raw));
+    100 + (lvl - 1) * 20 + Math.pow(lvl - 1, 1.2) * 1.6 + Math.max(0, incomingPhysHit) * 1.8 + (prestigeLvl > 0 ? prestigeLvl * 20 : 0);
+  const raw = ar / (ar + enemyPhysPen * 1.45);
+  // Hard mitigation floor based on Armor investment so Armor always meaningfully reduces physical hits at depth
+  const floor = Math.min(0.28, ar / (ar + 850));
+  return Math.min(0.82, Math.max(floor, raw));
 }
 
 export function isBeltBase(base: string | undefined | null): boolean {
   return base === 'belt' || (typeof base === 'string' && base.startsWith('belt_'));
 }
 
-export const ES_RECHARGE_DELAY = 5.0; // 5.0s out of combat after being hit before ES starts recharging (reducible via Skill Web)
-export const ES_BASE_RECHARGE_RATE = 0.22; // 22% of max ES per second once recharge begins
+export function isBucklerBase(base: string | undefined | null): boolean {
+  return base === 'buckler' || (typeof base === 'string' && base.startsWith('buckler_'));
+}
+
+export function isShieldBase(base: string | undefined | null): boolean {
+  return base === 'shield' || (typeof base === 'string' && base.startsWith('shield_'));
+}
+
+export const ES_RECHARGE_DELAY = 3.6; // 3.6s out of combat after being hit before ES starts recharging (reducible via Skill Web)
+export const ES_BASE_RECHARGE_RATE = 0.28; // 28% of max ES per second once recharge begins
 
 /* ============================================================================
    4. EXTRA WEAPON BASES (SCEPTRES & ORBS/BALLS) + EVASION / ES / HYBRID ARMORS
@@ -883,6 +893,64 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
     wClass: 'ball',
     sock: 2,
     implicit: { essenceFlat: 100, minionDmgPct: 20, maxMinions: 1 }
+  },
+
+  // === BUCKLERS (OFF-HAND: REQUIRED FOR ACTIVE PARRY & REFLECTIVE RIPOSTE!) ===
+  buckler: {
+    slot: 'off',
+    name: 'Iron Buckler',
+    req: 1,
+    def: 3,
+    evasion: 18,
+    es: 0,
+    wClass: 'buckler',
+    defenseClass: 'ar_ev',
+    sock: 2,
+    w: 2,
+    h: 2,
+    implicit: { parryDmgPct: 18 }
+  },
+  buckler_spiked: {
+    slot: 'off',
+    name: 'Spiked Duelist Targe',
+    req: 16,
+    def: 5,
+    evasion: 28,
+    es: 0,
+    wClass: 'buckler',
+    defenseClass: 'ar_ev',
+    sock: 2,
+    w: 2,
+    h: 2,
+    implicit: { parryDmgPct: 30, crit: 4 }
+  },
+  buckler_runed: {
+    slot: 'off',
+    name: 'Runed Glass-Buckler',
+    req: 34,
+    def: 4,
+    evasion: 26,
+    es: 14,
+    wClass: 'buckler',
+    defenseClass: 'ev_es',
+    sock: 2,
+    w: 2,
+    h: 2,
+    implicit: { parryDmgPct: 38, parryCdrPct: 14 }
+  },
+  buckler_gilded: {
+    slot: 'off',
+    name: 'Gilded Rondache',
+    req: 54,
+    def: 7,
+    evasion: 42,
+    es: 10,
+    wClass: 'buckler',
+    defenseClass: 'ar_ev',
+    sock: 3,
+    w: 2,
+    h: 2,
+    implicit: { parryDmgPct: 50, parryCdrPct: 22 }
   },
 
   // === PURE EVASION ARMOR (CLOAKS, HOODS & LEATHER JERKINS — BALANCED AGAINST CORE ARMOR) ===
@@ -1875,6 +1943,67 @@ export const EXTRA_UNIQUES: any[] = [
       ['evasionPct', 22, 34],
       ['resChaos', 10, 15],
       ['skillDmgPct', 12, 18]
+    ]
+  },
+  // === 4 UNIQUE BUCKLERS (PARRY-SPECIALIZED OFF-HANDS) ===
+  {
+    base: 'buckler',
+    req: 12,
+    def: 10,
+    evasion: 48,
+    name: 'Mirror-Edge Targe',
+    u: 'mirror_targe',
+    text: 'Buckler Parry reflects projectiles at 260% damage and unleashes a chilling Frost Nova! +55% Parry Damage, +22% Evasion & +10% All Res.',
+    mods: [
+      ['parryDmgPct', 44, 65],
+      ['evasionPct', 18, 28],
+      ['resAll', 8, 12]
+    ]
+  },
+  {
+    base: 'buckler_spiked',
+    req: 26,
+    def: 16,
+    evasion: 68,
+    name: 'Warden’s Riposte',
+    u: 'wardens_riposte',
+    text: 'Perfect Parry restores 14% Life/ES (subject to recovery cap) and deals a guaranteed critical counter-cleave! +70% Parry Damage, +24% Armor & +14% Crit Chance.',
+    mods: [
+      ['parryDmgPct', 56, 84],
+      ['armorPct', 18, 30],
+      ['crit', 10, 16]
+    ]
+  },
+  {
+    base: 'buckler_runed',
+    req: 40,
+    def: 12,
+    evasion: 82,
+    es: 36,
+    name: 'Quicksilver Parrier',
+    u: 'quicksilver_parrier',
+    text: 'Extends Perfect Parry window by +0.12s and +30% Parry Cooldown Recovery! +45% Evasion, +14% Move Speed & +18% Attack Speed.',
+    mods: [
+      ['parryCdrPct', 24, 36],
+      ['evasionPct', 34, 54],
+      ['move', 10, 16],
+      ['haste', 14, 22]
+    ]
+  },
+  {
+    base: 'buckler_gilded',
+    req: 56,
+    def: 22,
+    evasion: 110,
+    es: 44,
+    name: 'Sun-Glass Rondache',
+    u: 'sunglass_rondache',
+    text: 'Perfect Parry detonates a blinding Solar Blast (220% weapon dmg) that Marks & Sunders nearby foes! +85% Parry Damage, +30% ES & +16% All Res.',
+    mods: [
+      ['parryDmgPct', 68, 98],
+      ['esPct', 24, 38],
+      ['resAll', 12, 18],
+      ['dmgPct', 14, 22]
     ]
   }
 ];

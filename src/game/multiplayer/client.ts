@@ -177,13 +177,51 @@ export class MultiplayerClient {
   public serverAppVersion = '';
   public protocolNotice = '';
 
+  // 100ms client-side combat:hit coalescing (merges rapid multi-hit skills per enemy)
+  private pendingHits = new Map<string, { zoneId: string; enemyId: string; dmg: number; crit: boolean; status?: string }>();
+  private hitFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
   public onEvent?: (msg: ServerNetMessage) => void;
   public onBuildLocalPlayer?: () => Omit<PlayerPresence, 'role' | 'updatedAt'> | null;
 
   private nextEventId(prefix: string): string {
     this.eventSeq = (this.eventSeq + 1) % 1000000000;
-    const pid = this.localPlayerId ? this.localPlayerId.slice(0, 6) : 'cli';
-    return `${prefix}_${pid}_${Date.now().toString(36)}_${this.eventSeq.toString(36)}`;
+    const pid = this.localPlayerId ? this.localPlayerId.slice(0, 4) : 'c';
+    return `${prefix}:${pid}:${this.eventSeq.toString(36)}`;
+  }
+
+  public flushPendingHits(): void {
+    if (this.hitFlushTimer !== null) {
+      clearTimeout(this.hitFlushTimer);
+      this.hitFlushTimer = null;
+    }
+    if (this.pendingHits.size === 0) return;
+    const entries = Array.from(this.pendingHits.values());
+    this.pendingHits.clear();
+    if (!this.connected || !this.inRoom) return;
+    if (entries.length === 1) {
+      const h = entries[0];
+      this.send({
+        type: 'combat:hit',
+        eventId: this.nextEventId('ch'),
+        zoneId: h.zoneId,
+        enemyId: h.enemyId,
+        dmg: Math.max(1, Math.round(h.dmg)),
+        crit: h.crit,
+        status: h.status
+      });
+    } else {
+      const msgs: ClientNetMessage[] = entries.map((h) => ({
+        type: 'combat:hit',
+        eventId: this.nextEventId('ch'),
+        zoneId: h.zoneId,
+        enemyId: h.enemyId,
+        dmg: Math.max(1, Math.round(h.dmg)),
+        crit: h.crit,
+        status: h.status
+      }));
+      this.send({ type: 'batch', msgs });
+    }
   }
 
   private clearReconnectTimer(): void {
@@ -538,9 +576,15 @@ export class MultiplayerClient {
     this.lastEnemyRecvSeq = 0;
     this.enemySyncSeq = 0;
     this.pendingUrgentEnemyFlush = false;
+    this.pendingHits.clear();
+    if (this.hitFlushTimer !== null) {
+      clearTimeout(this.hitFlushTimer);
+      this.hitFlushTimer = null;
+    }
   }
 
   public resetEnemyZoneSync(): void {
+    this.flushPendingHits();
     this.receivedFullEnemyZone = '';
     this.lastEnemyRecvSeq = 0;
     this.lastEnemyZone = '';
@@ -1163,19 +1207,23 @@ export class MultiplayerClient {
     });
   }
 
-  public emitCombatHit(zoneId: string, enemyId: string, dmg: number, crit: boolean, color?: string, status?: string): void {
+  public emitCombatHit(zoneId: string, enemyId: string, dmg: number, crit: boolean, _color?: string, status?: string): void {
     if (!this.connected || !this.inRoom || !enemyId || dmg <= 0) return;
     if (!this.hasRemotePeerInZone(zoneId)) return;
-    this.send({
-      type: 'combat:hit',
-      eventId: this.nextEventId('ch'),
-      zoneId,
-      enemyId,
-      dmg: Math.max(1, Math.round(dmg)),
-      crit,
-      color,
-      status
-    });
+    const key = `${zoneId}:${enemyId}`;
+    const existing = this.pendingHits.get(key);
+    if (existing) {
+      existing.dmg += dmg;
+      if (crit) existing.crit = true;
+      if (status) existing.status = status;
+    } else {
+      this.pendingHits.set(key, { zoneId, enemyId, dmg, crit, status });
+    }
+    if (this.hitFlushTimer === null) {
+      this.hitFlushTimer = setTimeout(() => {
+        this.flushPendingHits();
+      }, 100);
+    }
   }
 
   public emitEnemiesSync(
@@ -1375,22 +1423,25 @@ export class MultiplayerClient {
   public emitEnemyAttack(attack: EnemyAttackPayload): void {
     if (!this.connected || !this.inRoom) return;
     if (!this.hasRemotePeerInZone(attack.zoneId)) return;
+    const { col: _omitCol, ...compactAttack } = attack;
     this.send({
       type: 'enemy:attack',
       eventId: this.nextEventId('ea'),
-      attack
+      attack: compactAttack
     });
   }
 
   public emitEnemyKilled(kill: EnemyKilledPayload): void {
     if (!this.connected || !this.inRoom) return;
     if (!this.hasRemotePeerInZone(kill.zoneId)) return;
+    this.flushPendingHits();
     // Remove killed enemy from host delta cache immediately so a subsequent sync never resurrects it
     this.lastSentEnemies.delete(kill.enemyId);
+    const { col: _omitCol, ...compactKill } = kill;
     this.send({
       type: 'enemy:killed',
       eventId: `ek_${kill.zoneId}_${kill.enemyId}`,
-      kill
+      kill: compactKill
     });
   }
 
@@ -1526,6 +1577,13 @@ export class MultiplayerClient {
   }
 
   private handleServerMessage(msg: ServerNetMessage): void {
+    if (msg.type === 'batch' && Array.isArray(msg.msgs)) {
+      for (let i = 0; i < msg.msgs.length; i++) {
+        this.handleServerMessage(msg.msgs[i]);
+      }
+      return;
+    }
+
     if ('eventId' in msg && msg.eventId) {
       if (this.seenEvents.has(msg.eventId)) return;
       this.seenEvents.add(msg.eventId);

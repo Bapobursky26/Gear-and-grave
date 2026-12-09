@@ -115,7 +115,16 @@ export interface SharedGroundDrop {
   x: number;
   y: number;
   zoneId: string;
-  item: any;
+  name: string;
+  rar: number;
+  base: string;
+  ilvl: number;
+  enhance?: number;
+  isFlask?: boolean;
+  isGem?: boolean;
+  corrupted?: boolean;
+  /** Omitted in broadcast summaries to save bandwidth; delivered only on drop:claimed to the winning player */
+  item?: any;
 }
 
 export interface SharedAstrolabePortal {
@@ -352,7 +361,8 @@ export type ClientNetMessage =
       y: number;
     }
   | { type: 'hub:close_astrolabe'; eventId: string; portalId: string }
-  | { type: 'spite:batch'; eventId: string; deltaSpite: number; totalSpite: number };
+  | { type: 'spite:batch'; eventId: string; deltaSpite: number; totalSpite: number }
+  | { type: 'batch'; msgs: ClientNetMessage[] };
 
 // Server -> Client events
 export type ServerNetMessage =
@@ -426,7 +436,7 @@ export type ServerNetMessage =
   | { type: 'coop:party_wipe_broadcast'; eventId: string; zoneId: string; triggeredBy: string }
   | { type: 'coop:progress_broadcast'; eventId: string; playerId: string; progress: CoopProgressPayload }
   | { type: 'drop:spawned'; eventId: string; drop: SharedGroundDrop }
-  | { type: 'drop:claimed'; eventId: string; dropId: string; playerId: string }
+  | { type: 'drop:claimed'; eventId: string; dropId: string; playerId: string; item?: any }
   | { type: 'drop:zone_cleared'; zoneId: string }
   | { type: 'chat:broadcast'; eventId: string; playerId: string; name: string; text: string; at: number }
   | { type: 'trade:incoming'; trade: TradeSessionState }
@@ -436,6 +446,7 @@ export type ServerNetMessage =
   | { type: 'hub:astrolabe_portal'; eventId: string; portal: SharedAstrolabePortal }
   | { type: 'hub:astrolabe_closed'; eventId: string; portalId: string }
   | { type: 'spite:ack'; eventId: string; playerId: string; totalSpite: number }
+  | { type: 'batch'; msgs: ServerNetMessage[] }
   | { type: 'error'; code: string; message: string };
 
 /** Compute outgoing damage downscale factor when a higher-level player joins lower-level allies */

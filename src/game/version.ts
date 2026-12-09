@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '1.9.0';
-export const SAVE_SCHEMA_VERSION = '1.5.0';
-export const COOP_PROTOCOL_VERSION = '1.5.0';
+export const APP_VERSION = '2.0.0';
+export const SAVE_SCHEMA_VERSION = '1.6.0';
+export const COOP_PROTOCOL_VERSION = '2.0.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,34 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.0.0',
+    date: '2026-12-08',
+    title: 'Legendary Gems & Resonance, Buckler Parry vs. Shield Guard, Major Combat & Recovery Overhaul, Mobile Touch Flicks & WebSocket 2.0',
+    saveSchema: '1.6.0',
+    coopProtocol: '2.0.0',
+    changes: {
+      added: [
+        '36 Legendary Gems & Resonance System: Added 36 distinct Legendary Gems (12× 1★, 12× 2★, 12× 5★ with 2/5–5/5 star quality rolls), 6 gear gem sockets, Diablo Immortal–style Rank 1–10 upgrades using Gem Power + duplicate copies, star quality upgrades, salvage-to-GP, Resonance stat scaling (+1% gear base stats per 20 Resonance), and active offensive/defensive combat procs with internal cooldowns.',
+        'Buckler Off-Hand Base & 4 Unique Bucklers: Separated Parry and Guard by equipment — Bucklers (4 base tiers + Mirror Targe, Warden’s Riposte, Quicksilver Parrier, Sunglass Rondache) unlock Active Parry & projectile reflection, while Shields unlock Active Guard (70% DR + bash stagger).',
+        'Perfect Dodge & Last Stand: Dodging through an enemy projectile or melee wind-up grants Perfect Dodge (+25% Move Speed, +15% Damage for 2.5s, 3s CD); taking lethal damage triggers Last Stand (survive at 1 HP + 1.2s invulnerability + 20% ES burst, 90s CD).',
+        'Mobile Enhanced Touch Controls: Optional setting allowing left-thumbstick upward flicks to Jump & Double Jump and double-tapping the left thumbstick to Dodge Roll.',
+        'Combat EHP Debug HUD: Toggleable live diagnostic overlay showing EHP, Phys/Elem/Chaos DR, Trauma, Grievous Wound, and leaky-bucket recovery rates.'
+      ],
+      changed: [
+        'Major Combat, Scaling & Anti-One-Shot Overhaul: Smoothed late-game enemy damage growth past depth 18, added single-hit damage caps (38% normal / 44% deep & Astrolabe / 50% Pinnacle / 85% telegraphed Cataclysm), capped enemy penetration (38% Armor / 25% Elem), lifted Armor mitigation floor to 28%, sped up Energy Shield recharge (3.6s delay, 28%/s), and lengthened post-hit i-frames.',
+        'Unified Recovery Caps & Boss Counterplay: Enforced rolling leaky-bucket recovery limits (20%/s leech, 20%/s regen, 32%/s soft cap, 42%/s hard cap), 40% instant + 60% HoT life flasks, Fight Trauma (up to 30% Max Life cap), and Grievous Wound on boss hits.',
+        'Skill & Tester Balance: Added a 1.5s manual skill cooldown floor, diminishing returns on Armor/Strength scaling skills, buffed 6 underperforming skills (Blade Flurry, Cataclysm, Judgment Cleave, Supernova, Arcane Comet, Executioner’s Finale), toned two dominant supports, and upgraded Quick Class Testers with balanced life/res/defense kits, Buckler/Shield swaps, and starter Legendary Gems.',
+        'Economy, Boss Exit & Trial of Penance Rules: Vendors now sell only Sprout Transmute and Sapphire Ascension orbs (higher orbs drop naturally at tightened rates); boss rooms seal portals/map/recall while the boss is alive and allow Recall once the boss is defeated; Trial of Penance is limited to 2 uses per Hardcore character with escalating gold cost and returns strictly to Dry Harbor.',
+        'Softcore HUD Cleanup: Softcore heroes now display a dedicated SOFTCORE badge and hide the 3-Lives heart pips across HUD, Character Select, and Inventory.'
+      ],
+      fixed: [
+        'WebSocket 2.0 Bandwidth & Security Overhaul: Added 60ms server-side message batching, 100ms client combat-hit coalescing, zone-scoped compact ground drop summaries with claimer-only validated item delivery, context-takeover zlib compression, strict server-side item/trade validation (5M gold cap, max 6 mods), per-IP socket & room limits, 4-minute idle disconnect, and token-bucket rate limiting.',
+        'Save Integrity Protection & Mid-Run Checkpoints: Added raw backup preservation on load failure with visible HUD warnings so corrupted storage never silently overwrites saves, plus mid-run checkpoints on major boss/gem drops.',
+        'Co-op Enemy IDs & Blacksmith Slot Filters: Prefixed enemy network IDs per peer to prevent collisions, guarded delayed trial callbacks with run tokens, and fixed Blacksmith main/off-hand slot filters.'
+      ]
+    }
+  },
   {
     version: '1.9.0',
     date: '2026-12-08',

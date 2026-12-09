@@ -18,6 +18,7 @@ import { APP_VERSION, COOP_PROTOCOL_VERSION, checkSemVerCompat } from '../versio
 
 export interface PeerSocketLike {
   id: string;
+  ip?: string;
   roomId?: string;
   lastChatAt?: number;
   send: (payload: string) => void;
@@ -25,6 +26,13 @@ export interface PeerSocketLike {
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PARTY_COLORS = ['#f2c14e', '#38bdf8', '#54d17a', '#f472b6'];
+const BASE_ID_REGEX = /^[a-zA-Z0-9_-]{1,40}$/;
+const MOD_KEY_REGEX = /^[a-zA-Z0-9_-]{1,32}$/;
+
+export const MAX_ACTIVE_ROOMS = 100;
+export const MAX_ROOMS_PER_IP = 4;
+export const MAX_TRADE_GOLD = 5_000_000;
+export const SERVER_BATCH_INTERVAL_MS = 60;
 
 function sanitizeText(s: unknown, maxLen: number): string {
   if (typeof s !== 'string') return '';
@@ -45,11 +53,151 @@ function clampNum(v: unknown, min: number, max: number, fallback = 0): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function sanitizeModEntry(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const keyRaw = typeof raw.k === 'string' ? raw.k : typeof raw.key === 'string' ? raw.key : '';
+  if (!MOD_KEY_REGEX.test(keyRaw)) return null;
+  const valRaw = typeof raw.v === 'number' ? raw.v : typeof raw.val === 'number' ? raw.val : NaN;
+  if (!Number.isFinite(valRaw) || valRaw < -100_000 || valRaw > 1_000_000) return null;
+  const cleanVal = Math.round(clampNum(valRaw, -10_000, 100_000, 0) * 1000) / 1000;
+  const out: Record<string, any> = {};
+  if (typeof raw.k === 'string') out.k = keyRaw;
+  else out.key = keyRaw;
+  if (typeof raw.v === 'number') out.v = cleanVal;
+  else out.val = cleanVal;
+  if (typeof raw.name === 'string') out.name = sanitizeText(raw.name, 48);
+  if (typeof raw.label === 'string') out.label = sanitizeText(raw.label, 64);
+  if (raw.ilvl !== undefined) out.ilvl = Math.floor(clampNum(raw.ilvl, 1, 120, 1));
+  if (raw.locked !== undefined) out.locked = Boolean(raw.locked);
+  if (raw.slot === 'p' || raw.slot === 's' || raw.slot === 'prefix' || raw.slot === 'suffix') out.slot = raw.slot;
+  if (raw.tier !== undefined) out.tier = Math.floor(clampNum(raw.tier, 1, 12, 1));
+  return out;
+}
+
+/**
+ * Strict server-side item validation shared by drop:spawn and trade:update.
+ * Rejects forged bases, out-of-range rarities/ilvls/enhancements, >6 mods,
+ * non-finite stat exploits, and prototype-polluting keys.
+ */
+export function validateNetItem(raw: unknown): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const it = raw as Record<string, any>;
+
+  const name = sanitizeText(it.name, 80);
+  if (!name) return null;
+
+  const isFlask = Boolean(it.isFlask || it.slot === 'flask');
+  const isGem = Boolean(it.isGem || it.gemId);
+  let base = typeof it.base === 'string' ? it.base.trim() : '';
+  if (!base && isFlask && typeof it.flaskKind === 'string') base = it.flaskKind.trim();
+  if (!base && isGem && typeof it.gemId === 'string') base = it.gemId.trim();
+  if (!base || !BASE_ID_REGEX.test(base)) return null;
+
+  // Reject out-of-range rarity/ilvl/enhance exploits instead of blindly accepting tampered values
+  if (it.rar !== undefined && (typeof it.rar !== 'number' || !Number.isFinite(it.rar) || it.rar < 0 || it.rar > 4)) {
+    return null;
+  }
+  const rar = Math.floor(clampNum(it.rar, 0, 4, 0));
+
+  if (it.ilvl !== undefined && (typeof it.ilvl !== 'number' || !Number.isFinite(it.ilvl) || it.ilvl < 1 || it.ilvl > 120)) {
+    return null;
+  }
+  const ilvl = Math.floor(clampNum(it.ilvl, 1, 120, 1));
+
+  if (
+    it.enhance !== undefined &&
+    (typeof it.enhance !== 'number' || !Number.isFinite(it.enhance) || it.enhance < 0 || it.enhance > 10)
+  ) {
+    return null;
+  }
+  const enhance = Math.floor(clampNum(it.enhance, 0, 10, 0));
+
+  let mods: Record<string, any>[] | undefined;
+  if (it.mods !== undefined) {
+    if (!Array.isArray(it.mods) || it.mods.length > 6) return null;
+    mods = [];
+    for (let i = 0; i < it.mods.length; i++) {
+      const m = sanitizeModEntry(it.mods[i]);
+      if (!m) return null;
+      mods.push(m);
+    }
+  }
+
+  const out: Record<string, any> = { name, base, rar, ilvl };
+  if (enhance > 0) out.enhance = enhance;
+  if (mods) out.mods = mods;
+
+  if (typeof it.id === 'string') out.id = sanitizeText(it.id, 48);
+  if (typeof it.slot === 'string' && BASE_ID_REGEX.test(it.slot)) out.slot = it.slot;
+  if (typeof it.kind === 'string' && BASE_ID_REGEX.test(it.kind)) out.kind = it.kind;
+  if (it.twoHand !== undefined) out.twoHand = Boolean(it.twoHand);
+  if (it.req !== undefined) out.req = Math.floor(clampNum(it.req, 1, 100, 1));
+  if (it.dmg !== undefined) out.dmg = Math.round(clampNum(it.dmg, 0, 250_000, 0) * 100) / 100;
+  if (it.minDmg !== undefined) out.minDmg = Math.round(clampNum(it.minDmg, 0, 250_000, 0));
+  if (it.maxDmg !== undefined) out.maxDmg = Math.round(clampNum(it.maxDmg, 0, 250_000, 0));
+  if (it.spd !== undefined) out.spd = Math.round(clampNum(it.spd, 0.2, 6, 1) * 100) / 100;
+  if (it.arm !== undefined) out.arm = Math.round(clampNum(it.arm, 0, 500_000, 0));
+  if (it.eva !== undefined) out.eva = Math.round(clampNum(it.eva, 0, 500_000, 0));
+  if (it.es !== undefined) out.es = Math.round(clampNum(it.es, 0, 500_000, 0));
+  if (it.blk !== undefined) out.blk = Math.round(clampNum(it.blk, 0, 75, 0));
+  if (it.crit !== undefined) out.crit = Math.round(clampNum(it.crit, 0, 100, 5) * 100) / 100;
+  if (it.w !== undefined) out.w = Math.floor(clampNum(it.w, 1, 4, 1));
+  if (it.h !== undefined) out.h = Math.floor(clampNum(it.h, 1, 4, 1));
+  if (it.uniq !== undefined) out.uniq = Boolean(it.uniq);
+  if (typeof it.uniqId === 'string' && BASE_ID_REGEX.test(it.uniqId)) out.uniqId = it.uniqId;
+  if (typeof it.uniqDesc === 'string') out.uniqDesc = sanitizeText(it.uniqDesc, 220);
+  if (it.corrupted !== undefined) out.corrupted = Boolean(it.corrupted);
+  if (it.sockets !== undefined) out.sockets = Math.floor(clampNum(it.sockets, 0, 6, 0));
+  if (Array.isArray(it.runes)) {
+    out.runes = it.runes
+      .slice(0, 6)
+      .map((r: any) => (typeof r === 'string' && BASE_ID_REGEX.test(r) ? r : null))
+      .filter((r: any) => r !== null);
+  }
+  if (it.implicit && typeof it.implicit === 'object') {
+    const cleanImp = sanitizeModEntry(it.implicit);
+    if (cleanImp) out.implicit = cleanImp;
+  }
+  if (Array.isArray(it.implicits)) {
+    out.implicits = it.implicits.slice(0, 3).map(sanitizeModEntry).filter(Boolean);
+  }
+  if (isFlask) {
+    out.isFlask = true;
+    if (typeof it.flaskKind === 'string' && BASE_ID_REGEX.test(it.flaskKind)) out.flaskKind = it.flaskKind;
+    if (it.charges !== undefined) out.charges = Math.floor(clampNum(it.charges, 0, 200, 0));
+    if (it.maxCharges !== undefined) out.maxCharges = Math.floor(clampNum(it.maxCharges, 1, 200, 30));
+    if (it.heal !== undefined) out.heal = Math.round(clampNum(it.heal, 0, 500_000, 0));
+    if (it.dur !== undefined) out.dur = Math.round(clampNum(it.dur, 0, 60, 4) * 100) / 100;
+  }
+  if (isGem) {
+    out.isGem = true;
+    if (typeof it.gemId === 'string' && BASE_ID_REGEX.test(it.gemId)) out.gemId = it.gemId;
+    if (it.star !== undefined) out.star = Math.floor(clampNum(it.star, 1, 5, 1));
+    if (it.maxStar !== undefined) out.maxStar = Math.floor(clampNum(it.maxStar, 1, 5, 1));
+    if (it.rank !== undefined) out.rank = Math.floor(clampNum(it.rank, 1, 10, 1));
+  }
+  if (typeof it.setId === 'string' && BASE_ID_REGEX.test(it.setId)) out.setId = it.setId;
+  if (typeof it.setName === 'string') out.setName = sanitizeText(it.setName, 48);
+  if (typeof it.elem === 'string' && BASE_ID_REGEX.test(it.elem)) out.elem = it.elem;
+  if (it.elemDmg !== undefined) out.elemDmg = Math.round(clampNum(it.elemDmg, 0, 250_000, 0));
+  if (typeof it.classBelt === 'string' && BASE_ID_REGEX.test(it.classBelt)) out.classBelt = it.classBelt;
+  if (it.parryBonus !== undefined) out.parryBonus = Math.round(clampNum(it.parryBonus, 0, 100, 0));
+  if (it.guardDR !== undefined) out.guardDR = Math.round(clampNum(it.guardDR, 0, 85, 0));
+  if (it.magSize !== undefined) out.magSize = Math.floor(clampNum(it.magSize, 1, 30, 6));
+  if (it.reloadTime !== undefined) out.reloadTime = Math.round(clampNum(it.reloadTime, 0.2, 10, 1.4) * 100) / 100;
+  if (it.val !== undefined) out.val = Math.floor(clampNum(it.val, 0, 5_000_000, 0));
+  return out;
+}
+
 function sanitizeOffer(raw: any): TradeOfferPayload {
-  const gold = Math.floor(clampNum(raw?.gold, 0, 50_000_000, 0));
-  const items = Array.isArray(raw?.items)
-    ? raw.items.slice(0, 8).filter((it: any) => it && typeof it === 'object' && typeof it.name === 'string')
-    : [];
+  const gold = Math.floor(clampNum(raw?.gold, 0, MAX_TRADE_GOLD, 0));
+  const items: any[] = [];
+  if (Array.isArray(raw?.items)) {
+    for (let i = 0; i < Math.min(8, raw.items.length); i++) {
+      const clean = validateNetItem(raw.items[i]);
+      if (clean) items.push(clean);
+    }
+  }
   return { gold, items };
 }
 
@@ -63,16 +211,95 @@ interface CachedZoneEnemies {
   enemies: Map<string, NetEnemyState>;
 }
 
+interface InternalRoomState extends RoomStateSnapshot {
+  createdAt: number;
+  hostName: string;
+  creatorIp: string;
+}
+
 export class AuthoritativePartyHub {
-  private rooms = new Map<string, RoomStateSnapshot & { createdAt: number; hostName: string }>();
+  private rooms = new Map<string, InternalRoomState>();
   private socketsByRoom = new Map<string, Map<string, PeerSocketLike>>();
+  private dropItemsByRoom = new Map<string, Map<string, Record<string, any>>>();
   private trades = new Map<string, TradeSessionState>();
   private seenEventsByRoom = new Map<string, Set<string>>();
   private killedByRoom = new Map<string, Set<string>>();
   private zoneEnemiesByRoom = new Map<string, Map<string, CachedZoneEnemies>>();
   private peerSyncedEnemyZone = new Map<string, string>();
   private playerDeltaSeq = new Map<string, number>();
+  private outgoingQueues = new Map<string, { peer: PeerSocketLike; msgs: ServerNetMessage[] }>();
+  private batchTimer: ReturnType<typeof setInterval> | null = null;
+  private serverEventSeq = 0;
   private readonly maxPartySize = 4;
+
+  constructor(enableBatchTimer = true) {
+    if (enableBatchTimer) {
+      this.batchTimer = setInterval(() => {
+        this.flushOutgoing();
+      }, SERVER_BATCH_INTERVAL_MS);
+      this.batchTimer.unref();
+    }
+  }
+
+  public dispose(): void {
+    this.flushOutgoing();
+    if (this.batchTimer !== null) {
+      clearInterval(this.batchTimer);
+      this.batchTimer = null;
+    }
+    this.outgoingQueues.clear();
+  }
+
+  public flushOutgoing(): void {
+    if (this.outgoingQueues.size === 0) return;
+    this.outgoingQueues.forEach((entry, peerId) => {
+      this.outgoingQueues.delete(peerId);
+      if (!entry.msgs.length) return;
+      try {
+        if (entry.msgs.length === 1) {
+          entry.peer.send(JSON.stringify(entry.msgs[0]));
+        } else {
+          entry.peer.send(JSON.stringify({ type: 'batch', msgs: entry.msgs } as ServerNetMessage));
+        }
+      } catch {
+        /* ignore closed socket */
+      }
+    });
+  }
+
+  private flushPeerQueue(peerId: string): void {
+    const entry = this.outgoingQueues.get(peerId);
+    if (!entry) return;
+    this.outgoingQueues.delete(peerId);
+    if (!entry.msgs.length) return;
+    try {
+      if (entry.msgs.length === 1) {
+        entry.peer.send(JSON.stringify(entry.msgs[0]));
+      } else {
+        entry.peer.send(JSON.stringify({ type: 'batch', msgs: entry.msgs } as ServerNetMessage));
+      }
+    } catch {
+      /* ignore closed socket */
+    }
+  }
+
+  private enqueueTo(peer: PeerSocketLike, msg: ServerNetMessage): void {
+    let entry = this.outgoingQueues.get(peer.id);
+    if (!entry) {
+      entry = { peer, msgs: [] };
+      this.outgoingQueues.set(peer.id, entry);
+    }
+    entry.msgs.push(msg);
+    if (entry.msgs.length >= 64) {
+      this.flushPeerQueue(peer.id);
+    }
+  }
+
+  private nextServerEventId(prefix: string, senderId?: string): string {
+    this.serverEventSeq = (this.serverEventSeq + 1) % 1_000_000_000;
+    const tag = senderId ? senderId.slice(0, 6) : 'srv';
+    return `${prefix}:${tag}:${this.serverEventSeq.toString(36)}`;
+  }
 
   private isDuplicateRoomEvent(roomId: string, eventId: string | undefined): boolean {
     if (!eventId) return false;
@@ -208,6 +435,16 @@ export class AuthoritativePartyHub {
   public handleMessage(peer: PeerSocketLike, msg: ClientNetMessage): void {
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
 
+    if (msg.type === 'batch' && Array.isArray(msg.msgs)) {
+      const list = msg.msgs.slice(0, 24);
+      for (let i = 0; i < list.length; i++) {
+        const sub = list[i];
+        if (!sub || typeof sub !== 'object' || typeof sub.type !== 'string' || sub.type === 'batch') continue;
+        this.handleMessage(peer, sub);
+      }
+      return;
+    }
+
     if (msg.type === 'room:list') {
       this.sendTo(peer, {
         type: 'room:list_res',
@@ -226,10 +463,25 @@ export class AuthoritativePartyHub {
         return;
       }
       if (peer.roomId) this.removePlayer(peer.roomId, peer.id);
+      if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
+        this.sendTo(peer, { type: 'error', code: 'ROOM_LIMIT', message: 'Server room capacity reached (100 active parties). Try joining an open party.' });
+        return;
+      }
+      const creatorIp = peer.ip || 'unknown';
+      if (creatorIp !== 'unknown') {
+        let ipRooms = 0;
+        this.rooms.forEach((r) => {
+          if (r.creatorIp === creatorIp) ipRooms++;
+        });
+        if (ipRooms >= MAX_ROOMS_PER_IP) {
+          this.sendTo(peer, { type: 'error', code: 'ROOM_LIMIT', message: 'Room limit reached for your connection (max 4 active parties).' });
+          return;
+        }
+      }
       const code = this.generateRoomCode();
       const safeName = sanitizeText(msg.roomName, 36) || `${sanitizeText(msg.player?.name, 20) || 'Gleaner'}'s Party`;
       const hostName = sanitizeText(msg.player?.name, 24) || 'Gleaner';
-      const room: RoomStateSnapshot & { createdAt: number; hostName: string } = {
+      const room: InternalRoomState = {
         roomId: code,
         name: safeName,
         isPublic: Boolean(msg.isPublic),
@@ -246,10 +498,12 @@ export class AuthoritativePartyHub {
         combinedRarity: 0,
         tick: 0,
         createdAt: Date.now(),
-        hostName
+        hostName,
+        creatorIp
       };
       this.rooms.set(code, room);
       this.socketsByRoom.set(code, new Map());
+      this.dropItemsByRoom.set(code, new Map());
       this.joinRoomInternal(peer, code, msg.player, msg.eventId);
       return;
     }
@@ -660,6 +914,16 @@ export class AuthoritativePartyHub {
               }
             }
           });
+          // Hydrate entering player with compact ground drops already on the floor in destination zone
+          Object.values(room.groundDrops).forEach((gd) => {
+            if (gd && gd.zoneId === sender.zoneId) {
+              this.sendTo(peer, {
+                type: 'drop:spawned',
+                eventId: `dr_sync_${gd.dropId}`,
+                drop: gd
+              });
+            }
+          });
           // Send complete initial enemy snapshot (with full static metadata) BEFORE any delta updates begin
           if (hasPeerInDestZone && sender.zoneId !== 'hub' && sender.zoneId !== 'endgame_hub') {
             if (!this.sendFullCachedZoneEnemies(peer, roomId, sender.zoneId)) {
@@ -674,19 +938,14 @@ export class AuthoritativePartyHub {
           // Prune ground drops & stale enemy cache if nobody remains in the zone sender just left (including hub!)
           this.pruneEmptyZoneState(roomId, prevZone);
         } else {
-          const sameRaw = hasSameZoneChange ? JSON.stringify(sameZoneDelta) : '';
-          const crossRaw = hasCrossZoneChange ? JSON.stringify(crossZoneDelta) : '';
           peers.forEach((p, id) => {
             if (id === sender.playerId) return;
             const other = room.players[id];
             if (!other) return;
-            const raw = other.zoneId === sender.zoneId ? sameRaw : crossRaw;
-            if (raw) {
-              try {
-                p.send(raw);
-              } catch {
-                /* ignore */
-              }
+            if (other.zoneId === sender.zoneId) {
+              if (hasSameZoneChange) this.enqueueTo(p, sameZoneDelta);
+            } else if (hasCrossZoneChange) {
+              this.enqueueTo(p, crossZoneDelta);
             }
           });
         }
@@ -700,12 +959,12 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'combat:action' && msg.action && typeof msg.action === 'object') {
-      const evId = sanitizeText(msg.eventId, 48) || `act_${Date.now()}`;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('act', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const a = msg.action;
       const kind = a.kind === 'melee' || a.kind === 'shoot' || a.kind === 'skill' ? a.kind : 'melee';
       const targetZone = sanitizeText(a.zoneId, 64) || sender.zoneId;
-      this.broadcastZone(
+      this.broadcastZoneQueued(
         roomId,
         targetZone,
         {
@@ -718,7 +977,7 @@ export class AuthoritativePartyHub {
             x: Math.round(clampNum(a.x, -200, 6000, sender.x)),
             y: Math.round(clampNum(a.y, -200, 3000, sender.y)),
             ang: Math.round(clampNum(a.ang, -Math.PI * 2, Math.PI * 2, 0) * 100) / 100,
-            color: sanitizeText(a.color, 24) || '#ffffff',
+            color: sanitizeText(a.color, 24) || undefined,
             weapon: sanitizeText(a.weapon, 32) || undefined,
             skillId: sanitizeText(a.skillId, 40) || undefined,
             reach: a.reach !== undefined ? Math.round(clampNum(a.reach, 8, 220, 24)) : undefined,
@@ -739,7 +998,7 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'combat:hit') {
-      const evId = sanitizeText(msg.eventId, 48) || `hit_${Date.now()}`;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('hit', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const dmg = Math.max(1, Math.round(clampNum(msg.dmg, 0, 1_000_000_000, 0)));
       const enemyId = sanitizeText(msg.enemyId, 40);
@@ -747,7 +1006,7 @@ export class AuthoritativePartyHub {
       const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
       // Ignore hits targeting already-confirmed dead enemies
       if (this.killedByRoom.get(roomId)?.has(`${targetZone}:${enemyId}`)) return;
-      this.broadcastZone(
+      this.broadcastZoneQueued(
         roomId,
         targetZone,
         {
@@ -930,17 +1189,16 @@ export class AuthoritativePartyHub {
         outMsg.seq = cache.seq;
         const peers = this.socketsByRoom.get(roomId);
         if (peers) {
-          let deltaRaw: string | null = null;
-          let fullRaw: string | null = null;
+          let fullMsg: ServerNetMessage | null = null;
           peers.forEach((p, id) => {
             if (id === sender.playerId) return;
             const pl = room.players[id];
             if (!pl || pl.zoneId !== targetZone) return;
             // Full-before-delta guarantee: any peer who hasn't received the initial full snapshot
-            // for this zone gets the complete cached snapshot (including static metadata) first!
+            // for this zone gets the complete cached snapshot immediately (unbatched)!
             if (outMsg.full || this.peerSyncedEnemyZone.get(id) !== targetZone) {
-              if (fullRaw === null) {
-                fullRaw = JSON.stringify({
+              if (fullMsg === null) {
+                fullMsg = {
                   type: 'enemies:sync_broadcast',
                   hostId: cache.hostId,
                   zoneId: targetZone,
@@ -951,21 +1209,12 @@ export class AuthoritativePartyHub {
                   door: cache.door,
                   roomCleared: cache.roomCleared,
                   enemies: Array.from(cache.enemies.values())
-                } as ServerNetMessage);
+                };
               }
-              try {
-                p.send(fullRaw);
-                this.peerSyncedEnemyZone.set(id, targetZone);
-              } catch {
-                /* ignore */
-              }
+              this.sendTo(p, fullMsg);
+              this.peerSyncedEnemyZone.set(id, targetZone);
             } else {
-              if (deltaRaw === null) deltaRaw = JSON.stringify(outMsg);
-              try {
-                p.send(deltaRaw);
-              } catch {
-                /* ignore */
-              }
+              this.enqueueTo(p, outMsg);
             }
           });
         }
@@ -994,11 +1243,11 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'enemy:attack' && msg.attack && typeof msg.attack === 'object') {
-      const evId = sanitizeText(msg.eventId, 48) || `eatk_${Date.now()}`;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('eatk', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const atk = msg.attack;
       const targetZone = sanitizeText(atk.zoneId, 64) || sender.zoneId;
-      this.broadcastZone(
+      this.broadcastZoneQueued(
         roomId,
         targetZone,
         {
@@ -1013,7 +1262,7 @@ export class AuthoritativePartyHub {
             vx: atk.vx !== undefined ? Math.round(clampNum(atk.vx, -900, 900, 0)) : undefined,
             vy: atk.vy !== undefined ? Math.round(clampNum(atk.vy, -900, 900, 0)) : undefined,
             dmg: Math.round(clampNum(atk.dmg, 1, 10_000_000, 10)),
-            col: sanitizeText(atk.col, 24) || '#ff6b7a',
+            col: sanitizeText(atk.col, 24) || undefined,
             elem: sanitizeText(atk.elem, 20) || 'phys',
             elemRatio: atk.elemRatio !== undefined ? Math.round(clampNum(atk.elemRatio, 0, 1, 0) * 100) / 100 : undefined,
             t: atk.t !== undefined ? Math.round(clampNum(atk.t, 0.1, 4, 0.8) * 100) / 100 : undefined
@@ -1054,7 +1303,7 @@ export class AuthoritativePartyHub {
             y: Math.round(clampNum(kl.y, -200, 3000, 220)),
             boss: Boolean(kl.boss),
             rarity: Math.floor(clampNum(kl.rarity, 0, 4, 0)),
-            col: sanitizeText(kl.col, 24) || '#c9cde0',
+            col: sanitizeText(kl.col, 24) || undefined,
             elem: sanitizeText(kl.elem, 20) || 'phys',
             gold: Math.floor(clampNum(kl.gold, 0, 5_000_000, 0)),
             xp: Math.floor(clampNum(kl.xp, 0, 50_000_000, 0)),
@@ -1074,7 +1323,7 @@ export class AuthoritativePartyHub {
       room.players[targetId].downed = false;
       this.broadcast(roomId, {
         type: 'coop:revived',
-        eventId: sanitizeText(msg.eventId, 48) || `rev_${targetId}_${Date.now()}`,
+        eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('rev', sender.playerId),
         targetPlayerId: targetId,
         reviverId: sender.playerId,
         reviverName: sender.name
@@ -1089,7 +1338,7 @@ export class AuthoritativePartyHub {
       });
       this.broadcast(roomId, {
         type: 'coop:party_wipe_broadcast',
-        eventId: sanitizeText(msg.eventId, 48) || `wipe_${Date.now()}`,
+        eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('wipe', sender.playerId),
         zoneId: z,
         triggeredBy: sender.playerId
       });
@@ -1102,7 +1351,7 @@ export class AuthoritativePartyHub {
         roomId,
         {
           type: 'coop:progress_broadcast',
-          eventId: sanitizeText(msg.eventId, 48) || `prog_${Date.now()}`,
+          eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('prog', sender.playerId),
           playerId: sender.playerId,
           progress: {
             deep: Math.floor(clampNum(pr.deep, 1, 999, 1)),
@@ -1119,33 +1368,80 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'drop:spawn') {
-      if (!msg.item || typeof msg.item !== 'object' || typeof msg.item.name !== 'string') return;
+      const cleanItem = validateNetItem(msg.item);
+      if (!cleanItem) {
+        this.sendTo(peer, { type: 'error', code: 'INVALID_ITEM', message: 'Invalid ground drop payload rejected.' });
+        return;
+      }
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('dr', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+
+      let itemMap = this.dropItemsByRoom.get(roomId);
+      if (!itemMap) {
+        itemMap = new Map();
+        this.dropItemsByRoom.set(roomId, itemMap);
+      }
       const dropKeys = Object.keys(room.groundDrops);
-      if (dropKeys.length >= 60) delete room.groundDrops[dropKeys[0]];
+      if (dropKeys.length >= 60) {
+        const oldest = dropKeys[0];
+        delete room.groundDrops[oldest];
+        itemMap.delete(oldest);
+      }
+
       const dropId = sanitizeText(msg.dropId, 40) || `dr_${crypto.randomBytes(4).toString('hex')}`;
-      const drop = {
+      const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
+      const compactDrop = {
         dropId,
         ownerName: sender.name,
-        x: clampNum(msg.x, 0, 6000, sender.x),
-        y: clampNum(msg.y, 0, 3000, sender.y),
-        zoneId: sanitizeText(msg.zoneId, 64) || sender.zoneId,
-        item: msg.item
+        x: Math.round(clampNum(msg.x, 0, 6000, sender.x)),
+        y: Math.round(clampNum(msg.y, 0, 3000, sender.y)),
+        zoneId: targetZone,
+        name: cleanItem.name,
+        rar: cleanItem.rar,
+        base: cleanItem.base,
+        ilvl: cleanItem.ilvl,
+        enhance: cleanItem.enhance || undefined,
+        isFlask: cleanItem.isFlask ? true : undefined,
+        isGem: cleanItem.isGem ? true : undefined,
+        corrupted: cleanItem.corrupted ? true : undefined
       };
-      room.groundDrops[dropId] = drop;
-      this.broadcast(roomId, { type: 'drop:spawned', eventId: sanitizeText(msg.eventId, 48), drop });
+      room.groundDrops[dropId] = compactDrop;
+      itemMap.set(dropId, cleanItem);
+
+      // Broadcast compact drop summary strictly to same-zone peers (saving full affix JSON bandwidth)
+      this.broadcastZone(roomId, targetZone, { type: 'drop:spawned', eventId: evId, drop: compactDrop });
       return;
     }
 
     if (msg.type === 'drop:claim') {
       const dropId = sanitizeText(msg.dropId, 40);
-      if (!room.groundDrops[dropId]) return; // Server-authoritative anti-dupe!
+      const compactDrop = room.groundDrops[dropId];
+      if (!compactDrop) return; // Server-authoritative anti-dupe!
+      const itemMap = this.dropItemsByRoom.get(roomId);
+      const fullItem = itemMap?.get(dropId);
       delete room.groundDrops[dropId];
-      this.broadcast(roomId, {
+      itemMap?.delete(dropId);
+
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('dc', sender.playerId);
+      // Deliver full validated item ONLY to the winning claimer; peers receive compact removal!
+      this.sendTo(peer, {
         type: 'drop:claimed',
-        eventId: sanitizeText(msg.eventId, 48),
+        eventId: evId,
         dropId,
-        playerId: sender.playerId
+        playerId: sender.playerId,
+        item: fullItem
       });
+      this.broadcastZone(
+        roomId,
+        compactDrop.zoneId,
+        {
+          type: 'drop:claimed',
+          eventId: evId,
+          dropId,
+          playerId: sender.playerId
+        },
+        sender.playerId
+      );
       return;
     }
 
@@ -1481,6 +1777,7 @@ export class AuthoritativePartyHub {
     if (p) p.roomId = undefined;
     delete room.players[playerId];
     peers.delete(playerId);
+    this.outgoingQueues.delete(playerId);
     this.peerSyncedEnemyZone.delete(playerId);
     this.playerDeltaSeq.delete(playerId);
 
@@ -1500,6 +1797,7 @@ export class AuthoritativePartyHub {
     if (meta.playerCount === 0) {
       this.rooms.delete(roomId);
       this.socketsByRoom.delete(roomId);
+      this.dropItemsByRoom.delete(roomId);
       this.seenEventsByRoom.delete(roomId);
       this.killedByRoom.delete(roomId);
       this.zoneEnemiesByRoom.delete(roomId);
@@ -1517,9 +1815,11 @@ export class AuthoritativePartyHub {
 
     // Clear all ground drops belonging to this now-empty zone (including Hub!)
     let removedDrops = 0;
+    const itemMap = this.dropItemsByRoom.get(roomId);
     for (const dropId of Object.keys(room.groundDrops)) {
       if (room.groundDrops[dropId]?.zoneId === zoneId) {
         delete room.groundDrops[dropId];
+        itemMap?.delete(dropId);
         removedDrops++;
       }
     }
@@ -1562,6 +1862,7 @@ export class AuthoritativePartyHub {
   }
 
   private sendTo(peer: PeerSocketLike, msg: ServerNetMessage): void {
+    this.flushPeerQueue(peer.id);
     try {
       peer.send(JSON.stringify(msg));
     } catch {
@@ -1575,6 +1876,7 @@ export class AuthoritativePartyHub {
     const raw = JSON.stringify(msg);
     peers.forEach((p, id) => {
       if (id !== excludeId) {
+        this.flushPeerQueue(id);
         try {
           p.send(raw);
         } catch {
@@ -1593,12 +1895,25 @@ export class AuthoritativePartyHub {
       if (id === excludeId) return;
       const pl = room.players[id];
       if (!pl || pl.zoneId !== zoneId) return;
+      this.flushPeerQueue(id);
       if (raw === null) raw = JSON.stringify(msg);
       try {
         p.send(raw);
       } catch {
         /* ignore */
       }
+    });
+  }
+
+  private broadcastZoneQueued(roomId: string, zoneId: string, msg: ServerNetMessage, excludeId?: string): void {
+    const room = this.rooms.get(roomId);
+    const peers = this.socketsByRoom.get(roomId);
+    if (!room || !peers) return;
+    peers.forEach((p, id) => {
+      if (id === excludeId) return;
+      const pl = room.players[id];
+      if (!pl || pl.zoneId !== zoneId) return;
+      this.enqueueTo(p, msg);
     });
   }
 }

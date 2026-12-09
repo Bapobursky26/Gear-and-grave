@@ -181,6 +181,24 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
         });
       }
     }
+  },
+  {
+    from: '1.4.0',
+    to: '1.6.0',
+    description: 'Initialize Legendary Gems bag, Gem Power, 6 equipped gem slots, and Trial of Penance use tracking for v2.0.0',
+    apply: (sv: any) => {
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (!Array.isArray(c.gemBag)) c.gemBag = [];
+          if (typeof c.gemPower !== 'number' || !Number.isFinite(c.gemPower)) c.gemPower = 0;
+          if (!c.equippedGems || typeof c.equippedGems !== 'object') c.equippedGems = {};
+          if (typeof c.penanceUses !== 'number' || !Number.isFinite(c.penanceUses)) {
+            c.penanceUses = c.penanceCleared ? 1 : 0;
+          }
+        });
+      }
+    }
   }
 ];
 
