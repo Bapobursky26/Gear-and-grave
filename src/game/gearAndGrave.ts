@@ -386,6 +386,42 @@ import {
   type LootFilterConfig
 } from './astrolabeAndPrestige';
 
+/** Master outdoor toughness dial. 1.0 = baseline. Raise to make deep content harder. */
+export const DEPTH_DMG_GLOBAL = 1.0;
+
+/** Depth where outdoor soft compression begins. */
+export const DEPTH_DMG_START = 12;
+
+/** How hard over-damage is compressed. 0.4–0.6 is mild; 0.7+ is strict. */
+export const DEPTH_DMG_EXPONENT = 0.4;
+
+/** Never reduce player/DoT/thorns damage below this fraction. */
+export const DEPTH_DMG_FLOOR = 0.5;
+
+/** Slightly gentler floor for summoned minions & minion procs. */
+export const DEPTH_DMG_FLOOR_MINION = 0.6;
+
+/**
+ * Expected “fair” hit size at a given depth.
+ * Tune this curve once; everything else rides on it.
+ */
+export function expectedHitAtDepth(depth: number): number {
+  const d = Math.max(1, depth);
+  return 40 * Math.pow(d, 1.15) * 8;
+}
+
+/**
+ * Soft depth compression multiplier (1.0 when <= expected hit or depth < DEPTH_DMG_START).
+ * Monotonic: stronger raw hits always deal more damage, with gentle diminishing returns down to floor.
+ */
+export function depthDamageScale(depth: number, rawDmg: number, floor = DEPTH_DMG_FLOOR): number {
+  if (depth < DEPTH_DMG_START || rawDmg <= 0) return 1;
+  const expected = expectedHitAtDepth(depth) / DEPTH_DMG_GLOBAL;
+  if (rawDmg <= expected) return 1;
+  const over = rawDmg / expected;
+  return Math.max(floor, 1 / Math.pow(over, DEPTH_DMG_EXPONENT));
+}
+
 export function mountGearAndGrave(elements: {
   canvas: HTMLCanvasElement;
   menu: HTMLDivElement;
@@ -13611,14 +13647,6 @@ export function mountGearAndGrave(elements: {
     );
     return { armorDr, elemRes };
   }
-  function expectedEnemyDpsForDepth(depth: number, isBoss: boolean, rarity: number, maxHp: number): number {
-    const d = Math.max(1, depth || 1);
-    // Expected player DPS scales smoothly with depth; enemies attenuate excess burst above expected DPS for their depth
-    const baseExpected = (42 + d * 28 + Math.pow(d, 2.2) * 14) * (d > 14 ? Math.pow(1.36, Math.min(34, d - 14)) : 1);
-    const targetKillSec = isBoss ? 22 : rarity >= 3 ? 5.2 : rarity >= 2 ? 2.6 : 1.35;
-    const hpDerivedDps = maxHp / targetKillSec;
-    return Math.max(18, Math.min(baseExpected * (isBoss ? 1.8 : 2.6), hpDerivedDps * 1.45));
-  }
   function hasAffix(e: any, k: string) {
     return e && ((e.affixes && e.affixes.indexOf(k) >= 0) || e.res === k);
   }
@@ -14193,8 +14221,30 @@ export function mountGearAndGrave(elements: {
       if (e.maxSingleHit && e.maxSingleHit > 0) {
         finalAmt = Math.min(finalAmt, e.maxSingleHit);
       }
-      // Raid-Only Adaptive Damage Attenuation for Cistern Raid Bosses; Universal Depth-Based Damage Attenuation for EVERY other enemy!
-      if (S.cisternRaid && (e.reliquaryBossId || e.type === 'boss')) {
+      if (!S.cisternRaid) {
+        // Outdoor Soft Depth Compression (applies to player hits, DoTs, thorns, and minions with higher minion floor)
+        const isMinionHit =
+          typeof dmgSrcLabel === 'string' &&
+          /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
+        const effDepth = Math.max(1, (S.depth || 1) + (e.pinnacleTier ? (e.pinnacleTier - 1) * 2 : 0));
+        const dmgFloor = isMinionHit ? DEPTH_DMG_FLOOR_MINION : DEPTH_DMG_FLOOR;
+        finalAmt *= depthDamageScale(effDepth, finalAmt, dmgFloor);
+
+        // Optional light rolling 1s per-enemy soft cap (anti-delete at depth 12+ / pinnacle bosses)
+        if (effDepth >= DEPTH_DMG_START || e.pinnacleBossId) {
+          if (!e._attWinT || S.t - e._attWinT >= 1.0) {
+            e._attWinT = S.t;
+            e._attWinDmg = 0;
+          }
+          const softPct = e.dpsSoftCapPct > 0 ? Math.min(0.5, e.dpsSoftCapPct + 0.15) : 0.5;
+          const softCap = Math.max(1, (e.max || 100) * softPct);
+          const room = Math.max(0, softCap - (e._attWinDmg || 0));
+          if (finalAmt > room) {
+            finalAmt = room + (finalAmt - room) * 0.4;
+          }
+          e._attWinDmg = (e._attWinDmg || 0) + finalAmt;
+        }
+      } else if (e.reliquaryBossId || e.type === 'boss') {
         const isMinionHit =
           typeof dmgSrcLabel === 'string' &&
           /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
@@ -14210,31 +14260,6 @@ export function mountGearAndGrave(elements: {
           isBossTarget: true
         });
         finalAmt = att.finalDmg;
-      } else {
-        // Universal Enemy Damage Attenuation scaled by Depth & Expected Damage for that Depth!
-        const isBossTgt = Boolean(e.type === 'boss' || e.pinnacleBossId || e.reliquaryBossId || e.raidBossDef);
-        const effDepth = Math.max(1, (S.depth || 1) + (e.pinnacleTier ? (e.pinnacleTier - 1) * 2 : 0));
-        const expectedDps = expectedEnemyDpsForDepth(effDepth, isBossTgt, e.rarity || 0, e.max || 100);
-        const softCap = isBossTgt && e.dpsSoftCapPct > 0 ? Math.min(expectedDps, e.max * e.dpsSoftCapPct) : expectedDps;
-        if (!e._attWinT || S.t - e._attWinT >= 1.0) {
-          e._attWinT = S.t;
-          e._attWinDmg = 0;
-        }
-        // Single-hit burst soft-compression relative to expected DPS
-        const hitCeiling = softCap * (isBossTgt ? 0.35 : 0.72);
-        if (finalAmt > hitCeiling) {
-          const hitExcess = finalAmt - hitCeiling;
-          const hitBand = hitCeiling * 0.65;
-          finalAmt = hitCeiling + (hitExcess * hitBand) / (hitExcess + hitBand);
-        }
-        // Rolling 1-second hyperbolic attenuation so sustained DPS never trivializes enemies or bosses
-        const room = Math.max(0, softCap - (e._attWinDmg || 0));
-        if (finalAmt > room) {
-          const excess = finalAmt - room;
-          const softBand = Math.max(10, softCap * (isBossTgt ? 0.28 : 0.45));
-          finalAmt = room + (excess * softBand) / (excess + softBand);
-        }
-        e._attWinDmg = (e._attWinDmg || 0) + finalAmt;
       }
     }
     if (!Number.isFinite(finalAmt) || finalAmt <= 0) return;
@@ -16458,7 +16483,15 @@ export function mountGearAndGrave(elements: {
       return;
     }
     if (hasU('mirror')) blast(P.x, P.y - 9, 60, 2.5, '#bdefff');
-    if (ST.thornsPct > 0) blast(P.x, P.y - 9, 54, ST.thornsPct / 100, '#f2c14e');
+    if (ST.thornsPct > 0) {
+      const prevDmgSrc = activeDmgSource;
+      activeDmgSource = 'Thorns';
+      try {
+        blast(P.x, P.y - 9, 54, ST.thornsPct / 100, '#f2c14e');
+      } finally {
+        activeDmgSource = prevDmgSrc;
+      }
+    }
     const bastRk = boonRank('boon_bastion_pulse');
     if (bastRk > 0) blast(P.x, P.y - 9, 66, 0.45 * bastRk, '#7fa8ff');
   }
@@ -18391,7 +18424,7 @@ export function mountGearAndGrave(elements: {
           const tgts = foes.filter((f) => f !== target && !f.dead && f.born <= 0 && Math.hypot(f.x - target.x, f.y - target.y) < 170).slice(0, 1 + arcRk);
           tgts.forEach((o) => {
             fx.push({ line: [target.x, target.y - target.h / 2, o.x, o.y - o.h / 2], c: '#7fe0ff', t: 0.14 });
-            hurt(o, ST.damage * 0.35 * arcRk * (1 + ST.elem / 100), '#7fe0ff');
+            hurt(o, ST.damage * 0.35 * arcRk * (1 + ST.elem / 100), '#7fe0ff', 'Minion Arc');
             if (o.hp <= 0) kill(o);
           });
         }
@@ -18445,7 +18478,7 @@ export function mountGearAndGrave(elements: {
         const o = foes.filter((f) => f !== target && !f.dead && Math.hypot(f.x - target.x, f.y - target.y) < 150)[0];
         if (o) {
           fx.push({ line: [target.x, target.y - target.h / 2, o.x, o.y - o.h / 2], c: '#d9a8ff', t: 0.12 });
-          hurt(o, ST.damage * 0.48 * em * (R.storm || 1) * (1 + ST.chainPct / 100), '#d9a8ff');
+          hurt(o, ST.damage * 0.48 * em * (R.storm || 1) * (1 + ST.chainPct / 100), '#d9a8ff', 'Minion Chain');
           if (o.hp <= 0) kill(o);
         }
       }
@@ -18577,7 +18610,7 @@ export function mountGearAndGrave(elements: {
               col: bp.color
             });
           } else {
-            hurt(target, dmg, isCrit ? '#ffd23f' : bp.color);
+            hurt(target, dmg, isCrit ? '#ffd23f' : bp.color, `${bp.name} Minion`);
             fx.push({ ring: [target.x, target.y - target.h / 2, 18], c: bp.color, t: 0.16, maxT: 0.16 });
             applyMinionHitEffects(target, dmg, isCrit, bp.elem || 'phys', bp.color);
             if (target.hp <= 0) kill(target);
@@ -19643,7 +19676,7 @@ export function mountGearAndGrave(elements: {
           if ((ST.runes.blood || ST.dotLeech) && ST.leech > 0) heal((pd * ST.leech) / 100);
         } else delete s.poison;
         if (dotTotal > 0) {
-          hurt(e, dotTotal, dotCol);
+          hurt(e, dotTotal, dotCol, 'Status DoT');
           chargeCastOnMeter('cast_on_ailment', 7);
         }
         if (hasAffix(e, 'regen') && S.t - (e.hitAt || 0) > 2)
@@ -20186,7 +20219,7 @@ export function mountGearAndGrave(elements: {
             }
             if (s.isMinion) {
               const mDmg = s.minionDmg || Math.max(8, ST.damage * (hitMult || 0.35));
-              hurt(e, mDmg, s.minionCrit ? '#ffd23f' : s.col || '#7fe0ff');
+              hurt(e, mDmg, s.minionCrit ? '#ffd23f' : s.col || '#7fe0ff', 'Minion Shot');
               fx.push({ ring: [e.x, e.y - e.h / 2, 16], c: s.col || '#7fe0ff', t: 0.15, maxT: 0.15 });
               applyMinionHitEffects(e, mDmg, !!s.minionCrit, s.minionElem || 'phys', s.col || '#7fe0ff');
               if (e.hp <= 0) kill(e);
@@ -29798,7 +29831,180 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(row);
   }
 
-  function itemCard(it: any, actions?: [string, () => void][]) {
+  type ComparableStatEntry = {
+    label: string;
+    value: number;
+    suffix: string;
+  };
+  type ItemCompareContext = {
+    other: any;
+    myStats: Record<string, ComparableStatEntry>;
+    otherStats: Record<string, ComparableStatEntry>;
+    projDps: number;
+    otherProjDps: number;
+    weaponDps: number;
+    otherWeaponDps: number;
+  };
+
+  function humanStatLabel(key: string): { label: string; suffix: string } {
+    const IMP_LABELS: Record<string, { label: string; suffix: string }> = {
+      imp_wPhys: { label: 'Weapon Physical Damage', suffix: '' },
+      imp_wElem: { label: 'Weapon Elemental Damage', suffix: '' },
+      imp_wAps: { label: 'Attacks per Second', suffix: '/s' },
+      imp_wCrit: { label: 'Weapon Crit Chance', suffix: '%' },
+      def_armor: { label: 'Base/Total Armor', suffix: '' },
+      def_evasion: { label: 'Base/Total Evasion', suffix: '' },
+      def_es: { label: 'Energy Shield', suffix: '' },
+      def_essenceFlat: { label: 'Base Essence', suffix: '' },
+      imp_life: { label: 'Max Life (Implicit)', suffix: '' },
+      imp_dmgPct: { label: 'Global/Bow Damage (Implicit)', suffix: '%' },
+      imp_elem: { label: 'Elemental Damage (Implicit)', suffix: '%' },
+      imp_armor: { label: 'Armor (Implicit)', suffix: '' },
+      imp_armorPct: { label: 'Global Armor % (Implicit)', suffix: '%' },
+      imp_evasion: { label: 'Evasion (Implicit)', suffix: '' },
+      imp_evasionPct: { label: 'Evasion % (Implicit)', suffix: '%' },
+      imp_maxES: { label: 'Energy Shield (Implicit)', suffix: '' },
+      imp_cdr: { label: 'Cooldown Recovery (Implicit)', suffix: '%' },
+      imp_move: { label: 'Move Speed (Implicit)', suffix: '%' },
+      imp_projPct: { label: 'Projectile Damage (Implicit)', suffix: '%' },
+      imp_essenceFlat: { label: 'Base Essence (Implicit)', suffix: '' },
+      imp_minionDmgPct: { label: 'Minion Damage (Implicit)', suffix: '%' },
+      imp_crit: { label: 'Crit Chance (Implicit)', suffix: '%' },
+      imp_critDmg: { label: 'Crit Damage (Implicit)', suffix: '%' },
+      imp_dodgeCd: { label: 'Dodge Recovery (Implicit)', suffix: '%' },
+      imp_reloadSpeed: { label: 'Reload Speed (Implicit)', suffix: '%' },
+      imp_haste: { label: 'Attack Speed (Implicit)', suffix: '%' },
+      imp_bonusPierce: { label: 'Pierce (Implicit)', suffix: '' },
+      imp_poisonChance: { label: 'Poison Chance (Implicit)', suffix: '%' },
+      imp_poisonPct: { label: 'Poison Damage (Implicit)', suffix: '%' },
+      imp_flatBaseCrit: { label: 'Base Weapon Crit (Implicit)', suffix: '%' },
+      imp_flaskHeal: { label: 'Flask Life Restore', suffix: '' }
+    };
+    if (IMP_LABELS[key]) return IMP_LABELS[key];
+    const modKey = key.startsWith('mod_') ? key.slice(4) : key.startsWith('cor_') ? key.slice(4) : key;
+    const mt = ALL_MODS[modKey];
+    if (mt && mt[4]) {
+      const rawTxt = String(mt[4]);
+      const isPct = rawTxt.startsWith('%');
+      const cleaned = rawTxt.replace(/^%\s*/, '').trim();
+      return {
+        label: cleaned.charAt(0).toUpperCase() + cleaned.slice(1) + (key.startsWith('cor_') ? ' (Corrupt)' : ''),
+        suffix: isPct ? '%' : ''
+      };
+    }
+    return { label: modKey, suffix: '' };
+  }
+
+  function extractComparableItemStats(it: any): Record<string, ComparableStatEntry> {
+    const out: Record<string, ComparableStatEntry> = {};
+    const add = (key: string, val: number) => {
+      if (!Number.isFinite(val) || val === 0) return;
+      const meta = humanStatLabel(key);
+      if (!out[key]) out[key] = { label: meta.label, value: 0, suffix: meta.suffix };
+      out[key].value = Math.round((out[key].value + val) * 100) / 100;
+    };
+    if (!it) return out;
+    const ws = weaponStats(it);
+    if (ws) {
+      add('imp_wPhys', Math.round(ws.phys * 10) / 10);
+      add('imp_wElem', Math.round(ws.elem * 10) / 10);
+      add('imp_wAps', Math.round(ws.aps * 100) / 100);
+      add('imp_wCrit', Math.round(ws.crit * 100) / 100);
+    }
+    const im = implicit(it);
+    if (im) {
+      if (im.k === 'defenses') {
+        if (im.ar) add('def_armor', im.ar);
+        if (im.ev) add('def_evasion', im.ev);
+        if (im.es) add('def_es', im.es);
+        if (im.essenceFlat) add('def_essenceFlat', im.essenceFlat);
+      } else if (im.k === 'flask') {
+        add('imp_flaskHeal', im.v || 0);
+      } else if (im.effects && typeof im.effects === 'object') {
+        Object.entries(im.effects).forEach(([ek, ev]) => {
+          if (typeof ev === 'number' && ev !== 0) add(`imp_${ek}`, ev);
+        });
+      } else if (im.k && im.k !== 'weapon' && im.v) {
+        add(`imp_${im.k}`, im.v);
+      }
+    }
+    (it.mods || []).forEach((m: any) => {
+      const val = scaledModValue(it, m[0], m[1]);
+      add(`mod_${m[0]}`, val);
+    });
+    if (it.corruptImplicit && it.corruptImplicit.effects) {
+      Object.entries(it.corruptImplicit.effects).forEach(([ck, cv]) => {
+        if (typeof cv === 'number' && cv !== 0) add(`cor_${ck}`, cv);
+      });
+    }
+    return out;
+  }
+
+  function simulateProjectedDpsForItem(it: any, slotHint?: string): { projDps: number; weaponDps: number } {
+    if (!it || !hero) return { projDps: 0, weaponDps: 0 };
+    const ws = weaponStats(it);
+    const weaponDps = ws ? Math.round((ws.phys + ws.elem) * ws.aps * 10) / 10 : 0;
+    const baseSlot = BASES[it.base]?.slot;
+    let slot = slotHint || '';
+    if (!slot) {
+      const foundEq = SLOTS.find((sl) => hero.gear[sl] === it);
+      slot = foundEq || (baseSlot === 'ring' ? 'ring1' : baseSlot || '');
+    }
+    if (!slot || !hero.gear) return { projDps: 0, weaponDps };
+    if (slot === 'flask' || it.base === 'flask') {
+      const sNow = stats();
+      const aps = 1 / Math.max(0.05, sNow.cd || 0.4);
+      const effCrit = Math.max(0, sNow.crit || 0);
+      const avgCrit = 1 + (Math.min(100, effCrit) / 100) * ((sNow.critDmg || 0) / 100);
+      const dh = 1 + (Math.min(60, sNow.doubleHitChance || 0) / 100) * 0.75;
+      return { projDps: Math.round(sNow.damage * aps * avgCrit * dh), weaponDps };
+    }
+    const prevSlot = hero.gear[slot];
+    const prevOff = hero.gear.off;
+    const clearingOff = slot === 'main' && BASES[it.base]?.two;
+    try {
+      hero.gear[slot] = it;
+      if (clearingOff) delete hero.gear.off;
+      const sim = stats();
+      const aps = 1 / Math.max(0.05, sim.cd || 0.4);
+      const effCrit = Math.max(0, sim.crit || 0);
+      const critProb = Math.min(100, effCrit) / 100;
+      const critMult = (sim.critDmg || 0) / 100;
+      const overCritMult =
+        sim.overcritEnabled && effCrit > 100
+          ? ((Math.min(200, effCrit) - 100) / 100) * 0.4 + (Math.max(0, effCrit - 200) / 100) * 0.75
+          : 0;
+      const avgCritFactor = 1 + critProb * critMult + overCritMult;
+      const dhFactor = 1 + (Math.min(60, sim.doubleHitChance || 0) / 100) * 0.75;
+      const projDps = Math.round(sim.damage * aps * avgCritFactor * dhFactor);
+      return { projDps, weaponDps };
+    } finally {
+      if (prevSlot !== undefined) hero.gear[slot] = prevSlot;
+      else delete hero.gear[slot];
+      if (clearingOff) {
+        if (prevOff !== undefined) hero.gear.off = prevOff;
+        else delete hero.gear.off;
+      }
+    }
+  }
+
+  function fmtDeltaNum(n: number): string {
+    const r = Math.round(n * 100) / 100;
+    return Number.isInteger(r) ? r.toLocaleString() : r.toFixed(Math.abs(r) < 10 ? 2 : 1).replace(/\.?0+$/, '');
+  }
+
+  function cmpArrowBadge(myVal: number, otherVal: number, suffix = '', showDelta = true): string {
+    const diff = Math.round((myVal - otherVal) * 100) / 100;
+    if (diff > 0) {
+      return `<span class="cmp-arrow-up"> ▲${showDelta ? ` (+${fmtDeltaNum(diff)}${suffix})` : ''}</span>`;
+    }
+    if (diff < 0) {
+      return `<span class="cmp-arrow-dn"> ▼${showDelta ? ` (-${fmtDeltaNum(Math.abs(diff))}${suffix})` : ''}</span>`;
+    }
+    return `<span class="cmp-arrow-eq"> =</span>`;
+  }
+
+  function itemCard(it: any, actions?: [string, () => void][], compareOpt?: ItemCompareContext) {
     const sz = itemSize(it);
     const d = el('div', 'item b' + it.rar + (it.corrupted ? ' corrupted-item' : ''));
     const parts = partNames(it.base);
@@ -29812,10 +30018,80 @@ export function mountGearAndGrave(elements: {
     const enhTag = (it.enhance || 0) > 0 ? ` <span style="color:#ffe066;font-weight:700">[+${it.enhance} · +${Math.round((enhanceMult(it) - 1) * 100)}%]</span>` : '';
     const baseMeta = BASES[it.base] || BASES.ring;
     let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${it.ilvl} · Req Lv ${it.req}${uqScaleTag}${pTierTag}</small></div></div>`;
+
+    if (compareOpt) {
+      const dpsDiff = compareOpt.projDps - compareOpt.otherProjDps;
+      const pct = compareOpt.otherProjDps > 0 ? ((dpsDiff / compareOpt.otherProjDps) * 100).toFixed(1) : '0.0';
+      const dpsBadge =
+        dpsDiff > 0
+          ? `<span class="cmp-arrow-up">▲ +${formatNum(dpsDiff)} (+${pct}%)</span>`
+          : dpsDiff < 0
+            ? `<span class="cmp-arrow-dn">▼ ${formatNum(dpsDiff)} (${pct}%)</span>`
+            : `<span class="cmp-arrow-eq">= (No change)</span>`;
+      let dpsHtml = `<div class="cmp-dps-box"><div class="cmp-dps-row"><span>Projected DPS: <b style="color:#fff">${formatNum(compareOpt.projDps)}</b></span>${dpsBadge}</div>`;
+      if (compareOpt.weaponDps > 0 || compareOpt.otherWeaponDps > 0) {
+        dpsHtml += `<div class="cmp-dps-row"><span class="dim">Weapon Base DPS: <b>${formatNum(compareOpt.weaponDps)}</b></span>${cmpArrowBadge(compareOpt.weaponDps, compareOpt.otherWeaponDps)}</div>`;
+      }
+      dpsHtml += `</div>`;
+      h += dpsHtml;
+    }
+
     const im = implicit(it);
-    if (im) h += `<div style="margin-top:4px">${im.t}</div>`;
+    if (im) {
+      if (compareOpt) {
+        const myS = compareOpt.myStats;
+        const otS = compareOpt.otherStats;
+        if (im.k === 'weapon') {
+          const ws = weaponStats(it)!;
+          const B = BASES[it.base];
+          const wParts = [
+            `${Math.round(ws.phys)} phys${cmpArrowBadge(myS.imp_wPhys?.value || 0, otS.imp_wPhys?.value || 0, '', false)}`,
+            ...(ws.elem > 0 || (otS.imp_wElem?.value || 0) > 0
+              ? [`${Math.round(ws.elem)} elem${cmpArrowBadge(myS.imp_wElem?.value || 0, otS.imp_wElem?.value || 0, '', false)}`]
+              : []),
+            `${ws.aps.toFixed(1)}/s${cmpArrowBadge(myS.imp_wAps?.value || 0, otS.imp_wAps?.value || 0, '/s', false)}`,
+            `${Number(ws.crit.toFixed(2))}% crit${cmpArrowBadge(myS.imp_wCrit?.value || 0, otS.imp_wCrit?.value || 0, '%', false)}`
+          ];
+          if (B.two) wParts.push('2H');
+          const xCfg = crossbowConfig(it);
+          if (xCfg) wParts.push(`Mag ${xCfg.magSize} · Reload ${xCfg.reloadSec.toFixed(2)}s`);
+          if (im.effects) {
+            Object.entries(im.effects).forEach(([ik, iv]) => {
+              const meta = humanStatLabel(`imp_${ik}`);
+              wParts.push(`+${iv}${meta.suffix} ${meta.label.replace(' (Implicit)', '')}${cmpArrowBadge(myS[`imp_${ik}`]?.value || 0, otS[`imp_${ik}`]?.value || 0, meta.suffix)}`);
+            });
+          }
+          h += `<div style="margin-top:4px">${wParts.join(' · ')}</div>`;
+        } else if (im.k === 'defenses') {
+          const dParts: string[] = [];
+          if ((im.ar || 0) > 0) dParts.push(`${im.ar} Armor${cmpArrowBadge(myS.def_armor?.value || 0, otS.def_armor?.value || 0)}`);
+          if ((im.ev || 0) > 0) dParts.push(`${im.ev} Evasion${cmpArrowBadge(myS.def_evasion?.value || 0, otS.def_evasion?.value || 0)}`);
+          if ((im.es || 0) > 0) dParts.push(`${im.es} ES${cmpArrowBadge(myS.def_es?.value || 0, otS.def_es?.value || 0)}`);
+          if ((im.essenceFlat || 0) > 0) dParts.push(`+${im.essenceFlat} Base Essence${cmpArrowBadge(myS.def_essenceFlat?.value || 0, otS.def_essenceFlat?.value || 0)}`);
+          h += `<div style="margin-top:4px">${dParts.join(' · ')}</div>`;
+        } else if (im.effects) {
+          const effBadges = Object.keys(im.effects)
+            .map((ek) => cmpArrowBadge(myS[`imp_${ek}`]?.value || 0, otS[`imp_${ek}`]?.value || 0, myS[`imp_${ek}`]?.suffix || ''))
+            .join('');
+          h += `<div style="margin-top:4px">${im.t}${effBadges}</div>`;
+        } else if (im.k && im.k !== 'flask') {
+          const kKey = `imp_${im.k}`;
+          h += `<div style="margin-top:4px">${im.t}${cmpArrowBadge(myS[kKey]?.value || 0, otS[kKey]?.value || 0, myS[kKey]?.suffix || '')}</div>`;
+        } else {
+          h += `<div style="margin-top:4px">${im.t}</div>`;
+        }
+      } else {
+        h += `<div style="margin-top:4px">${im.t}</div>`;
+      }
+    }
     if (it.corruptImplicit && it.corruptImplicit.label) {
-      h += `<div style="margin-top:3px;color:#ff4d79;font-weight:700">✦ ${it.corruptImplicit.label}</div>`;
+      let cBadge = '';
+      if (compareOpt && it.corruptImplicit.effects) {
+        cBadge = Object.keys(it.corruptImplicit.effects)
+          .map((ck) => cmpArrowBadge(compareOpt.myStats[`cor_${ck}`]?.value || 0, compareOpt.otherStats[`cor_${ck}`]?.value || 0, compareOpt.myStats[`cor_${ck}`]?.suffix || ''))
+          .join('');
+      }
+      h += `<div style="margin-top:3px;color:#ff4d79;font-weight:700">✦ ${it.corruptImplicit.label}${cBadge}</div>`;
     }
     if (it.base === 'flask' && it.flaskKind && FLASK_TYPES[it.flaskKind as FlaskKind]) {
       const ftd = FLASK_TYPES[it.flaskKind as FlaskKind];
@@ -29830,7 +30106,15 @@ export function mountGearAndGrave(elements: {
         const lockTag = m[4] ? ' <span class="locked-mod-tag">[LOCKED]</span>' : '';
         const localTag = localArmItem && LOCAL_DEF_MOD_KEYS.has(m[0]) ? ' <span class="dim">[Local]</span>' : '';
         const valDisp = scaledModValue(it, m[0], m[1]);
-        h += `<div class="r${Math.min(3, Math.max(1, it.rar))}"><span class="part-tag">[${pLbl}]</span> +${valDisp}${t[4]} <span class="tier-tag">[${tStr}]</span>${localTag}${lockTag}</div>`;
+        let cmpArrow = '';
+        if (compareOpt) {
+          const statKey = `mod_${m[0]}`;
+          const myV = compareOpt.myStats[statKey]?.value || valDisp;
+          const otV = compareOpt.otherStats[statKey]?.value || 0;
+          const unit = String(t[4] || '').startsWith('%') ? '%' : '';
+          cmpArrow = cmpArrowBadge(myV, otV, unit);
+        }
+        h += `<div class="r${Math.min(3, Math.max(1, it.rar))}"><span class="part-tag">[${pLbl}]</span> +${valDisp}${t[4]} <span class="tier-tag">[${tStr}]</span>${localTag}${lockTag}${cmpArrow}</div>`;
       }
     });
     if (it.utext) h += `<div class="r4" style="margin-top:3px">${it.utext}</div>`;
@@ -29844,6 +30128,21 @@ export function mountGearAndGrave(elements: {
       }
       h += '</div>';
     }
+    if (compareOpt) {
+      const missingKeys = Object.keys(compareOpt.otherStats).filter((k) => {
+        const ot = compareOpt.otherStats[k];
+        const mine = compareOpt.myStats[k];
+        return ot && ot.value > 0 && (!mine || mine.value <= 0);
+      });
+      if (missingKeys.length > 0) {
+        h += `<div class="cmp-missing-box"><div class="cmp-missing-title">Missing Stats vs Other Item</div>`;
+        missingKeys.forEach((k) => {
+          const ot = compareOpt.otherStats[k];
+          h += `<div class="cmp-missing-line">▼ Missing: <b>+${fmtDeltaNum(ot.value)}${ot.suffix} ${ot.label}</b></div>`;
+        });
+        h += `</div>`;
+      }
+    }
     if (it.corrupted) {
       h += `<div style="margin-top:4px;font-size:11px;color:#ff5d6c;font-weight:700">CORRUPTED — Permanently locked against crafting, enhancing, or rune changes.</div>`;
     }
@@ -29854,6 +30153,75 @@ export function mountGearAndGrave(elements: {
       d.appendChild(actWrap);
     }
     return d;
+  }
+
+  function openCompareModal(itemA: any, itemB: any, labelA: string, labelB: string, onBack: () => void, slotHintA?: string, slotHintB?: string) {
+    hideItemPopover();
+    S.closable = true;
+    show(
+      `<h2>Item Comparison</h2><p class="dim">Comparing <b>${labelA}</b> (Left) vs <b>${labelB}</b> (Right) · Projected Build DPS &amp; per-stat comparison shown below.</p>`,
+      [['Back', onBack]]
+    );
+    const statsA = extractComparableItemStats(itemA);
+    const statsB = extractComparableItemStats(itemB);
+    const inferredSlotA = slotHintA || SLOTS.find((sl) => hero.gear[sl] === itemA) || (BASES[itemA?.base]?.slot === 'ring' ? 'ring1' : BASES[itemA?.base]?.slot);
+    const inferredSlotB = slotHintB || SLOTS.find((sl) => hero.gear[sl] === itemB) || inferredSlotA || (BASES[itemB?.base]?.slot === 'ring' ? 'ring1' : BASES[itemB?.base]?.slot);
+    const dpsA = simulateProjectedDpsForItem(itemA, inferredSlotA);
+    const dpsB = simulateProjectedDpsForItem(itemB, inferredSlotB);
+
+    const gridCmp = el('div', 'two');
+    const colL = el('div', 'item');
+    colL.appendChild(el('div', 'dim', `<small style="color:#7fe0ff;font-weight:700">${labelA}</small>`));
+    colL.appendChild(
+      itemCard(itemA, undefined, {
+        other: itemB,
+        myStats: statsA,
+        otherStats: statsB,
+        projDps: dpsA.projDps,
+        otherProjDps: dpsB.projDps,
+        weaponDps: dpsA.weaponDps,
+        otherWeaponDps: dpsB.weaponDps
+      })
+    );
+    const colR = el('div', 'item');
+    colR.appendChild(el('div', 'dim', `<small style="color:#ffe066;font-weight:700">${labelB}</small>`));
+    colR.appendChild(
+      itemCard(itemB, undefined, {
+        other: itemA,
+        myStats: statsB,
+        otherStats: statsA,
+        projDps: dpsB.projDps,
+        otherProjDps: dpsA.projDps,
+        weaponDps: dpsB.weaponDps,
+        otherWeaponDps: dpsA.weaponDps
+      })
+    );
+    gridCmp.appendChild(colL);
+    gridCmp.appendChild(colR);
+    menu.appendChild(gridCmp);
+
+    // Unified Stat Delta Summary across ALL stats on both items (Right vs Left)
+    const allStatKeys = Array.from(new Set([...Object.keys(statsA), ...Object.keys(statsB)]));
+    const rows = allStatKeys
+      .map((k) => {
+        const aVal = statsA[k]?.value || 0;
+        const bVal = statsB[k]?.value || 0;
+        if (aVal === 0 && bVal === 0) return '';
+        const meta = statsB[k] || statsA[k] || { label: humanStatLabel(k).label, suffix: humanStatLabel(k).suffix };
+        const diff = Math.round((bVal - aVal) * 100) / 100;
+        const arrow = diff > 0 ? '<span class="cmp-arrow-up">▲</span>' : diff < 0 ? '<span class="cmp-arrow-dn">▼</span>' : '<span class="cmp-arrow-eq">=</span>';
+        const col = diff > 0 ? '#54d17a' : diff < 0 ? '#ff5d6c' : '#9aa6c4';
+        const sign = diff > 0 ? '+' : diff < 0 ? '-' : '';
+        return `<span style="display:inline-block;margin:3px 10px 3px 0">${arrow} <b>${meta.label}:</b> ${fmtDeltaNum(aVal)}${meta.suffix} → ${fmtDeltaNum(bVal)}${meta.suffix} (<b style="color:${col}">${sign}${fmtDeltaNum(Math.abs(diff))}${meta.suffix}</b>)</span>`;
+      })
+      .filter(Boolean);
+    menu.appendChild(
+      el(
+        'div',
+        'item',
+        `<b>Full Stat Difference (${labelB} vs ${labelA})</b><div style="margin-top:4px;font-size:12px">${rows.length ? rows.join('') : '<span class="dim">No overlapping stats.</span>'}</div>`
+      )
+    );
   }
 
   let multiDropMode = false;
@@ -31645,9 +32013,10 @@ export function mountGearAndGrave(elements: {
       itemEls.push({ it, el: bEl });
       gridWrap.appendChild(bEl);
     });
-    bagArea.appendChild(gridWrap);
+    const gridScroller = el('div', 'grid-scroller');
+    gridScroller.appendChild(gridWrap);
+    bagArea.appendChild(gridScroller);
 
-    const have = Object.keys(RUNES).filter((k) => hero.runes[k] > 0);
     const cr = hero.craft || {};
 
     // Interactive 1-Box Forge Orbs Tray (drag onto any gear item, or tap orb -> tap item)
@@ -31655,7 +32024,7 @@ export function mountGearAndGrave(elements: {
     const forgeHdr = el(
       'div',
       'forge-orb-hdr',
-      `<b>Forge Orbs</b> <span class="dim" style="font-size:11px">Drag onto gear (or tap orb, then tap item)</span>`
+      `<b>Forge Orbs</b> <span class="dim" style="font-size:11px">Drag onto gear, OR tap an orb then tap an item</span>`
     );
     forgeBox.appendChild(forgeHdr);
 
@@ -31664,7 +32033,7 @@ export function mountGearAndGrave(elements: {
     const orbInfoBar = el(
       'div',
       'forge-orb-info dim',
-      'Hover or select an orb to inspect. Hold Shift while click-crafting to repeat.'
+      'Tap or hover an orb to inspect. Hold Shift while click-crafting to repeat.'
     );
 
     const setOrbInfo = (orbKey: string | null, customHtml?: string) => {
@@ -31673,7 +32042,7 @@ export function mountGearAndGrave(elements: {
         return;
       }
       if (!orbKey) {
-        orbInfoBar.innerHTML = 'Hover or select an orb to inspect. Hold Shift while click-crafting to repeat.';
+        orbInfoBar.innerHTML = 'Tap or hover an orb to inspect. Hold Shift while click-crafting to repeat.';
         return;
       }
       const def = CRAFT_CURRENCIES[orbKey as CraftCurrencyId];
@@ -31769,32 +32138,36 @@ export function mountGearAndGrave(elements: {
     forgeBox.appendChild(omenStrip);
     bagArea.appendChild(forgeBox);
 
-    // Interactive Runes Pouch — drag-and-drop OR tap-rune -> tap-item just like Forge Orbs (supports overwriting!)
+    // Interactive Runes Pouch — drag onto socketed gear OR tap a rune then tap any socketed item
     const rp = el('div', 'item forge-orb-panel');
     rp.appendChild(
       el(
         'div',
         'forge-orb-hdr',
-        `<b>Runes Pouch</b> <span class="dim" style="font-size:11px">Drag onto socketed gear (or tap rune, then tap item — overwrites full sockets!)</span>`
+        `<b>Runes Pouch</b> <span class="dim" style="font-size:11px">Drag onto gear, OR tap a Rune then tap an item (overwrites full sockets!)</span>`
       )
     );
     const runeTray = el('div', 'forge-orb-tray rune-tray');
     const runeTileEls: Record<string, HTMLButtonElement> = {};
-    const runeInfoBar = el('div', 'forge-orb-info dim', 'Hover or select a Rune to inspect. Drag onto any socketed item to socket or overwrite.');
+    const runeInfoBar = el(
+      'div',
+      'forge-orb-info dim',
+      'Drag or tap a Rune, then tap any socketed item in your bag or equipped gear to socket.'
+    );
     const setRuneInfo = (runeKey: string | null, customHtml?: string) => {
       if (customHtml !== undefined) {
         runeInfoBar.innerHTML = customHtml;
         return;
       }
       if (!runeKey || !RUNES[runeKey]) {
-        runeInfoBar.innerHTML = 'Hover or select a Rune to inspect. Drag onto any socketed item to socket or overwrite.';
+        runeInfoBar.innerHTML = 'Drag or tap a Rune, then tap any socketed item in your bag or equipped gear to socket.';
         return;
       }
       const def = RUNES[runeKey];
       const cnt = hero.runes[runeKey] || 0;
       const activeTag =
         drag && drag.kind === 'rune' && drag.runeKey === runeKey
-          ? ' <b style="color:#ffe066">[ACTIVE — Tap glowing item or right-click to cancel]</b>'
+          ? ' <b style="color:#ffe066">[ACTIVE — Tap any glowing item to socket]</b>'
           : '';
       runeInfoBar.innerHTML = `<b style="color:${def.color}">${def.name}</b> <span style="color:#eef0f7">(x${cnt})</span> — ${def.text}${activeTag}`;
     };
@@ -31832,6 +32205,48 @@ export function mountGearAndGrave(elements: {
     layout.appendChild(bagArea);
     menu.appendChild(layout);
 
+    const activeCursorBar = el('div', 'active-cursor-bar');
+    activeCursorBar.hidden = true;
+    menu.appendChild(activeCursorBar);
+    function syncActiveCursorBar() {
+      if (
+        !drag ||
+        (drag.kind !== 'rune' && drag.kind !== 'orb') ||
+        (drag.from?.type !== 'rune_cursor' && drag.from?.type !== 'orb_cursor')
+      ) {
+        activeCursorBar.hidden = true;
+        activeCursorBar.innerHTML = '';
+        return;
+      }
+      activeCursorBar.hidden = false;
+      activeCursorBar.innerHTML = '';
+      if (drag.kind === 'rune') {
+        const def = RUNES[drag.runeKey];
+        const cnt = (hero.runes && hero.runes[drag.runeKey]) || 0;
+        const msg = el(
+          'div',
+          'active-cursor-msg',
+          `<svg viewBox="0 0 16 16" width="20" height="20">${def?.svg || ''}</svg>` +
+            `<span><b style="color:${def?.color || '#ffe066'}">${def?.name || drag.runeKey}</b> (x${cnt}) — Tap any glowing socketed item</span>`
+        );
+        activeCursorBar.appendChild(msg);
+      } else {
+        const def = CRAFT_CURRENCIES[drag.orbKey as CraftCurrencyId];
+        const cnt = cr[drag.orbKey] || 0;
+        const msg = el(
+          'div',
+          'active-cursor-msg',
+          `${forgeOrbSVG(drag.orbKey, 20)}` +
+            `<span><b style="color:${def?.color || '#ffe066'}">${def?.name || drag.orbKey}</b> (x${cnt}) — Tap any glowing item</span>`
+        );
+        activeCursorBar.appendChild(msg);
+      }
+      const cBtn = btn('Cancel', () => cancelOrbMode());
+      cBtn.className = 'active-cursor-cancel';
+      cBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      activeCursorBar.appendChild(cBtn);
+    }
+
     function syncSelectedClasses() {
       menu.querySelectorAll('.selected').forEach((node) => node.classList.remove('selected'));
       if (!selectedRef) return;
@@ -31845,82 +32260,6 @@ export function mountGearAndGrave(elements: {
         const f = flaskEls[selectedRef.idx];
         if (f) f.classList.add('selected');
       }
-    }
-
-    function openCompareModal(itemA: any, itemB: any, labelA: string, labelB: string, onBack: () => void) {
-      hideItemPopover();
-      S.closable = true;
-      show(
-        `<h2>Item Comparison</h2><p class="dim">Comparing <b>${labelA}</b> (Left) vs <b>${labelB}</b> (Right).</p>`,
-        [['Back to Bag', onBack]]
-      );
-      const gridCmp = el('div', 'two');
-      const colL = el('div', 'item');
-      colL.appendChild(el('div', 'dim', `<small style="color:#7fe0ff;font-weight:700">${labelA}</small>`));
-      colL.appendChild(itemCard(itemA));
-      const colR = el('div', 'item');
-      colR.appendChild(el('div', 'dim', `<small style="color:#ffe066;font-weight:700">${labelB}</small>`));
-      colR.appendChild(itemCard(itemB));
-      gridCmp.appendChild(colL);
-      gridCmp.appendChild(colR);
-      menu.appendChild(gridCmp);
-
-      // Compute clean side-by-side stat delta summary (Right minus Left)
-      const extractSummary = (it: any) => {
-        const out: Record<string, number> = {
-          'Weapon DPS': 0,
-          Armor: 0,
-          Evasion: 0,
-          'Energy Shield': 0,
-          'Max Life': 0,
-          'Crit Chance %': 0,
-          'Crit Dmg %': 0,
-          'Attack Speed %': 0,
-          'Move Speed %': 0,
-          'All/Elem Res %': 0
-        };
-        const ws = weaponStats(it);
-        if (ws) {
-          out['Weapon DPS'] = Math.round(((ws.phys + ws.elem) / Math.max(0.15, ws.cd)) * 10) / 10;
-          out['Crit Chance %'] += Math.round((ws.crit || 0) * 10) / 10;
-          out['Crit Dmg %'] += Math.round(ws.critDmg || 0);
-        }
-        const B = BASES[it.base] || {};
-        if (B.def) out.Armor += Math.round(it.uqDef || B.def * (1 + (it.ilvl - 1) * 0.08));
-        if (B.evasion) out.Evasion += Math.round(B.evasion * (1 + (it.ilvl - 1) * 0.08));
-        if (B.es) out['Energy Shield'] += Math.round(B.es * (1 + (it.ilvl - 1) * 0.08));
-        (it.mods || []).forEach((m: any) => {
-          const [k, v] = m;
-          if (k === 'armor') out.Armor += v;
-          else if (k === 'evasion') out.Evasion += v;
-          else if (k === 'maxES') out['Energy Shield'] += v;
-          else if (k === 'life') out['Max Life'] += v;
-          else if (k === 'crit') out['Crit Chance %'] += v;
-          else if (k === 'critDmg') out['Crit Dmg %'] += v;
-          else if (k === 'haste') out['Attack Speed %'] += v;
-          else if (k === 'move') out['Move Speed %'] += v;
-          else if (k === 'resAll') out['All/Elem Res %'] += v * 4;
-          else if (k === 'resFire' || k === 'resCold' || k === 'resLight' || k === 'resVoid' || k === 'resChaos') out['All/Elem Res %'] += v;
-        });
-        return out;
-      };
-      const sL = extractSummary(itemA);
-      const sR = extractSummary(itemB);
-      const rows = Object.keys(sL)
-        .filter((k) => sL[k] !== 0 || sR[k] !== 0)
-        .map((k) => {
-          const diff = Math.round((sR[k] - sL[k]) * 10) / 10;
-          const col = diff > 0 ? '#54d17a' : diff < 0 ? '#ff5d6c' : '#9aa6c4';
-          const sign = diff > 0 ? '+' : '';
-          return `<span style="display:inline-block;margin:3px 8px 3px 0"><b>${k}:</b> ${sL[k]} → ${sR[k]} (<b style="color:${col}">${sign}${diff}</b>)</span>`;
-        });
-      menu.appendChild(
-        el(
-          'div',
-          'item',
-          `<b>Stat Difference (${labelB} vs ${labelA})</b><div style="margin-top:4px;font-size:12px">${rows.length ? rows.join('') : '<span class="dim">No overlapping base stats.</span>'}</div>`
-        )
-      );
     }
 
     function openItemPopoverForRef(ref: any, anchorEl: HTMLElement | null) {
@@ -31941,18 +32280,19 @@ export function mountGearAndGrave(elements: {
       if (!sel) return;
 
       const acts: [string, () => void][] = [];
-      // Side-by-side Compare QoL button (auto-compares vs Equipped slot OR any Pinned item!)
       const bSlot = (BASES[sel.base] || {}).slot;
-      const eqMatch =
+      // Side-by-side Compare QoL button (auto-compares vs Equipped slot OR any Pinned item!)
+      const eqMatchSlot =
         !selSlot && selFlask < 0 && bSlot
           ? bSlot === 'ring'
-            ? hero.gear.ring1
-            : hero.gear[bSlot]
+            ? 'ring1'
+            : bSlot
           : null;
+      const eqMatch = eqMatchSlot ? hero.gear[eqMatchSlot] : null;
       if (eqMatch && eqMatch !== sel) {
         acts.push([
           'Compare vs Equipped',
-          () => openCompareModal(eqMatch, sel, `Equipped (${bSlot})`, sel.name, () => bagMenu())
+          () => openCompareModal(eqMatch, sel, `Equipped (${eqMatchSlot})`, sel.name, () => bagMenu(), eqMatchSlot!, eqMatchSlot!)
         ]);
       }
       if (pinnedCompareItem && pinnedCompareItem !== sel) {
@@ -32069,18 +32409,22 @@ export function mountGearAndGrave(elements: {
           }
         ]);
       }
-      if (!sel.corrupted && sel.sock) {
-        have.forEach((k) => {
-          const isOver = sel.runes.length >= sel.sock;
+      if (!sel.corrupted && sel.sock > 0) {
+        const ownedRunes = Object.keys(RUNES).filter((rk) => (hero.runes[rk] || 0) > 0);
+        const fullSock = (sel.runes || []).length >= sel.sock;
+        if (ownedRunes.length > 0) {
+          acts.push([fullSock ? 'Replace Rune...' : 'Socket Rune...', () => openItemRunePicker(sel, anchorEl, ref)]);
+        } else {
           acts.push([
-            `${isOver ? 'Overwrite' : 'Socket'} ${RUNES[k].name}`,
+            'Socket Rune (0 owned)',
             () => {
-              executeRuneOnItem(k, sel, anchorEl, ref);
+              noticeMsg = 'No Runes owned yet — defeat elites, bosses, or check the Merchant to find Runes.';
+              sfx('deny');
+              redo();
             }
           ]);
-        });
+        }
       }
-
       const pop = el('div', 'b' + sel.rar);
       pop.id = 'item-popover';
       const pHdr = el('div', 'popover-hdr');
@@ -32097,10 +32441,20 @@ export function mountGearAndGrave(elements: {
       if (sel.corrupted) {
         pop.appendChild(el('div', 'dim', '<small style="color:#ff5d6c">Corrupted — permanently sealed against Forge Orbs.</small>'));
       } else if (sel.rar === 4) {
-        pop.appendChild(el('div', 'r4', '<small>Unique — drag an Orb of Corruption onto this item to risk mutating it.</small>'));
+        pop.appendChild(
+          el(
+            'div',
+            'r4',
+            `<small>Unique — drag or tap an Orb of Corruption onto this item to risk mutating it.${sel.sock ? ' Socket Runes via Runes Pouch or Socket Rune.' : ''}</small>`
+          )
+        );
       } else {
         pop.appendChild(
-          el('div', 'dim', '<small>Craft: Drag a Forge Orb onto this item (or tap an orb, then tap the item).</small>')
+          el(
+            'div',
+            'dim',
+            `<small>Craft: Drag or tap a Forge Orb onto this item.${sel.sock ? ' Runes: Drag, tap from Runes Pouch, or tap Socket Rune.' : ''}</small>`
+          )
         );
       }
       document.body.appendChild(pop);
@@ -32210,6 +32564,50 @@ export function mountGearAndGrave(elements: {
       return { ok: true, overwrite: false };
     }
 
+    function openItemRunePicker(targetItem: any, anchorEl: HTMLElement | null, selRef: any) {
+      hideItemPopover();
+      const owned = Object.keys(RUNES).filter((rk) => (hero.runes[rk] || 0) > 0);
+      if (!owned.length) {
+        noticeMsg = 'No Runes owned yet.';
+        sfx('deny');
+        return;
+      }
+      const pop = el('div', 'orb-mod-picker b' + (targetItem.rar || 0));
+      pop.id = 'item-popover';
+      const pHdr = el('div', 'popover-hdr');
+      pHdr.innerHTML = `<span class="orb-picker-title"><b style="color:#ffe066">Socket Rune</b> <span class="dim">(${(targetItem.runes || []).length}/${targetItem.sock || 0})</span></span>`;
+      const clsBtn = btn('×', () => hideItemPopover());
+      clsBtn.className = 'popover-close';
+      pHdr.appendChild(clsBtn);
+      pop.appendChild(pHdr);
+      pop.appendChild(
+        el(
+          'div',
+          'dim',
+          `<small>Target: <b class="r${targetItem.rar || 0}">${displayItemName(targetItem)}</b> · Select a Rune to ${(targetItem.runes || []).length >= (targetItem.sock || 0) ? 'replace a socket' : 'socket'}:</small>`
+        )
+      );
+      const list = el('div', 'orb-picker-list');
+      owned.forEach((rk) => {
+        const def = RUNES[rk];
+        const cnt = hero.runes[rk] || 0;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'orb-picker-btn rune-picker-btn';
+        b.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" style="flex:0 0 auto">${def?.svg || ''}</svg><span><b style="color:${def?.color || '#ffe066'}">${def?.name || rk}</b> <span class="dim">(x${cnt})</span> — ${def?.text || ''}</span>`;
+        b.onclick = () => executeRuneOnItem(rk, targetItem, anchorEl, selRef);
+        list.appendChild(b);
+      });
+      const backB = btn('Back', () => openItemPopoverForRef(selRef, anchorEl));
+      backB.className = 'orb-picker-cancel';
+      list.appendChild(backB);
+      pop.appendChild(list);
+      document.body.appendChild(pop);
+      activeItemPopover = pop;
+      const refRect = anchorEl ? anchorEl.getBoundingClientRect() : menu.getBoundingClientRect();
+      placeOverlayNearRect(pop, refRect, { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 }, 'around');
+    }
+
     function openRuneOverwritePicker(runeKey: string, targetItem: any, anchorEl: HTMLElement | null, selRef: any) {
       hideItemPopover();
       const def = RUNES[runeKey];
@@ -32246,8 +32644,12 @@ export function mountGearAndGrave(elements: {
           hideItemPopover();
           redo();
         });
+        b.className = 'orb-picker-btn';
         list.appendChild(b);
       });
+      const cancelB = btn('Cancel', () => openItemPopoverForRef(selRef, anchorEl));
+      cancelB.className = 'orb-picker-cancel';
+      list.appendChild(cancelB);
       pop.appendChild(list);
       document.body.appendChild(pop);
       activeItemPopover = pop;
@@ -32324,6 +32726,7 @@ export function mountGearAndGrave(elements: {
         if (hero.flasks[fi] && canApplyOrbToItem(orbKey, hero.flasks[fi]).ok) fEl.classList.add('orb-valid');
       });
       setOrbInfo(orbKey);
+      syncActiveCursorBar();
     }
 
     function markValidRuneTargets(runeKey: string) {
@@ -32339,6 +32742,7 @@ export function mountGearAndGrave(elements: {
         if (hero.gear[sl] && canApplyRuneToItem(runeKey, hero.gear[sl]).ok) ringEls[sl].classList.add('orb-valid');
       });
       setRuneInfo(runeKey);
+      syncActiveCursorBar();
     }
 
     function clearHighlights() {
@@ -32356,6 +32760,7 @@ export function mountGearAndGrave(elements: {
       clearGhost();
       setOrbInfo(null);
       setRuneInfo(null);
+      syncActiveCursorBar();
     }
 
     function removeOriginItem(fr: any, it: any) {
@@ -32661,7 +33066,7 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    function activateOrbCursor(orbKey: string, dom: HTMLElement, x: number, y: number) {
+    function activateOrbCursor(orbKey: string, dom: HTMLElement, x: number, y: number, isTouchTap = false) {
       if (orbKey === 'linker') {
         cancelOrbMode();
         bagTab = 'skills';
@@ -32689,13 +33094,13 @@ export function mountGearAndGrave(elements: {
         orbKey,
         from: { type: 'orb_cursor' },
         dom,
-        ghost: makeOrbGhost(orbKey, x, y),
+        ghost: isTouchTap ? null : makeOrbGhost(orbKey, x, y),
         moved: true
       };
       markValidOrbTargets(orbKey);
     }
 
-    function activateRuneCursor(runeKey: string, dom: HTMLElement, x: number, y: number) {
+    function activateRuneCursor(runeKey: string, dom: HTMLElement, x: number, y: number, isTouchTap = false) {
       const cnt = (hero.runes && hero.runes[runeKey]) || 0;
       if (cnt <= 0) {
         sfx('deny');
@@ -32716,7 +33121,7 @@ export function mountGearAndGrave(elements: {
         runeKey,
         from: { type: 'rune_cursor' },
         dom,
-        ghost: makeRuneGhost(runeKey, x, y),
+        ghost: isTouchTap ? null : makeRuneGhost(runeKey, x, y),
         moved: true
       };
       markValidRuneTargets(runeKey);
@@ -32776,11 +33181,11 @@ export function mountGearAndGrave(elements: {
           const p = pending;
           pending = null;
           if (p.kind === 'orb') {
-            activateOrbCursor(p.orbKey, p.dom, e.clientX, e.clientY);
+            activateOrbCursor(p.orbKey, p.dom, e.clientX, e.clientY, e.pointerType === 'touch');
             return;
           }
           if (p.kind === 'rune') {
-            activateRuneCursor(p.runeKey, p.dom, e.clientX, e.clientY);
+            activateRuneCursor(p.runeKey, p.dom, e.clientX, e.clientY, e.pointerType === 'touch');
             return;
           }
           if (multiDropMode && p.sel && p.sel.type === 'grid' && p.item) {
@@ -32986,12 +33391,7 @@ export function mountGearAndGrave(elements: {
     });
     menu.onpointerdown = (e) => {
       const tgt = e.target as Element | null;
-      if (drag && (drag.kind === 'orb' || drag.kind === 'rune') && (drag.from.type === 'orb_cursor' || drag.from.type === 'rune_cursor')) {
-        if (tgt && !tgt.closest('.forge-orb-tile,.rune-tile,.grid-item,.eq-slot,.ring-slot,.flask-slot,#item-popover')) {
-          cancelOrbMode();
-        }
-      }
-      if (tgt && !tgt.closest('#item-popover,.grid-item,.eq-slot,.ring-slot,.flask-slot,.forge-orb-tile,.rune-tile')) {
+      if (tgt && !tgt.closest('#item-popover,.grid-item,.eq-slot,.ring-slot,.flask-slot,.forge-orb-tile,.rune-tile,.active-cursor-bar')) {
         if (activeItemPopover) {
           selectedRef = null;
           hideItemPopover();
@@ -33068,28 +33468,33 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(cols);
     save.stash.forEach((it: any, i: number) => {
       const c = el('div', 'col');
-      c.appendChild(
-        itemCard(it, [
-          [
-            'Take to bag',
-            () => {
-              const sz = itemSize(it),
-                sp = findSpot(hero.bag, sz.w, sz.h);
-              if (!sp) {
-                noticeMsg = `No room in bag (${sz.w}x${sz.h} needed).`;
-                stashMenu();
-                return;
-              }
-              save.stash.splice(i, 1);
-              it.gx = sp.gx;
-              it.gy = sp.gy;
-              hero.bag.push(it);
-              persist();
+      const stActs: [string, () => void][] = [
+        [
+          'Take to bag',
+          () => {
+            const sz = itemSize(it),
+              sp = findSpot(hero.bag, sz.w, sz.h);
+            if (!sp) {
+              noticeMsg = `No room in bag (${sz.w}x${sz.h} needed).`;
               stashMenu();
+              return;
             }
-          ]
-        ])
-      );
+            save.stash.splice(i, 1);
+            it.gx = sp.gx;
+            it.gy = sp.gy;
+            hero.bag.push(it);
+            persist();
+            stashMenu();
+          }
+        ]
+      ];
+      const stSlot = (BASES[it.base] || {}).slot;
+      const stEqSlot = stSlot === 'ring' ? 'ring1' : stSlot;
+      const stEq = stEqSlot ? hero.gear[stEqSlot] : null;
+      if (stEq && stEq !== it) {
+        stActs.push(['Compare vs Equipped', () => openCompareModal(stEq, it, `Equipped (${stEqSlot})`, it.name, () => stashMenu(), stEqSlot, stEqSlot)]);
+      }
+      c.appendChild(itemCard(it, stActs));
       cols.appendChild(c);
     });
     menu.scrollTop = top;
@@ -33160,24 +33565,29 @@ export function mountGearAndGrave(elements: {
     a.appendChild(crBox);
 
     hero.shop.items.forEach((it: any, i: number) => {
-      a.appendChild(
-        itemCard(it, [
-          buy(worth(it) * 4, () => {
-            const sz = itemSize(it),
-              sp = findSpot(hero.bag, sz.w, sz.h);
-            if (!sp) {
-              noticeMsg = 'Bag full!';
-              shopMenu();
-              return false;
-            }
-            hero.shop.items.splice(i, 1);
-            it.gx = sp.gx;
-            it.gy = sp.gy;
-            hero.bag.push(it);
-            return true;
-          })
-        ])
-      );
+      const shActs: [string, () => void][] = [
+        buy(worth(it) * 4, () => {
+          const sz = itemSize(it),
+            sp = findSpot(hero.bag, sz.w, sz.h);
+          if (!sp) {
+            noticeMsg = 'Bag full!';
+            shopMenu();
+            return false;
+          }
+          hero.shop.items.splice(i, 1);
+          it.gx = sp.gx;
+          it.gy = sp.gy;
+          hero.bag.push(it);
+          return true;
+        })
+      ];
+      const shSlot = (BASES[it.base] || {}).slot;
+      const shEqSlot = shSlot === 'ring' ? 'ring1' : shSlot;
+      const shEq = shEqSlot ? hero.gear[shEqSlot] : null;
+      if (shEq && shEq !== it) {
+        shActs.push(['Compare vs Equipped', () => openCompareModal(shEq, it, `Equipped (${shEqSlot})`, it.name, () => shopMenu(), shEqSlot, shEqSlot)]);
+      }
+      a.appendChild(itemCard(it, shActs));
     });
     const r = hero.shop.rune;
     if (r) {

@@ -610,11 +610,11 @@ export class RaidAttenuationTracker {
     const effParty = Math.max(1, Math.min(4, Math.round(partySize || 1)));
     const targetDps = soloTarget * (1 + (effParty - 1) * 0.72);
 
-    const floor = isMinion ? 0.28 : 0.18;
+    const floor = isMinion ? 0.43 : 0.33;
     let scale = 1.0;
     if (recentDps > targetDps) {
       const over = recentDps / targetDps;
-      scale = Math.max(floor, 1 / Math.pow(over, 0.65));
+      scale = Math.max(floor, 1 / Math.pow(over, 0.5));
     }
 
     let finalDmg = rawDmg * scale;
