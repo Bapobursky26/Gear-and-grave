@@ -1,0 +1,572 @@
+Game suggestions 
+Suggestions
+
+ the current implementation is basically a normal room wearing a raid hat. Here’s exactly why it feels bad and what to change.
+What’s wrong right now
+1. Rooms are just normal run chambers Every stage calls startRun(..., 'sunken_aqueduct', 'room'/'gate'). Same width, same tiles, same props. That’s why everything feels identical and tiny.
+2. No dedicated raid geometry Platforms are a few short rectangles. There’s no real sense of scale, verticality, or “this is a special place.”
+3. Mechanics are invisible Opening gives almost no readable teaching. Symbols flash once, braziers/pillars/statues aren’t strongly telegraphed, and there’s little “do this or die” clarity.
+4. Visuals are reused Same biome tiles + recycled enemy sprites. Nothing screams “Cistern Reliquary only.”
+5. Too easy Boss HP/dmg multipliers are modest and there’s no raid-only player damage attenuation, so a strong build still melts everything.
+
+What a real raid stage should feel like
+Stage type	Room size	Feel
+Approach / Puzzle	Medium–large, multi-level	Exploration + learning
+Boss encounter	Wide arena, clear floor space	Readable telegraphs, space to move
+Interlude / traversal	Long horizontal or vertical	Momentum + tension
+Final boss	Largest arena, multi-zone	Escalation of every previous mechanic
+Raid rooms should never go through the normal room generator. They need their own layout data, own tile set, and own prop set.
+
+Concrete fixes to implement
+1. Dedicated raid room builder (stop using startRun for layout)
+* Define per-stage layouts: width, height, platforms, hazards, interactables, spawn points, camera bounds.
+* Stage 1 (Drowned Gate): taller multi-tier chamber with rising water line.
+* Stage 2 & 4 (bosses): wide open arenas (think 1.5–2× current WW).
+* Stage 3 (Gallery): long hall of statues, dim lighting, strong silhouette props.
+* Stage 5 (Span): long horizontal bridge with falling sections.
+* Stage 6 (Heart): biggest arena, multiple floor zones + pedestal.
+2. Unique Cistern visuals only
+* New tile palette (dark teal stone, wet reflections, glowing glyphs, cracked bronze).
+* Unique props: sluice gates, giant cracked bell, mirror basins, weeping eye pillars, sealing pedestal.
+* Boss sprites that don’t look like reskins of existing bosses.
+* Distinct lighting / fog / water overlay per stage.
+3. Teach the player in the opening Stage 1 must do three things clearly:
+* Show the symbol sequence slowly and repeatedly the first time.
+* Make the correct brazier glow / pulse when it’s next.
+* Have a short on-screen objective that updates (“Light the Tide Crescent brazier”). Wrong order = soft wipe with a clear message: “Order broken — the gate resets.”
+4. Multi-room / multi-zone mechanics Don’t keep everything in one tiny box. Examples:
+* Pillars spawn on raised platforms that force movement.
+* Still Water ring moves across a wide arena.
+* Collapsing Span is actually long — you feel the distance.
+* Final boss phases change the arena (water rises, platforms sink, cores orbit far apart).
+5. Raid-only damage attenuation Apply only while S.cisternRaid is active:
+* Player outgoing damage × 0.45–0.60 (tune until first clear takes real effort).
+* Or a soft DPS cap per second against raid bosses.
+* Boss HP stays high; don’t just inflate numbers without the attenuation or strong builds still delete them.
+* Keep normal content untouched.
+6. Clear wipe language Every wipe should say exactly why:
+* “Wrong pillar order — Encounter Wipe (no lives lost)”
+* “Riptide Instability 100% — Position Wipe”
+* “Core sync failed — Abyssal Reformation”
+
+Suggested first pass priority
+1. Stop using normal room gen for raid stages — hardcode proper layouts + sizes.
+2. Add raid-only damage attenuation so it actually feels hard.
+3. Make Stage 1 a proper teaching room with slow, repeated symbol flashes and glowing next-target.
+4. New tile/prop set even if rough — unique silhouettes matter more than polish right now.
+5. Widen boss arenas and lengthen the Span so space itself is part of the fight.
+The design in raidAndTriumphs.ts is fine. The implementation is just still a normal chamber with extra objects. Once rooms are authored as real raid spaces and damage is attenuated, the same mechanics will suddenly feel like an actual raid.
+
+Cistern Reliquary — Exact Stage Specs + Raid Attenuation
+Use this as the implementation contract. No normal room generator. No recycled sunken_aqueduct layouts.
+
+Global Raid Rules
+Damage attenuation (raid only) While S.cisternRaid is active:
+
+Measure recent player damage Track the player’s actual damage dealt over a short window (e.g. last 2.5–3.0 seconds). This is their Recent DPS.
+2. Define a target DPS band per raid boss Example targets (tune later):
+Stage	Target DPS (solo)	Soft ceiling
+Gate Warden	~180k	280k
+Twin Refractions	~220k	340k
+Heart of the Cistern	~300k	450k
+(Scale these up with party size.)
+3. Adaptive multiplier Every hit (and DoT tick) applies:
+
+
+Text
+
+if RecentDPS ≤ Target:
+    scale = 1.0          // full damage
+else:
+    over = RecentDPS / Target
+    scale = 1 / over^0.65   // gentle compression
+    scale = max(0.18, scale) // never go below 18% effectiveness
+So:
+* A player at 1× target does full damage
+* A player at 3× target is compressed to ~ roughly 45–50% effectiveness
+* A player at 10×+ target is heavily compressed but still does more than a weaker player
+* Nobody is hard-capped to identical numbers
+4. Per-hit safety valve (anti-one-shot) Regardless of the adaptive scale, no single hit (or single frame of multi-hit) may deal more than X% of the boss’s current max HP:
+* Normal raid bosses: 4.5% of max HP per hit
+* Final boss phases: 3.5% of max HP per hit
+* Telegraphed “finisher” windows can temporarily raise this
+This stops true one-shots even if the adaptive math lags for a moment.
+5. DoTs / Thorns / Minions
+* DoTs and thorns use the same adaptive scale (based on the owner’s Recent DPS)
+* Minions use a slightly higher floor (e.g. min scale 0.28) so summoners don’t feel completely gutted
+
+Why this works
+* Adaptive — scales with the individual player’s real output, not a global flat nerf
+* Not equalizing — a stronger player still kills faster than a weaker one
+* Raid-only — zero impact on the rest of the game
+* One-shot proof — the % max HP per hit cap is the real safety net
+* Readable — you can show a small debug line: Raid Attenuation 41% if you want
+
+Simple implementation outline
+1. Rolling damage window (last 2.5s of damage the player dealt to raid targets)
+2. Before applying damage to a raid boss/enemy:
+    * Compute adaptive scale from Recent DPS vs target
+    * Apply scale
+    * Then clamp the final hit to ≤ 4.5% (or 3.5%) of boss max HP
+3. Only active while S.cisternRaid is set
+
+Tuning knobs you’ll actually use
+* Target DPS per boss
+* Compression exponent (0.55–0.75 is the sweet range)
+* Minimum scale floor (0.15–0.25)
+* Per-hit max % of boss HP
+
+* Bosses ignore the normal soft DPS caps used in Astrolabe; use the higher HP values below instead
+* True deaths still cost lives; encounter wipes cost 0 lives
+Room ownership Each stage sets its own WW, floor height, platforms, props, camera bounds, and lighting. Never call startRun for geometry.
+Checkpoint rule Clearing a stage saves a checkpoint. Encounter wipe → reload current stage only.
+
+Stage 1 — The Drowned Gate (Approach / Teaching)
+Size: WW = 1100 · multi-tier vertical chamber Goal: Teach symbol order + rising water under light pressure
+Layout
+* Floor at normal height
+* 3 elevated platforms (left / mid / right) at different heights
+* 3 Sluice Braziers, one on each platform
+* Slow rising water line from the bottom
+* Side sluice-gate props (purely visual + blocking)
+Teaching beat (mandatory)
+1. On entry: freeze player input 1.2s
+2. Flash the full 3-symbol sequence slowly (0.9s per symbol, 0.35s gap), twice
+3. Objective text: Light the braziers in order: [A] → [B] → [C]
+4. The next correct brazier pulses brightly; others stay dim
+5. After first successful light, water starts rising faster
+Fail conditions
+* Light wrong brazier → Encounter Wipe + message: Order broken — the gate resets
+* Fully submerge → same wipe
+Adds: 2–3 weak Drowned Acolytes only (pressure, not the point)
+Clear: All 3 braziers lit in order → gate opens, checkpoint, Stage 2
+
+Stage 2 — Thalassar, Gate Warden (Encounter 1)
+Size: WW = 1200 · wide open arena, mostly flat with 2 side risers Boss HP mult: 3.8 × base (after attenuation this should feel chunky) Boss dmg mult: 1.55
+Phases
+1. Normal combat + 2 add waves (Drowned Acolytes)
+2. At 70% and 35% HP: boss goes immune, spawns 3 Echo Pillars across the arena
+Pillar rules
+* Pillars light in sequence (same slow flash style as Stage 1 the first time they appear)
+* Must destroy in exact flashed order
+* Correct pillar shatters with clear VFX; wrong pillar → immediate Encounter Wipe Message: Wrong Echo Pillar — Seal detonates (Encounter Wipe)
+Critical: Save the exact symbol sequence used here into savedEchoSeq for Stage 3.
+Clear: Boss HP to 0
+
+Stage 3 — Whispering Gallery (Puzzle)
+Size: WW = 1400 · long horizontal hall, low ceiling feel, dim light No combat required to progress (optional light adds only)
+Layout
+* Long floor with 4 large statues evenly spaced
+* 3 statues match savedEchoSeq, 1 is a decoy
+* Approaching a statue plays its whispered symbol (audio + floating glyph for 1.5s)
+* Objective: Activate the statues in the Gate Warden’s pillar order
+Rules
+* Correct statue activates and stays lit
+* Wrong statue: curse + spawns 1 Mirror Sentinel, does not soft-wipe the whole stage (unless you want a hard mode later)
+* Optional soft-wipe if 3 mistakes are made
+Clear: 3 correct statues activated in order → far door unlocks
+
+Stage 4 — Vespera & Nyx, Twin Refractions (Encounter 2)
+Size: WW = 1300 · wide arena with moving safe/unsafe zones Boss HP mult: 4.4 × base (shared or linked) Boss dmg mult: 1.65
+Core loop
+* One twin always has Mirror Shield (immune)
+* A glowing Still Water ring moves slowly around the arena
+* Player must stand inside Still Water to break the current shield
+* Dark Riptide zones drift; standing in them builds Instability
+* At 100% Instability → Encounter Wipe Message: Riptide Instability critical — reflection collapses
+Add pressure: Mirror Husks that lunge if stared at too long (gaze mechanic preview for Stage 5)
+Clear: Both twins dead / shared HP depleted
+
+Stage 5 — Collapsing Span (Interlude)
+Size: WW = 1800 · long horizontal bridge Feel: momentum + tension, not a boss
+Layout
+* Series of platforms that crack → crumble after being stood on for ~2.5s
+* Gaps require jumps / dashes
+* 4–6 Mirror Husks placed along the route (gaze-lunge)
+* Far gate at the end
+Fail
+* Fall into abyss → soft reset to start of Span (0 lives lost) Message: You fall into the cistern dark — Span resets
+Clear: Reach the far gate
+
+Stage 6 — Heart of the Cistern (Final Boss)
+Size: WW = 1500 · largest arena, multi-zone floor Boss HP mult: 5.8 × base Boss dmg mult: 1.75
+Phase 1 (100–65%) Reuses Echo Pillars (order mechanic). Pillars spawn farther apart.
+Phase 2 (65–30%)
+* Arena floodwater rises (safe platforms remain)
+* Still Water shield-break returns
+* Both previous mechanics active together
+Phase 3 (30–0%)
+* Heart splits into 3 Orbiting Abyssal Cores
+* All 3 must die within 8 seconds of the first core dying
+* Fail → Encounter Wipe: Core sync failed — Abyssal Reformation
+* On success: Core Relic drops → player must carry it to the Sealing Pedestal while light adds spawn
+* Deposit relic → boss dies, raid complete
+
+Stage 7 — Vault of Echoes (Loot)
+Simple reward room. No combat. Show Triumphs earned this run.
+
+Visual contract (minimum)
+Even if art is rough, each stage needs unique silhouettes:
+* Stage 1: giant sluice gates + rising water plane
+* Stage 2: iron floodgate boss arena + glowing pillars
+* Stage 3: row of oversized statues, heavy fog, glyph light
+* Stage 4: mirror-floor reflections + moving Still Water disc
+* Stage 5: long broken aqueduct spans over black void
+* Stage 6: crystalline heart arena, orbiting cores, central pedestal
+No normal aqueduct wall tiles as the primary look.
+
+Implementation checklist (in order)
+1. Raid-only damage multiplier (0.52) — do this first so testing is honest
+2. Custom loadCisternStage that sets WW + platforms + props per stage (kill startRun for geometry)
+3. Stage 1 teaching sequence (slow double flash + pulsing next target)
+4. Widen all boss arenas
+5. Make Span actually long (1800)
+6. Unique prop draws even if temporary colored blocks
+7. Wipe messages that always state the exact reason
+Ship those and the raid will stop feeling like a reskinned normal room.
+
+Raids will explode bandwidth if you treat every mechanic like a full state sync. Here’s how to keep it clean.
+Core principle
+Host is authoritative for the raid. Clients only receive compact events + rare snapshots. Do not stream full raid state every frame.
+
+What actually needs to sync
+Data	How often	How to send
+Player position / anim	10–15 Hz	Existing player delta (already have this)
+Boss HP / phase	On change only	Small event: {bossId, hp, phase}
+Encounter wipe	Once	Single reliable event
+Stage transition	Once	Single reliable event
+Pillar / brazier / statue state	On interact	Event: {id, state}
+Symbol sequence	Once at stage start	Snapshot field (3–5 bytes of IDs)
+Still Water / Riptide positions	4–8 Hz max	Quantized positions, not full floats every tick
+Instability %	On meaningful change (≥2–3%)	Tiny int
+Adaptive attenuation	Local only	Never sync — each client computes from its own damage
+Damage numbers	Don’t sync every hit	Only sync final HP / kill events
+Most of the raid is event-driven, not tick-driven.
+
+Bandwidth rules that actually help
+1. No full state spam Never broadcast the whole cisternRaid object. Send only the fields that changed.
+2. Quantize everything
+    * Positions: round to 1px or even 2px
+    * Angles: 0–255
+    * HP: send as % of max (0–1000) or absolute only when it jumps a lot
+    * Timers: tenths of a second
+3. Delta + interest management
+    * Only sync enemies/props that are relevant to the current stage
+    * When a stage ends, drop the old entity list entirely
+4. Reliable vs unreliable channels
+    * Reliable (must arrive): stage start, wipe, boss phase change, interact results, checkpoint
+    * Unreliable / lossy OK: player movement, cosmetic VFX, drifting Riptide positions
+5. Batch on a fixed cadence Host accumulates changes for 50–100ms, then sends one compact packet instead of 20 tiny ones.
+6. Client-side prediction for feels Local player movement and local VFX stay instant. Server/host corrects only when wrong (standard approach).
+
+Raid-specific message set (keep it small)
+
+
+Text
+
+raid:stage_start     { stage, seed, symbolSeq }
+raid:interact        { kind, id, playerId }      // brazier/pillar/statue
+raid:interact_result { kind, id, success, nextIdx }
+raid:boss_hp         { hpPct, phase }
+raid:wipe            { reason, stage }
+raid:checkpoint      { stage }
+raid:zone_update     { stillWaterX, riptides[] } // low rate
+raid:complete        { time, triumphs }
+That’s enough for the whole Cistern Reliquary. Everything else can be derived locally from the stage seed + these events.
+
+Adaptive attenuation = local
+Critical for bandwidth:
+* Recent DPS tracking stays on each client
+* Damage scale is applied before the hit is sent/resolved
+* Host only sees the final damage number (or just the resulting boss HP)
+* You never need to sync “my attenuation is 0.41” to anyone
+
+Practical targets
+* Player movement: ~12 Hz
+* Boss HP: only when it changes by ≥0.5% or on phase break
+* Zone hazards: 5 Hz
+* Everything else: pure events
+A 4-player raid should stay in the low tens of KB/s, not hundreds.
+
+Implementation order
+1. Make host the only one who advances stage / triggers wipe / resolves interacts
+2. Replace any full-state raid broadcast with the small event list above
+3. Keep attenuation and combat math local
+4. Quantize positions and HP
+5. Batch host outbound packets every 50–100ms
+Do that and the raid won’t tank your WebSocket budget even with all the new tracking.
+
+Here’s the missing piece plus a final checklist of things people usually forget.
+Making solo impossible (duo minimum)
+You need simultaneous, spatially separated obligations. One player literally cannot be in two required places at once.
+Hard rules to bake in
+1. Split objectives that must happen at the same time
+    * Stage 2: Two pillars must be broken within ~1.5s of each other (or one player holds a switch while the other breaks pillars).
+    * Stage 4: One player must stay in Still Water to keep a shield down while the other damages the exposed twin. Leaving Still Water re-shields it instantly.
+    * Stage 6 Phase 3: Two cores must be damaged at the same time, or one player carries the relic while the other keeps adds/cores under control.
+2. Permanent add pressure that needs a second set of hands
+    * A tether/heal add that must be interrupted while the boss is also being dealt with.
+    * Gaze husks + main boss mechanics overlapping so one player can’t cover both.
+3. No solo bypasses
+    * No long invuln windows that let one player slowly chip everything.
+    * Soft enrage if the second role isn’t filled (e.g. instability climbs much faster when only one player is present).
+4. Party size check at entry
+    * Raid gate refuses to open with fewer than 2 players in the instance.
+    * (Optional later: scale to 3–4 with extra mechanics, but 2 is the floor.)
+Duo should feel tight but fair. Solo should soft-wipe or soft-enrage within the first real mechanic.
+
+Other things people usually miss
+Checkpoint & wipe clarity
+* After a wipe, players respawn at the start of the current encounter with a short ready-up (nobody starts while someone is still loading).
+* Clear on-screen: “Encounter Wipe — no lives lost” vs “Life lost”.
+Ready check / pull timer
+* Short countdown before the boss becomes active so both players are looking at the same mechanic.
+Leaver / disconnect handling
+* If one player drops, the encounter soft-pauses or safe-wipes instead of soft-locking the remaining player in an impossible state.
+Input / UI readability
+* Big, color-coded callouts for “YOU need to stand here” / “YOU break this”.
+* Especially important for duos who aren’t on voice.
+Triumphs that reward coordination
+* “No wipes”, “under time”, “never wrong order”, “both players alive at clear” — these push people to actually play as a pair.
+Reward structure
+* First clear of the week (or per character) feels special.
+* Duplicate protection or bad-luck protection on the main relic so duos don’t feel shafted.
+Spectator / dead player
+* Dead player can still see mechanics and call them (or at least watch). Don’t black-screen them.
+Performance
+* Raid arenas are bigger and have more props — keep particle and enemy counts under control so low-end devices don’t melt mid-mechanic.
+Accessibility
+* Colorblind-safe symbol shapes (not only color).
+* Optional stronger audio cues for pillar/brazier order.
+Anti-cheese
+* Adaptive attenuation + per-hit HP% cap (already discussed).
+* No stacking invuln or out-of-bounds cheese that lets one player trivialize a two-person job.
+Onboarding
+* First-time players get the slow double-flash teaching sequence.
+* Returning players can skip the long teach after the first clear.
+
+Short “done when” test
+* Solo queue is refused or soft-enrages immediately on the first split mechanic.
+* A competent duo can clear with practice.
+* A god-tier solo build still cannot satisfy two simultaneous position/interact requirements.
+* Wipes never cost lives; true deaths do.
+* Bandwidth stays event-based and light.
+* The raid looks and feels nothing like a normal room.
+That’s the full set. The big gap was the mandatory two-person simultaneity — everything else is polish and safety around it.
+
+Encounter Wipe Screen — 3 second beat
+When an encounter wipe triggers, don’t just hard-reset. Play a short, readable beat that shows why you wiped and what mattered in that encounter.
+Flow (≈ 3.0–3.2 s total)
+1. 0.0–0.35 s — Impact Screen flash + heavy hit-stop + short camera shake. Boss/arena freezes.
+2. 0.35–0.7 s — Collapse Dark vignette + water/echo ripple (Cistern themed). Characters dissolve or get washed out.
+3. 0.7–2.9 s — Stats card Centered panel, stage name + wipe reason on top, 3–5 key stats below. Soft count-up on numbers.
+4. 2.9–3.2 s — Fade out Card fades, stage reloads at checkpoint. Text: Encounter Wipe — No lives lost · Retrying…
+Skipable after 1.2 s with confirm input so veterans aren’t stuck.
+
+What to show (per encounter)
+Keep it specific. Same 3–5 slots every time so the layout stays consistent; only the labels/values change.
+Stage 1 — Drowned Gate
+* Wipe reason: Order broken / Submerged
+* Brazier progress (e.g. 2 / 3 lit)
+* Time alive in stage
+* Wrong lights
+* Peak water height reached
+Stage 2 — Gate Warden
+* Wipe reason: Wrong Echo Pillar
+* Boss HP left %
+* Pillars broken correctly this attempt
+* Add kills
+* Time in encounter
+Stage 3 — Whispering Gallery
+* Wipe reason: Wrong statue / 3 mistakes
+* Correct statues activated
+* Mistakes this attempt
+* Time in gallery
+* (Optional) decoy activations
+Stage 4 — Twin Refractions
+* Wipe reason: Riptide Instability 100%
+* Boss HP left %
+* Peak Instability
+* Shield breaks performed
+* Time spent in Still Water vs Riptide
+Stage 5 — Collapsing Span
+* Wipe reason: Fell into the abyss
+* Distance crossed %
+* Platforms crumbled
+* Mirror Husk lunges survived
+* Time on span
+Stage 6 — Heart of the Cistern
+* Wipe reason: Core sync failed / phase-specific
+* Phase reached
+* Cores killed this attempt
+* Sync window time (how close you were to 8 s)
+* Boss HP left % when wipe hit
+
+Visual tone
+* Dark teal / drowned gold, cracked stone frame
+* Big wipe reason in one line (most important)
+* Stats in a tight vertical or 2-column list
+* No loot, no score chasing — pure “what happened” feedback
+* Optional tiny skull or life icons still full (reinforces 0 lives lost)
+
+Extra polish (optional but worth it)
+* Soft VO or text sting per reason ("The seal rejects disorder.")
+* On repeat wipes of the same reason, add a one-line tip under the stats
+* Flawless attempt tracker in the corner (Wipes this run: 2) so people feel the climb
+This turns every wipe into a 3-second coaching moment instead of a mute reset.
+
+Phase transitions + everything else you’re still missing
+You’re aiming for real depth, so here’s the full remaining layer.
+
+Phase transitions (do these properly)
+A phase change is a scripted beat, not just a HP threshold with new attacks.
+Every phase transition should have:
+1. Telegraph (0.4–0.8 s) — boss animation, screen cue, audio sting, “Phase 2” callout
+2. Arena change — platforms rise/sink, water level shifts, new hazards spawn, old ones despawn
+3. Mechanic hand-off — old mechanic stops cleanly; new one is introduced or combined
+4. Brief invuln / immunity window (0.6–1.2 s) so players aren’t punished mid-animation
+5. Reset of temporary debuffs that would soft-lock the new phase (optional but often needed)
+Heart of the Cistern example
+* P1 → P2: Heart cracks, water surges up one step, Still Water ring appears, pillars stop spawning
+* P2 → P3: Heart shatters into 3 cores, camera pulls back, pedestal lights up, short “Destroy the cores — together” text
+* Failed core sync: cores reform with a reverse of the shatter animation (readable wipe)
+Same language on every multi-phase boss so players learn the grammar of the raid.
+
+Still missing / high-value depth
+1. Pull / engage rules
+* Boss starts inactive until both players cross a line or interact with a pull object
+* Short shared countdown (3…2…1) so both are ready
+* Prevents one player from accidentally starting while the other is still looking at the map
+2. Soft enrage + hard enrage
+* Soft: boss gains damage/speed after X time
+* Hard: unavoidable wipe after Y time
+* Stops infinite stalling and makes adaptive attenuation fair
+3. Role clarity without forced classes
+* Mechanics should create natural roles (holder vs killer, carrier vs clearer)
+* Never hard-require a specific class or skill, only positioning / timing / interact
+4. Carry / relic rules
+* Carrier moves slower, can’t dash as far, or has a visible beam
+* Dropping the relic has a clear pickup delay so it can’t be ping-ponged for free
+* If carrier dies → relic drops, short window to recover before wipe or reset
+5. Add priority language
+* Some adds must die now (tethers, healers, shielders)
+* Others are ignorable
+* Visual hierarchy: tethers glow, healers have obvious channels, trash is dimmer
+6. Death while in mechanic
+* If the only player on a plate/Still Water dies, the mechanic fails cleanly (wipe or re-shield) instead of soft-locking
+* Revive windows should not let a dead player still “hold” a mechanic
+7. Checkpoint + wipe spawn points
+* On wipe, both players spawn at the same safe start of the encounter
+* Short locked movement (0.5 s) so nobody runs in before the other exists
+* Life count and wipe count visible
+8. Audio as a real mechanic channel
+* Distinct stingers for: correct order, wrong order, phase change, instability high, core sync window
+* Players should be able to play by ear when the screen is busy
+9. Camera & readability
+* Slight zoom-out on big arenas
+* Important objects get a soft highlight when they become the next required target
+* Avoid stacking 4 particle systems on the same beat
+10. First-clear vs farm clear
+* First clear of the week (or character) can show a longer triumph/recap
+* Later clears can use a shorter wipe/phase presentation so it doesn’t get tedious
+11. Disconnect / leaver
+* If party drops below 2 mid-encounter → safe wipe or pause with “Ally disconnected”
+* Don’t leave one player in an impossible simultaneous mechanic
+12. Practice / sandbox flag (optional but great)
+* A private “mechanic practice” mode that lets a duo skip to a stage with infinite soft wipes and no rewards
+* Massively reduces frustration while learning
+13. Post-raid recap
+* After final clear: total time, wipes, deaths, best stage time, triumphs earned
+* 4–6 seconds, skipable — same energy as the wipe card but celebratory
+14. Anti-cheese
+* Out-of-bounds kill planes
+* Boss leash if players try to pull into previous rooms
+* Adaptive attenuation + per-hit HP% cap (already covered)
+* No permanent invuln skills that let one player stand on a plate forever without risk
+15. Accessibility
+* Symbols differentiated by shape + color
+* Screen flash intensity option
+* “Hold to show objective” reminder
+
+Depth checklist (you’re close when all of these are true)
+* Solo is refused or soft-enrages on the first true split mechanic
+* Duo can clear with practice; coordination is the skill
+* Every wipe tells you exactly why in 3 seconds
+* Phase changes are events, not silent HP thresholds
+* Arena itself changes between phases
+* Bandwidth stays event-based
+* Damage is adaptively attenuated and one-shot proof
+* Rooms look nothing like normal campaign chambers
+* Triumphs and titles have real mastery goals
+* Disconnects and leavers don’t soft-lock the instance
+That’s the full depth surface. Phase transitions, pull rules, soft/hard enrage, carry rules, add priority, death-in-mechanic handling, and the recap/wipe presentation are the main pieces that still separate “scripted boss rush” from an actual raid.
+
+how someone breaks it or calls it incomplete
+Soft-locks & stuck states
+* One player disconnects during a dual-plate / Still Water hold → other player trapped in an unwinnable mechanic with no safe wipe
+* Carrier dies with the relic in an unreachable spot (out of bounds, inside geometry, under rising water)
+* Both players die on the same frame with lives remaining but revive points are inside a wipe zone
+* Stage loads but the interactable (brazier / pillar / pedestal) never spawns → permanent soft-lock
+* Checkpoint saves mid-phase with a one-time scripted object already consumed → phase cannot progress on reload
+* Player is CC’d / knocked into a wipe volume during the 0.6–1.2 s phase transition invuln window and the game still counts it
+Cheese & sequence breaks
+* One player AFK / stays at entrance while the other solos everything that isn’t explicitly dual-position
+* Pull boss, run back to previous checkpoint geometry so leash never triggers
+* Use invuln frames, last-stand, or perfect dodge to ignore the “must stand here” obligation forever
+* Drop relic / item through the floor and force a reset that skips a phase
+* Adaptive attenuation window is gamed by stopping DPS for 2.5 s then dumping a full burst (one-shot still happens)
+* Minions or totems hold plates / Still Water while both players do something else
+* Out-of-bounds camera or collision lets a player interact with pillars from a safe invalid position
+Desync & multiplayer holes
+* Host sees pillar broken, client still shows it alive → one player wipes the other by “wrong order”
+* Interact resolved twice (double press / lag) → sequence skips or soft-locks
+* Player joins mid-encounter and receives no stage seed / symbol sequence
+* Attenuation or boss HP is calculated differently per client → one player’s hit kills, the other’s doesn’t
+* Wipe event arrives after a player already looted or crossed the clear trigger
+Economy / reward abuse
+* Clear final boss, disconnect before loot is committed, re-clear for double rewards
+* Wipe on purpose after seeing bad rolls, then checkpoint-scum the vault
+* Alt accounts / second client to satisfy the “2 player” gate then idle
+* First-clear triumphs grantable repeatedly via save rollback or checkpoint abuse
+Readability & “this is incomplete” attacks
+* Symbols only differ by color → colorblind player cannot solve order mechanics
+* Wipe reason text is generic (“Encounter failed”) instead of the specific cause
+* Phase change has no audio/visual grammar → players don’t know a new rule started
+* Teaching flash on Stage 1 is skippable or only plays once ever, even on a new character
+* No practice mode → learning requires burning real attempts and feels unfinished
+* Boss can be pulled while one player is still on the wipe-recap screen
+* Dead player gets a black screen and cannot call mechanics
+* Mobile / controller players cannot reliably do simultaneous inputs the raid assumes are easy on M+K
+Timer & enrage edge cases
+* Soft enrage is so mild that a sufficiently tanky duo stalls forever
+* Hard enrage is shorter than the minimum time required for a legitimate duo clear on the intended DPS target
+* Adaptive attenuation + enrage interact so that going harder makes the fight take longer (perverse incentive)
+Animation / presentation holes
+* Wipe card can be skipped so fast the reason is never read
+* Phase transition lock lasts longer than the animation, so players feel input-eaten
+* 3 s wipe stats show wrong stage’s metrics after a rapid multi-wipe
+* Final recap can be dismissed before triumphs are written to the save
+Design completeness attacks
+* “This is just a boss rush with extra text” if arenas don’t actually change between phases
+* “Soloable” if any single path lets one player fulfill both roles with timing tricks
+* “Not a raid” if there is no persistent weekly lockout / first-clear weight / title payoff
+* “Unfinished” if Stage 3 or 5 can be sprinted past without reading anything
+* “Broken” if a single missed packet (interact_result) permanently bricks the attempt
+
+Minimum patches a psychopath forces you to add
+1. Party < 2 mid-encounter → forced safe wipe, not soft-lock
+2. Relic drop always snaps to a valid navmesh point
+3. Adaptive attenuation uses a longer window + the per-hit % HP cap (burst still can’t one-shot)
+4. Host-authoritative interact resolution with an idempotency token
+5. Symbols are shape + color; wipe text is always specific
+6. Phase transitions clear one-shot scripted objects and re-enable required interactables
+7. Leash + out-of-bounds kill volumes on every arena
+8. Dead players stay as observers with full visual info
+9. Checkpoint never stores a half-consumed one-shot script state
+10. Practice flag or private infinite-wipe mode so “incomplete onboarding” isn’t a fair complaint
+Cover those and the serious break/soft-lock/cheese arguments mostly die. The remaining complaints become taste (“too hard”, “I don’t like puzzles”), not “this is unfinished or broken.”
+
+
+Bugs
+
+

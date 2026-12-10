@@ -1658,6 +1658,223 @@ export class AuthoritativePartyHub {
         playerId: sender.playerId,
         totalSpite
       });
+      return;
+    }
+
+    // === LEAN EVENT-DRIVEN HOST-AUTHORITATIVE CISTERN RAID SYNC ===
+    if (msg.type === 'raid:stage_start') {
+      if (sender.playerId !== room.leaderId) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rst', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const stage = Math.floor(clampNum(msg.stage, 1, 6, 1));
+      const seed = Math.floor(clampNum(msg.seed, 1, 1_000_000_000, room.seed));
+      const runId = sanitizeText(msg.runId, 40) || `raid_${Date.now().toString(36)}`;
+      const symbolSeq = Array.isArray(msg.symbolSeq)
+        ? msg.symbolSeq.slice(0, 5).map((s) => sanitizeText(s, 16)).filter(Boolean)
+        : [];
+      const practice = Boolean(msg.practice);
+      room.activeRaid = {
+        runId,
+        stage,
+        seed,
+        symbolSeq,
+        practice,
+        bossHpPct: 1000,
+        phase: 1,
+        pulled: false,
+        wipes: room.activeRaid && room.activeRaid.runId === runId ? room.activeRaid.wipes || 0 : 0
+      };
+      this.broadcast(
+        roomId,
+        {
+          type: 'raid:stage_start',
+          eventId: evId,
+          hostId: sender.playerId,
+          runId,
+          stage,
+          seed,
+          symbolSeq,
+          practice
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'raid:interact') {
+      const token = sanitizeText(msg.token, 48);
+      if (!token) return;
+      // Strict idempotency dedupe by interaction token so double-presses never double-trigger!
+      if (this.isDuplicateRoomEvent(roomId, `rint:${token}`)) return;
+      const kind =
+        msg.kind === 'brazier' ||
+        msg.kind === 'statue' ||
+        msg.kind === 'relic' ||
+        msg.kind === 'pedestal' ||
+        msg.kind === 'gate' ||
+        msg.kind === 'pull'
+          ? msg.kind
+          : 'brazier';
+      const id = sanitizeText(msg.id, 36);
+      const leaderPeer = this.socketsByRoom.get(roomId)?.get(room.leaderId);
+      const out: ServerNetMessage = {
+        type: 'raid:interact',
+        eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('ri', sender.playerId),
+        playerId: sender.playerId,
+        kind,
+        id,
+        token
+      };
+      if (leaderPeer && room.leaderId !== sender.playerId) {
+        this.sendTo(leaderPeer, out);
+      } else {
+        this.broadcast(roomId, out, sender.playerId);
+      }
+      return;
+    }
+
+    if (msg.type === 'raid:interact_result') {
+      if (sender.playerId !== room.leaderId) return;
+      const token = sanitizeText(msg.token, 48);
+      if (!token) return;
+      if (this.isDuplicateRoomEvent(roomId, `rres:${token}`)) return;
+      const kind =
+        msg.kind === 'brazier' ||
+        msg.kind === 'statue' ||
+        msg.kind === 'relic' ||
+        msg.kind === 'pedestal' ||
+        msg.kind === 'gate' ||
+        msg.kind === 'pull'
+          ? msg.kind
+          : 'brazier';
+      this.broadcast(
+        roomId,
+        {
+          type: 'raid:interact_result',
+          eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('rr', sender.playerId),
+          kind,
+          id: sanitizeText(msg.id, 36),
+          token,
+          success: Boolean(msg.success),
+          nextIdx: Math.floor(clampNum(msg.nextIdx, 0, 10, 0)),
+          byPlayerId: sanitizeText(msg.byPlayerId, 48) || sender.playerId
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'raid:boss_hp') {
+      if (sender.playerId !== room.leaderId) return;
+      const hpPct = Math.floor(clampNum(msg.hpPct, 0, 1000, 1000));
+      const phase = Math.floor(clampNum(msg.phase, 1, 5, 1));
+      if (room.activeRaid) {
+        room.activeRaid.bossHpPct = hpPct;
+        room.activeRaid.phase = phase;
+      }
+      const peers = this.socketsByRoom.get(roomId);
+      if (peers) {
+        peers.forEach((p, id) => {
+          if (id !== sender.playerId) this.enqueueTo(p, { type: 'raid:boss_hp', hpPct, phase });
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'raid:zone_update') {
+      if (sender.playerId !== room.leaderId) return;
+      const stillWaterX = Math.round(clampNum(msg.stillWaterX, 0, 2200, 400));
+      const riptides = Array.isArray(msg.riptides)
+        ? msg.riptides.slice(0, 6).map((x) => Math.round(clampNum(x, 0, 2200, 0)))
+        : [];
+      const waterY = Math.round(clampNum(msg.waterY, 0, 1000, 400));
+      const instab = Math.round(clampNum(msg.instab, 0, 100, 0));
+      const peers = this.socketsByRoom.get(roomId);
+      if (peers) {
+        peers.forEach((p, id) => {
+          if (id !== sender.playerId) {
+            this.enqueueTo(p, { type: 'raid:zone_update', stillWaterX, riptides, waterY, instab });
+          }
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'raid:pull') {
+      if (sender.playerId !== room.leaderId) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rpl', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const stage = Math.floor(clampNum(msg.stage, 1, 6, 2));
+      const countdown = Math.round(clampNum(msg.countdown, 0, 5, 3) * 10) / 10;
+      if (room.activeRaid) room.activeRaid.pulled = true;
+      this.broadcast(roomId, { type: 'raid:pull', eventId: evId, stage, countdown }, sender.playerId);
+      return;
+    }
+
+    if (msg.type === 'raid:wipe') {
+      if (sender.playerId !== room.leaderId) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rwp', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const stage = Math.floor(clampNum(msg.stage, 1, 6, 1));
+      const wipes = Math.floor(clampNum(msg.wipes, 0, 9999, 1));
+      const reason = sanitizeText(msg.reason, 120) || 'Encounter Wipe — Stage resets';
+      const stats = Array.isArray(msg.stats)
+        ? msg.stats.slice(0, 6).map((s) => ({
+            label: sanitizeText(s?.label, 32),
+            value: sanitizeText(s?.value, 24),
+            accent: sanitizeText(s?.accent, 16) || undefined
+          }))
+        : [];
+      if (room.activeRaid) {
+        room.activeRaid.wipes = wipes;
+        room.activeRaid.pulled = false;
+      }
+      this.broadcast(
+        roomId,
+        {
+          type: 'raid:wipe',
+          eventId: evId,
+          reason,
+          stage,
+          wipes,
+          stats,
+          isDisconnectHalt: Boolean(msg.isDisconnectHalt)
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'raid:checkpoint') {
+      if (sender.playerId !== room.leaderId) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rck', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const stage = Math.floor(clampNum(msg.stage, 1, 6, 1));
+      if (room.activeRaid) room.activeRaid.stage = stage;
+      this.broadcast(roomId, { type: 'raid:checkpoint', eventId: evId, stage }, sender.playerId);
+      return;
+    }
+
+    if (msg.type === 'raid:complete') {
+      if (sender.playerId !== room.leaderId) return;
+      const runId = sanitizeText(msg.runId, 40) || 'raid';
+      if (this.isDuplicateRoomEvent(roomId, `rcomp:${runId}`)) return;
+      room.activeRaid = null;
+      this.broadcast(
+        roomId,
+        {
+          type: 'raid:complete',
+          eventId: sanitizeText(msg.eventId, 48) || `rcomp_${runId}`,
+          runId,
+          timeSec: Math.floor(clampNum(msg.timeSec, 1, 86400, 60)),
+          wipes: Math.floor(clampNum(msg.wipes, 0, 9999, 0)),
+          deaths: Math.floor(clampNum(msg.deaths, 0, 9999, 0)),
+          practice: Boolean(msg.practice),
+          triumphs: Array.isArray(msg.triumphs) ? msg.triumphs.slice(0, 16).map((t) => sanitizeText(t, 40)).filter(Boolean) : []
+        },
+        sender.playerId
+      );
+      return;
     }
   }
 
@@ -1793,6 +2010,27 @@ export class AuthoritativePartyHub {
 
     const meta = this.recomputeMeta(room);
     this.broadcast(roomId, { type: 'user:left', eventId, playerId, ...meta, leaderId: room.leaderId });
+
+    // Disconnect / Leaver Protection for Live Duo-Minimum Cistern Raid:
+    // If party drops below 2 during a Live Cistern Raid, safely halt/wipe with 0 lives lost so nobody soft-locks!
+    if (meta.playerCount === 1 && room.activeRaid && !room.activeRaid.practice) {
+      const activeStage = room.activeRaid.stage || 1;
+      const wipesNow = room.activeRaid.wipes || 0;
+      room.activeRaid.pulled = false;
+      this.broadcast(roomId, {
+        type: 'raid:wipe',
+        eventId: this.nextServerEventId('rdc', playerId),
+        reason: 'Ally disconnected — Encounter safely halted (0 lives lost). Re-group with 2+ players to resume.',
+        stage: activeStage,
+        wipes: wipesNow,
+        stats: [
+          { label: 'Cause', value: 'Ally Disconnected', accent: '#fbbf24' },
+          { label: 'Lives Lost', value: '0', accent: '#54d17a' },
+          { label: 'Checkpoint', value: `Stage ${activeStage}`, accent: '#38bdf8' }
+        ],
+        isDisconnectHalt: true
+      });
+    }
 
     if (meta.playerCount === 0) {
       this.rooms.delete(roomId);

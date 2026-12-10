@@ -290,6 +290,102 @@ function drawPixelHammer(pc: PixelCanvas, headCol: string, trimCol: string, core
   pc.px(16, 7, coreCol);
 }
 
+function drawPixelBuckler(
+  pc: PixelCanvas,
+  rimCol: string,
+  bodyCol: string,
+  bossCol: string,
+  style: 'iron' | 'spiked' | 'runed' | 'gilded' | 'mirror' | 'wardens' | 'quicksilver' | 'sunglass'
+) {
+  const rm = makeRamp(rimCol);
+  const bd = makeRamp(bodyCol);
+  const bs = makeRamp(bossCol);
+  const cx = 12;
+  const cy = 12;
+
+  if (style === 'spiked' || style === 'wardens') {
+    // 8 sharp radial duelist spikes jutting from the perimeter
+    const sp = makeRamp(style === 'wardens' ? '#ffe066' : '#cbd5e1');
+    pc.line(12, 1, 12, 23, sp.light, 1);
+    pc.line(1, 12, 23, 12, sp.light, 1);
+    pc.line(4, 4, 20, 20, sp.mid, 1);
+    pc.line(20, 4, 4, 20, sp.mid, 1);
+    pc.px(12, 1, '#ffffff');
+    pc.px(12, 23, sp.dark);
+    pc.px(1, 12, '#ffffff');
+    pc.px(23, 12, sp.dark);
+  } else if (style === 'sunglass') {
+    // Sunburst solar flare rays around rondache
+    const ray = makeRamp('#ff9a47');
+    for (let a = 0; a < 8; a++) {
+      const ang = (Math.PI * 2 * a) / 8;
+      const rx = Math.round(cx + Math.cos(ang) * 10);
+      const ry = Math.round(cy + Math.sin(ang) * 10);
+      pc.line(cx, cy, rx, ry, a % 2 === 0 ? '#ffe066' : ray.mid, 1);
+    }
+  } else if (style === 'quicksilver') {
+    // Sleek swept mercury wing-flanges on top-right & bottom-left
+    pc.shadedPoly([[16, 4], [22, 2], [20, 9]], makeRamp('#9be0ff'));
+    pc.shadedPoly([[8, 20], [2, 22], [4, 15]], makeRamp('#38bdf8'));
+  }
+
+  // Outer forged rim
+  if (style === 'mirror') {
+    // Octagonal beveled mirror-glass targe
+    pc.shadedPoly([[8, 3], [16, 3], [21, 8], [21, 16], [16, 21], [8, 21], [3, 16], [3, 8]], rm);
+    pc.shadedPoly([[9, 5], [15, 5], [19, 9], [19, 15], [15, 19], [9, 19], [5, 15], [5, 9]], bd);
+    pc.line(7, 16, 16, 7, '#ffffff', 2);
+    pc.line(10, 17, 17, 10, '#bdefff', 1);
+  } else if (style === 'runed') {
+    // Hex-etched crystal-rimmed arcane buckler
+    pc.shadedEllipse(cx, cy, 8.6, 8.6, rm);
+    pc.shadedEllipse(cx, cy, 6.4, 6.4, bd);
+    pc.line(8, 12, 12, 8, bs.glint, 1);
+    pc.line(12, 8, 16, 12, bs.glint, 1);
+    pc.line(16, 12, 12, 16, bs.light, 1);
+    pc.line(12, 16, 8, 12, bs.light, 1);
+  } else {
+    pc.shadedEllipse(cx, cy, 8.4, 8.4, rm);
+    pc.shadedEllipse(cx, cy, 6.2, 6.2, bd);
+  }
+
+  // Concentric flutes / rivets / filigree
+  if (style === 'iron') {
+    pc.hline(6, 12, 12, rm.dark);
+    pc.vline(12, 6, 12, rm.dark);
+    pc.px(7, 7, '#e2e8f0');
+    pc.px(17, 7, '#e2e8f0');
+    pc.px(7, 17, '#e2e8f0');
+    pc.px(17, 17, '#e2e8f0');
+  } else if (style === 'gilded') {
+    pc.line(7, 7, 17, 17, rm.glint, 1);
+    pc.line(17, 7, 7, 17, rm.glint, 1);
+    pc.px(12, 4, '#ffffff');
+    pc.px(12, 20, rm.light);
+    pc.px(4, 12, '#ffffff');
+    pc.px(20, 12, rm.light);
+  } else if (style === 'wardens') {
+    // Crimson heraldic chevron & gold cross
+    pc.shadedPoly([[8, 9], [16, 9], [12, 17]], makeRamp('#dc2626'));
+    pc.vline(12, 6, 12, '#ffe066');
+    pc.hline(8, 11, 8, '#ffe066');
+  } else if (style === 'quicksilver') {
+    // Spiral liquid-mercury sheen
+    pc.line(7, 10, 15, 7, '#ffffff', 1);
+    pc.line(9, 16, 17, 13, '#7fe0ff', 1);
+  } else if (style === 'sunglass') {
+    // Inner glowing solar prism lens
+    pc.shadedEllipse(cx, cy, 4.4, 4.4, makeRamp('#fbbf24'));
+  }
+
+  // Central parry boss / gem
+  pc.shadedEllipse(cx, cy, 2.8, 2.8, bs);
+  pc.px(cx - 1, cy - 1, '#ffffff');
+  if (style === 'mirror' || style === 'sunglass' || style === 'runed') {
+    pc.sparkle(cx, cy, '#ffffff', bs.glint);
+  }
+}
+
 /* ============================================================================
    EXPORTED TERRARIA PIXEL-ART BASE_SVG & UNIQUE_SVG MAPS (LAZY-BUILT ONCE!)
    ============================================================================ */
@@ -324,8 +420,12 @@ export function getPixelBaseSVGs(): Record<string, string> {
     wand: makePixelIcon((pc) => drawPixelStaff(pc, '#9e673d', '#7fe0ff', '#f2c14e', true)),
     staff: makePixelIcon((pc) => drawPixelStaff(pc, '#7d4f2f', '#a855f7', '#f2c14e', false)),
     focus: makePixelIcon((pc) => drawPixelBook(pc, '#4c307d', '#f2c14e', '#7fe0ff')),
-    // Warrior Plate & Shield
+    // Warrior Plate, Shield & Bucklers
     shield: makePixelIcon((pc) => drawPixelShield(pc, '#5d6991', '#f2c14e', '#ffe066')),
+    buckler: makePixelIcon((pc) => drawPixelBuckler(pc, '#94a3b8', '#475569', '#e2e8f0', 'iron')),
+    buckler_spiked: makePixelIcon((pc) => drawPixelBuckler(pc, '#cbd5e1', '#5c3d46', '#ff9a47', 'spiked')),
+    buckler_runed: makePixelIcon((pc) => drawPixelBuckler(pc, '#67e8f9', '#24355c', '#a855f7', 'runed')),
+    buckler_gilded: makePixelIcon((pc) => drawPixelBuckler(pc, '#f2c14e', '#3b4a72', '#ffe066', 'gilded')),
     helm: makePixelIcon((pc) => drawPixelHelm(pc, '#7b89b0', '#f2c14e', '#ff5d6c', 'great')),
     armor: makePixelIcon((pc) => drawPixelArmor(pc, '#637199', '#f2c14e', '#ffe066', 'plate')),
     gloves: makePixelIcon((pc) => drawPixelGloves(pc, '#6c799e', '#f2c14e')),
@@ -440,7 +540,12 @@ export function getPixelUniqueSVGs(): Record<string, string> {
     bastion_arbalest: makePixelIcon((pc) => drawPixelCrossbow(pc, '#94a3b8', '#f2c14e', '#ff5d6c', false)),
     clockwork_barrage: makePixelIcon((pc) => drawPixelCrossbow(pc, '#334155', '#fde047', '#7fe0ff', true)),
     skycleaver_ballista: makePixelIcon((pc) => drawPixelCrossbow(pc, '#475569', '#ff7a3d', '#ffe066', true)),
-    smuggler_bandolier: makePixelIcon((pc) => drawPixelBelt(pc, '#272038', '#f472b6', '#4ade80'))
+    smuggler_bandolier: makePixelIcon((pc) => drawPixelBelt(pc, '#272038', '#f472b6', '#4ade80')),
+    // 4 Bespoke Unique Bucklers
+    mirror_targe: makePixelIcon((pc) => drawPixelBuckler(pc, '#9be0ff', '#38bdf8', '#ffffff', 'mirror')),
+    wardens_riposte: makePixelIcon((pc) => drawPixelBuckler(pc, '#f2c14e', '#7f1d1d', '#ffe066', 'wardens')),
+    quicksilver_parrier: makePixelIcon((pc) => drawPixelBuckler(pc, '#e2e8f0', '#38bdf8', '#7fe0ff', 'quicksilver')),
+    sunglass_rondache: makePixelIcon((pc) => drawPixelBuckler(pc, '#f59e0b', '#fb7185', '#fef08a', 'sunglass'))
   };
   return _uniqueCache;
 }
@@ -689,6 +794,17 @@ export function drawGroundDropPixelIcon(
     else if (base === 'hammer') drawPixelHammer(pc, rc, '#f2c14e', '#ffffff');
     else if (base === 'wand' || base === 'staff' || base.startsWith('sceptre_')) drawPixelStaff(pc, '#7d4f2f', rc, '#f2c14e', base === 'wand');
     else if (base === 'shield') drawPixelShield(pc, rc, '#f2c14e', '#ffffff');
+    else if (base === 'buckler' || base.startsWith('buckler_')) {
+      const u = String(item?.u || '');
+      if (u === 'mirror_targe') drawPixelBuckler(pc, '#9be0ff', '#38bdf8', '#ffffff', 'mirror');
+      else if (u === 'wardens_riposte') drawPixelBuckler(pc, '#f2c14e', '#7f1d1d', '#ffe066', 'wardens');
+      else if (u === 'quicksilver_parrier') drawPixelBuckler(pc, '#e2e8f0', '#38bdf8', '#7fe0ff', 'quicksilver');
+      else if (u === 'sunglass_rondache') drawPixelBuckler(pc, '#f59e0b', '#fb7185', '#fef08a', 'sunglass');
+      else if (base === 'buckler_spiked') drawPixelBuckler(pc, '#cbd5e1', rc, '#ff9a47', 'spiked');
+      else if (base === 'buckler_runed') drawPixelBuckler(pc, '#67e8f9', rc, '#a855f7', 'runed');
+      else if (base === 'buckler_gilded') drawPixelBuckler(pc, '#f2c14e', rc, '#ffe066', 'gilded');
+      else drawPixelBuckler(pc, '#94a3b8', rc, '#e2e8f0', 'iron');
+    }
     else if (base === 'focus') drawPixelBook(pc, rc, '#f2c14e', '#ffffff');
     else if (base.startsWith('ball_')) drawPixelOrb(pc, '#1b2740', rc);
     else if (base === 'quiver') drawPixelQuiver(pc, '#7d4f2f', rc, '#ffe066');

@@ -9,8 +9,8 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.0.0';
-export const SAVE_SCHEMA_VERSION = '1.6.0';
+export const APP_VERSION = '2.1.0';
+export const SAVE_SCHEMA_VERSION = '1.7.0';
 export const COOP_PROTOCOL_VERSION = '2.0.0';
 
 /**
@@ -198,6 +198,31 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.1.0',
+    date: '2026-12-09',
+    title: 'The Reliquary of Echoes, Continuous 6-Stage Cistern Reliquary Raid, Triumphs & Titles, Overcrit, Smart Dummies & Comprehensive Balance Overhaul',
+    saveSchema: '1.7.0',
+    coopProtocol: '2.0.0',
+    changes: {
+      added: [
+        'The Reliquary of Echoes (5-Boss Escalating Ladder): Unlock the Reliquary Gate with a Reliquary Seal Key (dropped by Pinnacles & Spire Wardens) to challenge 5 unique pixel-art raid bosses — Thalassar (Gate Warden), Vespera & Nyx (Twin Refractions), Malgorith (Sunken Bellringer), Ocularis (Weeping Choir), and The Heart of the Cistern — each granting an Exclusive Reliquary Relic, Legendary Gem, and Rare Set roll. Failing a Reliquary boss re-seals the gate until another Seal Key is spent.',
+        'The Cistern Reliquary (Continuous 6-Stage Raid): Full 6-stage continuous raid (Drowned Gate floodwater & braziers → Thalassar & Echo Pillars → Whispering Gallery symbol memory → Vespera & Nyx Still Water shield break & Riptide Instability → Collapsing Span crumbling bridges & gaze-sensitive Mirror Husks → 3-phase Heart of the Cistern with 8s Orbiting Abyssal Cores & Core Relic sealing) culminating in the Vault of Echoes Loot & Triumph Check screen. Encounter Wipes cleanly reset the stage with 0 lives lost, distinct from True HP death (−1 Life).',
+        'Account-Wide Triumphs Record Book (24 Feats) & 10 Equippable Cosmetic Titles: Track raid, reliquary, combat, endgame, and mastery feats account-wide with live canvas unlock toasts and equippable Cosmetic Titles displayed on Character Select, HUD, and Inventory.',
+        'Smart Dummies, Full Character Stat Breakdown & Sandbox Big-Hit Debug: Raised Dummy DPS banners above damage numbers, added a live per-source Smart Dummy Damage Breakdown overlay in Dry Harbor ([B] toggle / [Y] reset), added a comprehensive Stats breakdown tab in Inventory showing every offensive, defensive, utility, and relic stat, and added a Sandbox-only Big-Hit Multiplier Debug readout.',
+        'Crit-Specialist Overcrit & Covenant of the Brink Keystone: Thief, Ranger, Deadeye, Shadowstalker, Nightblade, Arbalest, and Battlemaster can now scale Crit Chance up to 250% for Tier 2 (!! orange, +40% crit mult) and Tier 3 (!!! crimson-gold, +75% crit mult) Overcrits (other classes capped at 85%). Added the Covenant of the Brink Skill Web Keystone (Always Low Life).'
+      ],
+      changed: [
+        'Original Legendary Gem Names & Pixel Art: Renamed all 36 Legendary Gems to original dark-fantasy lore names and gave every gem a unique cached 24×24 pixel-art sprite across inventory, tooltips, and sockets.',
+        'Comprehensive Multiplier & Scaling Balance Overhaul: Uncapped Miser’s Band at 0.001 Armor per 60 Gold; soft-capped and diminished dmgPer12Armor (30 Armor/1%, multi-source diminishing, +240% cap), attribute-scaling conversions, Armor-scaling skills, Support Gem MORE multipliers (≤2.2× linear, 3.2× ceiling), Crit Multiplier (+250% linear → +450% ceiling), and Double-Hit Chance (35% linear → 60% ceiling, 75% hit, no re-chain); raised offensive Aura costs with 3+ aura stacking diminishing returns; tuned CoC/CoA meters and gave Summons 1/20th CoC/CoA charge.',
+        'Skill Rank Scaling & Set Piece Rarity: Skill Ranks above 1 now grant real scaling (+14% MORE damage, +1.5% Crit, +2% AoE per rank); Set Piece drops made ~5–8× rarer across Pinnacle, Spire, Depth 20+, and Rare mobs (salvage shards adjusted 8 → 2).'
+      ],
+      fixed: [
+        'Phantom Spite Fix & Save Isolation: Eliminated phantom +3,000 Spite grants by removing partial-life-loss Spite payouts and enforcing strict Sandbox/Live save isolation.',
+        'Linker Prism & Buckler Fixes: Fixed Linker Prisms to expand support sockets on all 5 skill slots (including empty slots), crafted bespoke pixel-art sprites for all 4 base and 4 unique Bucklers (icons, ground drops, held sprites), and repaired invalid Quick Tester buckler base IDs.'
+      ]
+    }
+  },
   {
     version: '2.0.0',
     date: '2026-12-08',

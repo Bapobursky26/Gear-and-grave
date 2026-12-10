@@ -1,14 +1,14 @@
 /**
- * Gear & Grave — Legendary Gems & Resonance System (v2.0.0)
+ * Gear & Grave — Legendary Gems & Resonance System (v2.1.0)
  *
- * 36 Legendary Gems across 1-Star (12), 2-Star (12), and 5-Star (12, rolling 2/5★ to 5/5★).
- * Follows the Diablo Immortal Rank 1–10 progression model:
+ * 36 Original Gear & Grave Legendary Gems across 1-Star (12), 2-Star (12), and 5-Star (12, rolling 2/5★ to 5/5★).
  * - Feed unwanted gems for Gem Power (1★ = 1 GP, 2★ = 4 GP, 5★ = 32 GP + invested GP)
  * - Rank 1 → 10 requires Gem Power + Duplicate Copies at upper tiers
  * - Feeding a higher-star duplicate of a 5★ gem upgrades its star quality (e.g. 2/5★ → 4/5★)
  * - Total Resonance across 6 gear slots scales Base Gear Stats (Weapon Damage, Armor, Evasion, ES, Life)
- * - Every single gem provides both rank-scaled stats and/or an active combat proc effect.
+ * - Bespoke faceted 24x24 pixel-art gem settings with tier-distinct metallic filigree, inner runes & glints.
  */
+import { PixelCanvas, makeRamp } from './pixelSpriteEngine';
 
 export type GemTier = 1 | 2 | 5;
 export type GemSlotId = 'weapon' | 'helm' | 'armor' | 'gloves' | 'boots' | 'offhand';
@@ -32,7 +32,6 @@ export interface LegendaryGemInstance {
 }
 
 export interface LegendaryGemEffectMap {
-  // Flat & percentage passive bonuses (computed at current rank)
   dmgPct?: number;
   crit?: number;
   critDmg?: number;
@@ -53,31 +52,30 @@ export interface LegendaryGemEffectMap {
   dmgReduce?: number;
   rarityPct?: number;
   goldPct?: number;
-  // Active proc triggers (value = effective potency scalar at current rank)
-  procChainLightning?: number; // % weapon dmg chain zap on hit (4s CD)
-  procBleedBurst?: number; // % weapon dmg crimson bleed & rupture on hit
-  procFrostNova?: number; // % weapon dmg chilling nova when hit or parrying (6s CD)
-  procVoidSiphon?: number; // % weapon dmg chaos wave + shielded drain (5s CD)
-  procPhoenixBarrier?: number; // % max life barrier + burn pulse on lethal/low HP (30s CD)
-  procBerserkRage?: number; // +% dmg when below 60% HP or after 5 hits
-  procExecuteShock?: number; // +% dmg vs enemies below 35% HP
-  procMeteorCall?: number; // % weapon dmg meteor strike on skill cast (6s CD)
-  procShadowClone?: number; // % weapon dmg shadow strike echo on crit (4s CD)
-  procAegisPulse?: number; // % max ES restored + knockback on Guard/Parry/Evade (4s CD)
-  procVenomBile?: number; // % weapon dmg stacking poison bile clouds on hit
-  procArcaneSurge?: number; // +% skill dmg & -CD pulse every 3rd skill cast
-  procBloodSoaked?: number; // +% dmg & +% move speed scaling with current HP %
-  procBottledHope?: number; // +% dmg & +% haste for 6s when casting a skill or aura (10s CD)
-  procStarfireShard?: number; // % weapon dmg falling starfire explosion on hit (7s CD)
-  procGloomCask?: number; // unleashes piercing gloom blades on attacks for 5s (9s CD)
-  procSpitefulBlood?: number; // immune to crits + +% dmg when dropping below 50% HP (14s CD)
-  procMawDeep?: number; // pulls & crushes enemies with abyssal jaws on hit (8s CD)
-  procRoilingConseq?: number; // +% crit chance & burn ignition for 5s on hit (9s CD)
-  procWulfheort?: number; // adds frostbite howl marks to allies/minions & triggers chill bursts (7s CD)
-  procGoldenFirmament?: number; // unleashes wind-blades + evasion surge on hit (7s CD)
-  procEchoingShade?: number; // summons a spectral mirror decoy on hit (12s CD)
-  procHowlersCall?: number; // unleashes charging spirit wolf on attack (6s CD)
-  procChipStoned?: number; // stuns/brittle applies petrifying curse that explodes after 2.5s
+  procChainLightning?: number;
+  procBleedBurst?: number;
+  procFrostNova?: number;
+  procVoidSiphon?: number;
+  procPhoenixBarrier?: number;
+  procBerserkRage?: number;
+  procExecuteShock?: number;
+  procMeteorCall?: number;
+  procShadowClone?: number;
+  procAegisPulse?: number;
+  procVenomBile?: number;
+  procArcaneSurge?: number;
+  procBloodSoaked?: number;
+  procBottledHope?: number;
+  procStarfireShard?: number;
+  procGloomCask?: number;
+  procSpitefulBlood?: number;
+  procMawDeep?: number;
+  procRoilingConseq?: number;
+  procWulfheort?: number;
+  procGoldenFirmament?: number;
+  procEchoingShade?: number;
+  procHowlersCall?: number;
+  procChipStoned?: number;
 }
 
 export interface LegendaryGemDef {
@@ -97,7 +95,6 @@ export interface GemUpgradeCost {
   copies: number;
 }
 
-// Authentic Diablo Immortal Rank 1..10 Resonance tables
 const RES_1STAR = [15, 30, 45, 60, 75, 90, 105, 120, 135, 150];
 const RES_2STAR = [30, 60, 90, 120, 150, 180, 210, 240, 270, 300];
 const RES_5STAR: Record<number, number[]> = {
@@ -107,7 +104,6 @@ const RES_5STAR: Record<number, number[]> = {
   5: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
 };
 
-// Upgrade costs from rank r -> r+1 (index 0 = R1->R2, index 8 = R9->R10)
 const UPGRADE_1STAR: GemUpgradeCost[] = [
   { gp: 1, copies: 0 },
   { gp: 5, copies: 0 },
@@ -192,29 +188,28 @@ export function resonanceTierLabel(totalResonance: number): { tier: number; titl
   return { tier: 0, title: 'Unawakened', color: '#98a1bd' };
 }
 
-// Helper for clean rank scaling (Rank 1..10)
 const rLerp = (r: number, r1: number, r10: number) => Math.round((r1 + ((Math.max(1, Math.min(10, r)) - 1) / 9) * (r10 - r1)) * 10) / 10;
 
 // =========================================================================
-// 36 LEGENDARY GEMS (12 × 1★, 12 × 2★, 12 × 5★)
+// 36 ORIGINAL GEAR & GRAVE LEGENDARY GEMS (12 × 1★, 12 × 2★, 12 × 5★)
 // =========================================================================
 
 export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   // -------------------- 12 × 1-STAR GEMS --------------------
   {
     id: 'gem_berserker_eye',
-    name: 'Berserker’s Eye',
+    name: 'Cinderblood Iris',
     tier: 1,
     color: '#ff5d6c',
     accent: '#ffe066',
     shape: 'eye',
-    tagline: 'Fury & Crit',
-    descAtRank: (r) => `+${rLerp(r, 6, 18)}% All Damage and +${rLerp(r, 1.5, 5)}% Crit Chance; +${rLerp(r, 6, 14)}% bonus damage while below 60% Life.`,
+    tagline: 'Brink Fury & Crit',
+    descAtRank: (r) => `+${rLerp(r, 6, 18)}% All Damage and +${rLerp(r, 1.5, 5)}% Crit Chance; +${rLerp(r, 6, 14)}% bonus damage while on Low Life (<60% HP).`,
     effectsAtRank: (r) => ({ dmgPct: rLerp(r, 6, 18), crit: rLerp(r, 1.5, 5), procBerserkRage: rLerp(r, 6, 14) })
   },
   {
     id: 'gem_chained_death',
-    name: 'Chained Death',
+    name: 'Shackle of Residue',
     tier: 1,
     color: '#a78bfa',
     accent: '#e9d5ff',
@@ -225,40 +220,40 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_everlasting_torment',
-    name: 'Everlasting Torment',
+    name: 'Weeping Rust-Thorn',
     tier: 1,
     color: '#f97316',
     accent: '#fde047',
     shape: 'teardrop',
-    tagline: 'Agony DoT',
-    descAtRank: (r) => `+${rLerp(r, 8, 26)}% DoT Damage; critical hits inflict Torment Bleed (${rLerp(r, 25, 75)}% weapon dmg).`,
+    tagline: 'Corrosive DoT',
+    descAtRank: (r) => `+${rLerp(r, 8, 26)}% DoT Damage; critical hits inflict Rust-Thorn Bleed (${rLerp(r, 25, 75)}% weapon dmg).`,
     effectsAtRank: (r) => ({ dotPct: rLerp(r, 8, 26), procBleedBurst: rLerp(r, 25, 75) })
   },
   {
     id: 'gem_caarsen_invig',
-    name: 'Invigoration Shard',
+    name: 'Quicksilver Valve',
     tier: 1,
     color: '#38bdf8',
     accent: '#e0f2fe',
     shape: 'diamond',
-    tagline: 'Attack Speed',
+    tagline: 'Kinetic Tempo',
     descAtRank: (r) => `+${rLerp(r, 5, 16)}% Attack & Cast Speed and +${rLerp(r, 3, 10)}% All Damage.`,
     effectsAtRank: (r) => ({ haste: rLerp(r, 5, 16), dmgPct: rLerp(r, 3, 10) })
   },
   {
     id: 'gem_freedom_devotion',
-    name: 'Freedom & Devotion',
+    name: 'Bell-Ringer’s Pledge',
     tier: 1,
     color: '#54d17a',
     accent: '#bbf7d0',
     shape: 'hex',
-    tagline: 'Summoner Pact',
+    tagline: 'Hollow Pact',
     descAtRank: (r) => `+${rLerp(r, 10, 32)}% Minion Damage and +${rLerp(r, 10, 30)}% Minion Max Life.`,
     effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 10, 32), minionLifePct: rLerp(r, 10, 30) })
   },
   {
     id: 'gem_defiant_soul',
-    name: 'Defiant Soul',
+    name: 'Ironclad Vowstone',
     tier: 1,
     color: '#60a5fa',
     accent: '#dbeafe',
@@ -269,67 +264,67 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_seled_weakening',
-    name: 'Seled’s Weakening',
+    name: 'Gleaner’s Bane-Glass',
     tier: 1,
     color: '#facc15',
     accent: '#fef9c3',
     shape: 'hex',
-    tagline: 'Elite Hunter',
+    tagline: 'Warden Hunter',
     descAtRank: (r) => `+${rLerp(r, 9, 28)}% Damage vs Elites & Bosses and +${rLerp(r, 4, 12)}% Item Rarity.`,
     effectsAtRank: (r) => ({ bossDmgPct: rLerp(r, 9, 28), rarityPct: rLerp(r, 4, 12) })
   },
   {
     id: 'gem_trickshot_gem',
-    name: 'Trickshot Prism',
+    name: 'Pendulum Quartz',
     tier: 1,
     color: '#2dd4bf',
     accent: '#ccfbf1',
     shape: 'diamond',
-    tagline: 'Cooldown Flow',
+    tagline: 'Cadence & Flow',
     descAtRank: (r) => `+${rLerp(r, 5, 16)}% Cooldown Recovery and +${rLerp(r, 4, 12)}% Move Speed.`,
     effectsAtRank: (r) => ({ cdr: rLerp(r, 5, 16), move: rLerp(r, 4, 12) })
   },
   {
     id: 'gem_respite_stone',
-    name: 'Respite Stone',
+    name: 'Hearth-Salt Cabochon',
     tier: 1,
     color: '#86efac',
     accent: '#dcfce7',
     shape: 'oct',
-    tagline: 'Vital Bulwark',
+    tagline: 'Dry Harbor Bulwark',
     descAtRank: (r) => `+${rLerp(r, 5, 16)}% Max Life and +${rLerp(r, 3, 10)}% All Elemental & Chaos Resistances.`,
     effectsAtRank: (r) => ({ lifePct: rLerp(r, 5, 16), allRes: rLerp(r, 3, 10) })
   },
   {
     id: 'gem_nightmare_wreath',
-    name: 'Nightmare Wreath',
+    name: 'Rime-Veil Tear',
     tier: 1,
     color: '#c084fc',
     accent: '#f5d0fe',
     shape: 'teardrop',
-    tagline: 'Evasion & Chill',
-    descAtRank: (r) => `+${rLerp(r, 10, 30)}% Evasion Rating; taking a hit or parrying unleashes a Frost Nova (${rLerp(r, 55, 155)}% weapon dmg).`,
+    tagline: 'Evasion & Frostbite',
+    descAtRank: (r) => `+${rLerp(r, 10, 30)}% Evasion Rating; taking a hit or parrying unleashes a Rime Nova (${rLerp(r, 55, 155)}% weapon dmg).`,
     effectsAtRank: (r) => ({ evasionPct: rLerp(r, 10, 30), procFrostNova: rLerp(r, 55, 155) })
   },
   {
     id: 'gem_heartstone',
-    name: 'Heartstone Ward',
+    name: 'Cistern Ward-Prism',
     tier: 1,
     color: '#7fe0ff',
     accent: '#ffffff',
     shape: 'oct',
-    tagline: 'Energy Shield',
+    tagline: 'Aether Shell',
     descAtRank: (r) => `+${rLerp(r, 10, 32)}% Energy Shield and +${rLerp(r, 2, 7)}% Flat Damage Reduction.`,
     effectsAtRank: (r) => ({ esPct: rLerp(r, 10, 32), dmgReduce: rLerp(r, 2, 7) })
   },
   {
     id: 'gem_zod_gilded',
-    name: 'Gilded Seeker',
+    name: 'Harbor Miser’s Coin-Gem',
     tier: 1,
     color: '#f2c14e',
     accent: '#fff7cc',
     shape: 'diamond',
-    tagline: 'Fortune & Speed',
+    tagline: 'Salvage & Stride',
     descAtRank: (r) => `+${rLerp(r, 12, 36)}% Gold Find, +${rLerp(r, 10, 30)}% Item Rarity, and +${rLerp(r, 4, 10)}% Move Speed.`,
     effectsAtRank: (r) => ({ goldPct: rLerp(r, 12, 36), rarityPct: rLerp(r, 10, 30), move: rLerp(r, 4, 10) })
   },
@@ -337,7 +332,7 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   // -------------------- 12 × 2-STAR GEMS --------------------
   {
     id: 'gem_power_command',
-    name: 'Power & Command',
+    name: 'Tide & Hammer',
     tier: 2,
     color: '#fb923c',
     accent: '#fef08a',
@@ -348,7 +343,7 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_fervent_fang',
-    name: 'Fervent Fang',
+    name: 'Guillotine Fang',
     tier: 2,
     color: '#ef4444',
     accent: '#fca5a5',
@@ -359,73 +354,73 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_lightning_core',
-    name: 'Lightning Core',
+    name: 'Fulmination Coil',
     tier: 2,
     color: '#38bdf8',
     accent: '#fef08a',
     shape: 'diamond',
-    tagline: 'Chain Arc',
-    descAtRank: (r) => `+${rLerp(r, 8, 22)}% Elemental Damage; attacks unleash Chain Lightning (${rLerp(r, 90, 240)}% weapon dmg, 4s CD).`,
+    tagline: 'Arcing Discharge',
+    descAtRank: (r) => `+${rLerp(r, 8, 22)}% Elemental Damage; attacks unleash Chain Lightning (${rLerp(r, 90, 240)}% weapon dmg, 6.5s CD).`,
     effectsAtRank: (r) => ({ elemPct: rLerp(r, 8, 22), procChainLightning: rLerp(r, 90, 240) })
   },
   {
     id: 'gem_bloody_reach',
-    name: 'Bloody Reach',
+    name: 'Scarlet Caliper',
     tier: 2,
     color: '#f43f5e',
     accent: '#fecdd3',
     shape: 'teardrop',
-    tagline: 'Precision & Crit',
+    tagline: 'Lethal Precision',
     descAtRank: (r) => `+${rLerp(r, 8, 24)}% All Damage, +${rLerp(r, 3, 9)}% Crit Chance, and +${rLerp(r, 10, 28)}% Crit Damage.`,
     effectsAtRank: (r) => ({ dmgPct: rLerp(r, 8, 24), crit: rLerp(r, 3, 9), critDmg: rLerp(r, 10, 28) })
   },
   {
     id: 'gem_followers_burden',
-    name: 'Follower’s Burden',
+    name: 'Ossuary Choir-Seal',
     tier: 2,
     color: '#8b5cf6',
     accent: '#ddd6fe',
     shape: 'hex',
-    tagline: 'Legion Banner',
+    tagline: 'Shepherd’s Banner',
     descAtRank: (r) => `+${rLerp(r, 16, 46)}% Minion Damage, +${rLerp(r, 14, 38)}% Minion Life, and +${rLerp(r, 5, 14)}% All Damage.`,
     effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 16, 46), minionLifePct: rLerp(r, 14, 38), dmgPct: rLerp(r, 5, 14) })
   },
   {
     id: 'gem_battleguard',
-    name: 'Battleguard Bulwark',
+    name: 'Sluice-Gate Bulwark',
     tier: 2,
     color: '#60a5fa',
     accent: '#bfdbfe',
     shape: 'oct',
-    tagline: 'Iron Bastion',
+    tagline: 'Riveted Bastion',
     descAtRank: (r) => `+${rLerp(r, 14, 38)}% Armor, +${rLerp(r, 6, 18)}% Max Life, and +${rLerp(r, 4, 11)}% Damage Reduction.`,
     effectsAtRank: (r) => ({ armorPct: rLerp(r, 14, 38), lifePct: rLerp(r, 6, 18), dmgReduce: rLerp(r, 4, 11) })
   },
   {
     id: 'gem_mothers_lament',
-    name: 'Mother’s Lament',
+    name: 'Widow’s Salt-Mirror',
     tier: 2,
     color: '#ec4899',
     accent: '#fbcfe8',
     shape: 'eye',
-    tagline: 'Crimson Crit Spike',
+    tagline: 'Refracted Crit',
     descAtRank: (r) => `+${rLerp(r, 5, 14)}% Crit Chance and +${rLerp(r, 12, 34)}% Crit Damage; crits cleave with a Shadow Echo (${rLerp(r, 70, 190)}% weapon dmg).`,
     effectsAtRank: (r) => ({ crit: rLerp(r, 5, 14), critDmg: rLerp(r, 12, 34), procShadowClone: rLerp(r, 70, 190) })
   },
   {
     id: 'gem_pain_clasp',
-    name: 'Pain Clasp',
+    name: 'Mire-Siphon Clasp',
     tier: 2,
     color: '#22c55e',
     accent: '#bbf7d0',
     shape: 'hex',
     tagline: 'Ailment Amplifier',
-    descAtRank: (r) => `+${rLerp(r, 14, 40)}% DoT Damage and +${rLerp(r, 6, 16)}% Move Speed; hits spread Venom Bile (${rLerp(r, 45, 130)}% weapon dmg).`,
+    descAtRank: (r) => `+${rLerp(r, 14, 40)}% DoT Damage and +${rLerp(r, 6, 16)}% Move Speed; hits spread Mire-Bile (${rLerp(r, 45, 130)}% weapon dmg).`,
     effectsAtRank: (r) => ({ dotPct: rLerp(r, 14, 40), move: rLerp(r, 6, 16), procVenomBile: rLerp(r, 45, 130) })
   },
   {
     id: 'gem_viper_bite',
-    name: 'Viper’s Bite',
+    name: 'Silt-Viper Gland',
     tier: 2,
     color: '#4ade80',
     accent: '#fef08a',
@@ -436,29 +431,29 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_igmar_frost',
-    name: 'Igmar’s Frostcore',
+    name: 'Glacial Conduit',
     tier: 2,
     color: '#67e8f9',
     accent: '#ffffff',
     shape: 'oct',
-    tagline: 'Glacial Ward',
+    tagline: 'Rime Ward',
     descAtRank: (r) => `+${rLerp(r, 14, 38)}% Energy Shield and +${rLerp(r, 6, 16)}% All Resist; triggers Frost Nova (${rLerp(r, 95, 240)}% weapon dmg) when hit/parrying.`,
     effectsAtRank: (r) => ({ esPct: rLerp(r, 14, 38), allRes: rLerp(r, 6, 16), procFrostNova: rLerp(r, 95, 240) })
   },
   {
     id: 'gem_abiding_curse',
-    name: 'Abiding Curse',
+    name: 'Sunken Hex-Reliquary',
     tier: 2,
     color: '#a855f7',
     accent: '#f0abfc',
     shape: 'eye',
     tagline: 'Void Siphon',
-    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Elemental & Chaos Damage; attacks unleash a Void Siphon wave (${rLerp(r, 85, 220)}% weapon dmg, 5s CD).`,
+    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Elemental & Chaos Damage; attacks unleash a Void Siphon wave (${rLerp(r, 85, 220)}% weapon dmg, 6.5s CD).`,
     effectsAtRank: (r) => ({ elemPct: rLerp(r, 10, 28), procVoidSiphon: rLerp(r, 85, 220) })
   },
   {
     id: 'gem_kir_sling',
-    name: 'Kir’s Riposte',
+    name: 'Duelist’s Flash-Lens',
     tier: 2,
     color: '#facc15',
     accent: '#ffffff',
@@ -471,29 +466,29 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   // -------------------- 12 × 5-STAR GEMS (roll 2/5★ to 5/5★) --------------------
   {
     id: 'gem_blood_soaked_jade',
-    name: 'Blood-Soaked Jade',
+    name: 'Heart of the Crimson Sluice',
     tier: 5,
     color: '#10b981',
     accent: '#fef08a',
     shape: 'crown',
-    tagline: 'Sovereign Might & Speed',
-    descAtRank: (r) => `+${rLerp(r, 12, 32)}% All Damage, +${rLerp(r, 8, 18)}% Move Speed, and +${rLerp(r, 4, 12)}% Damage Reduction while healthy.`,
+    tagline: 'Sovereign Might & Stride',
+    descAtRank: (r) => `+${rLerp(r, 12, 32)}% All Damage, +${rLerp(r, 8, 18)}% Move Speed, and +${rLerp(r, 4, 12)}% Damage Reduction scaling with Life.`,
     effectsAtRank: (r) => ({ dmgPct: rLerp(r, 12, 32), move: rLerp(r, 8, 18), dmgReduce: rLerp(r, 4, 12), procBloodSoaked: rLerp(r, 8, 22) })
   },
   {
     id: 'gem_seeping_bile',
-    name: 'Seeping Bile',
+    name: 'Chalice of the Black Runoff',
     tier: 5,
     color: '#4ade80',
     accent: '#a3e635',
     shape: 'crown',
-    tagline: 'Spreading Plague',
-    descAtRank: (r) => `+${rLerp(r, 18, 48)}% DoT Damage and +${rLerp(r, 8, 24)}% Elemental/Chaos Damage; hits infect foes with Spreading Bile (${rLerp(r, 110, 290)}% weapon dmg).`,
+    tagline: 'Contagious Runoff',
+    descAtRank: (r) => `+${rLerp(r, 18, 48)}% DoT Damage and +${rLerp(r, 8, 24)}% Elemental/Chaos Damage; hits infect foes with Black Runoff (${rLerp(r, 110, 290)}% weapon dmg).`,
     effectsAtRank: (r) => ({ dotPct: rLerp(r, 18, 48), elemPct: rLerp(r, 8, 24), procVenomBile: rLerp(r, 110, 290) })
   },
   {
     id: 'gem_bottled_hope',
-    name: 'Bottled Hope',
+    name: 'Lantern of the Seventh Rain',
     tier: 5,
     color: '#fbbf24',
     accent: '#ffffff',
@@ -504,84 +499,84 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_starfire_shard',
-    name: 'Starfire Shard',
+    name: 'Fallen Astrolabe Core',
     tier: 5,
     color: '#f97316',
     accent: '#fef08a',
     shape: 'crown',
-    tagline: 'Celestial Meteor',
-    descAtRank: (r) => `+${rLerp(r, 10, 28)}% All Damage and +${rLerp(r, 10, 28)}% Elemental Damage; calls down a blazing Starfire Meteor (${rLerp(r, 160, 420)}% weapon dmg, 7s CD).`,
+    tagline: 'Celestial Impact',
+    descAtRank: (r) => `+${rLerp(r, 10, 28)}% All Damage and +${rLerp(r, 10, 28)}% Elemental Damage; calls down a blazing Astrolabe Meteor (${rLerp(r, 160, 420)}% weapon dmg, 10s CD).`,
     effectsAtRank: (r) => ({ dmgPct: rLerp(r, 10, 28), elemPct: rLerp(r, 10, 28), procStarfireShard: rLerp(r, 160, 420) })
   },
   {
     id: 'gem_phoenix_ashes',
-    name: 'Phoenix Ashes',
+    name: 'Ember of the Last Awning',
     tier: 5,
     color: '#fb7185',
     accent: '#fde047',
     shape: 'crown',
     tagline: 'Undying Ward',
-    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Max Life and +${rLerp(r, 8, 20)}% All Resist; dropping low triggers a ${rLerp(r, 20, 48)}% Max Life Phoenix Shield & Flame Nova (30s CD).`,
+    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Max Life and +${rLerp(r, 8, 20)}% All Resist; dropping low triggers a ${rLerp(r, 20, 48)}% Max Life Ember Shield & Flame Nova (30s CD).`,
     effectsAtRank: (r) => ({ lifePct: rLerp(r, 12, 34), allRes: rLerp(r, 8, 20), procPhoenixBarrier: rLerp(r, 20, 48) })
   },
   {
     id: 'gem_gloom_cask',
-    name: 'Gloom Cask',
+    name: 'Cask of Whispered Ink',
     tier: 5,
     color: '#a855f7',
     accent: '#e9d5ff',
     shape: 'crown',
     tagline: 'Dusk Blades',
-    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Attack Speed and +${rLerp(r, 12, 34)}% Crit Damage; unleashes piercing Gloom Blades (${rLerp(r, 120, 320)}% weapon dmg).`,
+    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Attack Speed and +${rLerp(r, 12, 34)}% Crit Damage; unleashes piercing Ink Blades (${rLerp(r, 120, 320)}% weapon dmg).`,
     effectsAtRank: (r) => ({ haste: rLerp(r, 10, 28), critDmg: rLerp(r, 12, 34), procGloomCask: rLerp(r, 120, 320) })
   },
   {
     id: 'gem_spiteful_blood',
-    name: 'Spiteful Blood',
+    name: 'Vial of Grave-Spite',
     tier: 5,
     color: '#dc2626',
     accent: '#fca5a5',
     shape: 'crown',
     tagline: 'Vengeance Ward',
-    descAtRank: (r) => `+${rLerp(r, 12, 32)}% Max Life and +${rLerp(r, 16, 42)}% Armor; below 50% Life gains +${rLerp(r, 16, 40)}% Damage & Crit Immunity for 5s.`,
+    descAtRank: (r) => `+${rLerp(r, 12, 32)}% Max Life and +${rLerp(r, 16, 42)}% Armor; on Low Life gains +${rLerp(r, 16, 40)}% Damage & Crit Immunity for 5s.`,
     effectsAtRank: (r) => ({ lifePct: rLerp(r, 12, 32), armorPct: rLerp(r, 16, 42), procSpitefulBlood: rLerp(r, 16, 40) })
   },
   {
     id: 'gem_maw_deep',
-    name: 'Maw of the Deep',
+    name: 'Gullet of the Drowned Vault',
     tier: 5,
     color: '#06b6d4',
     accent: '#a5f3fc',
     shape: 'crown',
     tagline: 'Abyssal Crush',
-    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Boss Damage and +${rLerp(r, 8, 22)}% All Damage; summons Abyssal Jaws that Sunder & crush foes (${rLerp(r, 150, 390)}% weapon dmg, 8s CD).`,
+    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Boss Damage and +${rLerp(r, 8, 22)}% All Damage; summons Vault Jaws that Sunder & crush foes (${rLerp(r, 150, 390)}% weapon dmg, 11s CD).`,
     effectsAtRank: (r) => ({ bossDmgPct: rLerp(r, 12, 34), dmgPct: rLerp(r, 8, 22), procMawDeep: rLerp(r, 150, 390) })
   },
   {
     id: 'gem_roiling_consequence',
-    name: 'Roiling Consequence',
+    name: 'Furnace-Heart Catalyst',
     tier: 5,
     color: '#ff6b4a',
     accent: '#ffe066',
     shape: 'crown',
     tagline: 'Incandescent Crit',
-    descAtRank: (r) => `+${rLerp(r, 6, 16)}% Crit Chance and +${rLerp(r, 16, 44)}% Crit Damage; hits ignite Roiling Fury (+${rLerp(r, 12, 30)}% Crit & Burn burst).`,
+    descAtRank: (r) => `+${rLerp(r, 6, 16)}% Crit Chance and +${rLerp(r, 16, 44)}% Crit Damage; crits ignite a Furnace Nova (${rLerp(r, 12, 30)}% bonus burst).`,
     effectsAtRank: (r) => ({ crit: rLerp(r, 6, 16), critDmg: rLerp(r, 16, 44), procRoilingConseq: rLerp(r, 12, 30) })
   },
   {
     id: 'gem_wulfheort',
-    name: 'Wulfheort Frostfang',
+    name: 'Howling Tether-Stone',
     tier: 5,
     color: '#38bdf8',
     accent: '#f0f9ff',
     shape: 'crown',
     tagline: 'Pack Frostbite',
-    descAtRank: (r) => `+${rLerp(r, 20, 56)}% Minion Damage, +${rLerp(r, 16, 44)}% Energy Shield; marks enemies with Frostbite Howls (${rLerp(r, 130, 340)}% weapon dmg, 7s CD).`,
+    descAtRank: (r) => `+${rLerp(r, 20, 56)}% Minion Damage, +${rLerp(r, 16, 44)}% Energy Shield; marks enemies with Frostbite Howls (${rLerp(r, 130, 340)}% weapon dmg).`,
     effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 20, 56), esPct: rLerp(r, 16, 44), procWulfheort: rLerp(r, 130, 340) })
   },
   {
     id: 'gem_golden_firmament',
-    name: 'Golden Firmament',
+    name: 'Sovereign Gale-Crown',
     tier: 5,
     color: '#eab308',
     accent: '#fef9c3',
@@ -592,13 +587,13 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
   },
   {
     id: 'gem_echoing_shade',
-    name: 'Echoing Shade',
+    name: 'Prism of the Twin Refractions',
     tier: 5,
     color: '#c084fc',
     accent: '#ffffff',
     shape: 'crown',
-    tagline: 'Spectral Mirror',
-    descAtRank: (r) => `+${rLerp(r, 14, 38)}% Minion Damage, +${rLerp(r, 10, 28)}% All Damage, and +${rLerp(r, 20, 60)}% Parry Riposte Damage; crits unleash a Spectral Mirror cleave (${rLerp(r, 140, 360)}% weapon dmg).`,
+    tagline: 'Refracted Mirror',
+    descAtRank: (r) => `+${rLerp(r, 14, 38)}% Minion Damage, +${rLerp(r, 10, 28)}% All Damage, and +${rLerp(r, 20, 60)}% Parry Riposte Damage; hits unleash a Refracted Mirror bolt (${rLerp(r, 140, 360)}% weapon dmg).`,
     effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 14, 38), dmgPct: rLerp(r, 10, 28), parryDmgPct: rLerp(r, 20, 60), procEchoingShade: rLerp(r, 140, 360) })
   }
 ];
@@ -747,44 +742,111 @@ export function computeEquippedGemStats(slotted: Partial<Record<GemSlotId, Legen
   };
 }
 
+const _gemSvgCache: Record<string, string> = {};
+
+function renderPixelGemInner(def: LegendaryGemDef): string {
+  const pc = new PixelCanvas(24, 24);
+  const gm = makeRamp(def.color);
+  const ac = makeRamp(def.accent);
+  const metalCol = def.tier === 5 ? '#f2c14e' : def.tier === 2 ? '#7fe0ff' : '#94a3b8';
+  const mt = makeRamp(metalCol);
+
+  // Dark reliquary socket backing
+  pc.rect(2, 2, 20, 20, '#0c1020');
+  // Ornate tier-specific metallic corner prongs / crown setting
+  if (def.tier === 5) {
+    // Sovereign gold filigree halo & corner spires
+    pc.shadedPoly([[12, 1], [15, 4], [9, 4]], mt);
+    pc.shadedPoly([[12, 23], [15, 20], [9, 20]], mt);
+    pc.shadedPoly([[1, 12], [4, 9], [4, 15]], mt);
+    pc.shadedPoly([[23, 12], [20, 9], [20, 15]], mt);
+    pc.rect(2, 2, 3, 3, mt.glint);
+    pc.rect(19, 2, 3, 3, mt.glint);
+    pc.rect(2, 19, 3, 3, mt.mid);
+    pc.rect(19, 19, 3, 3, mt.mid);
+  } else if (def.tier === 2) {
+    // Twin-star silver-cyan bezel claws
+    pc.rect(3, 3, 3, 2, mt.light);
+    pc.rect(18, 3, 3, 2, mt.light);
+    pc.rect(3, 19, 3, 2, mt.mid);
+    pc.rect(18, 19, 3, 2, mt.mid);
+    pc.vline(2, 9, 6, mt.mid);
+    pc.vline(21, 9, 6, mt.mid);
+  } else {
+    // Riveted iron bezel prongs
+    pc.rect(4, 4, 2, 2, mt.light);
+    pc.rect(18, 4, 2, 2, mt.light);
+    pc.rect(4, 18, 2, 2, mt.dark);
+    pc.rect(18, 18, 2, 2, mt.dark);
+  }
+
+  // Faceted pixel-art crystal silhouette by shape
+  if (def.shape === 'crown') {
+    pc.shadedPoly([[12, 3], [19, 7], [20, 15], [12, 21], [4, 15], [5, 7]], gm);
+    // Upper pavilion & bright faceted table
+    pc.shadedPoly([[12, 5], [17, 9], [16, 15], [12, 18], [8, 15], [7, 9]], ac);
+    pc.shadedPoly([[12, 7], [15, 11], [12, 16], [9, 11]], gm);
+    // Inner gold filigree vein
+    pc.vline(12, 8, 7, ac.glint);
+    pc.hline(9, 11, 6, ac.light);
+  } else if (def.shape === 'eye') {
+    pc.shadedPoly([[12, 3], [21, 12], [12, 21], [3, 12]], gm);
+    pc.shadedPoly([[12, 6], [18, 12], [12, 18], [6, 12]], ac);
+    // Slit iris rune
+    pc.shadedEllipse(12, 12, 4.5, 2.8, makeRamp('#141726'));
+    pc.vline(12, 10, 5, ac.glint);
+    pc.px(12, 12, '#ffffff');
+  } else if (def.shape === 'hex') {
+    pc.shadedPoly([[12, 3], [19, 7], [19, 17], [12, 21], [5, 17], [5, 7]], gm);
+    pc.shadedPoly([[12, 6], [16, 9], [16, 15], [12, 18], [8, 15], [8, 9]], ac);
+    pc.line(8, 9, 16, 15, gm.dark, 1);
+    pc.line(16, 9, 8, 15, gm.dark, 1);
+    pc.shadedEllipse(12, 12, 2, 2, gm);
+  } else if (def.shape === 'teardrop') {
+    pc.shadedPoly([[12, 3], [18, 11], [19, 16], [16, 20], [8, 20], [5, 16], [6, 11]], gm);
+    pc.shadedPoly([[12, 7], [15, 13], [14, 17], [10, 17], [9, 13]], ac);
+    pc.vline(11, 9, 7, '#ffffff');
+  } else if (def.shape === 'oct') {
+    pc.shadedPoly([[8, 3], [16, 3], [21, 8], [21, 16], [16, 21], [8, 21], [3, 16], [3, 8]], gm);
+    pc.shadedRect(7, 7, 10, 10, ac);
+    pc.shadedRect(9, 9, 6, 6, gm);
+    pc.px(11, 11, '#ffffff');
+    pc.px(12, 12, ac.glint);
+  } else {
+    // Classic multi-faceted diamond cut
+    pc.shadedPoly([[12, 2], [20, 12], [12, 22], [4, 12]], gm);
+    pc.shadedPoly([[12, 5], [17, 12], [12, 19], [7, 12]], ac);
+    pc.line(12, 2, 12, 22, gm.light, 1);
+    pc.line(4, 12, 20, 12, gm.dark, 1);
+    pc.shadedPoly([[12, 8], [15, 12], [12, 16], [9, 12]], gm);
+  }
+
+  // Unique per-gem deterministic rune micro-glints & crisp specular highlight
+  let hash = 0;
+  for (let i = 0; i < def.id.length; i++) hash = (hash * 31 + def.id.charCodeAt(i)) & 0xffff;
+  const rx = 8 + (hash % 3);
+  const ry = 6 + ((hash >> 3) % 3);
+  pc.sparkle(rx, ry, '#ffffff', ac.glint);
+  if (def.tier === 5) {
+    pc.px(15, 15, '#ffffff');
+    pc.px(12, 3, '#ffffff');
+  }
+
+  pc.applyPixelBevel(0.18);
+  pc.autoOutline('#090b14');
+  return pc.toSVGInner();
+}
+
 export function legendaryGemSVG(gemId: string, size = 28): string {
   const def = LEGENDARY_GEMS_BY_ID[gemId] || LEGENDARY_GEMS[0];
-  const c = def.color;
-  const a = def.accent;
-  const tierBorder = def.tier === 5 ? '#ffe066' : def.tier === 2 ? '#7fe0ff' : '#cfd6eb';
-  let shape = '';
-  if (def.shape === 'crown') {
-    shape =
-      `<polygon points="16,2 26,9 29,20 16,30 3,20 6,9" fill="${c}" stroke="#090b14" stroke-width="2"/>` +
-      `<polygon points="16,5 23,11 24,19 16,26 8,19 9,11" fill="${a}" fill-opacity="0.35"/>` +
-      `<polygon points="16,8 21,14 16,23 11,14" fill="${a}" fill-opacity="0.72"/>`;
-  } else if (def.shape === 'eye') {
-    shape =
-      `<polygon points="16,4 28,16 16,28 4,16" fill="${c}" stroke="#090b14" stroke-width="2"/>` +
-      `<ellipse cx="16" cy="16" rx="7" ry="4" fill="#090b14"/>` +
-      `<circle cx="16" cy="16" r="2.6" fill="${a}"/>`;
-  } else if (def.shape === 'hex') {
-    shape =
-      `<polygon points="16,3 27,9 27,23 16,29 5,23 5,9" fill="${c}" stroke="#090b14" stroke-width="2"/>` +
-      `<polygon points="16,7 22,11 22,21 16,25 10,21 10,11" fill="${a}" fill-opacity="0.45"/>`;
-  } else if (def.shape === 'teardrop') {
-    shape =
-      `<path d="M16 3 L26 17 A10 10 0 1 1 6 17 Z" fill="${c}" stroke="#090b14" stroke-width="2"/>` +
-      `<circle cx="14" cy="17" r="3.5" fill="${a}" fill-opacity="0.7"/>`;
-  } else if (def.shape === 'oct') {
-    shape =
-      `<polygon points="11,3 21,3 29,11 29,21 21,29 11,29 3,21 3,11" fill="${c}" stroke="#090b14" stroke-width="2"/>` +
-      `<rect x="10" y="10" width="12" height="12" fill="${a}" fill-opacity="0.42"/>`;
-  } else {
-    shape =
-      `<polygon points="16,2 28,16 16,30 4,16" fill="${c}" stroke="#090b14" stroke-width="2"/>` +
-      `<polygon points="16,7 22,16 16,25 10,16" fill="${a}" fill-opacity="0.52"/>`;
+  if (!_gemSvgCache[def.id]) {
+    _gemSvgCache[def.id] = renderPixelGemInner(def);
   }
+  const tierBorder = def.tier === 5 ? '#ffe066' : def.tier === 2 ? '#7fe0ff' : '#94a3b8';
   return (
-    `<svg width="${size}" height="${size}" viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">` +
-    `<rect x="1" y="1" width="30" height="30" fill="#0e1322" stroke="${tierBorder}" stroke-width="1.5"/>` +
-    shape +
-    `<rect x="13" y="7" width="3" height="2" fill="#ffffff" fill-opacity="0.8"/>` +
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" shape-rendering="crispEdges" style="display:block;pointer-events:none;image-rendering:pixelated" aria-hidden="true">` +
+    `<rect x="0.5" y="0.5" width="23" height="23" fill="#0b0f1d" stroke="${tierBorder}" stroke-width="1"/>` +
+    _gemSvgCache[def.id] +
     `</svg>`
   );
 }

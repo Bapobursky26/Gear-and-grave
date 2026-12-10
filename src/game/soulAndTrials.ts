@@ -461,8 +461,8 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     unlockRegion: 'sunken_aqueduct',
     hubX: 332,
     greeting: 'Every crack in the sky-cistern leaves a star-line. Bring me Astrolabes!',
-    rescueLine: 'You freed Orin from the Flooded Archive! Cartographer Orin now charts Astrolabes & Raids in Dry Harbor.',
-    desc: 'Crafts Astrolabe Maps, tracks Endgame Raids, and exchanges Pinnacle Overflow Keys.'
+    rescueLine: 'You freed Orin from the Flooded Archive! Cartographer Orin now charts Astrolabes, Raids & Crest Hunts in Dry Harbor.',
+    desc: 'Crafts Astrolabe Maps, tracks Raids & Crest Hunts, and exchanges Pinnacle Overflow Keys.'
   },
   classmaster: {
     id: 'classmaster',

@@ -121,7 +121,7 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
   {
     id: 'aura_clarity',
     name: 'Arcane Clarity Aura',
-    cost: 40,
+    cost: 46,
     unlockShards: 10,
     unlockGold: 240,
     reqLvl: 10,
@@ -129,8 +129,8 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '✦',
     vfxStyle: 'arcane_glyphs',
     recommendedFor: 'Mage / Caster',
-    desc: 'Reserves 40 Essence: +26% Elemental Damage, +22% Active Skill Damage & +14% Skill CDR. (Shares in Co-op)',
-    effects: { elem: 26, skillDmgPct: 22, cdr: 14 }
+    desc: 'Reserves 46 Essence: +24% Elemental Damage, +20% Active Skill Damage & +14% Skill CDR. (Shares in Co-op)',
+    effects: { elem: 24, skillDmgPct: 20, cdr: 14 }
   },
   {
     id: 'aura_grace',
@@ -177,7 +177,7 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
   {
     id: 'aura_precision',
     name: 'Deadeye Precision Aura',
-    cost: 30,
+    cost: 38,
     unlockShards: 7,
     unlockGold: 160,
     reqLvl: 4,
@@ -185,8 +185,8 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '◎',
     vfxStyle: 'sight_reticle',
     recommendedFor: 'Crit Builds',
-    desc: 'Reserves 30 Essence: +0.6% Base Weapon Crit, +40% Increased Crit Chance & +28% Crit Damage. (Shares in Co-op)',
-    effects: { flatBaseCrit: 0.6, crit: 40, critDmg: 28 }
+    desc: 'Reserves 38 Essence: +0.5% Base Weapon Crit, +34% Increased Crit Chance & +24% Crit Damage. (Shares in Co-op)',
+    effects: { flatBaseCrit: 0.5, crit: 34, critDmg: 24 }
   },
   {
     id: 'aura_vitality',
@@ -205,7 +205,7 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
   {
     id: 'aura_command',
     name: 'Sovereign Command Aura',
-    cost: 45,
+    cost: 50,
     unlockShards: 12,
     unlockGold: 290,
     reqLvl: 14,
@@ -213,14 +213,14 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '♛',
     vfxStyle: 'royal_crown',
     recommendedFor: 'Summoner',
-    desc: 'Reserves 45 Essence: +38% Minion Damage, +22% Minion Attack Speed & +30% Minion Max Life. (Shares in Co-op)',
-    effects: { minionDmgPct: 38, minionSpdPct: 22, minionLifePct: 30 }
+    desc: 'Reserves 50 Essence: +34% Minion Damage, +20% Minion Attack Speed & +30% Minion Max Life. (Shares in Co-op)',
+    effects: { minionDmgPct: 34, minionSpdPct: 20, minionLifePct: 30 }
   },
   // === 6 NEW BALANCED OFFENSIVE & TACTICAL AURAS ===
   {
     id: 'aura_wrath',
     name: 'Stormwrath Aura',
-    cost: 40,
+    cost: 46,
     unlockShards: 10,
     unlockGold: 240,
     reqLvl: 12,
@@ -228,13 +228,13 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '☈',
     vfxStyle: 'storm_arcs',
     recommendedFor: 'Offensive · Lightning',
-    desc: 'Reserves 40 Essence: +18% Elemental Damage, +10% Attack Speed & +22% Chain Lightning Damage. (Shares in Co-op)',
-    effects: { elem: 18, haste: 10, chainPct: 22 }
+    desc: 'Reserves 46 Essence: +16% Elemental Damage, +9% Attack Speed & +20% Chain Lightning Damage. (Shares in Co-op)',
+    effects: { elem: 16, haste: 9, chainPct: 20 }
   },
   {
     id: 'aura_hatred',
     name: 'Rimebite Aura',
-    cost: 40,
+    cost: 46,
     unlockShards: 10,
     unlockGold: 240,
     reqLvl: 12,
@@ -242,13 +242,13 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '❄',
     vfxStyle: 'frost_flakes',
     recommendedFor: 'Offensive · Cold/Brittle',
-    desc: 'Reserves 40 Essence: +16% Elemental Damage, +18% Damage vs Chilled/Frozen & +12% Chill Potency. (Shares in Co-op)',
-    effects: { elem: 16, dmgVsChilled: 18, chillBonus: 12 }
+    desc: 'Reserves 46 Essence: +14% Elemental Damage, +16% Damage vs Chilled/Frozen & +12% Chill Potency. (Shares in Co-op)',
+    effects: { elem: 14, dmgVsChilled: 16, chillBonus: 12 }
   },
   {
     id: 'aura_anger',
     name: 'Cinderfury Aura',
-    cost: 40,
+    cost: 46,
     unlockShards: 10,
     unlockGold: 240,
     reqLvl: 12,
@@ -256,13 +256,13 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '🜂',
     vfxStyle: 'ember_ring',
     recommendedFor: 'Offensive · Fire/Burn',
-    desc: 'Reserves 40 Essence: +16% Total Damage, +24% Burn Damage & +14% Crit Damage. (Shares in Co-op)',
-    effects: { dmgPct: 16, burnPct: 24, critDmg: 14 }
+    desc: 'Reserves 46 Essence: +14% Total Damage, +22% Burn Damage & +12% Crit Damage. (Shares in Co-op)',
+    effects: { dmgPct: 14, burnPct: 22, critDmg: 12 }
   },
   {
     id: 'aura_zealotry',
     name: 'Aether Zealotry',
-    cost: 45,
+    cost: 52,
     unlockShards: 12,
     unlockGold: 290,
     reqLvl: 16,
@@ -270,13 +270,13 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '✧',
     vfxStyle: 'void_stars',
     recommendedFor: 'Offensive · Spell Crit',
-    desc: 'Reserves 45 Essence: +32% Increased Crit Chance, +18% Active Skill Damage & +10% Skill AoE. (Shares in Co-op)',
-    effects: { crit: 32, skillDmgPct: 18, aoePct: 10 }
+    desc: 'Reserves 52 Essence: +28% Increased Crit Chance, +16% Active Skill Damage & +10% Skill AoE. (Shares in Co-op)',
+    effects: { crit: 28, skillDmgPct: 16, aoePct: 10 }
   },
   {
     id: 'aura_pride',
     name: 'Dreadbreaker Aura',
-    cost: 45,
+    cost: 52,
     unlockShards: 12,
     unlockGold: 290,
     reqLvl: 16,
@@ -284,8 +284,8 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '⚔',
     vfxStyle: 'crimson_blades',
     recommendedFor: 'Offensive · Phys/Finisher',
-    desc: 'Reserves 45 Essence: +18% Physical Damage, +16% Melee Damage & +18% Combo Finisher Damage. (Shares in Co-op)',
-    effects: { physDmgPct: 18, meleeDmgPct: 16, finisherDmgPct: 18 }
+    desc: 'Reserves 52 Essence: +16% Physical Damage, +14% Melee Damage & +16% Combo Finisher Damage. (Shares in Co-op)',
+    effects: { physDmgPct: 16, meleeDmgPct: 14, finisherDmgPct: 16 }
   },
   {
     id: 'aura_bastion',
@@ -441,8 +441,8 @@ export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
     cost: 18,
     req: 16,
     targets: ['cast_on'],
-    desc: '+42% faster Trigger Energy meter charge on the linked Cast-On gem.',
-    mods: { energyGainPct: 42 }
+    desc: '+28% faster Trigger Energy meter charge on the linked Cast-On gem.',
+    mods: { energyGainPct: 28 }
   },
   ess_sup_echo: {
     id: 'ess_sup_echo',
@@ -452,8 +452,8 @@ export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
     cost: 22,
     req: 28,
     targets: ['cast_on'],
-    desc: '+28% MORE triggered skill damage & 32% chance for linked Cast-On gem to cast twice.',
-    mods: { triggerDmgPct: 28, doubleTriggerChance: 0.32 }
+    desc: '+16% MORE triggered skill damage (soft-capped at +45%) & 18% chance (max 35%) for linked Cast-On gem to cast twice.',
+    mods: { triggerDmgPct: 16, doubleTriggerChance: 0.18 }
   },
   ess_sup_overcharge: {
     id: 'ess_sup_overcharge',
@@ -463,8 +463,8 @@ export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
     cost: 20,
     req: 24,
     targets: ['cast_on'],
-    desc: 'Triggered skill gains +28% Area of Effect, +1 Extra Projectile & +18% Trigger Energy Gain.',
-    mods: { triggerAoePct: 28, triggerExtraProj: 1, energyGainPct: 18 }
+    desc: 'Triggered skill gains +24% Area of Effect, +1 Extra Projectile & +12% Trigger Energy Gain.',
+    mods: { triggerAoePct: 24, triggerExtraProj: 1, energyGainPct: 12 }
   },
   ess_sup_generosity: {
     id: 'ess_sup_generosity',

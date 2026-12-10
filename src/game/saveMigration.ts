@@ -15,6 +15,7 @@ import {
   compareSemVer,
   isValidSemVer
 } from './version';
+import { ensureReliquaryState } from './raidAndTriumphs';
 
 export interface SaveMigrationRecord {
   from: string;
@@ -196,6 +197,22 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
           if (typeof c.penanceUses !== 'number' || !Number.isFinite(c.penanceUses)) {
             c.penanceUses = c.penanceCleared ? 1 : 0;
           }
+        });
+      }
+    }
+  },
+  {
+    from: '1.6.0',
+    to: '1.7.0',
+    description: 'Initialize account-wide Triumphs Record Book, Cosmetic Titles, and per-hero Reliquary of Echoes & Cistern Raid state for v2.1.0',
+    apply: (sv: any) => {
+      if (!Array.isArray(sv.triumphs)) sv.triumphs = [];
+      if (sv.equippedTitle === undefined) sv.equippedTitle = null;
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          c.reliquary = ensureReliquaryState(c.reliquary);
+          if (typeof c.parriesInLife !== 'number' || !Number.isFinite(c.parriesInLife)) c.parriesInLife = 0;
         });
       }
     }

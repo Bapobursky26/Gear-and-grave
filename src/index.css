@@ -2475,7 +2475,264 @@ canvas#c {
   margin: 8px 0 14px;
 }
 
-/* Deep Raids & 10-Slot Raid Chest */
+/* The Cistern Reliquary — Flagship 6-Stage Duo Raid Card */
+.cistern-flagship-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+  margin: 10px 0 6px;
+  background: linear-gradient(155deg, #0b1c28 0%, #09131d 55%, #0d1924 100%);
+  border: 1px solid rgba(110, 231, 255, 0.34);
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.cistern-flagship-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(110, 231, 255, 0.14);
+}
+
+.cistern-flagship-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  flex: 1 1 320px;
+}
+
+.cistern-flagship-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #6ee7ff;
+}
+
+.cistern-flagship-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  line-height: 1.15;
+  color: #f8fafc;
+  text-wrap: balance;
+}
+
+.cistern-flagship-subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #a9c3d4;
+}
+
+.cistern-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: #9bb5c7;
+  font-variant-numeric: tabular-nums;
+}
+
+.cistern-meta-sep {
+  color: rgba(148, 163, 184, 0.45);
+  user-select: none;
+}
+
+.cistern-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  background: rgba(5, 12, 20, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .cistern-stat-strip {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+}
+
+.cistern-stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cistern-stat-label {
+  font-size: 11px;
+  color: #89a5b8;
+}
+
+.cistern-stat-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.cistern-stat-sub {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.cistern-triumph-bar {
+  width: 100%;
+  height: 4px;
+  margin-top: 3px;
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.cistern-triumph-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8 0%, #fbbf24 100%);
+  transition: width 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cistern-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(230px, 1fr));
+  gap: 8px 14px;
+}
+
+@media (max-width: 680px) {
+  .cistern-stage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cistern-stage-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(12, 26, 38, 0.62);
+  border: 1px solid rgba(110, 231, 255, 0.12);
+  border-radius: 4px;
+}
+
+.cistern-stage-num {
+  flex: 0 0 26px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fbbf24;
+  text-align: center;
+  padding-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cistern-stage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cistern-stage-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.cistern-stage-kind {
+  font-size: 11px;
+  font-weight: 400;
+  color: #6ee7ff;
+  margin-left: 6px;
+}
+
+.cistern-stage-obj {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #93adbe;
+}
+
+.cistern-flagship-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(110, 231, 255, 0.14);
+}
+
+.cistern-enter-btn {
+  min-height: 44px;
+  padding: 10px 22px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #1d6f8a 0%, #12485c 100%) !important;
+  border: 1px solid #6ee7ff !important;
+  color: #f8fafc !important;
+  white-space: nowrap;
+}
+
+.cistern-enter-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2587a6 0%, #165970 100%) !important;
+  transform: translateY(-1px);
+}
+
+.cistern-enter-btn:disabled {
+  opacity: 0.56;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+  background: #1b2434 !important;
+}
+
+.cistern-practice-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.cistern-practice-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.cistern-practice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Secondary Section: Crest Hunts · Raise Prestige Cap */
+.crest-hunts-section {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.crest-hunts-heading {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+  color: #e2e8f0;
+}
+
+.crest-hunts-sub {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+/* Crest Hunts & 10-Slot Crest Vault */
 .raid-boss-card {
   display: flex;
   flex-direction: column;

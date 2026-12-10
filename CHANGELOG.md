@@ -7,6 +7,25 @@ This project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/
 - **MINOR** (`x.Y.0`): Backward-compatible features, bosses, items, skills, or save migrations.
 - **PATCH** (`x.y.Z`): Backward-compatible bug fixes and balance/visual adjustments.
 
+## [2.1.0] - 2026-12-09
+- **App Version**: `2.1.0`
+- **Save Schema Version**: `1.7.0`
+- **Co-op Protocol Version**: `2.0.0`
+
+### Added
+- **The Reliquary of Echoes (5-Boss Escalating Ladder)**: Seal-Key-gated 5-boss ladder (`Thalassar`, `Vespera & Nyx`, `Malgorith`, `Ocularis`, `The Heart of the Cistern`) with bespoke multi-layer pixel-art sprites, Exclusive Reliquary Relics, Legendary Gems, Rare Set rolls, and gate re-sealing on failure.
+- **The Cistern Reliquary (Continuous 6-Stage Raid)**: Continuous 6-stage raid with rising floodwater, Echo Pillar symbol memory carried into The Whispering Gallery, Still Water shield break & Riptide Instability, crumbling spans with gaze-sensitive Mirror Husks, 3-phase Heart of the Cistern (8s Orbiting Abyssal Cores + Core Relic sealing), Vault of Echoes Loot & Triumph Check, and clean Encounter Wipes (`0` lives lost) distinct from True Death (`-1` Life).
+- **Triumphs Record Book (24 Account Feats) & 10 Cosmetic Titles**: Account-wide achievement tracker with live unlock banners and equippable Cosmetic Titles displayed across Character Select, HUD, and Inventory.
+- **Smart Dummies, Full Character Stat Breakdown & Sandbox Big-Hit Debug**: Raised Dummy DPS signs, live Dry Harbor per-source Damage Breakdown overlay (`[B]` toggle / `[Y]` reset), comprehensive Inventory `Stats` tab, and Sandbox-only Big-Hit Multiplier Debug readout.
+- **Crit-Specialist Overcrit & Covenant of the Brink**: Crit-specialist classes/ascendancies scale Crit Chance up to `250%` (Tier 2 `!!` and Tier 3 `!!!` Overcrits); non-crit specialists capped at `85%`. Added the `Covenant of the Brink` (Always Low Life) Skill Web Keystone.
+
+### Changed
+- **Original Legendary Gem Names & Pixel Art**: Renamed all 36 Legendary Gems to original dark-fantasy lore names with bespoke cached `24×24` pixel-art sprites.
+- **Balance & Scaling Overhaul**: Uncapped Miser's Band at `0.001` Armor per `60` Gold; diminished & soft-capped `dmgPer12Armor`, attribute-scaling conversions, Armor-scaling skills, Support `MORE` multipliers (`≤2.2×` linear / `3.2×` ceiling), Crit Multiplier (`+250%` linear / `+450%` ceiling), Double-Hit (`35%` linear / `60%` ceiling, `75%` hit, no re-chain), and 3+ offensive Aura stacking; tuned CoC/CoA with 1/20th Summon charging; added real Skill Rank scaling (`+14%` MORE dmg, `+1.5%` Crit, `+2%` AoE per rank); made Set Pieces ~5–8× rarer.
+
+### Fixed
+- **Phantom Spite, Linker Prism & Buckler Fixes**: Removed partial-life-loss Spite payouts with strict Sandbox/Live save isolation; fixed Linker Prism socket upgrades across all 5 skill slots; added bespoke pixel-art icons, ground drops, and held sprites for all 8 Bucklers; repaired invalid tester buckler bases.
+
 ## [2.0.0] - 2026-12-08
 - **App Version**: `2.0.0`
 - **Save Schema Version**: `1.6.0`

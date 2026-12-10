@@ -45,7 +45,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_jug_1', name: 'Unstoppable Hull', desc: '+18% Max Life, +25 Armor, +6% Damage Reduction', effects: { maxLifePct: 18, armor: 25, dmgReduce: 6 } },
       { id: 'asc_jug_2', name: 'Spiked Retaliation', req: 'asc_jug_1', desc: 'Being hit unleashes a 140% weapon blast & +15% Armor per Chest/Helm', effects: { thornsPct: 140, helmChestArmorPct: 20 } },
       { id: 'asc_jug_3', name: 'Iron Recovery', req: 'asc_jug_1', desc: 'Regenerate 2.5% Max Life/sec & +30% Flask Healing', effects: { regenPct: 2.5, flaskPct: 30 } },
-      { id: 'asc_jug_4', name: 'APEX: Living Fortress', req: 'asc_jug_2', desc: 'Gain +1% Total Damage per 12 Armor & immune to Freeze', effects: { dmgPer12Armor: 1, freezeImmune: 1 } }
+      { id: 'asc_jug_4', name: 'APEX: Living Fortress', req: 'asc_jug_2', desc: 'Gain diminished +1% Total Damage per 30 Armor (soft-capped) & immune to Freeze', effects: { dmgPer12Armor: 1, freezeImmune: 1 } }
     ]
   },
   berserker: {
@@ -1621,7 +1621,7 @@ function buildWeb(): SkillWebData {
       r: 1335,
       attr: 'str',
       anchors: ['cl_war_titan_m'],
-      desc: '+45% Max Life, +60 Armor, +1% Total Damage per 12 Armor, but -15% Move Speed & Evade becomes 0%.',
+      desc: '+45% Max Life, +60 Armor, diminished +1% Total Damage per 30 Armor (soft-capped), but -15% Move Speed & Evade becomes 0%.',
       effects: { maxLifePct: 45, armor: 60, dmgPer12Armor: 1, move: -15, zeroEvade: 1 }
     },
     // ================= 6 NEW SOVEREIGN APEX KEYSTONES (+118 NODE EXPANSION) =================
@@ -1684,6 +1684,16 @@ function buildWeb(): SkillWebData {
       anchors: ['sp_strdex_7'],
       desc: '+55% Max Life, +12% Damage Reduction & +4% Max Life Regen/s, but -18% Move Speed.',
       effects: { maxLifePct: 55, dmgReduce: 12, regenPct: 4, move: -18 }
+    },
+    {
+      id: 'ks_always_low_life',
+      name: 'KEYSTONE: Covenant of the Brink',
+      deg: 195,
+      r: 1565,
+      attr: 'hybrid',
+      anchors: ['sp_strint_7'],
+      desc: 'You ALWAYS count as being on Low Life for all passives, uniques, curses & gem effects. +20% Max Energy Shield, but -15% Max Life.',
+      effects: { alwaysLowLife: 1, esPct: 20, maxLifePct: -15 }
     }
   ];
 

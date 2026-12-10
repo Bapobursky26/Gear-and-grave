@@ -243,6 +243,24 @@ export interface NetEnemyDelta {
   phaseInvuln?: boolean;
 }
 
+export interface RoomRaidSnapshot {
+  runId: string;
+  stage: number;
+  seed: number;
+  symbolSeq: string[];
+  practice: boolean;
+  bossHpPct?: number; // 0..1000 quantized
+  phase?: number;
+  pulled?: boolean;
+  wipes?: number;
+}
+
+export interface RaidWipeStatPayload {
+  label: string;
+  value: string;
+  accent?: string;
+}
+
 export interface RoomStateSnapshot {
   roomId: string;
   name: string;
@@ -255,6 +273,7 @@ export interface RoomStateSnapshot {
   players: Record<string, PlayerPresence>;
   groundDrops: Record<string, SharedGroundDrop>;
   astrolabePortals?: Record<string, SharedAstrolabePortal>;
+  activeRaid?: RoomRaidSnapshot | null;
   playerCount: number;
   minPlayerLvl: number;
   combinedRarity: number;
@@ -362,6 +381,62 @@ export type ClientNetMessage =
     }
   | { type: 'hub:close_astrolabe'; eventId: string; portalId: string }
   | { type: 'spite:batch'; eventId: string; deltaSpite: number; totalSpite: number }
+  // === LEAN EVENT-DRIVEN CISTERN RAID SYNC ===
+  | {
+      type: 'raid:stage_start';
+      eventId: string;
+      runId: string;
+      stage: number;
+      seed: number;
+      symbolSeq: string[];
+      practice: boolean;
+    }
+  | {
+      type: 'raid:interact';
+      eventId: string;
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      id: string;
+      token: string;
+    }
+  | {
+      type: 'raid:interact_result';
+      eventId: string;
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      id: string;
+      token: string;
+      success: boolean;
+      nextIdx: number;
+      byPlayerId: string;
+    }
+  | { type: 'raid:boss_hp'; hpPct: number; phase: number }
+  | {
+      type: 'raid:wipe';
+      eventId: string;
+      reason: string;
+      stage: number;
+      wipes: number;
+      stats: RaidWipeStatPayload[];
+      isDisconnectHalt?: boolean;
+    }
+  | { type: 'raid:checkpoint'; eventId: string; stage: number }
+  | {
+      type: 'raid:zone_update';
+      stillWaterX: number;
+      riptides: number[];
+      waterY: number;
+      instab: number;
+    }
+  | { type: 'raid:pull'; eventId: string; stage: number; countdown: number }
+  | {
+      type: 'raid:complete';
+      eventId: string;
+      runId: string;
+      timeSec: number;
+      wipes: number;
+      deaths: number;
+      practice: boolean;
+      triumphs: string[];
+    }
   | { type: 'batch'; msgs: ClientNetMessage[] };
 
 // Server -> Client events
@@ -446,6 +521,64 @@ export type ServerNetMessage =
   | { type: 'hub:astrolabe_portal'; eventId: string; portal: SharedAstrolabePortal }
   | { type: 'hub:astrolabe_closed'; eventId: string; portalId: string }
   | { type: 'spite:ack'; eventId: string; playerId: string; totalSpite: number }
+  // === LEAN EVENT-DRIVEN CISTERN RAID BROADCASTS ===
+  | {
+      type: 'raid:stage_start';
+      eventId: string;
+      hostId: string;
+      runId: string;
+      stage: number;
+      seed: number;
+      symbolSeq: string[];
+      practice: boolean;
+    }
+  | {
+      type: 'raid:interact';
+      eventId: string;
+      playerId: string;
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      id: string;
+      token: string;
+    }
+  | {
+      type: 'raid:interact_result';
+      eventId: string;
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      id: string;
+      token: string;
+      success: boolean;
+      nextIdx: number;
+      byPlayerId: string;
+    }
+  | { type: 'raid:boss_hp'; hpPct: number; phase: number }
+  | {
+      type: 'raid:wipe';
+      eventId: string;
+      reason: string;
+      stage: number;
+      wipes: number;
+      stats: RaidWipeStatPayload[];
+      isDisconnectHalt?: boolean;
+    }
+  | { type: 'raid:checkpoint'; eventId: string; stage: number }
+  | {
+      type: 'raid:zone_update';
+      stillWaterX: number;
+      riptides: number[];
+      waterY: number;
+      instab: number;
+    }
+  | { type: 'raid:pull'; eventId: string; stage: number; countdown: number }
+  | {
+      type: 'raid:complete';
+      eventId: string;
+      runId: string;
+      timeSec: number;
+      wipes: number;
+      deaths: number;
+      practice: boolean;
+      triumphs: string[];
+    }
   | { type: 'batch'; msgs: ServerNetMessage[] }
   | { type: 'error'; code: string; message: string };
 

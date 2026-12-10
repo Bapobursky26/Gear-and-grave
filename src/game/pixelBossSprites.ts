@@ -620,7 +620,395 @@ function drawAurelius(g: CanvasRenderingContext2D, e: any, t: number, cx: number
   blitSprite(g, saberSpr, cx - f * 28, cy - 32 + hover, 0.52, f > 0, 0.5, 0.78, -sAng + 0.55 * f);
 }
 
+/* ============================================================================
+   RELIQUARY OF ECHOES — 5 BESPOKE MULTI-LAYER PIXEL-ART RAID BOSSES
+   ============================================================================ */
+
+function drawReliquaryWarden(
+  g: CanvasRenderingContext2D,
+  e: any,
+  t: number,
+  cx: number,
+  cy: number,
+  f: number,
+  phase: number
+) {
+  const step = Math.sin(t * 3.6) * 2.5;
+  const immune = !!e.raidImmune;
+
+  // Sluice-gate water vapor & floodgate barrier halo
+  if (immune || phase >= 2) {
+    g.save();
+    g.strokeStyle = immune ? 'rgba(56, 189, 248, 0.85)' : 'rgba(14, 165, 233, 0.45)';
+    g.lineWidth = immune ? 3 : 1.5;
+    g.beginPath();
+    g.arc(cx, cy - 34, immune ? 42 + Math.sin(t * 7) * 3 : 36, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+  }
+
+  const bodySpr = getCachedSprite(`req_warden_v1_${phase}`, 108, 122, (pc) => {
+    const cx0 = 54;
+    const iron = makeRamp('#3d5166');
+    const rust = makeRamp('#6e4835');
+    const cyan = makeRamp(phase >= 2 ? '#38bdf8' : '#7fe0ff');
+    const brass = makeRamp('#c9973e');
+
+    // Heavy iron floodgate backplate & twin pressure pipes
+    pc.shadedRect(cx0 - 26, 20, 52, 56, iron);
+    pc.shadedRect(cx0 - 30, 12, 8, 30, brass);
+    pc.shadedRect(cx0 + 22, 12, 8, 30, brass);
+    // Barnacle-crusted iron pauldrons
+    pc.shadedEllipse(cx0 - 28, 42, 13, 11, rust);
+    pc.shadedEllipse(cx0 + 28, 42, 13, 11, rust);
+    // Armored pillar legs
+    pc.shadedRect(cx0 - 18, 76, 14, 34, iron);
+    pc.shadedRect(cx0 + 4, 76, 14, 34, iron);
+    pc.shadedRect(cx0 - 20, 102, 18, 10, rust);
+    pc.shadedRect(cx0 + 2, 102, 18, 10, rust);
+    // Torso vault door with glowing sluice-valve core
+    pc.shadedRect(cx0 - 20, 34, 40, 44, iron);
+    pc.shadedEllipse(cx0, 55, 11, 11, makeRamp('#0e1c2b'));
+    pc.shadedEllipse(cx0, 55, 7, 7, cyan);
+    pc.line(cx0 - 8, 55, cx0 + 8, 55, brass.light, 2);
+    pc.line(cx0, 47, cx0, 63, brass.light, 2);
+    // Diving-helm Great-Visor with 3 vertical sluice bars
+    pc.shadedEllipse(cx0, 24, 13, 13, brass);
+    pc.shadedRect(cx0 - 9, 20, 18, 8, makeRamp('#081421'));
+    pc.hline(cx0 - 7, 23, 14, cyan.glint);
+    pc.vline(cx0 - 3, 20, 8, brass.dark);
+    pc.vline(cx0 + 3, 20, 8, brass.dark);
+    pc.applyPixelBevel(0.22);
+    pc.autoOutline('#090b14');
+  });
+  blitSprite(g, bodySpr, cx, cy + step * 0.4, 0.58, f < 0, 0.5, 0.96);
+
+  // Colossal Floodgate Halberd / Sluice-Key Polearm
+  const wepSpr = getCachedSprite('req_warden_halberd', 42, 106, (pc) => {
+    const iron = makeRamp('#5e738c');
+    const cyan = makeRamp('#38bdf8');
+    const brass = makeRamp('#d4a146');
+    pc.shadedRect(18, 10, 5, 90, makeRamp('#3b2b20'));
+    pc.shadedPoly([[20, 8], [38, 18], [34, 44], [20, 38]], iron);
+    pc.line(37, 18, 33, 42, cyan.glint, 2);
+    pc.shadedPoly([[18, 16], [5, 22], [18, 30]], brass);
+    pc.circle(20, 8, 4, cyan.light);
+    pc.autoOutline('#090b14');
+  });
+  const wAng = ((e.wind || 0) > 0 ? -1.1 : Math.sin(t * 2.8) * 0.16) * f;
+  blitSprite(g, wepSpr, cx + f * 24, cy - 28, 0.56, f < 0, 0.5, 0.72, wAng);
+}
+
+function drawReliquaryTwins(
+  g: CanvasRenderingContext2D,
+  e: any,
+  t: number,
+  cx: number,
+  cy: number,
+  f: number,
+  phase: number
+) {
+  const hoverA = -5 + Math.sin(t * 3.4) * 4;
+  const hoverB = -5 + Math.cos(t * 3.4) * 4;
+  const mirrored = !!e.raidMirrorShield;
+
+  // Floating silver mirror frame & refraction prism between the twins
+  g.save();
+  g.strokeStyle = mirrored ? 'rgba(192, 132, 252, 0.92)' : 'rgba(167, 139, 250, 0.5)';
+  g.lineWidth = mirrored ? 2.5 : 1.5;
+  g.beginPath();
+  g.ellipse(cx, cy - 36, 36, 20, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.restore();
+
+  const buildTwin = (key: string, primary: string, trim: string, eyeCol: string) =>
+    getCachedSprite(`req_twin_${key}_v1`, 68, 98, (pc) => {
+      const cx0 = 34;
+      const robe = makeRamp(primary);
+      const silver = makeRamp(trim);
+      const skin = makeRamp('#dde6f7');
+      // Flowing ethereal mirror-silk mantle
+      pc.shadedPoly([[cx0 - 14, 34], [cx0 + 14, 34], [cx0 + 22, 86], [cx0, 94], [cx0 - 22, 86]], robe);
+      pc.shadedPoly([[cx0 - 8, 36], [cx0 + 8, 36], [cx0 + 11, 78], [cx0, 86], [cx0 - 11, 78]], silver);
+      // Mirror-shard shoulder halo
+      pc.shadedPoly([[cx0 - 26, 26], [cx0 - 12, 34], [cx0 - 18, 46]], silver);
+      pc.shadedPoly([[cx0 + 26, 26], [cx0 + 12, 34], [cx0 + 18, 46]], silver);
+      // Porcelain crescent mask & twin crown horns
+      pc.shadedEllipse(cx0, 22, 10, 12, skin);
+      pc.shadedPoly([[cx0 - 9, 14], [cx0 - 15, 4], [cx0 - 3, 12]], silver);
+      pc.shadedPoly([[cx0 + 9, 14], [cx0 + 15, 4], [cx0 + 3, 12]], silver);
+      pc.rect(cx0 - 6, 20, 4, 2, eyeCol);
+      pc.rect(cx0 + 2, 20, 4, 2, eyeCol);
+      pc.applyPixelBevel(0.18);
+      pc.autoOutline('#090b14');
+    });
+
+  const vespera = buildTwin('vespera', '#5b21b6', '#c084fc', '#6ee7ff');
+  const nyx = buildTwin('nyx', '#1e293b', '#e879f9', '#f43f5e');
+
+  blitSprite(g, vespera, cx - 16 * f, cy + hoverA, 0.56, f < 0, 0.5, 0.96);
+  blitSprite(g, nyx, cx + 16 * f, cy + hoverB, 0.56, f > 0, 0.5, 0.96);
+
+  // Orbiting Prism Crystal between Vespera & Nyx
+  const prismSpr = getCachedSprite(`req_twin_prism_${phase}`, 24, 32, (pc) => {
+    const p = makeRamp('#e879f9');
+    pc.shadedPoly([[12, 2], [21, 16], [12, 30], [3, 16]], p);
+    pc.vline(12, 5, 22, '#ffffff');
+    pc.autoOutline('#090b14');
+  });
+  blitSprite(g, prismSpr, cx, cy - 42 + Math.sin(t * 5) * 4, 0.55, false, 0.5, 0.5);
+}
+
+function drawReliquaryBellringer(
+  g: CanvasRenderingContext2D,
+  e: any,
+  t: number,
+  cx: number,
+  cy: number,
+  f: number,
+  phase: number
+) {
+  const swing = Math.sin(t * 3.8) * 0.22;
+  const bodySpr = getCachedSprite(`req_bellringer_v1_${phase}`, 116, 126, (pc) => {
+    const cx0 = 58;
+    const bronze = makeRamp('#8c6239');
+    const verd = makeRamp('#3b7a6b');
+    const robe = makeRamp('#2d1b2e');
+    const fire = makeRamp('#fb923c');
+
+    // Towering colossal cracked cathedral bell hoisted behind shoulders
+    pc.shadedPoly([[cx0 - 28, 48], [cx0 - 20, 12], [cx0 + 20, 12], [cx0 + 28, 48], [cx0 + 34, 62], [cx0 - 34, 62]], bronze);
+    pc.shadedPoly([[cx0 - 22, 46], [cx0 - 15, 16], [cx0 + 15, 16], [cx0 + 22, 46]], verd);
+    // Glowing molten crack down the bell face
+    pc.line(cx0 + 4, 18, cx0 - 2, 34, fire.glint, 2);
+    pc.line(cx0 - 2, 34, cx0 + 6, 54, fire.light, 2);
+    // Clapper hanging inside bell
+    pc.shadedEllipse(cx0, 62, 6, 7, fire);
+
+    // Hunched bell-monk body & iron chains
+    pc.shadedPoly([[cx0 - 20, 56], [cx0 + 20, 56], [cx0 + 24, 114], [cx0 - 24, 114]], robe);
+    pc.shadedRect(cx0 - 14, 64, 28, 22, bronze);
+    pc.shadedEllipse(cx0, 48, 10, 10, makeRamp('#1b1320'));
+    pc.rect(cx0 - 5, 47, 3, 2, '#fb923c');
+    pc.rect(cx0 + 2, 47, 3, 2, '#fb923c');
+    pc.applyPixelBevel(0.2);
+    pc.autoOutline('#090b14');
+  });
+  blitSprite(g, bodySpr, cx, cy, 0.58, f < 0, 0.5, 0.96);
+
+  // Heavy bronze striker mallet
+  const malletSpr = getCachedSprite('req_bell_mallet', 38, 76, (pc) => {
+    const bronze = makeRamp('#b8793e');
+    const fire = makeRamp('#fb923c');
+    pc.shadedRect(17, 18, 4, 54, makeRamp('#422b1e'));
+    pc.shadedRect(6, 6, 26, 16, bronze);
+    pc.hline(8, 13, 22, fire.glint);
+    pc.autoOutline('#090b14');
+  });
+  blitSprite(g, malletSpr, cx + f * 24, cy - 22, 0.54, f < 0, 0.5, 0.8, swing * f);
+}
+
+function drawReliquaryChoir(
+  g: CanvasRenderingContext2D,
+  e: any,
+  t: number,
+  cx: number,
+  cy: number,
+  f: number,
+  phase: number
+) {
+  const hover = -10 + Math.sin(t * 3.1) * 5;
+  const bodySpr = getCachedSprite(`req_choir_v1_${phase}`, 118, 116, (pc) => {
+    const cx0 = 59;
+    const ivory = makeRamp('#e8e2d8');
+    const rose = makeRamp('#d9468f');
+    const gold = makeRamp('#e5b94c');
+    const voidR = makeRamp('#1f1235');
+
+    // Floating cathedral organ-pipe wings
+    for (let i = -3; i <= 3; i++) {
+      if (i === 0) continue;
+      const h = 42 - Math.abs(i) * 7;
+      pc.shadedRect(cx0 + i * 11 - 3, 46 - h / 2, 6, h, gold);
+    }
+    // Central gothic reliquary chassis
+    pc.shadedPoly([[cx0, 12], [cx0 + 24, 42], [cx0 + 18, 92], [cx0, 106], [cx0 - 18, 92], [cx0 - 24, 42]], voidR);
+    pc.shadedPoly([[cx0, 18], [cx0 + 18, 44], [cx0 + 12, 86], [cx0, 96], [cx0 - 12, 86], [cx0 - 18, 44]], ivory);
+
+    // Central Blazing Weeping Eye
+    pc.shadedEllipse(cx0, 52, 13, 10, makeRamp('#090412'));
+    pc.shadedEllipse(cx0, 52, 8, 8, rose);
+    pc.circle(cx0, 52, 3.5, '#ffffff');
+    // Tears of violet light
+    pc.vline(cx0 - 5, 62, 16, '#f472b6');
+    pc.vline(cx0 + 5, 62, 16, '#f472b6');
+
+    // Crown of 3 weeping porcelain choir masks
+    for (const mx of [-16, 0, 16]) {
+      const my = mx === 0 ? 22 : 30;
+      pc.shadedEllipse(cx0 + mx, my, 6, 7, ivory);
+      pc.px(cx0 + mx - 2, my - 1, '#090b14');
+      pc.px(cx0 + mx + 2, my - 1, '#090b14');
+      pc.rect(cx0 + mx - 2, my + 2, 4, 2, '#f43f5e');
+    }
+    pc.applyPixelBevel(0.2);
+    pc.autoOutline('#090b14');
+  });
+  blitSprite(g, bodySpr, cx, cy + hover, 0.58, f < 0, 0.5, 0.94);
+
+  // Orbiting harmonic incense censers
+  for (let i = 0; i < 3; i++) {
+    const a = t * 2.1 + (i * Math.PI * 2) / 3;
+    const ox = cx + Math.cos(a) * 38;
+    const oy = cy - 38 + hover + Math.sin(a) * 16;
+    g.save();
+    g.fillStyle = '#f472b6';
+    g.beginPath();
+    g.arc(ox, oy, 4, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(244, 114, 182, 0.5)';
+    g.stroke();
+    g.restore();
+  }
+}
+
+function drawReliquaryHeart(
+  g: CanvasRenderingContext2D,
+  e: any,
+  t: number,
+  cx: number,
+  cy: number,
+  f: number,
+  phase: number
+) {
+  const pulse = 1 + Math.sin(t * (phase >= 3 ? 8 : 4.5)) * 0.05;
+  const hover = -10 + Math.sin(t * 2.5) * 4;
+
+  // Rotating bronze-and-abyssal astrolabe gyroscope rings behind the Heart
+  g.save();
+  g.translate(cx, cy - 42 + hover);
+  g.strokeStyle = phase >= 3 ? 'rgba(244, 63, 94, 0.85)' : 'rgba(251, 191, 36, 0.72)';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.ellipse(0, 0, 44, 16, t * 0.9, 0, Math.PI * 2);
+  g.stroke();
+  g.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+  g.lineWidth = 2.2;
+  g.beginPath();
+  g.ellipse(0, 0, 44, 16, -t * 1.1 + 1.1, 0, Math.PI * 2);
+  g.stroke();
+  g.restore();
+
+  const bodySpr = getCachedSprite(`req_heart_v1_${phase}`, 124, 128, (pc) => {
+    const cx0 = 62;
+    const coreCol = phase >= 3 ? '#f43f5e' : phase === 2 ? '#38bdf8' : '#fbbf24';
+    const core = makeRamp(coreCol);
+    const obs = makeRamp('#1b2238');
+    const gold = makeRamp('#d4a146');
+
+    // Abyssal leviathan rib-cage carapace cradling the crystalline heart
+    for (let i = 0; i < 4; i++) {
+      const ry = 32 + i * 14;
+      pc.shadedPoly([[cx0 - 18, ry], [cx0 - 44 + i * 4, ry - 8], [cx0 - 38 + i * 4, ry + 6]], obs);
+      pc.shadedPoly([[cx0 + 18, ry], [cx0 + 44 - i * 4, ry - 8], [cx0 + 38 - i * 4, ry + 6]], obs);
+    }
+    // Hanging crystalline conduit tendrils
+    pc.shadedPoly([[cx0 - 14, 76], [cx0 - 8, 114], [cx0 - 2, 82]], obs);
+    pc.shadedPoly([[cx0 + 14, 76], [cx0 + 8, 114], [cx0 + 2, 82]], obs);
+    pc.shadedPoly([[cx0 - 5, 82], [cx0, 122], [cx0 + 5, 82]], core);
+
+    // Colossal faceted Abyssal Heart crystal
+    pc.shadedPoly([[cx0, 12], [cx0 + 24, 38], [cx0 + 18, 76], [cx0, 92], [cx0 - 18, 76], [cx0 - 24, 38]], core);
+    pc.shadedPoly([[cx0, 22], [cx0 + 12, 42], [cx0, 74], [cx0 - 12, 42]], makeRamp('#fff7ed'));
+    // Gilded sealing bands across the heart
+    pc.shadedRect(cx0 - 24, 44, 48, 5, gold);
+    pc.shadedRect(cx0 - 20, 62, 40, 4, gold);
+    // Central abyssal slit eye inside the core
+    pc.shadedEllipse(cx0, 52, 5, 10, makeRamp('#090412'));
+    pc.vline(cx0, 45, 14, '#ffffff');
+
+    pc.applyPixelBevel(0.22);
+    pc.autoOutline('#090b14');
+  });
+  blitSprite(g, bodySpr, cx, cy + hover, 0.58 * pulse, f < 0, 0.5, 0.92);
+}
+
+export function drawReliquaryBossArt(g: CanvasRenderingContext2D, e: any, t: number) {
+  const cx = Math.round(e.x);
+  const cy = Math.round(e.y);
+  const f = (e.vx || 0) < -2 ? -1 : 1;
+  const rid = String(e.reliquaryBossId || e.spr || e.bossId || e.pinnacleBossId || 'reliquary_warden');
+  const hpPct = e.max > 0 ? e.hp / e.max : 1;
+  const phase = e.phase || (hpPct < 0.34 ? 3 : hpPct < 0.67 ? 2 : 1);
+
+  g.save();
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  g.beginPath();
+  g.ellipse(cx, cy, 42, 7.5, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+
+  if (rid.includes('twins')) {
+    drawReliquaryTwins(g, e, t, cx, cy, f, phase);
+  } else if (rid.includes('bellringer')) {
+    drawReliquaryBellringer(g, e, t, cx, cy, f, phase);
+  } else if (rid.includes('choir')) {
+    drawReliquaryChoir(g, e, t, cx, cy, f, phase);
+  } else if (rid.includes('heart')) {
+    drawReliquaryHeart(g, e, t, cx, cy, f, phase);
+  } else {
+    drawReliquaryWarden(g, e, t, cx, cy, f, phase);
+  }
+}
+
+export function drawReliquaryBossPreview(canvas: HTMLCanvasElement, reliquaryBossId: string, t = 0) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  const w = canvas.width;
+  const h = canvas.height;
+  const bgTop = reliquaryBossId.includes('twins')
+    ? '#1f1030'
+    : reliquaryBossId.includes('bellringer')
+      ? '#2b1810'
+      : reliquaryBossId.includes('choir')
+        ? '#291026'
+        : reliquaryBossId.includes('heart')
+          ? '#241a0d'
+          : '#0d1f2e';
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, bgTop);
+  grad.addColorStop(1, '#090b14');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  const scale = Math.min(w / 128, h / 116);
+  ctx.scale(scale, scale);
+  ctx.imageSmoothingEnabled = false;
+  drawReliquaryBossArt(
+    ctx,
+    {
+      x: Math.round(w / (2 * scale)),
+      y: Math.round((h - 8) / scale),
+      vx: 1,
+      hp: 100,
+      max: 100,
+      phase: 1,
+      wind: 0,
+      reliquaryBossId,
+    },
+    t
+  );
+  ctx.restore();
+}
+
 export function drawPinnacleBossArt(g: CanvasRenderingContext2D, e: any, t: number) {
+  const rawId = String(e.reliquaryBossId || e.pinnacleBossId || e.bossId || e.id || '');
+  if (rawId.startsWith('reliquary_')) {
+    drawReliquaryBossArt(g, e, t);
+    return;
+  }
   const cx = Math.round(e.x);
   const cy = Math.round(e.y);
   const f = (e.vx || 0) < -2 ? -1 : 1;
@@ -655,6 +1043,10 @@ export function drawPinnacleBossArt(g: CanvasRenderingContext2D, e: any, t: numb
  * canvas (used in the Endgame Atlas Pinnacle Bosses cards!).
  */
 export function drawPinnacleBossPreview(canvas: HTMLCanvasElement, pinnacleBossId: string, t = 0) {
+  if (String(pinnacleBossId || '').startsWith('reliquary_')) {
+    drawReliquaryBossPreview(canvas, pinnacleBossId, t);
+    return;
+  }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;

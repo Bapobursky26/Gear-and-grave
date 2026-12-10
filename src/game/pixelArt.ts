@@ -622,15 +622,86 @@ function buildOffhandSprite(off: any): HTMLCanvasElement | null {
       pc.hline(6, 12, 12, t.light);
       pc.circle(12, 12, 2.5, gl.glint);
     } else if (base === 'buckler' || base.startsWith('buckler_')) {
-      // Round Duelist Buckler with metallic rim, radial rivets, and parry boss
-      pc.shadedEllipse(12, 14, 8, 8, t);
-      pc.shadedEllipse(12, 14, 6.2, 6.2, r);
-      pc.shadedEllipse(12, 14, 2.6, 2.6, gl);
-      pc.px(12, 14, '#ffffff');
-      pc.px(12, 7, t.glint);
-      pc.px(12, 21, t.glint);
-      pc.px(5, 14, t.glint);
-      pc.px(19, 14, t.glint);
+      const uid = String(off.u || '');
+      if (uid === 'mirror_targe') {
+        // Octagonal frost-glass mirror targe
+        const mr = makeRamp('#38bdf8');
+        const mt = makeRamp('#bdefff');
+        pc.shadedPoly([[7, 5], [17, 5], [21, 9], [21, 19], [17, 23], [7, 23], [3, 19], [3, 9]], mt);
+        pc.shadedPoly([[8, 7], [16, 7], [19, 10], [19, 18], [16, 21], [8, 21], [5, 18], [5, 10]], mr);
+        pc.line(7, 18, 17, 8, '#ffffff', 2);
+        pc.sparkle(12, 14, '#ffffff', '#bdefff');
+      } else if (uid === 'wardens_riposte') {
+        // Spiked crimson-and-gold Warden targe
+        const wr = makeRamp('#991b1b');
+        const wt = makeRamp('#f2c14e');
+        pc.line(12, 3, 12, 25, '#ffe066', 1);
+        pc.line(2, 14, 22, 14, '#ffe066', 1);
+        pc.line(5, 7, 19, 21, '#f2c14e', 1);
+        pc.line(19, 7, 5, 21, '#f2c14e', 1);
+        pc.shadedEllipse(12, 14, 7.6, 7.6, wt);
+        pc.shadedEllipse(12, 14, 5.6, 5.6, wr);
+        pc.vline(12, 9, 10, '#ffe066');
+        pc.hline(8, 14, 8, '#ffe066');
+        pc.px(12, 14, '#ffffff');
+      } else if (uid === 'quicksilver_parrier') {
+        // Winged liquid-mercury parrier
+        const qr = makeRamp('#7fe0ff');
+        const qt = makeRamp('#e2e8f0');
+        pc.shadedPoly([[16, 5], [22, 3], [20, 11]], makeRamp('#9be0ff'));
+        pc.shadedPoly([[8, 23], [2, 25], [4, 17]], makeRamp('#38bdf8'));
+        pc.shadedEllipse(12, 14, 7.5, 7.5, qt);
+        pc.shadedEllipse(12, 14, 5.5, 5.5, qr);
+        pc.line(8, 12, 16, 9, '#ffffff', 1);
+        pc.shadedEllipse(12, 14, 2.2, 2.2, makeRamp('#ffffff'));
+      } else if (uid === 'sunglass_rondache') {
+        // Sunburst solar glass rondache
+        const sr = makeRamp('#fb7185');
+        const st = makeRamp('#f59e0b');
+        for (let a = 0; a < 8; a++) {
+          const ang = (Math.PI * 2 * a) / 8;
+          pc.line(12, 14, Math.round(12 + Math.cos(ang) * 10), Math.round(14 + Math.sin(ang) * 10), '#ffe066', 1);
+        }
+        pc.shadedEllipse(12, 14, 7.5, 7.5, st);
+        pc.shadedEllipse(12, 14, 5.6, 5.6, sr);
+        pc.shadedEllipse(12, 14, 3.2, 3.2, makeRamp('#fef08a'));
+        pc.sparkle(12, 14, '#ffffff', '#ffe066');
+      } else if (base === 'buckler_spiked') {
+        pc.line(12, 3, 12, 25, '#e2e8f0', 1);
+        pc.line(2, 14, 22, 14, '#e2e8f0', 1);
+        pc.line(5, 7, 19, 21, t.light, 1);
+        pc.line(19, 7, 5, 21, t.light, 1);
+        pc.shadedEllipse(12, 14, 7.4, 7.4, t);
+        pc.shadedEllipse(12, 14, 5.4, 5.4, r);
+        pc.shadedEllipse(12, 14, 2.4, 2.4, gl);
+        pc.px(12, 14, '#ffffff');
+      } else if (base === 'buckler_runed') {
+        const arc = makeRamp('#a855f7');
+        pc.shadedEllipse(12, 14, 8, 8, makeRamp('#67e8f9'));
+        pc.shadedEllipse(12, 14, 6, 6, r);
+        pc.line(8, 14, 12, 10, '#e9d5ff', 1);
+        pc.line(12, 10, 16, 14, '#e9d5ff', 1);
+        pc.line(16, 14, 12, 18, '#c084fc', 1);
+        pc.line(12, 18, 8, 14, '#c084fc', 1);
+        pc.shadedEllipse(12, 14, 2.4, 2.4, arc);
+        pc.px(12, 14, '#ffffff');
+      } else if (base === 'buckler_gilded') {
+        const gd = makeRamp('#f2c14e');
+        pc.shadedEllipse(12, 14, 8.2, 8.2, gd);
+        pc.shadedEllipse(12, 14, 6.2, 6.2, r);
+        pc.line(7, 9, 17, 19, '#ffe066', 1);
+        pc.line(17, 9, 7, 19, '#ffe066', 1);
+        pc.shadedEllipse(12, 14, 2.8, 2.8, gd);
+        pc.px(12, 14, '#ffffff');
+      } else {
+        // Iron Buckler with riveted iron crossbands
+        pc.shadedEllipse(12, 14, 7.8, 7.8, t);
+        pc.shadedEllipse(12, 14, 6, 6, r);
+        pc.hline(6, 14, 12, t.dark);
+        pc.vline(12, 8, 12, t.dark);
+        pc.shadedEllipse(12, 14, 2.4, 2.4, gl);
+        pc.px(12, 14, '#ffffff');
+      }
     } else if (base === 'focus') {
       // Floating glowing Grimoire
       pc.shadedRect(5, 5, 14, 18, r);

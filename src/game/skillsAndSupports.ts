@@ -2604,6 +2604,7 @@ export function isSupportCompatible(skillId: string, supportId: string): boolean
 
 export interface AggregatedSupportMods {
   dmgMult: number;
+  rawDmgMult: number;
   cdMult: number;
   aoePct: number;
   extraProj: number;
@@ -2639,6 +2640,14 @@ export interface AggregatedSupportMods {
   names: string[];
 }
 
+export function softCapSupportMoreMult(rawMult: number): number {
+  if (!Number.isFinite(rawMult) || rawMult <= 0) return 1;
+  if (rawMult <= 2.2) return rawMult;
+  const excess = rawMult - 2.2;
+  // Hyperbolic diminishing returns above 2.2x approaching a 3.20x hard ceiling
+  return Math.round((2.2 + (excess * 1.0) / (excess + 1.0)) * 1000) / 1000;
+}
+
 export function aggregateSupports(
   skillId: string,
   linkedIds: (string | null | undefined)[],
@@ -2646,6 +2655,7 @@ export function aggregateSupports(
 ): AggregatedSupportMods {
   const out: AggregatedSupportMods = {
     dmgMult: 1,
+    rawDmgMult: 1,
     cdMult: 1,
     aoePct: 0,
     extraProj: 0,
@@ -2732,6 +2742,9 @@ export function aggregateSupports(
     if (m.momentumBuff) out.momentumBuff = true;
     if (m.pinpoint) out.pinpoint = true;
   });
+
+  out.rawDmgMult = Math.round(out.dmgMult * 1000) / 1000;
+  out.dmgMult = softCapSupportMoreMult(out.rawDmgMult);
 
   if (out.physOnly) {
     out.addedFire = 0;

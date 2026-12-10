@@ -1561,6 +1561,152 @@ export class MultiplayerClient {
     });
   }
 
+  // === LEAN EVENT-DRIVEN CISTERN RAID SYNC HELPERS ===
+  private lastRaidZoneEmitAt = 0;
+  private lastRaidBossHpPct = -1;
+  private lastRaidBossPhase = -1;
+
+  public resetRaidSyncState(): void {
+    this.lastRaidZoneEmitAt = 0;
+    this.lastRaidBossHpPct = -1;
+    this.lastRaidBossPhase = -1;
+  }
+
+  public isPartyLeader(): boolean {
+    if (!this.inRoom || !this.localPlayerId) return true;
+    return this.leaderId === this.localPlayerId;
+  }
+
+  public emitRaidStageStart(runId: string, stage: number, seed: number, symbolSeq: string[], practice: boolean): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.resetRaidSyncState();
+    this.send({
+      type: 'raid:stage_start',
+      eventId: this.nextEventId('rst'),
+      runId,
+      stage,
+      seed,
+      symbolSeq,
+      practice
+    });
+  }
+
+  public emitRaidInteract(
+    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull',
+    id: string,
+    token?: string
+  ): string {
+    const tok = token || `${kind}_${id}_${this.nextEventId('rk')}`;
+    if (this.connected && this.inRoom) {
+      this.send({
+        type: 'raid:interact',
+        eventId: this.nextEventId('ri'),
+        kind,
+        id,
+        token: tok
+      });
+    }
+    return tok;
+  }
+
+  public emitRaidInteractResult(
+    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull',
+    id: string,
+    token: string,
+    success: boolean,
+    nextIdx: number,
+    byPlayerId: string
+  ): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({
+      type: 'raid:interact_result',
+      eventId: this.nextEventId('rr'),
+      kind,
+      id,
+      token,
+      success,
+      nextIdx,
+      byPlayerId
+    });
+  }
+
+  /** Quantized 0..1000 HP pct, emitted ONLY on >=0.5% change or phase transition */
+  public emitRaidBossHp(hpPctRatio: number, phase: number, force = false): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    const qPct = Math.max(0, Math.min(1000, Math.round(hpPctRatio * 1000)));
+    if (!force && phase === this.lastRaidBossPhase && Math.abs(qPct - this.lastRaidBossHpPct) < 5) {
+      return;
+    }
+    this.lastRaidBossHpPct = qPct;
+    this.lastRaidBossPhase = phase;
+    this.send({ type: 'raid:boss_hp', hpPct: qPct, phase });
+  }
+
+  /** Quantized integer raid zones, hard-capped at max 5 Hz (200ms) */
+  public emitRaidZoneUpdate(stillWaterX: number, riptides: number[], waterY: number, instab: number): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    const now = performance.now();
+    if (now - this.lastRaidZoneEmitAt < 200) return;
+    this.lastRaidZoneEmitAt = now;
+    this.send({
+      type: 'raid:zone_update',
+      stillWaterX: Math.round(stillWaterX),
+      riptides: riptides.map((x) => Math.round(x)),
+      waterY: Math.round(waterY),
+      instab: Math.round(instab)
+    });
+  }
+
+  public emitRaidPull(stage: number, countdown: number): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({ type: 'raid:pull', eventId: this.nextEventId('rpl'), stage, countdown });
+  }
+
+  public emitRaidWipe(
+    reason: string,
+    stage: number,
+    wipes: number,
+    stats: { label: string; value: string; accent?: string }[],
+    isDisconnectHalt = false
+  ): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({
+      type: 'raid:wipe',
+      eventId: this.nextEventId('rwp'),
+      reason,
+      stage,
+      wipes,
+      stats,
+      isDisconnectHalt
+    });
+  }
+
+  public emitRaidCheckpoint(stage: number): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({ type: 'raid:checkpoint', eventId: this.nextEventId('rck'), stage });
+  }
+
+  public emitRaidComplete(
+    runId: string,
+    timeSec: number,
+    wipes: number,
+    deaths: number,
+    practice: boolean,
+    triumphs: string[]
+  ): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({
+      type: 'raid:complete',
+      eventId: this.nextEventId('rcm'),
+      runId,
+      timeSec,
+      wipes,
+      deaths,
+      practice,
+      triumphs
+    });
+  }
+
   public send(msg: ClientNetMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));

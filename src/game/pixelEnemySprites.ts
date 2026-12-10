@@ -450,6 +450,67 @@ function buildEnemyPixelSprite(
       pc.line(cx + 14, 6 + bob, cx + 14, 56, '#6e4c30', 3);
       pc.shadedPoly([[cx + 14, 4 + bob], [cx + 25, 11 + bob], [cx + 22, 24 + bob], [cx + 14, 18 + bob]], steel);
       pc.line(cx + 24, 11 + bob, cx + 21, 22 + bob, acc.glint, 2);
+    } else if (spr === 'drowned_acolyte') {
+      // CISTERN RAID: Drowned Acolyte — soaked teal-navy cowl, barnacle censer staff, dripping brine tendrils
+      const robe = makeRamp('#1b4557');
+      const kelp = makeRamp('#2d6e66');
+      const glow = makeRamp('#6ee7ff');
+      pc.shadedPoly([[cx - 10, 20 + bob], [cx + 10, 20 + bob], [cx + 14, 56], [cx + 4, 51], [cx, 57], [cx - 6, 52], [cx - 14, 56]], robe);
+      pc.shadedPoly([[cx - 7, 26 + bob], [cx + 7, 26 + bob], [cx + 9, 48], [cx - 9, 48]], kelp);
+      pc.shadedEllipse(cx, 14 + bob, 9, 9, robe);
+      pc.rect(cx - 5, 12 + bob, 10, 6, '#08141c');
+      pc.rect(cx - 3, 14 + bob, 2, 2, glow.glint);
+      pc.rect(cx + 2, 14 + bob, 2, 2, glow.glint);
+      // Censer staff with glowing brine orb
+      pc.line(cx + 13, 8 + bob, cx + 13, 55, '#594230', 2);
+      pc.shadedEllipse(cx + 13, 10 + bob, 5, 5, glow);
+      pc.px(cx + 12, 9 + bob, '#ffffff');
+    } else if (spr === 'mirror_husk') {
+      // CISTERN RAID: Mirror Husk — fractured silver looking-glass stalker with crimson-violet gaze & glass blade arms
+      const glass = makeRamp('#c7d9ee');
+      const shade = makeRamp('#333d57');
+      const glare = makeRamp('#f43f5e');
+      pc.shadedRect(cx - 7 + step, 40, 5, 17, shade);
+      pc.shadedRect(cx + 2 - step, 40, 5, 17, shade);
+      pc.shadedPoly([[cx - 9, 20 + bob], [cx + 9, 20 + bob], [cx + 7, 42], [cx - 7, 42]], glass);
+      pc.line(cx - 6, 24 + bob, cx + 5, 36 + bob, '#090b14', 1); // mirror fracture crack
+      // Fractured looking-glass oval faceplate
+      pc.shadedEllipse(cx, 12 + bob, 7, 9, glass);
+      pc.line(cx - 4, 7 + bob, cx + 3, 18 + bob, '#090b14', 1);
+      pc.rect(cx - 3, 11 + bob, 6, 2, glare.glint);
+      // Twin jagged mirror-blade arms
+      pc.shadedPoly([[cx + 9, 24 + bob], [cx + 24, 18 + bob], [cx + 18, 30 + bob]], glass);
+      pc.shadedPoly([[cx - 9, 26 + bob], [cx - 21, 32 + bob], [cx - 12, 34 + bob]], glass);
+    } else if (spr === 'cistern_dredger') {
+      // CISTERN RAID: Cistern Dredger — hulking diving-bell brute with caged lantern helm & iron anchor maul
+      const bronze = makeRamp('#7d5e3a');
+      const iron = makeRamp('#465669');
+      const lamp = makeRamp('#fbbf24');
+      pc.shadedRect(cx - 11 + step, 41, 8, 16, iron);
+      pc.shadedRect(cx + 3 - step, 41, 8, 16, iron);
+      pc.shadedRect(cx - 14, 20 + bob, 28, 23, iron);
+      pc.shadedEllipse(cx - 15, 25 + bob, 6, 6, bronze);
+      pc.shadedEllipse(cx + 15, 25 + bob, 6, 6, bronze);
+      // Caged Diving-Bell Helm
+      pc.shadedEllipse(cx, 13 + bob, 9, 9, bronze);
+      pc.shadedRect(cx - 6, 10 + bob, 12, 6, lamp);
+      pc.vline(cx - 2, 10 + bob, 6, bronze.dark);
+      pc.vline(cx + 2, 10 + bob, 6, bronze.dark);
+      // Colossal Iron Anchor Maul
+      pc.line(cx + 15, 10 + bob, cx + 15, 52, iron.mid, 3);
+      pc.shadedPoly([[cx + 7, 14 + bob], [cx + 24, 14 + bob], [cx + 20, 22 + bob], [cx + 11, 22 + bob]], iron);
+      pc.circle(cx + 15, 9 + bob, 3, bronze.light);
+    } else if (spr === 'echo_construct') {
+      // CISTERN RAID: Echo Construct — hovering octahedral prism automaton with brass rings & harmonic core
+      const brass = makeRamp('#d4a146');
+      const prism = makeRamp('#38bdf8');
+      const core = makeRamp('#c084fc');
+      pc.circle(cx, 28 + bob, 16, brass.dark);
+      pc.circle(cx, 28 + bob, 13, '#090b14');
+      pc.shadedPoly([[cx, 10 + bob], [cx + 14, 28 + bob], [cx, 46 + bob], [cx - 14, 28 + bob]], prism);
+      pc.shadedEllipse(cx, 28 + bob, 6, 6, core);
+      pc.circle(cx, 28 + bob, 2.5, '#ffffff');
+      pc.sparkle(cx + 16, 16 - bob * 2, '#6ee7ff', '#ffffff');
     } else {
       // 'walker' — Terraria Armored Hollow Crusader / Horned Dread-Knight with buckler & glowing notched blade!
       pc.shadedRect(cx - 8 + step, 42, 6, 15, main);
@@ -509,7 +570,7 @@ export function drawDetailedEnemyArt(g: CanvasRenderingContext2D, e: any, t: num
   const targetH = Math.max(h * 1.48, 28);
   const scale = Math.max(0.5, Math.min(1.25, targetH / canvas.height));
   const floatOff =
-    spr === 'flyer' || spr === 'wisp' || spr === 'shardling' || spr === 'weaver' || spr === 'reaper' || spr === 'imp' || spr === 'valkyrie'
+    spr === 'flyer' || spr === 'wisp' || spr === 'shardling' || spr === 'weaver' || spr === 'reaper' || spr === 'imp' || spr === 'valkyrie' || spr === 'echo_construct'
       ? Math.sin(t * 4.5 + (e.x || 0) * 0.05) * 2.5
       : 0;
 

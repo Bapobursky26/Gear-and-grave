@@ -19,6 +19,7 @@ export interface PinnacleTierStats {
   uniqueRollMult: number; // scales from 0.68x at T1 up to 1.35x at T10+
   prismaticChance: number;
   setDrops: number;
+  setDropChance: number;
   shardDrops: number;
   keyRefundChance: number;
   label: string;
@@ -38,7 +39,9 @@ export function pinnacleTierScaling(tierRaw: number): PinnacleTierStats {
   // Unique stat roll multiplier: lower stats at T1 (0.68x), standard 1.0x at T5, huge 1.35x at T10+
   const uniqueRollMult = Number(Math.min(1.65, 0.68 + t0 * 0.075).toFixed(3));
   const prismaticChance = Math.min(0.45, Number((0.06 + t0 * 0.022).toFixed(3)));
-  const setDrops = tier >= 8 ? 3 : tier >= 4 ? 2 : 1;
+  // Set pieces are ~6x rarer: 16% at T1, climbing slowly to 46% at T10 (max 1 piece per kill; no longer guaranteed 1-3 drops)
+  const setDropChance = Math.min(0.55, Number((0.16 + Math.min(9, t0) * 0.033 + Math.max(0, t0 - 9) * 0.008).toFixed(3)));
+  const setDrops = 1;
   const shardDrops = tier >= 7 ? 3 : tier >= 3 ? 2 : 1;
   const keyRefundChance = Math.min(0.2, t0 * 0.015);
   return {
@@ -52,6 +55,7 @@ export function pinnacleTierScaling(tierRaw: number): PinnacleTierStats {
     uniqueRollMult,
     prismaticChance,
     setDrops,
+    setDropChance,
     shardDrops,
     keyRefundChance,
     label: tier === 1 ? 'Tier 1 · Awakening' : tier < 5 ? `Tier ${tier} · Ascending` : tier < 10 ? `Tier ${tier} · Sovereign` : `Tier ${tier} · Apex`
