@@ -61,7 +61,7 @@ function sanitizeModEntry(raw: any): any | null {
     if (!MOD_KEY_REGEX.test(keyRaw)) return null;
     const valRaw = typeof raw[1] === 'number' ? raw[1] : NaN;
     if (!Number.isFinite(valRaw) || valRaw < -100_000 || valRaw > 1_000_000) return null;
-    const cleanVal = Math.round(clampNum(valRaw, -10_000, 100_000, 0) * 1000) / 1000;
+    const cleanVal = Math.round(clampNum(valRaw, -100_000, 1_000_000, 0) * 1000) / 1000;
     const out: any[] = [keyRaw, cleanVal];
     if (raw.length > 2) out.push(raw[2] ? 1 : 0);
     if (raw.length > 3) {
@@ -70,7 +70,7 @@ function sanitizeModEntry(raw: any): any | null {
       else out.push(1);
     }
     if (raw.length > 4) out.push(Boolean(raw[4]));
-    if (raw.length > 5) out.push(Math.floor(clampNum(raw[5], 1, 250, 1)));
+    if (raw.length > 5) out.push(Math.floor(clampNum(raw[5], 1, 10_000, 1)));
     return out;
   }
   if (typeof raw !== 'object') return null;
@@ -78,7 +78,7 @@ function sanitizeModEntry(raw: any): any | null {
   if (!MOD_KEY_REGEX.test(keyRaw)) return null;
   const valRaw = typeof raw.v === 'number' ? raw.v : typeof raw.val === 'number' ? raw.val : NaN;
   if (!Number.isFinite(valRaw) || valRaw < -100_000 || valRaw > 1_000_000) return null;
-  const cleanVal = Math.round(clampNum(valRaw, -10_000, 100_000, 0) * 1000) / 1000;
+  const cleanVal = Math.round(clampNum(valRaw, -100_000, 1_000_000, 0) * 1000) / 1000;
   const out: Record<string, any> = {};
   if (typeof raw.k === 'string') out.k = keyRaw;
   else out.key = keyRaw;
@@ -86,7 +86,7 @@ function sanitizeModEntry(raw: any): any | null {
   else out.val = cleanVal;
   if (typeof raw.name === 'string') out.name = sanitizeText(raw.name, 48);
   if (typeof raw.label === 'string') out.label = sanitizeText(raw.label, 64);
-  if (raw.ilvl !== undefined) out.ilvl = Math.floor(clampNum(raw.ilvl, 1, 250, 1));
+  if (raw.ilvl !== undefined) out.ilvl = Math.floor(clampNum(raw.ilvl, 1, 10_000, 1));
   if (raw.locked !== undefined) out.locked = Boolean(raw.locked);
   if (raw.slot === 'p' || raw.slot === 's' || raw.slot === 'prefix' || raw.slot === 'suffix') out.slot = raw.slot;
   if (raw.tier !== undefined) {
@@ -120,10 +120,10 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   }
   const rar = Math.floor(clampNum(it.rar, 0, 4, 0));
 
-  if (it.ilvl !== undefined && (typeof it.ilvl !== 'number' || !Number.isFinite(it.ilvl) || it.ilvl < 1 || it.ilvl > 250)) {
+  if (it.ilvl !== undefined && (typeof it.ilvl !== 'number' || !Number.isFinite(it.ilvl) || it.ilvl < 1 || it.ilvl > 10_000)) {
     return null;
   }
-  const ilvl = Math.floor(clampNum(it.ilvl, 1, 250, 1));
+  const ilvl = Math.floor(clampNum(it.ilvl, 1, 10_000, 1));
 
   if (
     it.enhance !== undefined &&
@@ -180,9 +180,25 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (it.pinnacleTier !== undefined) out.pinnacleTier = Math.floor(clampNum(it.pinnacleTier, 0, 20, 0));
   if (typeof it.affix === 'string') out.affix = sanitizeText(it.affix, 64);
   if (typeof it.flavor === 'string') out.flavor = sanitizeText(it.flavor, 180);
-  if (it.corruptImplicit) {
-    const cleanCI = sanitizeModEntry(it.corruptImplicit);
-    if (cleanCI) out.corruptImplicit = cleanCI;
+  if (it.corruptImplicit && typeof it.corruptImplicit === 'object' && !Array.isArray(it.corruptImplicit)) {
+    if (it.corruptImplicit.effects && typeof it.corruptImplicit.effects === 'object') {
+      const cleanEff: Record<string, number> = {};
+      Object.keys(it.corruptImplicit.effects)
+        .slice(0, 8)
+        .forEach((ek) => {
+          if (!MOD_KEY_REGEX.test(ek)) return;
+          const ev = Number(it.corruptImplicit.effects[ek]);
+          if (Number.isFinite(ev)) cleanEff[ek] = Math.round(clampNum(ev, -10_000, 100_000, 0) * 1000) / 1000;
+        });
+      out.corruptImplicit = {
+        id: typeof it.corruptImplicit.id === 'string' ? sanitizeText(it.corruptImplicit.id, 40) : undefined,
+        label: typeof it.corruptImplicit.label === 'string' ? sanitizeText(it.corruptImplicit.label, 96) : 'Corrupted Implicit',
+        effects: cleanEff
+      };
+    } else {
+      const cleanCI = sanitizeModEntry(it.corruptImplicit);
+      if (cleanCI) out.corruptImplicit = cleanCI;
+    }
   }
   if (it.stats && typeof it.stats === 'object' && !Array.isArray(it.stats)) {
     const cleanStats: Record<string, number> = {};
@@ -215,6 +231,8 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
     if (typeof it.flaskKind === 'string' && BASE_ID_REGEX.test(it.flaskKind)) out.flaskKind = it.flaskKind;
     if (it.charges !== undefined) out.charges = Math.floor(clampNum(it.charges, 0, 200, 0));
     if (it.maxCharges !== undefined) out.maxCharges = Math.floor(clampNum(it.maxCharges, 1, 200, 30));
+    if (it.fill !== undefined) out.fill = Math.floor(clampNum(it.fill, 0, 200, 0));
+    if (it.maxFill !== undefined) out.maxFill = Math.floor(clampNum(it.maxFill, 1, 200, 30));
     if (it.heal !== undefined) out.heal = Math.round(clampNum(it.heal, 0, 500_000, 0));
     if (it.dur !== undefined) out.dur = Math.round(clampNum(it.dur, 0, 60, 4) * 100) / 100;
   }
@@ -1961,6 +1979,102 @@ export class AuthoritativePartyHub {
       );
       return;
     }
+
+    // === COMPLETION-ONLY TRIUMPHS & TITLES (ZERO PROGRESS TRAFFIC) ===
+    if (msg.type === 'triumph:completed') {
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('tri', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const ids = Array.isArray(msg.triumphIds)
+        ? msg.triumphIds
+            .slice(0, 12)
+            .map((t) => sanitizeText(t, 44))
+            .filter((t) => /^[a-z0-9_]+$/i.test(t))
+        : [];
+      if (!ids.length) return;
+      const totalCompleted = Math.floor(clampNum(msg.totalCompleted, 0, 2000, ids.length));
+      const totalPoints = Math.floor(clampNum(msg.totalPoints, 0, 1_000_000, 0));
+      this.broadcast(
+        roomId,
+        {
+          type: 'triumph:announced',
+          eventId: evId,
+          playerId: sender.playerId,
+          name: sender.name,
+          triumphIds: ids,
+          totalCompleted,
+          totalPoints
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'title:equipped') {
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('ttl', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const rawTitle = msg.titleId === null ? null : sanitizeText(msg.titleId, 44);
+      const cleanTitle = rawTitle && /^[a-z0-9_]+$/i.test(rawTitle) ? rawTitle : null;
+      sender.equippedTitle = cleanTitle;
+      this.broadcast(
+        roomId,
+        {
+          type: 'title:updated',
+          eventId: evId,
+          playerId: sender.playerId,
+          titleId: cleanTitle
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    // === COMPLETION-ONLY TRIUMPHS & TITLES (ZERO PROGRESS TRAFFIC) ===
+    if (msg.type === 'triumph:completed') {
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('tri', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const ids = Array.isArray(msg.triumphIds)
+        ? msg.triumphIds
+            .slice(0, 12)
+            .map((t) => sanitizeText(t, 44))
+            .filter((t) => /^[a-z0-9_]+$/i.test(t))
+        : [];
+      if (!ids.length) return;
+      const totalCompleted = Math.floor(clampNum(msg.totalCompleted, 0, 2000, ids.length));
+      const totalPoints = Math.floor(clampNum(msg.totalPoints, 0, 1_000_000, 0));
+      this.broadcast(
+        roomId,
+        {
+          type: 'triumph:announced',
+          eventId: evId,
+          playerId: sender.playerId,
+          name: sender.name,
+          triumphIds: ids,
+          totalCompleted,
+          totalPoints
+        },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'title:equipped') {
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('ttl', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const rawTitle = msg.titleId === null ? null : sanitizeText(msg.titleId, 44);
+      const cleanTitle = rawTitle && /^[a-z0-9_]+$/i.test(rawTitle) ? rawTitle : null;
+      sender.equippedTitle = cleanTitle;
+      this.broadcast(
+        roomId,
+        {
+          type: 'title:updated',
+          eventId: evId,
+          playerId: sender.playerId,
+          titleId: cleanTitle
+        },
+        sender.playerId
+      );
+      return;
+    }
   }
 
   private joinRoomInternal(
@@ -1997,6 +2111,10 @@ export class AuthoritativePartyHub {
       prestige: Math.floor(clampNum(rawPlayer?.prestige, 0, 99999, 0)),
       rarityLuck: Math.floor(clampNum(rawPlayer?.rarityLuck, 0, 10000, 0)),
       partyColor,
+      equippedTitle:
+        typeof rawPlayer?.equippedTitle === 'string' && /^[a-z0-9_]+$/i.test(rawPlayer.equippedTitle)
+          ? sanitizeText(rawPlayer.equippedTitle, 44)
+          : null,
       appearance: rawPlayer?.appearance && typeof rawPlayer.appearance === 'object' ? rawPlayer.appearance : undefined,
       x: clampNum(rawPlayer?.x, 0, 6000, 120),
       y: clampNum(rawPlayer?.y, 0, 3000, 220),

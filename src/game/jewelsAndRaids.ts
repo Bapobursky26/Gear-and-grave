@@ -180,6 +180,8 @@ const JEWEL_MOD_POOL: [string, string, number, number][] = [
   ['cdr', '% Skill CDR', 3, 9],
   ['resAll', '% All Elemental Res', 4, 10],
   ['resChaos', '% Chaos Resistance', 3, 9],
+  ['dotTakenReducePct', '% Enemy DoT Mitigation', 4, 10],
+  ['ailmentDurReducePct', '% Enemy DoT/Ailment Duration Reduction', 5, 12],
   ['move', '% Move Speed', 3, 8],
   ['leech', '% Life Leech', 0.6, 2]
 ];
@@ -393,22 +395,120 @@ export interface PrestigeStatDef {
   name: string;
   statKey: string;
   perRank: number;
+  basePctKey?: string;
+  basePctPerRank?: number;
   unit: string;
   color: string;
   desc: string;
 }
 
 export const PRESTIGE_FLAT_STATS: PrestigeStatDef[] = [
-  { id: 'ps_phys', name: 'Physical Might', statKey: 'flatPhys', perRank: 12, unit: ' Flat Phys Dmg', color: '#ff6b6b', desc: 'Adds flat base Physical Damage scaling infinitely with Prestige.' },
-  { id: 'ps_elem', name: 'Arcane Surge', statKey: 'flatElem', perRank: 12, unit: ' Flat Elem Dmg', color: '#7fe0ff', desc: 'Adds flat base Elemental & Chaos Damage.' },
-  { id: 'ps_life', name: 'Vitality Core', statKey: 'maxLife', perRank: 45, unit: ' Flat Max Life', color: '#54d17a', desc: 'Adds flat Maximum Life before percentage multipliers.' },
-  { id: 'ps_armor', name: 'Iron Bastion', statKey: 'armor', perRank: 22, unit: ' Flat Armor', color: '#cfd6eb', desc: 'Adds flat Armor for physical damage mitigation.' },
-  { id: 'ps_evasion', name: 'Gale Reflex', statKey: 'evasion', perRank: 65, unit: ' Flat Evasion', color: '#a8f288', desc: 'Adds flat Evasion Rating to dodge high-accuracy endgame foes.' },
-  { id: 'ps_es', name: 'Astral Shield', statKey: 'maxES', perRank: 42, unit: ' Flat Energy Shield', color: '#60a5fa', desc: 'Adds flat Energy Shield capacity.' },
-  { id: 'ps_minion', name: 'Hollow Command', statKey: 'minionDmgPct', perRank: 8, unit: '% Minion Damage', color: '#c98aff', desc: 'Scales Minion damage infinitely with Prestige.' },
-  { id: 'ps_essence', name: 'Cistern Reservoir', statKey: 'essenceFlat', perRank: 6, unit: ' Flat Essence', color: '#e056fd', desc: 'Expands Max Essence for more passive minions or Auras.' },
-  { id: 'ps_crit', name: 'Apex Precision', statKey: 'critDmg', perRank: 7, unit: '% Crit Damage', color: '#ffe066', desc: 'Pushes critical strike multiplier ever higher.' },
-  { id: 'ps_allstat', name: 'Sovereign Paragon', statKey: 'allStat', perRank: 5, unit: ' All Attributes', color: '#f2c14e', desc: 'Adds flat Str, Dex & Int simultaneously.' }
+  {
+    id: 'ps_phys',
+    name: 'Physical Might',
+    statKey: 'prestigeFlatPhys',
+    perRank: 120,
+    basePctKey: 'prestigeBasePhysPct',
+    basePctPerRank: 7,
+    unit: ' Base Phys (+7% Base Phys)',
+    color: '#ff6b6b',
+    desc: 'Adds directly to unbuffed Base Physical Damage and multiplies Base Phys before all % increases, Crit & Supports.'
+  },
+  {
+    id: 'ps_elem',
+    name: 'Arcane Surge',
+    statKey: 'prestigeFlatElem',
+    perRank: 120,
+    basePctKey: 'prestigeBaseElemPct',
+    basePctPerRank: 7,
+    unit: ' Base Elem (+7% Base Elem)',
+    color: '#7fe0ff',
+    desc: 'Adds directly to unbuffed Base Elemental Damage and multiplies Base Elem before all % increases, Crit & Supports.'
+  },
+  {
+    id: 'ps_life',
+    name: 'Vitality Core',
+    statKey: 'life',
+    perRank: 180,
+    basePctKey: 'prestigeBaseLifePct',
+    basePctPerRank: 3,
+    unit: ' Base Life (+3% Base Life)',
+    color: '#54d17a',
+    desc: 'Adds directly to Base Max Life before % Life multipliers.'
+  },
+  {
+    id: 'ps_armor',
+    name: 'Iron Bastion',
+    statKey: 'armor',
+    perRank: 95,
+    basePctKey: 'prestigeBaseArmorPct',
+    basePctPerRank: 3,
+    unit: ' Base Armor (+3% Base Armor)',
+    color: '#cfd6eb',
+    desc: 'Adds directly to Base Armor before % Armor multipliers.'
+  },
+  {
+    id: 'ps_evasion',
+    name: 'Gale Reflex',
+    statKey: 'evasion',
+    perRank: 240,
+    basePctKey: 'prestigeBaseEvPct',
+    basePctPerRank: 3,
+    unit: ' Base Evasion (+3% Base Ev)',
+    color: '#a8f288',
+    desc: 'Adds directly to Base Evasion Rating before % Evasion multipliers.'
+  },
+  {
+    id: 'ps_es',
+    name: 'Astral Shield',
+    statKey: 'maxES',
+    perRank: 165,
+    basePctKey: 'prestigeBaseEsPct',
+    basePctPerRank: 3,
+    unit: ' Base ES (+3% Base ES)',
+    color: '#60a5fa',
+    desc: 'Adds directly to Base Energy Shield before % ES multipliers.'
+  },
+  {
+    id: 'ps_minion',
+    name: 'Hollow Command',
+    statKey: 'minionDmgPct',
+    perRank: 30,
+    basePctKey: 'prestigeBaseMinionPct',
+    basePctPerRank: 7,
+    unit: '% Minion Dmg (+7% Base Minion)',
+    color: '#c98aff',
+    desc: 'Multiplies Minion base damage directly before % Minion scaling.'
+  },
+  {
+    id: 'ps_essence',
+    name: 'Cistern Reservoir',
+    statKey: 'essenceFlat',
+    perRank: 14,
+    unit: ' Base Essence',
+    color: '#e056fd',
+    desc: 'Expands Base Max Essence before % Essence multipliers.'
+  },
+  {
+    id: 'ps_crit',
+    name: 'Apex Precision',
+    statKey: 'critDmg',
+    perRank: 24,
+    basePctKey: 'flatBaseCrit',
+    basePctPerRank: 0.4,
+    unit: '% Crit Dmg (+0.4% Base Crit)',
+    color: '#ffe066',
+    desc: 'Adds both flat Base Crit Chance (scaled by % Crit) and massive Crit Damage.'
+  },
+  {
+    id: 'ps_allstat',
+    name: 'Sovereign Paragon',
+    statKey: 'allStat',
+    perRank: 16,
+    unit: ' All Attributes (+64 Str/Dex/Int)',
+    color: '#f2c14e',
+    desc: 'Adds massive flat Str, Dex & Int simultaneously before % Attribute scaling.'
+  }
 ];
 
 export function aggregatePrestigeFlatAlloc(alloc: Record<string, number> | undefined): Record<string, number> {
@@ -416,7 +516,12 @@ export function aggregatePrestigeFlatAlloc(alloc: Record<string, number> | undef
   if (!alloc) return out;
   PRESTIGE_FLAT_STATS.forEach((st) => {
     const rk = Math.max(0, Math.floor(alloc[st.id] || 0));
-    if (rk > 0) out[st.statKey] = (out[st.statKey] || 0) + st.perRank * rk;
+    if (rk > 0) {
+      out[st.statKey] = (out[st.statKey] || 0) + st.perRank * rk;
+      if (st.basePctKey && st.basePctPerRank) {
+        out[st.basePctKey] = (out[st.basePctKey] || 0) + st.basePctPerRank * rk;
+      }
+    }
   });
   return out;
 }
@@ -569,14 +674,54 @@ export function getRaidBossesForTier(tierRaw: number): RaidBossDef[] {
 }
 
 /**
- * Prestige level cap enforced by Raids:
- * - Before clearing all 5 Tier 1 Raid bosses, Prestige cap is 100.
- * - Clearing all 5 bosses of Tier N unlocks Prestige cap (N+1) * 100 and opens Raid Tier N+1!
+ * Number of currently released 5-boss Prestige Boss Ladders.
+ * Bump this constant (+1 per new 5-boss ladder released) to raise the Prestige Level Soft Cap by +100!
+ */
+export const RELEASED_PRESTIGE_LADDERS = 1;
+export const PRESTIGE_SOFT_CAP_PER_LADDER = 100;
+
+/**
+ * Current Prestige Level Soft Cap tied to the released 5-boss Prestige Ladders.
+ * With 1 released 5-boss ladder, Soft Cap = 100; releasing a 2nd ladder raises it to 200, etc.
+ */
+export function currentPrestigeSoftCap(): number {
+  return RELEASED_PRESTIGE_LADDERS * PRESTIGE_SOFT_CAP_PER_LADDER;
+}
+
+/**
+ * Exponential XP decay multiplier past the Prestige Soft Cap:
+ * - Below softCap (0..99 going to 100): 100% normal XP (1.0)
+ * - Going 100 -> 101: 10% XP (0.1)
+ * - Going 101 -> 102: 1% XP (0.01)
+ * - Going 102 -> 103: 0.1% XP (0.001)
+ * - Going 103 -> 104: 0.01% XP (0.0001)
+ * - And so on (10x harder for every single level past the soft cap!)
+ */
+export function prestigeXpRateAt(curPrestige: number, softCap = currentPrestigeSoftCap()): number {
+  const p = Math.max(0, Math.floor(curPrestige || 0));
+  if (p < softCap) return 1;
+  const over = p - softCap + 1;
+  return Math.pow(0.1, over);
+}
+
+export function formatPrestigeXpRatePct(rate: number): string {
+  if (rate >= 1) return '100%';
+  const pct = rate * 100;
+  if (pct >= 1) return `${Math.round(pct)}%`;
+  if (pct >= 0.0001) {
+    const digits = Math.max(1, Math.ceil(-Math.log10(pct)));
+    return `${pct.toFixed(digits)}%`;
+  }
+  return `${pct.toExponential(1)}%`;
+}
+
+/**
+ * Highest unlocked Crest Hunt ladder tier (bounded by RELEASED_PRESTIGE_LADDERS).
  */
 export function highestUnlockedRaidTier(clearedRaidBosses: Record<string, boolean> | undefined): number {
   if (!clearedRaidBosses) return 1;
   let tier = 1;
-  while (tier < 50) {
+  while (tier < RELEASED_PRESTIGE_LADDERS) {
     const bosses = getRaidBossesForTier(tier);
     if (bosses.every((b) => !!clearedRaidBosses[b.id])) tier++;
     else break;
@@ -584,9 +729,8 @@ export function highestUnlockedRaidTier(clearedRaidBosses: Record<string, boolea
   return tier;
 }
 
-export function prestigeCapFromRaids(clearedRaidBosses: Record<string, boolean> | undefined): number {
-  const unlockedTier = highestUnlockedRaidTier(clearedRaidBosses);
-  return unlockedTier * 100;
+export function prestigeCapFromRaids(_clearedRaidBosses?: Record<string, boolean> | undefined): number {
+  return currentPrestigeSoftCap();
 }
 
 export function rollRaidRelic(boss: RaidBossDef): RaidRelicItem {

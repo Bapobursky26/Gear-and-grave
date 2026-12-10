@@ -61,6 +61,7 @@ function drawBackLayer(pc: PixelCanvas, backStyle: string, cloakHex: string, tri
   const cloak = makeRamp(cloakHex);
   const trim = makeRamp(trimHex);
   const sway = frame === 1 ? -2 : frame === 3 ? 2 : 0;
+  const dy = 4;
 
   if (backStyle === 'wings_feathered') {
     const flap = frame === 1 ? -3 : frame === 3 ? 3 : 0;
@@ -68,61 +69,61 @@ function drawBackLayer(pc: PixelCanvas, backStyle: string, cloakHex: string, tri
     // Multi-layered angelic feathered pixel wings (Terraria Solar/Angel Wings inspired!)
     pc.shadedPoly(
       [
-        [cx - 3, 24],
-        [cx - 20, 10 + flap],
-        [cx - 21, 22 + flap],
-        [cx - 17, 32 + flap],
-        [cx - 11, 37 + flap * 0.5],
-        [cx - 3, 33]
+        [cx - 3, 24 + dy],
+        [cx - 20, 10 + dy + flap],
+        [cx - 21, 22 + dy + flap],
+        [cx - 17, 32 + dy + flap],
+        [cx - 11, 37 + dy + flap * 0.5],
+        [cx - 3, 33 + dy]
       ],
       wRamp
     );
-    pc.line(cx - 5, 24, cx - 19, 14 + flap, trim.light, 1);
-    pc.line(cx - 6, 28, cx - 17, 24 + flap, '#cbd5e1', 1);
-    pc.line(cx - 6, 31, cx - 14, 33 + flap, '#cbd5e1', 1);
+    pc.line(cx - 5, 24 + dy, cx - 19, 14 + dy + flap, trim.light, 1);
+    pc.line(cx - 6, 28 + dy, cx - 17, 24 + dy + flap, '#cbd5e1', 1);
+    pc.line(cx - 6, 31 + dy, cx - 14, 33 + dy + flap, '#cbd5e1', 1);
   } else if (backStyle === 'wings_shadow') {
     const flap = frame === 1 ? -3 : frame === 3 ? 3 : 0;
     const sRamp = makeRamp('#31174d');
     const edge = makeRamp('#e056fd');
     pc.shadedPoly(
       [
-        [cx - 3, 24],
-        [cx - 21, 9 + flap],
-        [cx - 18, 20 + flap],
-        [cx - 22, 29 + flap],
-        [cx - 13, 31 + flap],
-        [cx - 11, 38 + flap * 0.5],
-        [cx - 3, 33]
+        [cx - 3, 24 + dy],
+        [cx - 21, 9 + dy + flap],
+        [cx - 18, 20 + dy + flap],
+        [cx - 22, 29 + dy + flap],
+        [cx - 13, 31 + dy + flap],
+        [cx - 11, 38 + dy + flap * 0.5],
+        [cx - 3, 33 + dy]
       ],
       sRamp
     );
-    pc.line(cx - 4, 24, cx - 20, 10 + flap, edge.light, 1);
-    pc.line(cx - 6, 27, cx - 20, 28 + flap, edge.mid, 1);
+    pc.line(cx - 4, 24 + dy, cx - 20, 10 + dy + flap, edge.light, 1);
+    pc.line(cx - 6, 27 + dy, cx - 20, 28 + dy + flap, edge.mid, 1);
   } else if (backStyle === 'scarf') {
     pc.shadedPoly(
       [
-        [cx - 4, 21],
-        [cx - 16 + sway, 24],
-        [cx - 19 + sway, 31],
-        [cx - 11 + sway, 32],
-        [cx - 5, 26]
+        [cx - 4, 21 + dy],
+        [cx - 16 + sway, 24 + dy],
+        [cx - 19 + sway, 31 + dy],
+        [cx - 11 + sway, 32 + dy],
+        [cx - 5, 26 + dy]
       ],
       cloak
     );
-    pc.line(cx - 16 + sway, 29, cx - 12 + sway, 30, trim.light, 1);
+    pc.line(cx - 16 + sway, 29 + dy, cx - 12 + sway, 30 + dy, trim.light, 1);
   } else if (backStyle === 'pack') {
     const leather = makeRamp('#7d4f2f');
-    pc.shadedRect(cx - 11, 22, 8, 13, leather);
-    pc.shadedRect(cx - 11, 20, 8, 3, cloak); // bedroll
-    pc.rect(cx - 9, 27, 4, 2, trim.light); // brass buckle
+    pc.shadedRect(cx - 11, 22 + dy, 8, 13, leather);
+    pc.shadedRect(cx - 11, 20 + dy, 8, 3, cloak); // bedroll
+    pc.rect(cx - 9, 27 + dy, 4, 2, trim.light); // brass buckle
   } else if (backStyle === 'tattered') {
     pc.shadedPoly(
       [
-        [cx - 4, 22],
-        [cx - 14 + sway, 46],
-        [cx - 10 + sway, 42],
-        [cx - 7 + sway, 48],
-        [cx - 3, 42]
+        [cx - 4, 22 + dy],
+        [cx - 14 + sway, 46 + dy],
+        [cx - 10 + sway, 42 + dy],
+        [cx - 7 + sway, 48 + dy],
+        [cx - 3, 42 + dy]
       ],
       cloak
     );
@@ -130,14 +131,14 @@ function drawBackLayer(pc: PixelCanvas, backStyle: string, cloakHex: string, tri
     // Classic flowing hero cloak
     pc.shadedPoly(
       [
-        [cx - 4, 22],
-        [cx - 14 + sway, 46],
-        [cx - 4 + sway, 47],
-        [cx - 1, 38]
+        [cx - 4, 22 + dy],
+        [cx - 14 + sway, 46 + dy],
+        [cx - 4 + sway, 47 + dy],
+        [cx - 1, 38 + dy]
       ],
       cloak
     );
-    pc.line(cx - 13 + sway, 45, cx - 4 + sway, 46, trim.light, 1);
+    pc.line(cx - 13 + sway, 45 + dy, cx - 4 + sway, 46 + dy, trim.light, 1);
   }
 }
 
@@ -152,7 +153,331 @@ function drawHairAndDetails(
   const trim = makeRamp(app.trimColor || '#f2c14e');
   const race = RACES[raceId] || RACES.human;
 
-  // Racial Horns, Crowns, Fins & Prestige Halos
+  // Hairstyles (all 20 distinct styles anchored cleanly to full skull crown hy - 6..hy - 2)
+  const hs = app.hairStyle;
+  if (hs === 'shaved') {
+    // Close-cropped buzzcut fade covering top & back of cranium
+    pc.ditherRect(cx - 4, hy - 6, 8, 2, hair.dark, hair.mid, 0.45);
+    pc.ditherRect(cx - 6, hy - 4, 11, 2, hair.dark, hair.mid, 0.35);
+    pc.ditherRect(cx - 6, hy - 2, 4, 3, hair.deep, hair.dark, 0.4);
+  } else if (hs === 'spiky') {
+    pc.shadedPoly(
+      [
+        [cx - 6, hy + 3],
+        [cx - 8, hy + 1],
+        [cx - 6, hy - 2],
+        [cx - 8, hy - 7],
+        [cx - 4, hy - 6],
+        [cx, hy - 11],
+        [cx + 3, hy - 6],
+        [cx + 7, hy - 8],
+        [cx + 6, hy - 2],
+        [cx + 2, hy - 2],
+        [cx - 3, hy - 1]
+      ],
+      hair
+    );
+    pc.px(cx, hy - 10, hair.glint);
+    pc.px(cx + 6, hy - 7, hair.light);
+  } else if (hs === 'flamelocks') {
+    const ember = makeRamp('#ff6b2b');
+    pc.shadedPoly(
+      [
+        [cx - 6, hy + 3],
+        [cx - 8, hy],
+        [cx - 6, hy - 3],
+        [cx - 8, hy - 8],
+        [cx - 4, hy - 6],
+        [cx - 1, hy - 12],
+        [cx + 3, hy - 6],
+        [cx + 6, hy - 9],
+        [cx + 6, hy - 2],
+        [cx + 1, hy - 2],
+        [cx - 3, hy - 1]
+      ],
+      hair
+    );
+    // Glowing ember tips crowning the flame spikes
+    pc.shadedPoly([[cx - 7, hy - 6], [cx - 8, hy - 9], [cx - 4, hy - 7]], ember);
+    pc.shadedPoly([[cx - 3, hy - 7], [cx - 1, hy - 12], [cx + 2, hy - 7]], ember);
+    pc.shadedPoly([[cx + 3, hy - 6], [cx + 6, hy - 10], [cx + 6, hy - 5]], ember);
+    pc.px(cx - 1, hy - 11, '#ffe866');
+    pc.px(cx + 5, hy - 9, '#ffe866');
+  } else if (hs === 'long') {
+    pc.shadedPoly(
+      [
+        [cx - 11, hy + 11],
+        [cx - 9, hy - 1],
+        [cx - 7, hy - 5],
+        [cx - 2, hy - 7],
+        [cx + 4, hy - 6],
+        [cx + 6, hy - 2],
+        [cx + 2, hy - 2],
+        [cx - 3, hy - 1],
+        [cx - 6, hy + 13]
+      ],
+      hair
+    );
+    pc.line(cx - 5, hy - 3, cx - 8, hy + 8, hair.light, 1);
+  } else if (hs === 'wildmane') {
+    pc.shadedPoly(
+      [
+        [cx - 11, hy + 11],
+        [cx - 12, hy + 2],
+        [cx - 9, hy - 2],
+        [cx - 10, hy - 7],
+        [cx - 5, hy - 6],
+        [cx - 1, hy - 9],
+        [cx + 3, hy - 7],
+        [cx + 7, hy - 4],
+        [cx + 5, hy - 2],
+        [cx - 2, hy - 1],
+        [cx - 5, hy + 13]
+      ],
+      hair
+    );
+    pc.line(cx - 7, hy - 4, cx - 9, hy + 6, hair.light, 1);
+  } else if (hs === 'ponytail') {
+    pc.shadedPoly(
+      [
+        [cx - 6, hy + 2],
+        [cx - 7, hy - 4],
+        [cx - 3, hy - 7],
+        [cx + 3, hy - 6],
+        [cx + 6, hy - 2],
+        [cx + 1, hy - 2],
+        [cx - 3, hy - 1]
+      ],
+      hair
+    );
+    pc.shadedPoly([[cx - 7, hy - 2], [cx - 13, hy + 2], [cx - 11, hy + 10], [cx - 7, hy + 5]], hair);
+    pc.rect(cx - 7, hy - 2, 2, 2, trim.light);
+  } else if (hs === 'twintails') {
+    pc.shadedPoly(
+      [
+        [cx - 6, hy + 2],
+        [cx - 7, hy - 4],
+        [cx - 3, hy - 7],
+        [cx + 3, hy - 6],
+        [cx + 6, hy - 2],
+        [cx + 1, hy - 2],
+        [cx - 3, hy - 1]
+      ],
+      hair
+    );
+    // Back-left twin tail
+    pc.shadedPoly([[cx - 7, hy - 3], [cx - 13, hy + 1], [cx - 11, hy + 9], [cx - 7, hy + 5]], hair);
+    pc.rect(cx - 7, hy - 2, 2, 2, trim.light);
+    // Side/temple twin tail tucked cleanly behind the cheek
+    pc.shadedPoly([[cx - 3, hy - 1], [cx - 6, hy + 8], [cx - 2, hy + 10], [cx - 1, hy + 2]], hair);
+    pc.rect(cx - 3, hy - 1, 2, 2, trim.light);
+  } else if (hs === 'mohawk') {
+    pc.ditherRect(cx - 5, hy - 3, 4, 3, hair.deep, hair.dark, 0.35);
+    pc.shadedPoly(
+      [
+        [cx - 7, hy + 2],
+        [cx - 8, hy - 6],
+        [cx - 4, hy - 11],
+        [cx + 2, hy - 11],
+        [cx + 5, hy - 7],
+        [cx + 5, hy - 3],
+        [cx - 2, hy - 3],
+        [cx - 4, hy + 2]
+      ],
+      hair
+    );
+    pc.hline(cx - 3, hy - 10, 4, hair.light);
+  } else if (hs === 'crest') {
+    pc.shadedPoly(
+      [
+        [cx - 7, hy + 2],
+        [cx - 8, hy - 6],
+        [cx - 2, hy - 10],
+        [cx + 4, hy - 7],
+        [cx + 6, hy - 3],
+        [cx + 2, hy - 2],
+        [cx - 3, hy - 1],
+        [cx - 4, hy + 2]
+      ],
+      hair
+    );
+    pc.line(cx - 6, hy - 6, cx + 2, hy - 7, hair.light, 1);
+  } else if (hs === 'hood' || hs === 'cultist') {
+    const cR = makeRamp(app.cloakColor);
+    const peakY = hs === 'cultist' ? hy - 10 : hy - 8;
+    // Draped cowl framing the open face so eyes & facial details remain 100% visible
+    pc.shadedPoly(
+      [
+        [cx - 8, hy + 5],
+        [cx - 8, hy - 6],
+        [cx, peakY],
+        [cx + 7, hy - 4],
+        [cx + 6, hy - 2],
+        [cx + 1, hy - 2],
+        [cx - 2, hy + 1],
+        [cx - 3, hy + 5]
+      ],
+      cR
+    );
+    if (hs === 'cultist') {
+      pc.line(cx + 6, hy - 3, cx, peakY + 1, trim.light, 1);
+      pc.px(cx + 2, hy - 4, '#7fe0ff');
+    } else {
+      pc.line(cx + 5, hy - 2, cx - 2, hy + 1, cR.deep, 1);
+    }
+  } else if (hs === 'ronin') {
+    // Nape hair under the wide conical woven Ronin straw hat
+    pc.shadedPoly([[cx - 7, hy], [cx - 3, hy], [cx - 4, hy + 6], [cx - 8, hy + 5]], hair);
+    const hat = makeRamp('#b89254');
+    pc.shadedPoly([[cx - 14, hy - 2], [cx, hy - 10], [cx + 14, hy - 2], [cx + 12, hy], [cx - 12, hy]], hat);
+    pc.hline(cx - 8, hy - 3, 16, trim.mid);
+  } else if (hs === 'samurai') {
+    pc.shadedPoly(
+      [
+        [cx - 6, hy + 2],
+        [cx - 6, hy - 5],
+        [cx, hy - 7],
+        [cx + 5, hy - 5],
+        [cx + 5, hy - 2],
+        [cx - 2, hy - 2],
+        [cx - 4, hy + 2]
+      ],
+      hair
+    );
+    pc.shadedPoly([[cx - 1, hy - 7], [cx - 3, hy - 11], [cx - 8, hy - 9], [cx - 7, hy - 6]], hair);
+    pc.hline(cx - 3, hy - 7, 3, trim.light);
+  } else if (hs === 'valkyrie') {
+    pc.shadedPoly(
+      [
+        [cx - 9, hy + 8],
+        [cx - 7, hy - 5],
+        [cx, hy - 7],
+        [cx + 5, hy - 5],
+        [cx + 5, hy - 2],
+        [cx - 2, hy - 2],
+        [cx - 5, hy + 9]
+      ],
+      hair
+    );
+    // Twin Valkyrie brow wings sweeping backward from temples
+    pc.shadedPoly([[cx + 1, hy - 5], [cx + 5, hy - 10], [cx + 5, hy - 4]], makeRamp('#eef4ff'));
+    pc.shadedPoly([[cx - 3, hy - 3], [cx - 12, hy - 9], [cx - 9, hy - 2]], makeRamp('#eef4ff'));
+    pc.rect(cx - 4, hy - 4, 2, 2, trim.light);
+  } else if (hs === 'bandana_wrap') {
+    pc.shadedPoly(
+      [
+        [cx - 7, hy + 4],
+        [cx - 6, hy - 5],
+        [cx, hy - 7],
+        [cx + 5, hy - 5],
+        [cx + 5, hy - 2],
+        [cx - 3, hy - 1],
+        [cx - 5, hy + 4]
+      ],
+      hair
+    );
+    pc.shadedRect(cx - 6, hy - 5, 12, 3, trim);
+    pc.line(cx - 6, hy - 4, cx - 12, hy, trim.mid, 1);
+    pc.line(cx - 6, hy - 3, cx - 10, hy + 2, trim.dark, 1);
+  } else if (hs === 'crowned') {
+    pc.shadedPoly(
+      [
+        [cx - 9, hy + 8],
+        [cx - 7, hy - 4],
+        [cx - 2, hy - 7],
+        [cx + 4, hy - 6],
+        [cx + 5, hy - 2],
+        [cx - 2, hy - 2],
+        [cx - 5, hy + 9]
+      ],
+      hair
+    );
+    pc.shadedPoly(
+      [
+        [cx - 5, hy - 4],
+        [cx - 5, hy - 9],
+        [cx - 2, hy - 6],
+        [cx, hy - 10],
+        [cx + 2, hy - 6],
+        [cx + 5, hy - 9],
+        [cx + 5, hy - 4]
+      ],
+      makeRamp('#f2c14e')
+    );
+    pc.px(cx, hy - 6, '#7fe0ff');
+  } else if (hs === 'dreads') {
+    pc.shadedPoly(
+      [
+        [cx - 7, hy - 3],
+        [cx - 3, hy - 7],
+        [cx + 3, hy - 6],
+        [cx + 5, hy - 2],
+        [cx - 3, hy - 1]
+      ],
+      hair
+    );
+    // Distinct segmented 2px-wide locs
+    pc.shadedRect(cx - 10, hy - 2, 2, 11, hair);
+    pc.shadedRect(cx - 7, hy - 2, 2, 12, hair);
+    pc.shadedRect(cx - 4, hy - 1, 2, 11, hair);
+    pc.shadedRect(cx - 2, hy - 1, 2, 7, hair);
+    pc.px(cx - 9, hy + 3, hair.light);
+    pc.px(cx - 6, hy + 5, hair.light);
+    pc.px(cx - 3, hy + 4, hair.light);
+  } else if (hs === 'braided') {
+    pc.shadedPoly(
+      [
+        [cx - 6, hy + 1],
+        [cx - 7, hy - 4],
+        [cx - 3, hy - 7],
+        [cx + 3, hy - 6],
+        [cx + 5, hy - 2],
+        [cx - 3, hy - 1]
+      ],
+      hair
+    );
+    // Thick woven back braid with golden clasps
+    pc.shadedRect(cx - 8, hy, 3, 11, hair);
+    pc.px(cx - 7, hy + 2, hair.light);
+    pc.px(cx - 6, hy + 4, hair.dark);
+    pc.px(cx - 7, hy + 6, hair.light);
+    pc.px(cx - 6, hy + 8, hair.dark);
+    pc.hline(cx - 8, hy, 3, trim.light);
+    pc.hline(cx - 8, hy + 10, 3, trim.light);
+  } else if (hs === 'swept') {
+    pc.shadedPoly(
+      [
+        [cx - 9, hy + 5],
+        [cx - 12, hy - 1],
+        [cx - 8, hy - 3],
+        [cx - 11, hy - 6],
+        [cx - 4, hy - 7],
+        [cx + 3, hy - 6],
+        [cx + 7, hy - 3],
+        [cx + 2, hy - 2],
+        [cx - 4, hy - 1]
+      ],
+      hair
+    );
+    pc.line(cx - 9, hy - 4, cx + 2, hy - 5, hair.light, 1);
+  } else {
+    // bob
+    pc.shadedPoly(
+      [
+        [cx - 8, hy + 5],
+        [cx - 7, hy - 4],
+        [cx - 3, hy - 7],
+        [cx + 3, hy - 6],
+        [cx + 6, hy - 2],
+        [cx - 1, hy - 2],
+        [cx - 3, hy + 5]
+      ],
+      hair
+    );
+    pc.hline(cx - 2, hy - 5, 5, hair.light);
+  }
+
+  // Racial Horns, Crowns, Fins & Prestige Halos (drawn after hair so they are never hidden by full crowns!)
   if (race.traits.horns === 'curved') {
     const hR = makeRamp('#3b2028');
     pc.line(cx - 4, hy - 3, cx - 9, hy - 9, hR.mid, 2);
@@ -207,64 +532,10 @@ function drawHairAndDetails(
     pc.px(cx + 5, hy - 5, '#ecfccb');
   }
 
-  // Hairstyles (all 20 styles crafted at crisp pixel resolution!)
-  const hs = app.hairStyle;
-  if (hs === 'shaved') {
-    pc.hline(cx - 4, hy - 4, 8, hair.dark);
-  } else if (hs === 'spiky' || hs === 'flamelocks') {
-    const r = hs === 'flamelocks' ? makeRamp('#ff6b2b') : hair;
-    pc.shadedPoly([[cx - 6, hy - 1], [cx - 8, hy - 7], [cx - 3, hy - 5], [cx, hy - 10], [cx + 3, hy - 5], [cx + 7, hy - 8], [cx + 6, hy - 1]], r);
-    if (hs === 'flamelocks') pc.px(cx, hy - 9, '#ffe866');
-  } else if (hs === 'long' || hs === 'wildmane') {
-    pc.shadedPoly([[cx - 7, hy - 4], [cx + 6, hy - 4], [cx + 6, hy], [cx - 3, hy], [cx - 7, hy + 12], [cx - 10, hy + 10]], hair);
-    if (hs === 'wildmane') {
-      pc.shadedPoly([[cx - 9, hy - 6], [cx + 7, hy - 7], [cx + 5, hy - 2], [cx - 7, hy - 1]], hair);
-    }
-  } else if (hs === 'ponytail' || hs === 'twintails') {
-    pc.shadedRect(cx - 6, hy - 5, 12, 4, hair);
-    pc.shadedPoly([[cx - 6, hy - 2], [cx - 12, hy + 3], [cx - 10, hy + 10], [cx - 6, hy + 5]], hair);
-    if (hs === 'twintails') {
-      pc.shadedPoly([[cx + 5, hy - 1], [cx + 9, hy + 4], [cx + 7, hy + 9], [cx + 4, hy + 4]], hair);
-    }
-  } else if (hs === 'mohawk' || hs === 'crest') {
-    pc.shadedPoly([[cx - 3, hy - 3], [cx - 2, hy - 10], [cx + 3, hy - 9], [cx + 5, hy - 3]], hair);
-  } else if (hs === 'hood' || hs === 'cultist') {
-    const cR = makeRamp(app.cloakColor);
-    pc.shadedPoly([[cx - 8, hy + 5], [cx - 7, hy - 6], [cx + 2, hy - 8], [cx + 7, hy - 4], [cx + 6, hy + 3], [cx - 4, hy + 4]], cR);
-    if (hs === 'cultist') pc.hline(cx - 6, hy - 5, 11, trim.light);
-  } else if (hs === 'ronin') {
-    // Wide conical bamboo/woven Ronin straw hat!
-    const hat = makeRamp('#b89254');
-    pc.shadedPoly([[cx - 14, hy - 2], [cx, hy - 10], [cx + 14, hy - 2], [cx + 12, hy], [cx - 12, hy]], hat);
-    pc.hline(cx - 8, hy - 3, 16, trim.mid);
-  } else if (hs === 'samurai') {
-    pc.shadedRect(cx - 6, hy - 4, 12, 3, hair);
-    pc.shadedEllipse(cx - 2, hy - 8, 3, 3, hair);
-    pc.hline(cx - 4, hy - 6, 4, trim.light);
-  } else if (hs === 'valkyrie') {
-    pc.shadedRect(cx - 6, hy - 5, 12, 4, hair);
-    pc.shadedPoly([[cx - 5, hy - 3], [cx - 11, hy - 8], [cx - 9, hy - 1]], makeRamp('#eef4ff'));
-    pc.shadedPoly([[cx + 4, hy - 3], [cx + 9, hy - 8], [cx + 7, hy - 1]], makeRamp('#eef4ff'));
-  } else if (hs === 'bandana_wrap') {
-    pc.shadedRect(cx - 6, hy - 5, 12, 4, trim);
-    pc.line(cx - 6, hy - 3, cx - 11, hy + 1, trim.mid, 2);
-  } else if (hs === 'crowned') {
-    pc.shadedRect(cx - 6, hy - 4, 12, 4, hair);
-    pc.shadedPoly([[cx - 5, hy - 4], [cx - 4, hy - 8], [cx, hy - 6], [cx + 4, hy - 8], [cx + 5, hy - 4]], makeRamp('#f2c14e'));
-  } else if (hs === 'dreads' || hs === 'braided') {
-    pc.shadedRect(cx - 6, hy - 5, 12, 4, hair);
-    pc.vline(cx - 6, hy - 2, 11, hair.dark);
-    pc.vline(cx - 4, hy - 2, 10, hair.mid);
-    pc.vline(cx - 8, hy - 1, 9, hair.deep);
-  } else {
-    // bob / swept
-    pc.shadedPoly([[cx - 7, hy - 4], [cx + 7, hy - 5], [cx + 6, hy - 1], [cx - 4, hy - 1], [cx - 7, hy + 5]], hair);
-  }
-
   // Face Details (all 18 details!)
   const det = app.detail;
   if (det === 'beard') {
-    pc.shadedPoly([[cx - 3, hy + 4], [cx + 6, hy + 4], [cx + 4, hy + 9], [cx - 2, hy + 8]], hair);
+    pc.shadedPoly([[cx - 2, hy + 4], [cx + 6, hy + 3], [cx + 5, hy + 8], [cx - 1, hy + 8]], hair);
   } else if (det === 'scar') {
     pc.line(cx + 1, hy - 1, cx + 4, hy + 4, '#a63848', 1);
   } else if (det === 'warpaint' || det === 'astral_tats') {
@@ -357,7 +628,7 @@ function buildHeroBodySprite(
   const beltBase = String(blt?.base || '');
 
   const key = [
-    'hero_v2',
+    'hero_v3',
     raceId,
     cls,
     app.skin,
@@ -381,8 +652,9 @@ function buildHeroBodySprite(
     isSpectral ? 1 : 0
   ].join('|');
 
-  return getCachedSprite(key, 48, 56, (pc) => {
-    const cx = 24;
+  return getCachedSprite(key, 50, 60, (pc) => {
+    const cx = 25;
+    const dy = 4;
     const race = RACES[raceId] || RACES.human;
     const skin = makeRamp(isSpectral ? '#9eeef8' : app.skin);
     const armR = makeRamp(armC.base);
@@ -399,30 +671,30 @@ function buildHeroBodySprite(
     drawBackLayer(pc, app.backStyle || 'cloak', app.cloakColor, armC.trim, cx, frame);
 
     // 2. Legs, Greaves & Boots (Terraria IMG_1477 crisp armored legs!)
-    const legTop = 37 + statureDy;
+    const legTop = 37 + dy + statureDy;
     // Back leg
     pc.shadedRect(cx - 5 + legB, legTop, 5, 10, grvR);
-    pc.shadedRect(cx - 5 + legB, 46, 6, 6, btsR);
-    pc.hline(cx - 5 + legB, 51, 7, btsR.deep);
+    pc.shadedRect(cx - 5 + legB, 46 + dy, 6, 6, btsR);
+    pc.hline(cx - 5 + legB, 51 + dy, 7, btsR.deep);
     // Front leg
     pc.shadedRect(cx + 1 + legA, legTop, 5, 10, grvR);
-    pc.shadedRect(cx + 1 + legA, 46, 7, 6, btsR);
-    pc.px(cx + 6 + legA, 48, trimR.light); // boot spur/buckle
-    pc.hline(cx + 1 + legA, 51, 7, btsR.deep);
+    pc.shadedRect(cx + 1 + legA, 46 + dy, 7, 6, btsR);
+    pc.px(cx + 6 + legA, 48 + dy, trimR.light); // boot spur/buckle
+    pc.hline(cx + 1 + legA, 51 + dy, 7, btsR.deep);
 
     // 3. Torso / Armor Archetype Silhouette (Dramatically distinct per armor class!)
-    const torsoY = 23 + bob + statureDy;
+    const torsoY = 23 + dy + bob + statureDy;
     if (armArch === 'es') {
       // Flowing Arcane Vestment Robe skirt + high collar + glowing rune chest sigil
-      pc.shadedPoly([[cx - 6, torsoY], [cx + 6, torsoY], [cx + 9, 46], [cx - 9, 46]], armR);
+      pc.shadedPoly([[cx - 6, torsoY], [cx + 6, torsoY], [cx + 9, 46 + dy], [cx - 9, 46 + dy]], armR);
       pc.shadedRect(cx - 2, torsoY + 1, 4, 21, trimR);
       pc.shadedPoly([[cx - 8, torsoY - 2], [cx - 4, torsoY + 3], [cx + 4, torsoY + 3], [cx + 8, torsoY - 2]], armR);
       pc.sparkle(cx, torsoY + 6, '#ffffff', '#7fe0ff');
     } else if (armArch === 'ev' || armArch === 'ev_es') {
       // Sleek Evasion Ranger/Thief Jerkin, cross-bandolier & split coat tails
       pc.shadedPoly([[cx - 7, torsoY], [cx + 7, torsoY], [cx + 6, torsoY + 14], [cx - 6, torsoY + 14]], armR);
-      pc.shadedPoly([[cx - 7, torsoY + 12], [cx - 9, 44], [cx - 3, 42], [cx - 2, torsoY + 13]], armR);
-      pc.shadedPoly([[cx + 3, torsoY + 13], [cx + 8, 42], [cx + 6, torsoY + 12]], armR);
+      pc.shadedPoly([[cx - 7, torsoY + 12], [cx - 9, 44 + dy], [cx - 3, 42 + dy], [cx - 2, torsoY + 13]], armR);
+      pc.shadedPoly([[cx + 3, torsoY + 13], [cx + 8, 42 + dy], [cx + 6, torsoY + 12]], armR);
       // Diagonal leather/gold bandolier strap
       pc.line(cx - 5, torsoY + 1, cx + 5, torsoY + 12, '#c48a54', 2);
       pc.px(cx, torsoY + 6, trimR.glint);
@@ -465,7 +737,7 @@ function buildHeroBodySprite(
     pc.px(cx, beltY, '#ffffff');
 
     // 5. Head, Expressive Face, Racial Features, Hair OR Terraria Greathelm!
-    const hy = 15 + bob + statureDy;
+    const hy = 15 + dy + bob + statureDy;
     pc.shadedEllipse(cx, hy, 6, 6, skin);
     // Pointed Sylvan/Ashborn/Gloomkin ear
     if (race.traits.ears === 'pointed') {
@@ -968,11 +1240,11 @@ export function drawHeroPreviewCanvas(
             ? { main: { base: 'scimitar', rar: 2 }, off: { base: 'dagger', rar: 2 }, armor: { base: 'ev_garb', rar: 2 }, belt: { base: 'belt_cutthroat', rar: 2 } }
             : { main: { base: 'staff', rar: 2 }, off: { base: 'focus', rar: 2 }, armor: { base: 'es_vestment', rar: 2 }, belt: { base: 'belt_arcanist', rar: 2 } });
 
-  // Fit hero (28 world units tall + weapon/wings ~34 wide) cleanly with generous headroom on ANY card size!
-  const fitScale = Math.max(1.5, Math.min(3.1, Math.min((daisTop - 8) / 29, (w - 10) / 35)));
+  // Fit hero (30 world units tall + weapon/wings ~35 wide) cleanly with generous headroom on ANY card size!
+  const fitScale = Math.max(1.5, Math.min(3.1, Math.min((daisTop - 8) / 31, (w - 10) / 35)));
   // Shift hero slightly left when facing right so held weapon has plenty of breathing room on small cards
   const heroWorldX = Math.round((w * 0.45) / fitScale);
-  // Boots end at pixel 52 of 56-px sprite (2px padding at bottom -> +1 world unit sits boots flush on daisTop!)
+  // Boots end at pixel 56 of 60-px sprite (4px padding at bottom -> +2 world units sits boots flush on daisTop!)
   const heroWorldY = Math.round((daisTop + 3) / fitScale);
 
   ctx.save();

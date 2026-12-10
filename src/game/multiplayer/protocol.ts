@@ -48,6 +48,7 @@ export interface PlayerPresence {
   prestige: number;
   rarityLuck: number;
   partyColor?: string;
+  equippedTitle?: string | null;
   appearance?: Record<string, any>;
   x: number;
   y: number;
@@ -449,6 +450,9 @@ export type ClientNetMessage =
       practice: boolean;
       triumphs: string[];
     }
+  // === COMPLETION-ONLY TRIUMPHS & TITLES (ZERO PROGRESS TRAFFIC) ===
+  | { type: 'triumph:completed'; eventId: string; triumphIds: string[]; totalCompleted: number; totalPoints: number }
+  | { type: 'title:equipped'; eventId: string; titleId: string | null }
   | { type: 'batch'; msgs: ClientNetMessage[] };
 
 // Server -> Client events
@@ -592,6 +596,8 @@ export type ServerNetMessage =
       practice: boolean;
       triumphs: string[];
     }
+  | { type: 'triumph:announced'; eventId: string; playerId: string; name: string; triumphIds: string[]; totalCompleted: number; totalPoints: number }
+  | { type: 'title:updated'; eventId: string; playerId: string; titleId: string | null }
   | { type: 'batch'; msgs: ServerNetMessage[] }
   | { type: 'error'; code: string; message: string };
 

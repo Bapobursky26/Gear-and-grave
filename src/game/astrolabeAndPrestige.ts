@@ -31,9 +31,9 @@ export function pinnacleTierScaling(tierRaw: number): PinnacleTierStats {
   // T1: ~0.28x of old insane base (so ~13k-17k base * scale), ramps smoothly through T10 (~2.2x) and beyond
   const hpMult = Number((0.28 * Math.pow(1.26, t0)).toFixed(3));
   const dmgMult = Number((0.72 * Math.pow(1.11, t0)).toFixed(3));
-  const innateDR = Math.min(0.68, Number((0.28 + t0 * 0.038).toFixed(3)));
-  const maxSingleHitPct = Math.max(0.028, Number((0.085 - t0 * 0.0055).toFixed(4)));
-  const dpsSoftCapPct = Math.max(0.06, Number((0.14 - t0 * 0.008).toFixed(4)));
+  const innateDR = Math.min(0.38, Number((0.12 + t0 * 0.022).toFixed(3)));
+  const maxSingleHitPct = Math.max(0.09, Number((0.18 - t0 * 0.008).toFixed(4)));
+  const dpsSoftCapPct = Math.max(0.12, Number((0.24 - t0 * 0.01).toFixed(4)));
   // Unique chance: starts low at T1 (1.4%), reaches 5.0% at T10 (strictly <= 5% base, slightly higher past T10)
   const uniqueChance = Math.min(0.065, Number((0.014 + Math.min(9, t0) * 0.004 + Math.max(0, t0 - 9) * 0.001).toFixed(4)));
   // Unique stat roll multiplier: lower stats at T1 (0.68x), standard 1.0x at T5, huge 1.35x at T10+
@@ -92,20 +92,62 @@ export interface PrestigeWebData {
 
 export function prestigeXpNeed(prestigeLvl: number): number {
   const p = Math.max(0, Math.floor(prestigeLvl || 0));
-  // Smooth, steady scaling so players feel real blue-number progression in endgame Astrolabes
-  return Math.round(42000 * Math.pow(1.045, Math.min(80, p)) + p * 6500);
+  // Smooth, steady scaling so players feel steady purple-level progression past 100
+  return Math.round(38000 * Math.pow(1.04, Math.min(90, p)) + p * 5500);
 }
 
 export function formatHeroLevel(lvl: number, prestige = 0): string {
-  if (lvl >= 100 && prestige > 0) return `100 (${prestige})`;
-  return String(lvl || 1);
+  const safeLvl = Math.max(1, Math.floor(lvl || 1));
+  const safeP = Math.max(0, Math.floor(prestige || 0));
+  if (safeLvl >= 100 && safeP > 0) return `100(${safeP})`;
+  return String(safeLvl);
 }
 
-export function formatHeroLevelHTML(lvl: number, prestige = 0): string {
-  if (lvl >= 100 && prestige > 0) {
-    return `100 <span class="prestige-num">(${prestige})</span>`;
+export function formatHeroLevelHTML(lvl: number | { lvl?: number; prestige?: number }, prestige = 0): string {
+  const safeLvl =
+    typeof lvl === 'object' && lvl !== null
+      ? Math.max(1, Math.floor(lvl.lvl || 1))
+      : Math.max(1, Math.floor(lvl || 1));
+  const safeP =
+    typeof lvl === 'object' && lvl !== null
+      ? Math.max(0, Math.floor(lvl.prestige || 0))
+      : Math.max(0, Math.floor(prestige || 0));
+  if (safeLvl >= 100 && safeP > 0) {
+    return `100<span class="prestige-num">(${safeP})</span>`;
   }
-  return String(lvl || 1);
+  return String(safeLvl);
+}
+
+export function formatIlvl(ilvl: number): string {
+  const n = Math.max(1, Math.floor(ilvl || 1));
+  if (n > 100) return `100(${n - 100})`;
+  return String(n);
+}
+
+export function formatIlvlHTML(ilvl: number): string {
+  const n = Math.max(1, Math.floor(ilvl || 1));
+  if (n > 100) return `100<span class="prestige-num">(${n - 100})</span>`;
+  return String(n);
+}
+
+/**
+ * Prestige Item Level milestone tier: 1 step every 50 prestige iLvls (M1 at 100(50), M2 at 100(100), M3 at 100(150)...).
+ */
+export function prestigeIlvlMilestoneTier(ilvl: number): number {
+  const p = Math.max(0, Math.floor((ilvl || 1) - 100));
+  return Math.floor(p / 50);
+}
+
+/**
+ * Gentle Prestige Item Level scaling multiplier for iLvl > 100:
+ * - Tiny per-level polish (+0.15% per prestige iLvl, so 100(50) -> 100(80) is only ~+3.7% relative — never bricks gear!).
+ * - Meaningful Milestone Tier boost (+14% per 50 prestige iLvls) so big upgrades happen every 50 prestige levels.
+ */
+export function prestigeIlvlBonusMult(ilvl: number): number {
+  const p = Math.max(0, Math.floor((ilvl || 1) - 100));
+  if (p <= 0) return 1;
+  const milestones = Math.floor(p / 50);
+  return 1 + p * 0.0015 + milestones * 0.14;
 }
 
 function buildPrestigeWeb(): PrestigeWebData {
@@ -639,7 +681,7 @@ export function astrolabeTier(a: AstrolabeItem | null | undefined): number {
 
 export function astrolabeDisplayLevel(a: AstrolabeItem): string {
   const t = astrolabeTier(a);
-  const lv = a.areaLvl >= 100 && a.prestigeLvl > 0 ? `Lv 100 (${a.prestigeLvl})` : `Lv ${a.areaLvl}`;
+  const lv = a.areaLvl >= 100 && a.prestigeLvl > 0 ? `Lv 100(${a.prestigeLvl})` : `Lv ${a.areaLvl}`;
   return `T${t} · ${lv}`;
 }
 
@@ -648,7 +690,7 @@ export function astrolabeDisplayLevelHTML(a: AstrolabeItem): string {
   const ts = mapTierScaling(t);
   const lv =
     a.areaLvl >= 100 && a.prestigeLvl > 0
-      ? `Lv 100 <span class="prestige-num">(${a.prestigeLvl})</span>`
+      ? `Lv 100<span class="prestige-num">(${a.prestigeLvl})</span>`
       : `Lv ${a.areaLvl}`;
   return `<b style="color:${ts.color}">Tier ${t}</b> · ${lv}`;
 }
@@ -977,8 +1019,8 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     healBase: 0.15,
     maxFill: 100,
     cost: 30,
-    desc: 'Grants +28% All Elemental Resistances & +8% Chaos Res for 6s.',
-    buffs: { resAll: 28, resChaos: 8 }
+    desc: 'Grants +28% All Elemental Resistances, +8% Chaos Res & -20% Enemy DoT Damage Taken for 6s.',
+    buffs: { resAll: 28, resChaos: 8, dotTakenReducePct: 20 }
   },
   onslaught: {
     id: 'onslaught',
@@ -1003,8 +1045,8 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     healBase: 0.12,
     maxFill: 100,
     cost: 35,
-    desc: 'Grants +38% Total Damage & +20% AoE Radius for 5s.',
-    buffs: { dmgPct: 38, aoePct: 20 }
+    desc: 'Grants +38% Physical & Elemental Damage & +20% AoE Radius for 5s.',
+    buffs: { physDmgPct: 38, elem: 38, aoePct: 20 }
   },
   amethyst: {
     id: 'amethyst',
@@ -1016,8 +1058,8 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     healBase: 0.25,
     maxFill: 100,
     cost: 30,
-    desc: 'Cleanses Chill/Ailments, grants +22% Chaos Res & +30% Poison/Elem Damage for 6s.',
-    buffs: { resChaos: 22, poisonPct: 30, elem: 20 },
+    desc: 'Cleanses Ailments, grants +22% Chaos Res, -25% Enemy DoT Damage Taken, -30% Ailment Duration & +30% Poison/Elem Damage for 6s.',
+    buffs: { resChaos: 22, poisonPct: 30, elem: 20, dotTakenReducePct: 25, ailmentDurReducePct: 30 },
     cleanses: true
   },
   siphoning: {
@@ -1030,8 +1072,8 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     healBase: 0.45,
     maxFill: 100,
     cost: 35,
-    desc: 'Heals 45% of a Life Flask & grants +5% Life Leech + +18% Damage for 5.5s.',
-    buffs: { leech: 5, dmgPct: 18 }
+    desc: 'Heals 45% of a Life Flask & grants +5% Life Leech + +20% Physical & Skill Damage for 5.5s.',
+    buffs: { leech: 5, physDmgPct: 20, skillDmgPct: 20 }
   },
   aether: {
     id: 'aether',
@@ -1202,7 +1244,7 @@ export interface CorruptImplicitDef {
 }
 
 export const CORRUPT_IMPLICITS: CorruptImplicitDef[] = [
-  { id: 'ci_dmg', label: '+24% Corrupted Global Damage', effects: { dmgPct: 24 } },
+  { id: 'ci_dmg', label: '+24% Corrupted Physical & Elemental Damage', effects: { physDmgPct: 24, elem: 24 } },
   { id: 'ci_crit', label: '+1.2% Base Weapon Crit & +35% Crit Damage', effects: { flatBaseCrit: 1.2, critDmg: 35 } },
   { id: 'ci_res_all', label: '+15% All Elemental Resistances', effects: { resAll: 15 } },
   { id: 'ci_res_chaos', label: '+16% Chaos Resistance & +6% Damage Reduction', effects: { resChaos: 16, dmgReduce: 6 } },
@@ -1213,7 +1255,7 @@ export const CORRUPT_IMPLICITS: CorruptImplicitDef[] = [
   { id: 'ci_elem', label: '+32% Elemental Damage & +18% AoE Radius', effects: { elem: 32, aoePct: 18 } },
   { id: 'ci_leech', label: '+3.5% Life Leech & +25 Life on Kill', effects: { leech: 3.5, onKill: 25 } },
   { id: 'ci_pierce', label: '+2 Arrow Pierce & +28% Projectile Damage', effects: { bonusPierce: 2, projPct: 28 } },
-  { id: 'ci_armor', label: '+45 Armor & +30% Global Armor', effects: { armor: 45, armorPct: 30 } },
+  { id: 'ci_armor', label: '+45 Armor & +30% Increased Armor', effects: { armor: 45, armorPct: 30 } },
   { id: 'ci_dot', label: '+45% Poison & Burn Damage', effects: { poisonPct: 45, burnPct: 45 } },
   { id: 'ci_flask', label: '+45% Flask Healing & +45% Flask Fill Gained', effects: { flaskPct: 45, flaskFillPct: 45 } }
 ];
@@ -1279,7 +1321,7 @@ export const CRAFTING_OMENS: Record<CraftingOmenId, CraftingOmenDef> = {
     color: '#ff9a47',
     pairsWith: ['aug', 'augGreater', 'augExalted', 'augMythic'],
     pairsLabel: 'Augment Orbs',
-    rarityWeight: 8,
+    rarityWeight: 10,
     shopCost: 420,
     desc: 'Next Augment Orb slams TWO modifiers instead of one (up to item cap).'
   },
@@ -1356,7 +1398,7 @@ export const CRAFTING_OMENS: Record<CraftingOmenId, CraftingOmenDef> = {
     color: '#38bdf8',
     pairsWith: ['reforge', 'annul'],
     pairsLabel: 'Reforge Stone / Annulment',
-    rarityWeight: 7,
+    rarityWeight: 10,
     shopCost: 480,
     desc: 'Targets ONLY the lowest modifier item-level (mod iLvl) unlocked affix for removal or reroll — protecting high-iLvl rolls!'
   },
@@ -1367,7 +1409,7 @@ export const CRAFTING_OMENS: Record<CraftingOmenId, CraftingOmenDef> = {
     color: '#ff3b5c',
     pairsWith: ['corrupt'],
     pairsLabel: 'Orb of Corruption',
-    rarityWeight: 6,
+    rarityWeight: 9,
     shopCost: 560,
     desc: 'Next Orb of Corruption CANNOT brick the item and doubles the chance of a Corrupted Implicit or Socket Mutation!'
   }
@@ -1375,9 +1417,9 @@ export const CRAFTING_OMENS: Record<CraftingOmenId, CraftingOmenDef> = {
 
 export const CRAFTING_OMEN_IDS: CraftingOmenId[] = Object.keys(CRAFTING_OMENS) as CraftingOmenId[];
 
-export function rollRandomOmenId(areaLvl = 1): CraftingOmenId {
+export function rollRandomOmenId(areaLvl = 100): CraftingOmenId {
   const pool = CRAFTING_OMEN_IDS.filter((id) => {
-    if (areaLvl < 25 && (id === 'vow_ward_corrupt' || id === 'vow_pruning' || id === 'vow_twin_exalt')) return false;
+    if (areaLvl < 15 && (id === 'vow_ward_corrupt' || id === 'vow_pruning' || id === 'vow_twin_exalt')) return false;
     return true;
   });
   const totalW = pool.reduce((sum, id) => sum + (CRAFTING_OMENS[id]?.rarityWeight || 10), 0);

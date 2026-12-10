@@ -2642,10 +2642,10 @@ export interface AggregatedSupportMods {
 
 export function softCapSupportMoreMult(rawMult: number): number {
   if (!Number.isFinite(rawMult) || rawMult <= 0) return 1;
-  if (rawMult <= 2.2) return rawMult;
-  const excess = rawMult - 2.2;
-  // Hyperbolic diminishing returns above 2.2x approaching a 3.20x hard ceiling
-  return Math.round((2.2 + (excess * 1.0) / (excess + 1.0)) * 1000) / 1000;
+  if (rawMult <= 4.5) return rawMult;
+  const excess = rawMult - 4.5;
+  // Gentle diminishing returns above 4.5x with no hard ceiling
+  return Math.round((4.5 + excess * 0.55) * 1000) / 1000;
 }
 
 export function aggregateSupports(

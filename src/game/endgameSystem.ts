@@ -154,8 +154,8 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
     bonuses: [
       {
         pieces: 2,
-        label: '+18% Total Damage · +12% Fire Res',
-        effects: { dmgPct: 18, resFire: 12 }
+        label: '+20% Elemental Damage · +12% Fire Res',
+        effects: { elem: 20, resFire: 12 }
       },
       {
         pieces: 4,
@@ -169,8 +169,8 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
       },
       {
         pieces: 8,
-        label: '+45% Total Damage · +35% Elemental Damage · +20 Life on Kill',
-        effects: { dmgPct: 45, elem: 35, onKill: 20 }
+        label: '+45% Elemental & Fire Burn Damage · +35% Active Skill Damage · +20 Life on Kill',
+        effects: { elem: 45, burnPct: 45, skillDmgPct: 35, onKill: 20 }
       }
     ]
   },
@@ -256,8 +256,8 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
       },
       {
         pieces: 8,
-        label: '+35% Total Damage · +20% Attack Speed · +3% Life Leech · Poison Spreads',
-        effects: { dmgPct: 35, haste: 20, leech: 3, spreadPoison: 1, poisonChance: 25 }
+        label: '+35% Projectile & Poison Damage · +20% Attack Speed · +3% Life Leech · Poison Spreads',
+        effects: { projPct: 35, poisonPct: 35, haste: 20, leech: 3, spreadPoison: 1, poisonChance: 25 }
       }
     ]
   },
@@ -300,7 +300,7 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
       { pieces: 2, label: '+14% Move Speed · +25% Dodge Recovery', effects: { move: 14, dodgeCd: 25 } },
       { pieces: 4, label: 'Dodging (8s CD) triggers a 120% Shadow-Fire Blast · +30% Airborne Damage', effects: { dodgeBlast: 1, airPct: 30 } },
       { pieces: 6, label: 'Dodging (8s CD) grants guaranteed Crits & +30% Haste · +35% Burn Damage', effects: { shadowDance: 1, burnPct: 35 } },
-      { pieces: 8, label: '+45% Crit Damage · +20% Evade Chance · +35% Total Damage', effects: { critDmg: 45, evadeChance: 20, dmgPct: 35 } }
+      { pieces: 8, label: '+45% Crit Damage · +20% Evade Chance · +35% Airborne & Skill Damage', effects: { critDmg: 45, evadeChance: 20, airPct: 35, skillDmgPct: 35 } }
     ]
   },
   astral_cartographer: {
@@ -313,7 +313,7 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
       { pieces: 2, label: '+35% Bonus XP · +45% Gold Find · +15% Skill CDR', effects: { xpPct: 35, goldPct: 45, cdr: 15 } },
       { pieces: 4, label: '+25% Rune Proc Chance · +12% Elem Dmg per Socketed Rune', effects: { proc: 25, elemPerRune: 12 } },
       { pieces: 6, label: '+45% Active Skill Damage · +24% Skill AoE · +18% All Elem Res', effects: { skillDmgPct: 45, aoePct: 24, resAll: 18 } },
-      { pieces: 8, label: '+50% Bonus XP · +40% Total Damage · +35% Crit Chance · +15% Chaos Res', effects: { xpPct: 50, dmgPct: 40, crit: 35, resChaos: 15 } }
+      { pieces: 8, label: '+50% Bonus XP · +40% Elemental & Skill Damage · +35% Crit Chance · +15% Chaos Res', effects: { xpPct: 50, elem: 40, skillDmgPct: 40, crit: 35, resChaos: 15 } }
     ]
   },
   sanguine_lord: {
@@ -357,7 +357,7 @@ export const SET_IDS: SetId[] = [
 ];
 
 const SET_PIECE_MOD_POOL: [string, string, number, number][] = [
-  ['dmgPct', '% Total Damage', 5, 13],
+  ['crit', '% Increased Crit Chance', 8, 22],
   ['critDmg', '% Crit Damage', 8, 22],
   ['haste', '% Attack Speed', 3, 9],
   ['maxLifePct', '% Max Life', 4, 11],
@@ -528,7 +528,7 @@ export const SHARD_COLORS: Record<ShardColor, ShardColorDef> = {
       { key: 'physDmgPct', label: '% Physical Damage' },
       { key: 'meleeDmgPct', label: '% Melee Damage' },
       { key: 'maxLifePct', label: '% Max Life' },
-      { key: 'dmgPct', label: '% Total Damage' }
+      { key: 'critDmg', label: '% Crit Damage' }
     ]
   },
   orange: {
@@ -541,7 +541,8 @@ export const SHARD_COLORS: Record<ShardColor, ShardColorDef> = {
       { key: 'burnPct', label: '% Burn Damage' },
       { key: 'resFire', label: '% Fire Resistance' },
       { key: 'armorPct', label: '% Increased Armor' },
-      { key: 'flaskPct', label: '% Flask Healing' }
+      { key: 'flaskPct', label: '% Flask Healing' },
+      { key: 'dotTakenReducePct', label: '% Enemy DoT Mitigation' }
     ]
   },
   yellow: {
@@ -593,7 +594,8 @@ export const SHARD_COLORS: Record<ShardColor, ShardColorDef> = {
       { key: 'resChaos', label: '% Chaos Resistance' },
       { key: 'skillDmgPct', label: '% Active Skill Damage' },
       { key: 'resVoid', label: '% Void Resistance' },
-      { key: 'critDmg', label: '% Crit Damage' }
+      { key: 'critDmg', label: '% Crit Damage' },
+      { key: 'ailmentDurReducePct', label: '% Enemy Ailment Duration Reduction' }
     ]
   }
 };

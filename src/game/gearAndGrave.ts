@@ -104,22 +104,27 @@ import {
   CISTERN_RAID_STAGES,
   TRIUMPHS,
   TRIUMPH_BY_ID,
+  TRIUMPH_CATEGORY_META,
   COSMETIC_TITLES,
   TITLE_BY_ID,
   createDefaultReliquaryState,
   ensureReliquaryState,
+  ensureTriumphStats,
   unlockReliquaryWithSealKey,
   lockReliquaryOnFailure,
   recordReliquaryBossClear,
   aggregateReliquaryRelics,
   getTriumphPoints,
+  getTriumphProgress,
   isTitleUnlocked,
   getUnlockedTitles,
   getTitleById,
   formatPlayerWithTitle,
   evaluateTriumphs,
   type CisternSymbolId,
-  type ReliquaryState
+  type ReliquaryState,
+  type TriumphCategory,
+  type ClientTriumphStats
 } from './raidAndTriumphs';
 import {
   CISTERN_STAGE_LAYOUTS,
@@ -218,6 +223,10 @@ import {
   getRaidBossesForTier,
   highestUnlockedRaidTier,
   prestigeCapFromRaids,
+  RELEASED_PRESTIGE_LADDERS,
+  currentPrestigeSoftCap,
+  prestigeXpRateAt,
+  formatPrestigeXpRatePct,
   rollRaidRelic,
   RAID_CHEST_SLOTS,
   aggregateRaidProgress,
@@ -347,6 +356,10 @@ import {
   prestigeXpNeed,
   formatHeroLevel,
   formatHeroLevelHTML,
+  formatIlvl,
+  formatIlvlHTML,
+  prestigeIlvlBonusMult,
+  prestigeIlvlMilestoneTier,
   spentPrestigePts,
   canAllocatePrestigeNode,
   canRefundPrestigeNode,
@@ -386,33 +399,34 @@ import {
   type LootFilterConfig
 } from './astrolabeAndPrestige';
 
-/** Master outdoor toughness dial. 1.0 = baseline. Raise to make deep content harder. */
-export const DEPTH_DMG_GLOBAL = 1.0;
+/** Master outdoor toughness dial. 0.5 = balanced endgame attenuation, 0.8 = stricter, 1.0 = baseline. */
+export const DEPTH_DMG_GLOBAL = 0.5;
 
 /** Depth where outdoor soft compression begins. */
 export const DEPTH_DMG_START = 12;
 
-/** How hard over-damage is compressed. 0.4–0.6 is mild; 0.7+ is strict. */
-export const DEPTH_DMG_EXPONENT = 0.4;
+/** How hard over-damage is compressed. Smooth monotonic curve so stronger gear always deals more damage. */
+export const DEPTH_DMG_EXPONENT = 0.38;
 
-/** Never reduce player/DoT/thorns damage below this fraction. */
-export const DEPTH_DMG_FLOOR = 0.5;
+/** Never reduce player/DoT/thorns damage below this fraction (keeps ultra-endgame bosses killable while taming burst). */
+export const DEPTH_DMG_FLOOR = 0.18;
 
 /** Slightly gentler floor for summoned minions & minion procs. */
-export const DEPTH_DMG_FLOOR_MINION = 0.6;
+export const DEPTH_DMG_FLOOR_MINION = 0.24;
 
 /**
  * Expected “fair” hit size at a given depth.
- * Tune this curve once; everything else rides on it.
+ * Ramps smoothly in campaign and scales gently into late endgame / Pinnacle depths.
  */
 export function expectedHitAtDepth(depth: number): number {
   const d = Math.max(1, depth);
-  return 40 * Math.pow(d, 1.15) * 8;
+  const lateRamp = d > 18 ? Math.pow(1.22, Math.min(26, d - 18)) : 1;
+  return 40 * Math.pow(d, 1.15) * 8 * lateRamp;
 }
 
 /**
  * Soft depth compression multiplier (1.0 when <= expected hit or depth < DEPTH_DMG_START).
- * Monotonic: stronger raw hits always deal more damage, with gentle diminishing returns down to floor.
+ * Monotonic: stronger raw hits always deal more damage, with smooth diminishing returns down to floor.
  */
 export function depthDamageScale(depth: number, rawDmg: number, floor = DEPTH_DMG_FLOOR): number {
   if (depth < DEPTH_DMG_START || rawDmg <= 0) return 1;
@@ -975,6 +989,8 @@ export function mountGearAndGrave(elements: {
     wLightFlat: ['Crackling', 2.5, 4.4, 3.2, ' local lightning damage', true, true],
     wVoidFlat: ['Umbral', 2.5, 4.2, 3.1, ' local void damage', true, true],
     wChaosFlat: ['Blighted', 2.4, 4.0, 3.0, ' local chaos damage', true, true, 3],
+    physDmgPct: ['Brutal', 8, 16, 6, '% physical damage', true, false],
+    elem: ['Tempestuous', 8, 16, 6, '% elemental damage', true, false],
     wExec: ["Executioner's", 8, 15, 6, '% damage to low-life foes', true, false],
     wCritFlat: ["Deadeye's", 0.6, 1.1, 0.35, '% to weapon base crit chance', false, true, 5],
     skillDmgPct: ['Runebound', 8, 15, 6, '% skill damage', true, false]
@@ -988,7 +1004,15 @@ export function mountGearAndGrave(elements: {
     poisonPct: ['of Venom', 10, 18, 8, '% poison damage', true, false],
     aoePct: ['of Reach', 6, 12, 5, '% area of effect', false, false],
     projPct: ['of Flight', 8, 14, 6, '% projectile damage', true, false],
-    cdr: ['of Cadence', 3, 6, 3, '% skill cooldown recovery', false, false]
+    cdr: ['of Cadence', 3, 6, 3, '% skill cooldown recovery', false, false],
+    str: ['of the Titan', 4, 8, 5, ' Strength', true, false],
+    dex: ['of the Wind', 4, 8, 5, ' Dexterity', true, false],
+    int: ['of the Sage', 4, 8, 5, ' Intelligence', true, false],
+    allStat: ['of the Paragon', 1, 2, 1, ' to all attributes', false, false],
+    strPct: ['of the Colossus', 4, 8, 2.5, '% increased Strength', false, true, 2],
+    dexPct: ['of the Zephyr', 4, 8, 2.5, '% increased Dexterity', false, true, 2],
+    intPct: ['of the Archmage', 4, 8, 2.5, '% increased Intelligence', false, true, 2],
+    allStatPct: ['of Ascendancy', 3, 5, 1.5, '% increased All Attributes', false, true, 4]
   };
   // Sensible class-specific weapon suffix pools (no projectile dmg on swords/cutlasses, no melee reach on bows/crossbows!)
   const MELEE_WEP_SUF: Record<string, any[]> = {
@@ -999,6 +1023,13 @@ export function mountGearAndGrave(elements: {
     burnPct: WEP_SUF.burnPct,
     poisonPct: WEP_SUF.poisonPct,
     aoePct: WEP_SUF.aoePct,
+    meleeDmgPct: ['of Carnage', 10, 18, 7, '% melee damage', true, false],
+    str: WEP_SUF.str,
+    dex: WEP_SUF.dex,
+    allStat: WEP_SUF.allStat,
+    strPct: WEP_SUF.strPct,
+    dexPct: WEP_SUF.dexPct,
+    allStatPct: WEP_SUF.allStatPct,
     cdr: WEP_SUF.cdr
   };
   const BOW_WEP_SUF: Record<string, any[]> = {
@@ -1009,6 +1040,11 @@ export function mountGearAndGrave(elements: {
     burnPct: WEP_SUF.burnPct,
     poisonPct: WEP_SUF.poisonPct,
     projPct: WEP_SUF.projPct,
+    bowDmgPct: ['of the Archer', 10, 18, 7, '% bow damage', true, false],
+    dex: WEP_SUF.dex,
+    allStat: WEP_SUF.allStat,
+    dexPct: WEP_SUF.dexPct,
+    allStatPct: WEP_SUF.allStatPct,
     bonusPierce: ['of Piercing', 1, 2, 0, ' arrow & bolt pierce', false, false],
     cdr: WEP_SUF.cdr
   };
@@ -1017,8 +1053,8 @@ export function mountGearAndGrave(elements: {
     armorPct: ['Reinforced', 8, 15, 6, '% armor', false, false],
     life: ['Vigorous', 14, 26, 14, ' max life', true, false],
     maxLifePct: ['Titanic', 3, 6, 2.5, '% max life', false, true, 3],
-    dmgPct: ["Warlord's", 6, 12, 5, '% global damage', true, false],
-    elem: ['Channeled', 5, 10, 5, '% global elemental damage', true, false],
+    physDmgPct: ['Brutal', 6, 12, 5, '% physical damage', true, false],
+    elem: ['Channeled', 5, 10, 5, '% elemental damage', true, false],
     critDmg: ['Vicious', 8, 15, 7, '% crit damage', true, false],
     dmgReduce: ['Bastion', 1, 2, 1, '% damage reduction', false, false],
     evadeChance: ['Ghostweave', 6, 12, 5, '% increased evasion rating', false, false],
@@ -1029,7 +1065,7 @@ export function mountGearAndGrave(elements: {
     move: ['of the Fox', 3, 5, 2.5, '% move speed', false, false],
     proc: ['of Omens', 3, 5, 2.5, '% rune chance', false, false],
     leech: ['of the Leech', 0.4, 0.8, 0.3, '% life leech', false, true],
-    haste: ['of Celerity', 2, 5, 2.5, '% global attack speed', false, false],
+    haste: ['of Celerity', 2, 5, 2.5, '% attack speed', false, false],
     cdr: ['of Focus', 3, 6, 3, '% skill cooldown recovery', false, false],
     regen: ['of Renewal', 1.2, 2.5, 1.4, ' life regen/sec', true, true],
     onKill: ['of Reaping', 3, 6, 4, ' life on kill', true, false],
@@ -1040,18 +1076,28 @@ export function mountGearAndGrave(elements: {
     str: ['of the Titan', 4, 8, 5, ' Strength', true, false],
     dex: ['of the Wind', 4, 8, 5, ' Dexterity', true, false],
     int: ['of the Sage', 4, 8, 5, ' Intelligence', true, false],
+    allStat: ['of the Paragon', 1, 2, 1, ' to all attributes', false, false],
+    strPct: WEP_SUF.strPct,
+    dexPct: WEP_SUF.dexPct,
+    intPct: WEP_SUF.intPct,
+    allStatPct: WEP_SUF.allStatPct,
     resFire: ['of Embers', 10, 18, 5, '% Fire Resistance', false, false],
     resCold: ['of Rime', 10, 18, 5, '% Cold Resistance', false, false],
     resLight: ['of Grounding', 10, 18, 5, '% Lightning Resistance', false, false],
     resVoid: ['of Warding', 10, 18, 5, '% Void Resistance', false, false],
-    resAll: ['of the Prism', 6, 11, 3, '% All Elemental Res', false, false]
+    resAll: ['of the Prism', 6, 11, 3, '% All Elemental Res', false, false],
+    dotTakenReducePct: ['of Scoured Salt', 5, 11, 4, '% less enemy DoT damage taken', false, false]
   };
   const OFF_PRE: Record<string, any[]> = {
-    dmgPct: ['Fierce', 8, 14, 7, '% global damage', true, false],
-    elem: ['Emberborn', 7, 13, 6, '% global elemental damage', true, false],
+    flatPhys: ['Honed', 2, 5, 4, ' added physical damage', true, false],
+    flatElem: ['Conductive', 2, 4.5, 3.5, ' added elemental damage', true, true],
+    physDmgPct: ['Tempered', 7, 14, 6, '% physical damage', true, false],
+    elem: ['Emberborn', 7, 13, 6, '% elemental damage', true, false],
     armor: ['Fortified', 3, 7, 5, ' armor', true, false],
+    armorPct: ['Reinforced', 8, 15, 6, '% armor', false, false],
     life: ['Bulwark', 14, 24, 12, ' max life', true, false],
     maxLifePct: ['Vital', 3, 6, 2.5, '% max life', false, true, 3],
+    allStat: ['Paragon', 1, 2, 1, ' to all attributes', false, false],
     crit: ['Keen', 6, 12, 6, '% increased crit chance', false, false],
     critDmg: ['Ruinous', 10, 18, 8, '% crit damage', true, false],
     aoePct: ['Shattering', 6, 12, 5, '% area of effect', false, false],
@@ -1060,12 +1106,19 @@ export function mountGearAndGrave(elements: {
     resAll: ['Prismatic', 6, 12, 3, '% All Elemental Res', false, false]
   };
   const RING_PRE: Record<string, any[]> = {
+    flatPhys: ['Honed', 2, 5, 4, ' added physical damage', true, false],
+    flatElem: ['Conductive', 2, 4.5, 3.5, ' added elemental damage', true, true],
     life: ['Stout', 12, 22, 12, ' max life', true, false],
+    maxLifePct: ['Vital', 3, 6, 2.2, '% max life', false, true, 3],
     armor: ['Iron', 3, 6, 4, ' armor', true, false],
+    armorPct: ['Fortified', 6, 12, 5, '% armor', false, false],
+    evasion: ['Fleet', 16, 30, 14, ' Evasion Rating', true, false],
+    evasionPct: ['Phantasmal', 6, 12, 5, '% Evasion Rating', false, false],
+    maxES: ['Glimmering', 8, 16, 8, ' Energy Shield', true, false],
+    esPct: ['Aetheric', 6, 12, 5, '% Energy Shield', false, false],
     regen: ['Mending', 0.8, 1.8, 1, ' life regen/sec', true, true],
     onKill: ['Siphoning', 2, 5, 3, ' life on kill', true, false],
     allStat: ['Paragon', 1, 2, 1, ' to all attributes', false, false],
-    dmgPct: ['Fierce', 5, 10, 5, '% global damage', true, false],
     physDmgPct: ['Tempered', 6, 12, 5, '% physical damage', true, false],
     elem: ['Aetheric', 6, 12, 5, '% elemental damage', true, false],
     crit: ['Eagle-Eye', 5, 10, 5, '% increased crit chance', false, false],
@@ -1081,7 +1134,7 @@ export function mountGearAndGrave(elements: {
     flaskFill: ['of Flowing', 6, 12, 5, '% flask fill gained', false, false],
     dodgeCd: ['of Swiftness', 4, 9, 4, '% dodge recovery', false, false],
     cdr: ['of Mastery', 3, 6, 3, '% skill cooldown recovery', false, false],
-    haste: ['of Zeal', 2, 5, 2.5, '% global attack speed', false, false],
+    haste: ['of Zeal', 2, 5, 2.5, '% attack speed', false, false],
     move: ['of Stride', 2, 5, 2, '% move speed', false, false],
     leech: ['of Thirst', 0.4, 0.8, 0.3, '% life leech', false, true],
     proc: ['of Fate', 3, 6, 2.5, '% rune chance', false, false],
@@ -1089,11 +1142,16 @@ export function mountGearAndGrave(elements: {
     poisonPct: ['of Decay', 8, 15, 6, '% poison damage', true, false],
     aoePct: ['of Echoes', 5, 10, 4, '% area of effect', false, false],
     skillDmgPct: ['of Power', 6, 12, 5, '% skill damage', true, false],
+    strPct: WEP_SUF.strPct,
+    dexPct: WEP_SUF.dexPct,
+    intPct: WEP_SUF.intPct,
+    allStatPct: WEP_SUF.allStatPct,
     resFire: ['of the Hearth', 11, 19, 5, '% Fire Resistance', false, false],
     resCold: ['of the Glacier', 11, 19, 5, '% Cold Resistance', false, false],
     resLight: ['of the Conduit', 11, 19, 5, '% Lightning Resistance', false, false],
     resVoid: ['of the Veil', 11, 19, 5, '% Void Resistance', false, false],
-    resAll: ['of Harmony', 7, 12, 3, '% All Elemental Res', false, false]
+    resAll: ['of Harmony', 7, 12, 3, '% All Elemental Res', false, false],
+    ailmentDurReducePct: ['of Purification', 7, 14, 5, '% reduced enemy DoT & ailment duration', false, false]
   };
   const FLASK_PRE: Record<string, any[]> = {
     flaskHeal: ['Brimming', 12, 22, 8, '% extra healing', false, false],
@@ -1107,7 +1165,8 @@ export function mountGearAndGrave(elements: {
     flaskArmor: ['of Iron Skin', 15, 28, 12, ' armor during flask', false, false],
     flaskCrit: ['of Precision', 12, 22, 8, '% crit chance during flask', false, false],
     flaskRes: ['of Warding', 8, 16, 4, '% all res during flask', false, false],
-    flaskHaste: ['of Frenzy', 8, 16, 5, '% attack speed during flask', false, false]
+    flaskHaste: ['of Frenzy', 8, 16, 5, '% attack speed during flask', false, false],
+    flaskDotWard: ['of Antidote', 15, 25, 8, '% less enemy DoT damage during flask', false, false]
   };
   // Chaos resistance: only starts dropping at mid-tiers (T4+, ilvl 30+), starts low (4-6%), maxes at 20% on select armors
   const CHAOS_ARM_SUF: Record<string, any[]> = {
@@ -1168,7 +1227,8 @@ export function mountGearAndGrave(elements: {
     doubleHitChance: ['of Echoing', 6, 12, 4, '% double-hit chance', false, false],
     bonusPierce: ['of Piercing', 1, 2, 0, ' arrow & bolt pierce', false, false],
     flaskFillPct: ['of Flowing', 10, 18, 5, '% flask charge gained', false, false],
-    rarityPct: ['of Fortune', 8, 16, 4, '% magic find', false, false]
+    rarityPct: ['of Fortune', 8, 16, 4, '% magic find', false, false],
+    dmgPct: ["Warlord's", 8, 15, 6, '% total damage', true, false]
   };
   const ALL_MODS: Record<string, any[]> = {};
   [
@@ -1205,8 +1265,8 @@ export function mountGearAndGrave(elements: {
     blood: { name: 'Blood Rune', color: '#ff5d7a', text: '[Sustain] +2% Life Leech on hit (restores Life directly from damage dealt).', svg: '<path d="M8 14S2 9.8 2 5.8A3.2 3.2 0 0 1 8 4A3.2 3.2 0 0 1 14 5.8C14 9.8 8 14 8 14Z" fill="#ff5d7a"/>' },
     chaos: { name: 'Abyss Rune', color: '#e056fd', text: '[Chaos] Hits can Wither (+18% damage taken), +10% Elemental dmg & +3% Chaos Res.', svg: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#e056fd" stroke-width="1.8"/><circle cx="8" cy="8" r="2.2" fill="#ffe066"/>' },
     solar: { name: 'Solar Rune', color: '#ffe066', text: '[Crit/Fire] +14% increased Crit Chance, +15% Burn damage & hits can Burn.', svg: '<circle cx="8" cy="8" r="3.4" fill="#ffe066"/><path d="M8 1V3.5M8 12.5V15M1 8H3.5M12.5 8H15M3 3L4.8 4.8M11.2 11.2L13 13M13 3L11.2 4.8M4.8 11.2L3 13" stroke="#ff9a47" stroke-width="1.4"/>' },
-    gale: { name: 'Gale Rune', color: '#7be0c3', text: '[Speed] +8% global Attack Speed & +6% Movement Speed.', svg: '<path d="M2 6H11A2 2 0 1 0 11 2M2 10H13A2 2 0 1 1 13 14M2 8H9" fill="none" stroke="#7be0c3" stroke-width="1.6" stroke-linecap="round"/>' },
-    aegis: { name: 'Aegis Rune', color: '#8fb4ff', text: '[Defense] +16 flat Armor & +3% global Physical/Elemental Damage Reduction.', svg: '<path d="M8 1.5L13.5 4V8.5C13.5 12 8 14.5 8 14.5C8 14.5 2.5 12 2.5 8.5V4Z" fill="none" stroke="#8fb4ff" stroke-width="1.7"/><path d="M8 4.5V11.5M5 8H11" stroke="#ffe066" stroke-width="1.4"/>' },
+    gale: { name: 'Gale Rune', color: '#7be0c3', text: '[Speed] +8% Attack Speed & +6% Movement Speed.', svg: '<path d="M2 6H11A2 2 0 1 0 11 2M2 10H13A2 2 0 1 1 13 14M2 8H9" fill="none" stroke="#7be0c3" stroke-width="1.6" stroke-linecap="round"/>' },
+    aegis: { name: 'Aegis Rune', color: '#8fb4ff', text: '[Defense] +16 flat Armor, +3% Physical/Elemental Damage Reduction & -4% Enemy DoT Damage Taken.', svg: '<path d="M8 1.5L13.5 4V8.5C13.5 12 8 14.5 8 14.5C8 14.5 2.5 12 2.5 8.5V4Z" fill="none" stroke="#8fb4ff" stroke-width="1.7"/><path d="M8 4.5V11.5M5 8H11" stroke="#ffe066" stroke-width="1.4"/>' },
     shatter: { name: 'Glacier Rune', color: '#bdefff', text: '[Cold] +22% damage against Chilled or Frozen enemies & +12% Crit Damage.', svg: '<polygon points="8,1 13,8 8,15 3,8" fill="#7fe0ff" stroke="#ffffff" stroke-width="1.1"/>' },
     vamp: { name: 'Crimson Rune', color: '#d6336c', text: '[Sustain] +2% Life Leech on hit & restores +5 Life whenever you slay a foe.', svg: '<path d="M8 1L12 7L8 15L4 7Z" fill="#d6336c"/><circle cx="8" cy="7" r="1.8" fill="#ffe066"/>' },
     astral: { name: 'Astral Rune', color: '#c98aff', text: '[Skills] +7% Skill Cooldown Recovery & +12% Area of Effect radius.', svg: '<polygon points="8,1 9.8,6 15,6.5 11,9.8 12.2,15 8,12 3.8,15 5,9.8 1,6.5 6.2,6" fill="#c98aff"/>' },
@@ -1217,10 +1277,10 @@ export function mountGearAndGrave(elements: {
     tempest: { name: 'Fulmination Rune', color: '#facc15', text: '[Lightning] +35% Chain Lightning damage & +12% chance to trigger Arc Overload.', svg: '<path d="M9 1L4 8H8L6 15L13 7H9Z" fill="#facc15" stroke="#ffffff" stroke-width="0.6"/>' },
     void_eye: { name: 'Oculus Rune', color: '#a855f7', text: '[Crit] +0.6% flat Base Weapon Crit (scales all % Crit!) & +26% Crit Damage.', svg: '<path d="M1.5 8C3.5 4 12.5 4 14.5 8C12.5 12 3.5 12 1.5 8Z" fill="none" stroke="#a855f7" stroke-width="1.6"/><circle cx="8" cy="8" r="2.4" fill="#ffe066"/>' },
     serpent: { name: 'Viper Fang Rune', color: '#4ade80', text: '[Poison] +20% Poison chance on hit & +18% direct damage vs Poisoned foes.', svg: '<path d="M4 2L7 12L10 4L12 13" fill="none" stroke="#4ade80" stroke-width="1.8" stroke-linecap="round"/>' },
-    ironclad: { name: 'Bastion Rune', color: '#60a5fa', text: '[Defense] +26 flat Armor, +4% Damage Reduction & +5% Chaos Resistance.', svg: '<path d="M8 1.5L13.5 4.5V9.5L8 14.5L2.5 9.5V4.5Z" fill="#253657" stroke="#60a5fa" stroke-width="1.6"/>' },
+    ironclad: { name: 'Bastion Rune', color: '#60a5fa', text: '[Defense] +26 flat Armor, +4% Damage Reduction, +5% Chaos Res & -6% Enemy Ailment/DoT Duration.', svg: '<path d="M8 1.5L13.5 4.5V9.5L8 14.5L2.5 9.5V4.5Z" fill="#253657" stroke="#60a5fa" stroke-width="1.6"/>' },
     chrono: { name: 'Chrono Rune', color: '#38bdf8', text: '[Tempo] +10% Skill Cooldown Recovery, +10% Attack Speed & +12% Flask Charge gain.', svg: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.6"/><path d="M8 4.5V8L10.8 9.6" stroke="#ffe066" stroke-width="1.5" stroke-linecap="round"/>' },
     eclipse: { name: 'Eclipse Rune', color: '#f472b6', text: '[Projectile] +18% Projectile & Elemental damage and +1 extra Pierce on shots.', svg: '<circle cx="8" cy="8" r="5.2" fill="#f472b6"/><circle cx="10" cy="7" r="4.2" fill="#161925"/>' },
-    corrupt_core: { name: 'Riftheart Rune', color: '#ff3b5c', text: '[Glass] +22% Global Damage & +30% Crit Damage, at the cost of -5% All Elemental Res.', svg: '<polygon points="8,1 14,5 12,14 4,14 2,5" fill="#ff3b5c" stroke="#ffe066" stroke-width="1.1"/>' }
+    corrupt_core: { name: 'Riftheart Rune', color: '#ff3b5c', text: '[Glass] +22% Active Skill Damage & +30% Crit Damage, at the cost of -5% All Elemental Res.', svg: '<polygon points="8,1 14,5 12,14 4,14 2,5" fill="#ff3b5c" stroke="#ffe066" stroke-width="1.1"/>' }
   };
 
   const UNIQUES: any[] = [
@@ -1230,7 +1290,7 @@ export function mountGearAndGrave(elements: {
     { base: 'boots', req: 6, def: [4, 8], name: 'Cinderwalkers', u: 'cinder', text: 'Dodging (6s CD) releases fire that Burns everything nearby', mods: [['move', 8, 14], ['elem', 10, 18]] },
     { base: 'ring', req: 8, name: "Miser's Band", u: 'miser', text: '+25% gold find. +0.001 Armor per 60 gold held (uncapped)', mods: [['goldPct', 20, 30], ['life', 15, 25]] },
     { base: 'quiver', req: 10, name: 'Bottomless Quiver', u: 'pierce', text: 'Arrows pierce every foe', mods: [['dmgPct', 15, 25], ['haste', 6, 12]] },
-    { base: 'focus', req: 10, name: 'Aether Codex', u: 'codex', text: '+30% global elemental damage and spells explode 35% wider', mods: [['elem', 22, 35], ['cdr', 8, 14]] },
+    { base: 'focus', req: 10, name: 'Aether Codex', u: 'codex', text: '+30% elemental damage and spells explode 35% wider', mods: [['elem', 22, 35], ['cdr', 8, 14]] },
     { base: 'sword', req: 12, dmg: [28, 40], name: "Winter's Argument", u: 'shatter', text: 'Hits often Chill without a rune. Hits on Frozen foes deal +75% more damage', mods: [['wElemFlat', 8, 14], ['wCrit', 20, 35]] },
     { base: 'belt', req: 14, flasks: 5, name: "Alchemist's Harness", u: 'alch', text: 'Always 5 flask slots. +40% flask healing and +50% flask fill gained', mods: [['life', 25, 45], ['flaskFill', 20, 35]] },
     { base: 'shield', req: 16, def: [14, 24], name: 'Mirror Ward', u: 'mirror', text: 'Being hit releases a blast for 250% damage', mods: [['armor', 10, 18], ['dmgReduce', 3, 6]] },
@@ -1277,13 +1337,13 @@ export function mountGearAndGrave(elements: {
     ['chaos', 'blight', 'Entropy Rot: +40% DoT & Wither uptime'],
     ['solar', 'fire', 'Helios: +35% crit damage against Burning foes'],
     ['gale', 'astral', 'Tempest Flow: +12% CDR & +12% attack speed'],
-    ['aegis', 'vamp', 'Immortal Bastion: +6% damage reduction & +25 life on kill'],
+    ['aegis', 'vamp', 'Immortal Bastion: +6% damage reduction, +25 life on kill & -10% Enemy DoT Damage Taken'],
     ['titan', 'ironclad', 'Colossus Frame: +25% Max Life & +120% Thorns Blast'],
     ['phantom', 'void_eye', 'Shadow Precision: +16% Double-Hit & +45% Crit Damage'],
     ['inferno', 'tempest', 'Cataclysm Arc: +40% Elemental Dmg & +20% Overload Proc'],
     ['serpent', 'blight', 'Blight Lord: Poison spreads on death & +45% Poison Dmg'],
     ['chrono', 'eclipse', 'Starlight Tempo: +18% Haste, +15% CDR & +25% Proj Dmg'],
-    ['corrupt_core', 'chaos', 'Rift Resonance: +30% Global Damage & +12% Chaos Res']
+    ['corrupt_core', 'chaos', 'Rift Resonance: +30% Elemental & Poison Damage & +12% Chaos Res']
   ];
 
   const SKILLS: Record<string, SkillDef> = SKILLS_DATA;
@@ -1649,6 +1709,7 @@ export function mountGearAndGrave(elements: {
       if (!Array.isArray(it.runes)) it.runes = [];
     });
     if (!Array.isArray(sv.triumphs)) sv.triumphs = [];
+    sv.triumphStats = ensureTriumphStats(sv.triumphStats);
     if (sv.equippedTitle === undefined) sv.equippedTitle = null;
     if (!sv.schemaVersion) sv.schemaVersion = SAVE_SCHEMA_VERSION;
     if (!sv.appVersion) sv.appVersion = APP_VERSION;
@@ -1729,7 +1790,28 @@ export function mountGearAndGrave(elements: {
 
   /* ---------- items, tiers & rarity rules ---------- */
   function areaLevel(d: number) {
-    return d <= 1 ? 1 : Math.min(100, (d - 1) * 5);
+    if (d <= 1) return 1;
+    if (d >= 20) return 100;
+    return Math.min(100, Math.round((d - 1) * (100 / 19)));
+  }
+  /** Computes Prestige Item Level bonus above iLvl 100 for Lv 100 / Depth 20+ drops, Pinnacle, Astrolabes & Prestige heroes. */
+  function rollDropIlvl(depth: number, boss?: boolean, minIlvl = 1): number {
+    const d = Math.max(1, depth || 1);
+    const al = areaLevel(d);
+    if (al < 100) {
+      return clamp(al + ri(0, boss ? 5 : 4), minIlvl, 100);
+    }
+    const heroP = hero && (hero.lvl || 1) >= MAX_LEVEL ? Math.max(0, Math.floor(hero.prestige || 0)) : 0;
+    const depthP = Math.max(0, d - 20) * 3;
+    const astP = S && S.astrolabe ? Math.max(0, Math.floor(S.astrolabe.prestigeLvl || 0)) : 0;
+    const pinP = S && S.pinnacleBoss ? Math.max(0, Math.floor((S.pinnacleTier || 1) * 5)) : 0;
+    const targetP = Math.max(heroP, depthP, astP, pinP);
+    if (targetP <= 0) {
+      // Depth 20 / Area Lv 100 without prestige: reliably drops iLvl 98–100 (bosses guaranteed 100!)
+      return clamp(boss ? 100 : ri(98, 100), minIlvl, 100);
+    }
+    const rolledP = Math.max(0, targetP + ri(boss ? 0 : -2, boss ? 2 : 0));
+    return clamp(100 + rolledP, minIlvl, 1000);
   }
   function weighted() {
     const keys = Object.keys(BASES).filter((k) => BASES[k].weight > 0);
@@ -1813,38 +1895,44 @@ export function mountGearAndGrave(elements: {
       };
       if (base === 'belt_vanguard') {
         return [
-          { ...baseBeltPre, str: RING_PRE.str, dmgReduce: ARM_PRE.dmgReduce, physDmgPct: RING_PRE.physDmgPct },
-          { ...baseBeltSuf, thornsPct: ARM_SUF.thornsPct, regen: ARM_SUF.regen }
+          { ...baseBeltPre, str: RING_PRE.str, dmgReduce: ARM_PRE.dmgReduce, physDmgPct: RING_PRE.physDmgPct, flatPhys: OFF_PRE.flatPhys },
+          { ...baseBeltSuf, thornsPct: ARM_SUF.thornsPct, regen: ARM_SUF.regen, strPct: WEP_SUF.strPct }
         ];
       }
       if (base === 'belt_stalker') {
         return [
-          { ...baseBeltPre, dex: RING_PRE.dex, crit: RING_PRE.crit, projPct: OFF_PRE.projPct },
-          { ...baseBeltSuf, move: RING_SUF.move, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed }
+          { ...baseBeltPre, dex: RING_PRE.dex, crit: RING_PRE.crit, projPct: OFF_PRE.projPct, flatPhys: OFF_PRE.flatPhys, flatElem: OFF_PRE.flatElem },
+          { ...baseBeltSuf, move: RING_SUF.move, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed, dexPct: WEP_SUF.dexPct }
         ];
       }
       if (base === 'belt_arcanist') {
         return [
-          { ...baseBeltPre, int: RING_PRE.int, elem: RING_PRE.elem, skillDmgPct: ARM_PRE.skillDmgPct },
-          { ...baseBeltSuf, cdr: RING_SUF.cdr, esRechargePct: EV_ES_SUF.esRechargePct }
+          { ...baseBeltPre, int: RING_PRE.int, elem: RING_PRE.elem, skillDmgPct: ARM_PRE.skillDmgPct, flatElem: OFF_PRE.flatElem },
+          { ...baseBeltSuf, cdr: RING_SUF.cdr, esRechargePct: EV_ES_SUF.esRechargePct, intPct: WEP_SUF.intPct }
         ];
       }
       if (base === 'belt_shepherd') {
         return [
           { ...baseBeltPre, essenceFlat: AMULET_PRE.essenceFlat, minionDmgPct: BALL_PRE.minionDmgPct },
-          { ...baseBeltSuf, minionSpdPct: BALL_SUF.minionSpdPct, auraEffPct: EV_ES_SUF.auraEffPct }
+          { ...baseBeltSuf, minionSpdPct: BALL_SUF.minionSpdPct, auraEffPct: EV_ES_SUF.auraEffPct, allStatPct: WEP_SUF.allStatPct }
         ];
       }
       if (base === 'belt_cutthroat') {
         return [
-          { ...baseBeltPre, dex: RING_PRE.dex, crit: RING_PRE.crit, critDmg: RING_PRE.critDmg },
-          { ...baseBeltSuf, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed, poisonPct: RING_SUF.poisonPct, move: RING_SUF.move }
+          { ...baseBeltPre, dex: RING_PRE.dex, crit: RING_PRE.crit, critDmg: RING_PRE.critDmg, flatPhys: OFF_PRE.flatPhys },
+          { ...baseBeltSuf, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed, poisonPct: RING_SUF.poisonPct, move: RING_SUF.move, dexPct: WEP_SUF.dexPct }
         ];
       }
       return [baseBeltPre, baseBeltSuf];
     }
     if (base === 'flask') return [FLASK_PRE, FLASK_SUF];
-    if (B.slot === 'gloves' || B.slot === 'boots') {
+    if (B.slot === 'gloves') {
+      return [
+        { ...ARM_PRE_EV_ES, flatPhys: OFF_PRE.flatPhys, flatElem: OFF_PRE.flatElem },
+        { ...ARM_SUF_EV_ES, reloadSpeed: EXTRA_MOD_META.reloadSpeed }
+      ];
+    }
+    if (B.slot === 'boots') {
       return [ARM_PRE_EV_ES, { ...ARM_SUF_EV_ES, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
     }
     if (CHAOS_SELECT_BASES.has(base)) return [ARM_PRE_EV_ES, ARM_SUF_EV_ES_CHAOS];
@@ -1864,6 +1952,60 @@ export function mountGearAndGrave(elements: {
     const keys = Object.keys(pool).filter((k) => skipKeys.indexOf(k) < 0 && (!pool[k][7] || maxAllowed >= pool[k][7]));
     if (!keys.length) return false;
     let k = pick(keys);
+    // Complementary flat + % pairing nudge: helps weapons (bows, swords, etc.) & gear naturally roll both flat +stats and % stats together
+    const B = BASES[it.base];
+    const existingKeys = new Set((it.mods || []).map((m: any) => m[0]));
+    if (B && B.dmg && isPrefix && keys.length > 1) {
+      const flatDmgKeys = ['wFlat', 'wElemFlat', 'wFireFlat', 'wColdFlat', 'wLightFlat', 'wVoidFlat', 'wChaosFlat'];
+      const pctDmgKeys = ['wPct', 'wElemPct', 'physDmgPct', 'elem', 'skillDmgPct'];
+      const hasFlat = flatDmgKeys.some((fk) => existingKeys.has(fk));
+      const hasPct = pctDmgKeys.some((pk) => existingKeys.has(pk));
+      if (hasFlat && !hasPct && Math.random() < 0.62) {
+        const cands = keys.filter((x) => pctDmgKeys.indexOf(x) >= 0);
+        if (cands.length) k = pick(cands);
+      } else if (hasPct && !hasFlat && Math.random() < 0.62) {
+        const cands = keys.filter((x) => flatDmgKeys.indexOf(x) >= 0);
+        if (cands.length) k = pick(cands);
+      }
+    } else if (isPrefix && keys.length > 1) {
+      const pairTargets: [string[], string[]][] = [
+        [['armor'], ['armorPct']],
+        [['evasion'], ['evasionPct', 'evadeChance']],
+        [['maxES'], ['esPct']],
+        [['life'], ['maxLifePct']],
+        [['flatPhys', 'flatElem'], ['physDmgPct', 'elem', 'skillDmgPct']]
+      ];
+      for (let pi = 0; pi < pairTargets.length; pi++) {
+        const [fl, pc] = pairTargets[pi];
+        const hasF = fl.some((x) => existingKeys.has(x));
+        const hasP = pc.some((x) => existingKeys.has(x));
+        if (hasF && !hasP && Math.random() < 0.45) {
+          const cands = keys.filter((x) => pc.indexOf(x) >= 0);
+          if (cands.length) {
+            k = pick(cands);
+            break;
+          }
+        } else if (hasP && !hasF && Math.random() < 0.45) {
+          const cands = keys.filter((x) => fl.indexOf(x) >= 0);
+          if (cands.length) {
+            k = pick(cands);
+            break;
+          }
+        }
+      }
+    } else if (!isPrefix && keys.length > 1) {
+      const flatAttrKeys = ['str', 'dex', 'int', 'allStat'];
+      const pctAttrKeys = ['strPct', 'dexPct', 'intPct', 'allStatPct'];
+      const hasFlatA = flatAttrKeys.some((x) => existingKeys.has(x));
+      const hasPctA = pctAttrKeys.some((x) => existingKeys.has(x));
+      if (hasFlatA && !hasPctA && Math.random() < 0.35) {
+        const cands = keys.filter((x) => pctAttrKeys.indexOf(x) >= 0);
+        if (cands.length) k = pick(cands);
+      } else if (hasPctA && !hasFlatA && Math.random() < 0.35) {
+        const cands = keys.filter((x) => flatAttrKeys.indexOf(x) >= 0);
+        if (cands.length) k = pick(cands);
+      }
+    }
     // Chaos resistance is intentionally rarer even on select mid-to-late armors
     if (k === 'resChaos' && keys.length > 1 && Math.random() < 0.45) {
       k = pick(keys.filter((x) => x !== 'resChaos'));
@@ -1873,8 +2015,17 @@ export function mountGearAndGrave(elements: {
     const loT = tierRange ? clamp(Math.max(defMinT, minAllowed), 1, maxAllowed) : Math.max(defMinT, maxAllowed - 2);
     const hiT = Math.max(loT, maxAllowed);
     const tier = ri(loT, hiT);
-    const val = rollTierValue(def, tier, (BASES[it.base] || BASES.ring).mult);
-    const modIlvl = clamp(Math.round((tier - 1) * 9 + ri(1, 9)), 1, Math.max(1, it.ilvl || 1));
+    let val = rollTierValue(def, tier, (BASES[it.base] || BASES.ring).mult);
+    const prestIlvl = Math.max(0, (it.ilvl || 1) - 100);
+    if (prestIlvl > 0 && def[8] === undefined) {
+      const pBoost = prestigeIlvlBonusMult(it.ilvl || 1);
+      val = def[6] ? Math.round(val * pBoost * 10) / 10 : Math.round(val * pBoost);
+    }
+    const modIlvl = clamp(
+      prestIlvl > 0 && tier >= 10 ? 100 + ri(Math.max(1, Math.floor(prestIlvl * 0.7)), prestIlvl) : Math.round((tier - 1) * 9 + ri(1, 9)),
+      1,
+      Math.max(1, it.ilvl || 1)
+    );
     it.mods.push([k, val, isPrefix ? 0 : 1, tier, false, modIlvl]);
     if (it.base === 'flask' && k === 'flaskMaxFill') {
       it.maxFill += val;
@@ -1906,8 +2057,7 @@ export function mountGearAndGrave(elements: {
 
   function makeFlask(depth?: number, rarOverride?: number, kindOverride?: FlaskKind) {
     const d = depth || 1,
-      al = areaLevel(d),
-      ilvl = clamp(al + ri(0, 4), 1, 100);
+      ilvl = rollDropIlvl(d, false, 1);
     const r = Math.random(),
       rar = rarOverride !== undefined ? rarOverride : r < 0.12 ? 3 : r < 0.38 ? 2 : r < 0.72 ? 1 : 0;
     const kind: FlaskKind =
@@ -1919,7 +2069,7 @@ export function mountGearAndGrave(elements: {
       flaskKind: kind,
       rar,
       ilvl,
-      req: Math.max(1, ilvl - 1),
+      req: Math.min(100, Math.max(1, ilvl - 1)),
       mods: [],
       runes: [],
       sock: 0,
@@ -1969,13 +2119,13 @@ export function mountGearAndGrave(elements: {
     const B = BASES[base];
     const ilvl = uq
       ? o.ilvl !== undefined
-        ? clamp(o.ilvl, uq.req, 100)
-        : clamp(Math.max(uq.req, al + ri(0, 4)), uq.req, 100)
+        ? clamp(o.ilvl, uq.req, 1000)
+        : rollDropIlvl(depth || 1, !!o.boss, uq.req)
       : o.ilvl !== undefined
-        ? clamp(o.ilvl, 1, 100)
+        ? clamp(o.ilvl, 1, 1000)
         : o.rarity === 0 && depth === 1
           ? 1
-          : clamp(al + ri(0, 4), 1, 100);
+          : rollDropIlvl(depth || 1, !!o.boss, 1);
     let sock = 0;
     if (B.sock > 0) {
       if (o.sock !== undefined) sock = clamp(o.sock, 0, B.sock);
@@ -1987,7 +2137,7 @@ export function mountGearAndGrave(elements: {
       base,
       rar,
       ilvl,
-      req: uq ? uq.req : Math.max(1, ilvl - 1),
+      req: uq ? Math.min(100, uq.req) : Math.min(100, Math.max(1, ilvl - 1)),
       mods: [],
       runes: [],
       sock
@@ -2084,11 +2234,22 @@ export function mountGearAndGrave(elements: {
     hero.omens = hero.omens || {};
     hero.omens[oid] = Math.max(0, (hero.omens[oid] || 1) - 1);
     if (hero.omens[oid] <= 0) hero.activeOmen = null;
+    recordClientTriumphStat((st) => {
+      st.vowsUsed += 1;
+      if (oid === 'vow_twin_exalt') st.usedVowTwin += 1;
+      else if (oid === 'vow_pruning') st.usedVowPruning += 1;
+      else if (oid === 'vow_ward_corrupt') st.usedVowWard += 1;
+    }, true);
     return ` [${CRAFTING_OMENS[oid].name} consumed]`;
   }
 
   function applyCraft(it: any, kind: string, targetModIdx?: number) {
     if (it.corrupted) return { ok: false, msg: 'Corrupted items are permanently locked and cannot be modified.' };
+    recordClientTriumphStat((st) => {
+      st.craftOrbsUsed += 1;
+      if (kind === 'corrupt') st.corruptsUsed += 1;
+      if (kind === 'annul' || kind === 'lock') st.sealsAndAnnulsUsed += 1;
+    }, true);
     const activeOmen = getActiveOmenForCraft(kind);
     if (kind === 'corrupt') {
       it.corrupted = true;
@@ -2439,10 +2600,14 @@ export function mountGearAndGrave(elements: {
   }
   function uniqueIlvlMult(it: any): number {
     if (!it || it.rar !== 4) return 1;
-    const delta = Math.max(0, (it.ilvl || 1) - (it.req || 1));
-    if (delta <= 0) return 1;
-    // Smooth, balanced iLvl scaling for Uniques (keeps original req level while staying endgame viable without power-creep explosion)
-    return 1 + Math.min(0.85, delta * 0.011);
+    const ilvl = it.ilvl || 1;
+    const req = it.req || 1;
+    const baseDelta = Math.max(0, Math.min(100, ilvl) - req);
+    const baseScale = 1 + Math.min(0.85, baseDelta * 0.011);
+    const prestIlvl = Math.max(0, ilvl - 100);
+    if (prestIlvl <= 0) return baseScale;
+    // Gentle per-level polish with meaningful 50-level milestones so min-maxed gear stays valid
+    return baseScale * prestigeIlvlBonusMult(ilvl);
   }
   function scaledModValue(it: any, key: string, raw: number): number {
     const mult = enhanceMult(it) * uniqueIlvlMult(it);
@@ -2464,6 +2629,10 @@ export function mountGearAndGrave(elements: {
     hero.shards = (hero.shards || 0) - cost.shards;
     it.enhance = lv + 1;
     sfx('craft');
+    recordClientTriumphStat((st) => {
+      st.enhancesTotal += 1;
+      if (it.enhance > st.maxItemEnhance) st.maxItemEnhance = it.enhance;
+    }, true);
     return { ok: true, msg: `Enhanced to ${displayItemName(it)} (+${Math.round((enhanceMult(it) - 1) * 100)}% all stats & substats)!` };
   }
 
@@ -2473,7 +2642,9 @@ export function mountGearAndGrave(elements: {
     if (!B || !B.dmg) return null;
     const em = enhanceMult(it);
     const uqM = uniqueIlvlMult(it);
-    const basePhys = (it.uqDmg ? it.uqDmg * uqM : B.dmg * (1 + (it.ilvl - 1) * 0.08)) * em;
+    const baseIlvl = Math.min(100, it.ilvl || 1);
+    const prestWepMult = prestigeIlvlBonusMult(it.ilvl || 1);
+    const basePhys = (it.uqDmg ? it.uqDmg * uqM : B.dmg * (1 + (baseIlvl - 1) * 0.08) * prestWepMult) * em;
     let wFlat = 0,
       wPct = 0,
       wElemFlat = 0,
@@ -2520,7 +2691,8 @@ export function mountGearAndGrave(elements: {
     const n = it.ilvl || 1;
     const em = enhanceMult(it);
     const uqM = uniqueIlvlMult(it);
-    const scale = 1 + (n - 1) * 0.15;
+    const baseN = Math.min(100, n);
+    const scale = (1 + (baseN - 1) * 0.15) * prestigeIlvlBonusMult(n);
     let baseAr = B.def || it.uqDef ? Math.round((it.uqDef ? it.uqDef * uqM : Math.round(B.def * scale)) * em) : 0;
     let baseEv = B.evasion || it.uqEv ? Math.round((it.uqEv ? it.uqEv * uqM : Math.round(B.evasion * scale)) * em) : 0;
     let baseEs = B.es || it.uqEs ? Math.round((it.uqEs ? it.uqEs * uqM : Math.round(B.es * scale)) * em) : 0;
@@ -2626,7 +2798,7 @@ export function mountGearAndGrave(elements: {
     }
     if (it.base === 'belt') {
       const l = Math.round((6 + n * 2) * em);
-      return { k: 'life', v: l, t: `+${l} max life (Global) · ${it.flasks || 1} flask slots` };
+      return { k: 'life', v: l, t: `+${l} max life · ${it.flasks || 1} flask slots` };
     }
     if (it.base === 'belt_vanguard') {
       const ar = Math.round((16 + n * 5) * em);
@@ -2635,7 +2807,7 @@ export function mountGearAndGrave(elements: {
         k: 'belt_implicits',
         v: ar,
         effects: { armor: ar, armorPct: arPct },
-        t: `[Warrior] +${ar} Armor · +${arPct}% Global Armor · ${it.flasks || 1} flask slots`
+        t: `[Warrior] +${ar} Armor · +${arPct}% Armor · ${it.flasks || 1} flask slots`
       };
     }
     if (it.base === 'belt_stalker') {
@@ -2677,20 +2849,20 @@ export function mountGearAndGrave(elements: {
         k: 'belt_implicits',
         v: cr,
         effects: { crit: cr, dodgeCd: dc, reloadSpeed: rs },
-        t: `[Thief] +${cr}% Global Crit · +${dc}% Dodge Rec · +${rs}% Reload Spd · ${it.flasks || 1} flask slots`
+        t: `[Thief] +${cr}% Crit Chance · +${dc}% Dodge Rec · +${rs}% Reload Spd · ${it.flasks || 1} flask slots`
       };
     }
     if (it.base === 'quiver') {
       const q = Math.round((8 + n * 2) * em);
-      return { k: 'dmgPct', v: q, t: `+${q}% bow damage (needs Bow)` };
+      return { k: 'bowDmgPct', v: q, t: `+${q}% bow damage (needs Bow)` };
     }
     if (it.base === 'focus') {
       const f = Math.round((8 + n * 2) * em);
       return { k: 'elem', v: f, t: `+${f}% elemental damage (needs Wand)` };
     }
     if (it.base === 'amulet') {
-      const a = Math.round((3 + n) * em);
-      return { k: 'dmgPct', v: a, t: `+${a}% global damage` };
+      const a = Math.max(1, Math.round((1 + n * 0.22) * em));
+      return { k: 'allStat', v: a, t: `+${a} to all attributes` };
     }
     if (it.base === 'flask') {
       ensureFlaskShape(it);
@@ -3077,7 +3249,13 @@ export function mountGearAndGrave(elements: {
     );
     CAST_ON_GEMS.forEach((cg) => {
       const cfg = c.castOn[cg.id];
-      if (cfg.skillId && !SKILLS[cfg.skillId]) cfg.skillId = null;
+      if (cfg.skillId && !SKILLS[cfg.skillId]) {
+        cfg.skillId = null;
+      } else if (cfg.skillId && SKILLS[cfg.skillId] && !sandboxActive) {
+        const skReq = SKILLS[cfg.skillId].req || 1;
+        const owned = ((c.skills && c.skills[cfg.skillId]) || 0) > 0;
+        if (!owned || (c.lvl || 1) < skReq) cfg.skillId = null;
+      }
       cfg.supports = cfg.supports.map((eid: any) => (eid && ESSENCE_SUPPORTS[eid] ? eid : null));
     });
     if (c.gear && typeof c.gear === 'object') {
@@ -3374,6 +3552,7 @@ export function mountGearAndGrave(elements: {
   let mpMenuOpen = false;
   let mpTradeDraftItems: any[] = [];
   let mpTradeDraftGold = 0;
+  let mpTradeInspect: { side: 'mine' | 'theirs' | 'bag'; id: string } | null = null;
   let enemyNetSeq = 0;
   function nextEnemyNetId(): string {
     const pfx = (mpClient.localPlayerId || 'local').slice(0, 8);
@@ -3555,15 +3734,16 @@ export function mountGearAndGrave(elements: {
   }
 
   function maxUnlockedActDepth(): number {
-    if (sandboxActive || (hero && isEndgameUnlocked(hero))) return Math.max(24, (hero && hero.deep) || 1);
+    const heroDeep = Math.max(1, (hero && hero.deep) || 1);
+    if (sandboxActive || (hero && isEndgameUnlocked(hero))) return Math.max(24, heroDeep);
     let highestIdx = 0;
     for (let i = 0; i < REGION_ORDER.length; i++) {
       if (isActRegionUnlocked(REGION_ORDER[i])) highestIdx = i;
     }
     const nextReg = highestIdx + 1 < REGION_ORDER.length ? REGIONS[REGION_ORDER[highestIdx + 1]] : null;
-    // Allow depths inside unlocked acts, never jumping into a locked act's baseDepth
+    // Allow depths inside unlocked acts AND always allow revisiting the hero's own max reached depth
     const capDepth = nextReg ? Math.max(1, nextReg.baseDepth - 1) : 22;
-    return Math.min(capDepth, Math.max(REGIONS[REGION_ORDER[highestIdx]].baseDepth, (hero && hero.deep) || 1));
+    return Math.max(heroDeep, Math.min(capDepth, Math.max(REGIONS[REGION_ORDER[highestIdx]].baseDepth, heroDeep)));
   }
 
   function recordActCleared(rid: RegionId) {
@@ -4999,6 +5179,10 @@ export function mountGearAndGrave(elements: {
       });
       mpTradeDraftItems = [];
       mpTradeDraftGold = 0;
+      mpTradeInspect = null;
+      recordClientTriumphStat((st) => {
+        st.tradesCompleted += 1;
+      }, true);
       sfx('loot');
       persist(true);
       if (P) say(P.x, P.y - 42, 'Trade Complete!', '#54d17a');
@@ -5006,6 +5190,7 @@ export function mountGearAndGrave(elements: {
     } else if (msg.type === 'trade:cancelled') {
       mpTradeDraftItems = [];
       mpTradeDraftGold = 0;
+      mpTradeInspect = null;
       if (mpMenuOpen) openMultiplayerModal();
     } else if (
       msg.type === 'room:init' ||
@@ -5013,11 +5198,18 @@ export function mountGearAndGrave(elements: {
       msg.type === 'user:joined' ||
       msg.type === 'user:left' ||
       msg.type === 'chat:broadcast' ||
+      msg.type === 'triumph:announced' ||
+      msg.type === 'title:updated' ||
       msg.type === 'room:list_res' ||
       msg.type === 'error'
     ) {
       if (msg.type === 'room:init' || msg.type === 'user:joined') {
-        if (msg.type === 'room:init') hydrateZoneSharedDrops();
+        if (msg.type === 'room:init') {
+          hydrateZoneSharedDrops();
+          recordClientTriumphStat((st) => {
+            st.partiesJoined += 1;
+          }, true);
+        }
         if (S && S.mode === 'run') {
           if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
             emitZoneEnemiesSync(true);
@@ -5036,6 +5228,10 @@ export function mountGearAndGrave(elements: {
       str: 0,
       dex: 0,
       int: 0,
+      strPct: 0,
+      dexPct: 0,
+      intPct: 0,
+      allStatPct: 0,
       flatPhys: 0,
       flatElem: 0,
       dmgPct: 0,
@@ -5196,10 +5392,25 @@ export function mountGearAndGrave(elements: {
       chaosPct: 0,
       chaosDmgPct: 0,
       dotPct: 0,
+      dotTakenReducePct: 0,
+      ailmentDurReducePct: 0,
+      parryDotCleanse: 0,
+      dodgeDotCleanse: 0,
+      lastStandCdPct: 0,
       healBonusPct: 0,
       resonance: 0,
+      resonancePct: 0,
       resonanceBonusPct: 0,
       gemStats: null as any,
+      prestigeFlatPhys: 0,
+      prestigeFlatElem: 0,
+      prestigeBasePhysPct: 0,
+      prestigeBaseElemPct: 0,
+      prestigeBaseLifePct: 0,
+      prestigeBaseArmorPct: 0,
+      prestigeBaseEvPct: 0,
+      prestigeBaseEsPct: 0,
+      prestigeBaseMinionPct: 0,
       partyAuraNames: [] as string[],
       jewelEval: null as any,
       runes: {}
@@ -5268,6 +5479,14 @@ export function mountGearAndGrave(elements: {
     s.gemStats = gemEval;
     s.resonance = gemEval.totalResonance;
     s.resonanceBonusPct = gemEval.gearBonusPct;
+    const baseGearForRes = {
+      armor: s.armor,
+      evasion: s.evasion,
+      maxES: s.maxES,
+      life: s.life,
+      flatPhys: s.flatPhys,
+      flatElem: s.flatElem
+    };
     const resMult = 1 + gemEval.gearBonusPct / 100;
     if (resMult > 1) {
       // Resonance amplifies base gear attributes (Armor, Evasion, ES, flat Life, flat Damage)
@@ -5278,7 +5497,8 @@ export function mountGearAndGrave(elements: {
       s.flatPhys = Math.round(s.flatPhys * resMult * 10) / 10;
       s.flatElem = Math.round(s.flatElem * resMult * 10) / 10;
     }
-    s.dmgPct += gfx.dmgPct;
+    s.physDmgPct += gfx.physDmgPct;
+    s.skillDmgPct += gfx.skillDmgPct;
     s.crit += gfx.crit;
     s.critDmg += gfx.critDmg;
     s.haste += gfx.haste;
@@ -5288,6 +5508,8 @@ export function mountGearAndGrave(elements: {
     s.evasionPct += gfx.evasionPct;
     s.esPct += gfx.esPct;
     s.dmgReduce += gfx.dmgReduce;
+    s.dotTakenReducePct += gfx.dotTakenReducePct || 0;
+    s.ailmentDurReducePct += gfx.ailmentDurReducePct || 0;
     s.cdr += gfx.cdr;
     s.resAll += gfx.allRes;
     s.minionDmgPct += gfx.minionDmgPct;
@@ -5350,7 +5572,21 @@ export function mountGearAndGrave(elements: {
     s.jewelEval = jEval;
     applyEffects(jEval.effects);
 
-    // Aggregate Prestige Flat Stat Allocator (replaces old web) + Legacy Web fallback
+    // Aggregate Prestige Level Passive Base Scaling + Prestige Allocator (added directly to Base before % multipliers!)
+    const pLvl = hero.lvl >= MAX_LEVEL ? Math.max(0, Math.floor(hero.prestige || 0)) : 0;
+    if (pLvl > 0) {
+      const passiveBaseDmg = Math.round(pLvl * 45 + Math.pow(pLvl, 1.35) * 8);
+      const passiveBasePct = Math.round((pLvl * 6 + Math.pow(pLvl, 1.18) * 1.4) * 10) / 10;
+      s.prestigeFlatPhys += passiveBaseDmg;
+      s.prestigeFlatElem += passiveBaseDmg;
+      s.prestigeBasePhysPct += passiveBasePct;
+      s.prestigeBaseElemPct += passiveBasePct;
+      s.prestigeBaseMinionPct += passiveBasePct;
+      s.life += pLvl * 65;
+      s.armor += pLvl * 32;
+      s.evasion += pLvl * 85;
+      s.maxES += pLvl * 50;
+    }
     if (hero.prestigeAlloc && Object.keys(hero.prestigeAlloc).length > 0) {
       applyEffects(aggregatePrestigeFlatAlloc(hero.prestigeAlloc));
     } else if (hero.prestigeWeb) {
@@ -5368,9 +5604,24 @@ export function mountGearAndGrave(elements: {
       applyEffects(aggregateSoulRelics(hero.soulRelics));
     }
 
+    // Apply Skill Web / Jewel Resonance Power Amplification to base gear attributes
+    if ((s.resonancePct || 0) > 0 && gemEval.gearBonusPct > 0) {
+      const extraResPct = gemEval.gearBonusPct * (s.resonancePct / 100);
+      const extraFrac = extraResPct / 100;
+      s.armor += Math.round(baseGearForRes.armor * extraFrac);
+      s.evasion += Math.round(baseGearForRes.evasion * extraFrac);
+      s.maxES += Math.round(baseGearForRes.maxES * extraFrac);
+      s.life += Math.round(baseGearForRes.life * extraFrac);
+      s.flatPhys = Math.round((s.flatPhys + baseGearForRes.flatPhys * extraFrac) * 10) / 10;
+      s.flatElem = Math.round((s.flatElem + baseGearForRes.flatElem * extraFrac) * 10) / 10;
+      s.resonanceBonusPct = Math.round((gemEval.gearBonusPct + extraResPct) * 10) / 10;
+    }
+
     // Aggregate Secret Side-Alcove Run Blessings (active for current dive)
     if (S && S.mode === 'run' && S.alcoveBuffs) {
-      if (S.alcoveBuffs.dmgPct) s.dmgPct += S.alcoveBuffs.dmgPct;
+      if (S.alcoveBuffs.physDmgPct) s.physDmgPct += S.alcoveBuffs.physDmgPct;
+      if (S.alcoveBuffs.elemDmgPct) s.elem += S.alcoveBuffs.elemDmgPct;
+      if (S.alcoveBuffs.dmgPct) s.physDmgPct += S.alcoveBuffs.dmgPct;
       if (S.alcoveBuffs.move) s.move += S.alcoveBuffs.move;
       if (S.alcoveBuffs.crit) s.crit += S.alcoveBuffs.crit;
       if (S.alcoveBuffs.maxLifePct) s.maxLifePct += S.alcoveBuffs.maxLifePct;
@@ -5604,6 +5855,7 @@ export function mountGearAndGrave(elements: {
     if (rn.aegis) {
       s.armor += rn.aegis * 16;
       s.dmgReduce += rn.aegis * 3;
+      s.dotTakenReducePct += rn.aegis * 4;
     }
     if (rn.shatter) {
       s.dmgVsChilled += rn.shatter * 22;
@@ -5652,6 +5904,7 @@ export function mountGearAndGrave(elements: {
       s.armor += rn.ironclad * 26;
       s.dmgReduce += rn.ironclad * 4;
       s.resChaos += rn.ironclad * 5;
+      s.ailmentDurReducePct += rn.ironclad * 6;
     }
     if (rn.chrono) {
       s.cdr += rn.chrono * 10;
@@ -5664,12 +5917,17 @@ export function mountGearAndGrave(elements: {
       s.bonusPierce += rn.eclipse;
     }
     if (rn.corrupt_core) {
-      s.dmgPct += rn.corrupt_core * 22;
+      s.skillDmgPct += rn.corrupt_core * 22;
       s.critDmg += rn.corrupt_core * 30;
       s.resAll -= rn.corrupt_core * 5;
     }
     // Rune Synergies
     if (rn.chaos && rn.venom) s.poisonPct += 40;
+    if (rn.aegis && rn.vamp) {
+      s.dmgReduce += 6;
+      s.onKill += 25;
+      s.dotTakenReducePct += 10;
+    }
     if (rn.solar && rn.aegis) {
       s.armorPct += 20;
       s.resAll += 8;
@@ -5704,23 +5962,38 @@ export function mountGearAndGrave(elements: {
       s.projPct += 25;
     }
     if (rn.corrupt_core && rn.chaos) {
-      s.dmgPct += 30;
+      s.elem += 30;
+      s.poisonPct += 30;
       s.resChaos += 12;
     }
 
+    if (hasU('sevenpendant')) {
+      s.resAll += 18;
+      s.allStat += 8;
+      s.rarityLuck += 25;
+    }
     s.str += s.allStat * 4;
     s.dex += s.allStat * 4;
     s.int += s.allStat * 4;
 
-    // Soft-diminished Strength -> Phys% and Int -> Elem% above 400 stat to curb late-endgame runaway scaling
-    s.physDmgPct += Math.min(400, s.str) * 0.22 + Math.max(0, s.str - 400) * 0.08;
-    s.haste += s.dex * 0.15;
-    // Dexterity grants slow % increased crit chance scaling off weapon base crit
-    s.crit += s.dex * 0.25;
-    s.move += s.dex * 0.05;
-    s.elem += Math.min(400, s.int) * 0.24 + Math.max(0, s.int - 400) * 0.09;
-    s.cdr += s.int * 0.1;
-    s.proc += s.int * 0.08;
+    if (s.allStatPct) {
+      s.strPct += s.allStatPct;
+      s.dexPct += s.allStatPct;
+      s.intPct += s.allStatPct;
+    }
+    if (s.strPct) s.str = Math.max(0, Math.round(s.str * Math.max(0.1, 1 + s.strPct / 100)));
+    if (s.dexPct) s.dex = Math.max(0, Math.round(s.dex * Math.max(0.1, 1 + s.dexPct / 100)));
+    if (s.intPct) s.int = Math.max(0, Math.round(s.int * Math.max(0.1, 1 + s.intPct / 100)));
+
+    // Strength -> Phys% and Int -> Elem% uncapped linear scaling
+    s.physDmgPct += s.str * 0.55;
+    s.haste += s.dex * 0.22;
+    // Dexterity grants % increased crit chance scaling off weapon base crit
+    s.crit += s.dex * 0.32;
+    s.move += s.dex * 0.06;
+    s.elem += s.int * 0.58;
+    s.cdr += s.int * 0.12;
+    s.proc += s.int * 0.1;
 
     const main = hero.gear.main;
     const off = hero.gear.off;
@@ -5782,8 +6055,7 @@ export function mountGearAndGrave(elements: {
     }
     if (hero.gear.boots) s.move += s.bootsMovePct;
     if (ringCount > 0) {
-      const effRings = Math.min(6, ringCount);
-      s.dmgPct += effRings * s.dmgPerRing;
+      s.dmgPct += ringCount * s.dmgPerRing;
       s.life += ringCount * s.lifePerRing;
     }
     let flaskCount = 0;
@@ -5791,7 +6063,7 @@ export function mountGearAndGrave(elements: {
     for (let fi = 0; fi < maxF; fi++) if (hero.flasks && hero.flasks[fi]) flaskCount++;
     if (flaskCount > 0) s.flaskPct += flaskCount * s.flaskPerFlask;
     if (totalRunes > 0) {
-      const effRunes = Math.min(8, totalRunes);
+      const effRunes = Math.min(20, totalRunes);
       s.elem += effRunes * s.elemPerRune;
       s.proc += effRunes * s.procPerRune;
     }
@@ -5803,7 +6075,7 @@ export function mountGearAndGrave(elements: {
     if (rm.armorPct) s.armorPct += rm.armorPct;
     if (rm.movePct) s.move += rm.movePct;
     if (rm.hastePct) s.haste += rm.hastePct;
-    if (rm.dmgPct) s.dmgPct += rm.dmgPct;
+    if (rm.skillDmgPct) s.skillDmgPct += rm.skillDmgPct;
     if (rm.meleeDmgPct && isMelee(mainBase)) s.dmgPct += rm.meleeDmgPct;
     if (rm.bowDmgPct && isBow(mainBase)) s.dmgPct += rm.bowDmgPct;
     if (rm.elemDmgPct) s.elem += rm.elemDmgPct;
@@ -5922,11 +6194,6 @@ export function mountGearAndGrave(elements: {
       s.resChaos += 12;
       s.critDmg += 45;
     }
-    if (hasU('sevenpendant')) {
-      s.resAll += 18;
-      s.allStat += 8;
-      s.rarityLuck += 25;
-    }
     if (hasU('cisternheart')) {
       s.maxLifePct += 25;
       s.regenPct += 2.2;
@@ -5971,7 +6238,7 @@ export function mountGearAndGrave(elements: {
     }
     if (P) {
       if (P.warcryT > 0) {
-        s.dmgPct += 35;
+        s.physDmgPct += 35;
         s.armor += 20;
       }
       if (P.aegisT > 0) {
@@ -5979,7 +6246,7 @@ export function mountGearAndGrave(elements: {
         s.dmgReduce += 15;
       }
       if (P.frenzy > 0) s.haste += 14; // Strict 1-stack cap
-      if (P.overdriveT > 0) s.dmgPct += s.flaskOverdrive ? 35 : 30;
+      if (P.overdriveT > 0) s.skillDmgPct += s.flaskOverdrive ? 35 : 30;
       if (P.shadowT > 0) s.haste += 24;
       if (P.smokeBuffT > 0) s.evasionPct += 40; // Strict 1-stack cap
       if (P.skillHasteT > 0) s.haste += 20;
@@ -5988,7 +6255,8 @@ export function mountGearAndGrave(elements: {
         s.haste += 18;
       }
       if (P.shrineBuffT > 0) {
-        s.dmgPct += 35;
+        s.physDmgPct += 35;
+        s.elem += 35;
         s.move += 18;
       }
       // Active Flask Type Buffs (10 distinct flask types)
@@ -6014,6 +6282,7 @@ export function mountGearAndGrave(elements: {
             else if (mk === 'flaskCrit') s.crit += mb.v;
             else if (mk === 'flaskRes') s.resAll += mb.v;
             else if (mk === 'flaskHaste') s.haste += mb.v;
+            else if (mk === 'flaskDotWard') s.dotTakenReducePct += mb.v;
           }
         }
       }
@@ -6041,17 +6310,17 @@ export function mountGearAndGrave(elements: {
       }
       if (P.momentum > 0 && boonRank('boon_momentum') > 0) {
         const mr = boonRank('boon_momentum');
-        s.dmgPct += 12 + mr * 4; // Strict 1-stack cap
+        s.skillDmgPct += 12 + mr * 4; // Strict 1-stack cap
         s.move += 8;
       }
       if (P.perfectDodgeT > 0) {
         s.move += 25;
-        s.dmgPct += 15;
+        s.skillDmgPct += 15;
       }
       if (P.gemBuffs) {
         if (P.gemBuffs.bottledHopeT > 0) {
           const pct = P.gemBuffs.bottledHopePct || 15;
-          s.dmgPct += pct;
+          s.skillDmgPct += pct;
           s.move += Math.round(pct * 0.7);
           s.haste += Math.round(pct * 0.6);
         }
@@ -6066,7 +6335,8 @@ export function mountGearAndGrave(elements: {
       }
       const berserkRk = boonRank('curse_blood_berserk');
       if (berserkRk > 0 && P.hp > 0 && P.hp < (s.maxLife || 100) * 0.55) {
-        s.dmgPct += 60 * berserkRk;
+        s.physDmgPct += 45 * berserkRk;
+        s.elem += 45 * berserkRk;
         s.haste += 22 * berserkRk;
       }
     }
@@ -6108,26 +6378,36 @@ export function mountGearAndGrave(elements: {
     }
     if (s.dmgPerMove3) {
       const mv = Math.max(0, s.move);
-      const rawMvPct = mv * 1.8;
-      const cappedMvPct = Math.round(((120 * rawMvPct) / (120 + rawMvPct)) * 10) / 10;
+      const rawMvPct = mv * 2.2;
+      const cappedMvPct = Math.round(((350 * rawMvPct) / (350 + rawMvPct)) * 10) / 10;
       s.elem += cappedMvPct;
       s.poisonPct += cappedMvPct;
     }
 
-    s.armor = Math.max(0, Math.round(s.armor * Math.max(0.1, 1 + s.armorPct / 100) * (s.halfArmor ? 0.5 : 1)));
+    // Apply Prestige Base Defense & Minion Multipliers directly to unbuffed bases before % multipliers
+    const pLifeMult = 1 + (s.prestigeBaseLifePct || 0) / 100;
+    const pArmMult = 1 + (s.prestigeBaseArmorPct || 0) / 100;
+    const pEvMult = 1 + (s.prestigeBaseEvPct || 0) / 100;
+    const pEsMult = 1 + (s.prestigeBaseEsPct || 0) / 100;
+    if (pLifeMult > 1) s.maxLife = Math.round(s.maxLife * pLifeMult);
+    if ((s.prestigeBaseMinionPct || 0) > 0) {
+      s.minionDmgPct = Math.round((100 + (s.minionDmgPct || 0)) * (1 + s.prestigeBaseMinionPct / 100) - 100);
+    }
+
+    s.armor = Math.max(0, Math.round(s.armor * pArmMult * Math.max(0.1, 1 + s.armorPct / 100) * (s.halfArmor ? 0.5 : 1)));
     // Evasion Overhaul: (Flat additive Evasion from local armor + global jewelry/web) * (1 + global % Evasion)
     // Weighed against scaling enemy Precision (Lv.1 = 100 Precision; 200 Evasion vs 100 Precision = exact 50% evade!)
     if (s.evadeChance > 0) {
       s.evasionPct = (s.evasionPct || 0) + s.evadeChance;
       s.evadeChance = 0;
     }
-    const baseFlatEvasion = Math.max(0, (s.evasion || 0) + (s.dex || 0) * 1.6);
+    const baseFlatEvasion = Math.max(0, (s.evasion || 0) + (s.dex || 0) * 1.6) * pEvMult;
     s.evasionRating = s.zeroEvade ? 0 : Math.max(0, Math.round(baseFlatEvasion * Math.max(0.1, 1 + (s.evasionPct || 0) / 100)));
     if (s.ironReflexes) {
       s.armor += Math.round(s.evasionRating * 0.25);
       s.evasionRating = 0;
     }
-    s.maxES = Math.max(0, Math.round(s.maxES * Math.max(0.1, 1 + (s.esPct || 0) / 100 + s.int * 0.002)));
+    s.maxES = Math.max(0, Math.round(s.maxES * pEsMult * Math.max(0.1, 1 + (s.esPct || 0) / 100 + s.int * 0.002)));
     s.esRechargeDelaySec = Math.max(1.5, Number((ES_RECHARGE_DELAY * (1 - clamp((s.esRechargeDelayPct || 0) / 100, 0, 0.7))).toFixed(2)));
     const estLvl = Math.max(1, S && S.mode === 'run' ? areaLevel(S.depth || 1) : hero.lvl || 1);
     s.estEnemyLvl = estLvl;
@@ -6142,104 +6422,103 @@ export function mountGearAndGrave(elements: {
       s.armorDmgPctApplied = cappedArmorDmg;
       s.dmgPct += cappedArmorDmg;
     }
-    // Diminished & soft-capped Strength -> Elemental & Life -> Elemental conversions
+    // Strength -> Elemental & Life -> Elemental conversions
     if (s.elemPer8Str > 0) {
-      const effStrRate = s.elemPer8Str <= 1 ? s.elemPer8Str : Math.min(1.25, 1 + (s.elemPer8Str - 1) * 0.18);
-      const rawStrElem = (s.str / 20) * effStrRate;
-      s.elem += Math.round(((90 * rawStrElem) / (90 + rawStrElem)) * 10) / 10;
+      const effStrRate = s.elemPer8Str <= 1 ? s.elemPer8Str : 1 + (s.elemPer8Str - 1) * 0.55;
+      s.elem += Math.round((s.str / 10) * effStrRate * 10) / 10;
     }
     if (s.elemPer18Life > 0) {
-      const effLifeRate = s.elemPer18Life <= 1 ? s.elemPer18Life : Math.min(1.5, 1 + (s.elemPer18Life - 1) * 0.25);
-      const rawLifeElem = (s.maxLife / 28) * effLifeRate;
-      s.elem += Math.round(((160 * rawLifeElem) / (160 + rawLifeElem)) * 10) / 10;
+      const effLifeRate = s.elemPer18Life <= 1 ? s.elemPer18Life : 1 + (s.elemPer18Life - 1) * 0.55;
+      s.elem += Math.round((s.maxLife / 18) * effLifeRate * 10) / 10;
     }
 
     const ws = main ? weaponStats(main)! : { phys: 5, elem: 0, cd: 0.4, baseCrit: 5, crit: 5, wCritPct: 0, wCritFlat: 0, critDmg: 0 };
-    let phys = ws.phys + (s.flatPhys || 0),
-      elem = ws.elem + (s.flatElem || 0);
+    // Prestige flat & base % bonuses add directly onto the true unbuffed base BEFORE all % increases, Crit & Supports!
+    const pPhysBaseMult = 1 + (s.prestigeBasePhysPct || 0) / 100;
+    const pElemBaseMult = 1 + (s.prestigeBaseElemPct || 0) / 100;
+    let phys = (ws.phys + (s.flatPhys || 0) + (s.prestigeFlatPhys || 0)) * pPhysBaseMult;
+    let elem = (ws.elem + (s.flatElem || 0) + (s.prestigeFlatElem || 0)) * pElemBaseMult;
     const cd = ws.cd;
     const weaponEffectiveBase = Math.max(0.5, (ws.baseCrit || 5) + (s.flatBaseCrit || 0));
     const weaponLocalCrit = weaponEffectiveBase * (1 + (ws.wCritPct || 0) / 100);
     s.critDmg += ws.critDmg;
     if (off && canDualWieldWeapon(off.base)) {
       const ows = weaponStats(off)!;
-      phys += ows.phys * 0.4;
-      elem += ows.elem * 0.4;
+      phys += ows.phys * 0.5 * pPhysBaseMult;
+      elem += ows.elem * 0.5 * pElemBaseMult;
       s.haste += isDagger(off.base) ? 18 : 15;
     }
-    s.haste = clamp(s.haste, -45, 160);
+    // Uncapped Attack / Cast Speed (only keep negative slow floor)
+    s.haste = Math.max(-45, s.haste);
 
-    // Crit-Specialist Exclusive OVERCRIT (Thief, Ranger, Deadeye, Shadowstalker, Nightblade, Arbalest, Battlemaster -> up to 250% Crit!)
+    // Crit-Specialist Exclusive OVERCRIT (or unlocked via Keystone: Prismatic Overcrit -> up to 300% Crit!)
     const critSpecAscs = ['deadeye', 'shadowstalker', 'nightblade', 'arbalest', 'battlemaster'];
     const isCritSpec = hero.cls === 'thief' || hero.cls === 'ranger' || critSpecAscs.includes(hero.asc || '');
-    s.overcritEnabled = isCritSpec ? 1 : 0;
-    const maxCritCap = isCritSpec ? 250 : 85;
+    s.overcritEnabled = isCritSpec || (s.overcritEnabled || 0) > 0 ? 1 : 0;
+    const maxCritCap = s.overcritEnabled ? 300 : 100;
     s.crit = hasU('dull') || s.noCrit ? 0 : Math.min(maxCritCap, Math.round(weaponLocalCrit * Math.max(0.1, 1 + s.crit / 100) * 100) / 100);
 
-    // Soft-cap Total Crit Multiplier (+250% linear, hyperbolic diminishing toward +450% ceiling)
+    // Total Crit Multiplier (fully uncapped linear scaling!)
     s.rawCritDmg = Math.round(s.critDmg * 10) / 10;
     if (s.noCritMult) {
       s.critDmg = 0;
-    } else if (s.critDmg > 250) {
-      const exCrit = s.critDmg - 250;
-      s.critDmg = Math.round((250 + (200 * exCrit) / (200 + exCrit)) * 10) / 10;
+    } else {
+      s.critDmg = Math.round(s.critDmg * 10) / 10;
     }
 
-    // Soft-cap Double-Hit / Multistrike Chance (linear up to 35%, hyperbolic diminishing approaching 60% max)
+    // Double-Hit / Multistrike Chance (linear up to 75%, gentle taper approaching 95% max)
     s.rawDoubleHitChance = Math.round((s.doubleHitChance || 0) * 10) / 10;
-    if (s.doubleHitChance > 35) {
-      const exDh = s.doubleHitChance - 35;
-      s.doubleHitChance = Math.round((35 + (25 * exDh) / (25 + exDh)) * 10) / 10;
+    if (s.doubleHitChance > 75) {
+      const exDh = s.doubleHitChance - 75;
+      s.doubleHitChance = Math.round((75 + (20 * exDh) / (20 + exDh)) * 10) / 10;
     }
 
-    s.move = Math.min(75, s.move);
-    s.leech = Math.min(hasU('hungry') ? 15 : 10, s.leech);
-    s.proc = Math.min(60, s.proc);
-    s.dmgReduce = clamp(s.dmgReduce, -25, 55);
-    s.cdr = Math.min(68, s.cdr);
+    s.move = Math.min(120, s.move);
+    s.leech = Math.min(hasU('hungry') ? 20 : 12, s.leech);
+    s.proc = Math.min(100, s.proc);
+    s.dmgReduce = clamp(s.dmgReduce, -25, 60);
+    s.dotTakenReducePct = clamp(Math.round(s.dotTakenReducePct || 0), 0, 75);
+    s.ailmentDurReducePct = clamp(Math.round(s.ailmentDurReducePct || 0), 0, 70);
+    s.cdr = Math.min(82, s.cdr);
     s.thornsPct = Math.round((s.thornsPct || 0) * 0.75);
     s.evadeChance = 0;
     s.weapon = mainBase;
-    // Lower all global/skill/phys/elem % increases and apply them ADDITIVELY off the true unbuffed base damage
-    const compressIncPct = (pct: number): number => {
-      if (!Number.isFinite(pct) || pct === 0) return 0;
-      if (pct < 0) return Math.max(-70, pct * 0.65);
-      const scaled = pct * 0.42;
-      if (scaled <= 160) return scaled;
-      const ex = scaled - 160;
-      return 160 + (160 * ex) / (160 + ex);
-    };
+    // Restored Multiplicative Damage Buckets (uncapped linear scaling; outdoor attenuation tames runaway burst):
+    // True Base (with Prestige Base!) x (1 + Phys%/Elem%) x (1 + Web/Unique/Class Global%) [x (1 + Skill/Proj/Cond/Boon/Gem%) in strike]
+    const clampNeg = (pct: number): number => (!Number.isFinite(pct) ? 0 : pct < -75 ? -75 : pct);
     s.basePhysDamage = phys;
     s.baseElemDamage = elem;
     s.baseDamage = phys + elem;
-    const effGlobalPct = compressIncPct(s.dmgPct || 0);
-    const effPhysPct = compressIncPct(s.physDmgPct || 0);
-    const effElemPct = compressIncPct(s.elem || 0);
-    const effSkillPct = compressIncPct(s.skillDmgPct || 0);
+    const effGlobalPct = clampNeg(s.dmgPct || 0);
+    const effPhysPct = clampNeg(s.physDmgPct || 0);
+    const effElemPct = clampNeg(s.elem || 0);
+    const effSkillPct = clampNeg(s.skillDmgPct || 0);
     s.effGlobalDmgPct = Math.round(effGlobalPct * 10) / 10;
     s.effSkillDmgPct = Math.round(effSkillPct * 10) / 10;
-    s.baseAddPctPhys = effGlobalPct + effPhysPct;
-    s.baseAddPctElem = effGlobalPct + effElemPct;
+    s.baseAddPctPhys = effPhysPct;
+    s.baseAddPctElem = effElemPct;
+    const globalBucketMult = Math.max(0.2, 1 + effGlobalPct / 100);
+    const skillBucketMult = Math.max(0.2, 1 + effSkillPct / 100);
     if (s.physToElem50) {
       const convBase = phys * 0.5;
       const remPhysBase = phys - convBase;
       const totElemBase = elem + convBase;
       s.basePhysDamage = remPhysBase;
       s.baseElemDamage = totElemBase;
-      s.physDamage = remPhysBase * Math.max(0.2, 1 + s.baseAddPctPhys / 100);
-      s.elemDamage = totElemBase * Math.max(0.2, 1 + s.baseAddPctElem / 100);
+      s.physDamage = remPhysBase * Math.max(0.2, 1 + effPhysPct / 100) * globalBucketMult * skillBucketMult;
+      s.elemDamage = totElemBase * Math.max(0.2, 1 + effElemPct / 100) * globalBucketMult * skillBucketMult;
     } else {
-      s.physDamage = phys * Math.max(0.2, 1 + s.baseAddPctPhys / 100);
-      s.elemDamage = elem * Math.max(0.2, 1 + s.baseAddPctElem / 100);
+      s.physDamage = phys * Math.max(0.2, 1 + effPhysPct / 100) * globalBucketMult * skillBucketMult;
+      s.elemDamage = elem * Math.max(0.2, 1 + effElemPct / 100) * globalBucketMult * skillBucketMult;
     }
     s.damage = s.physDamage + s.elemDamage;
-    s.cd = cd / Math.max(0.35, 1 + s.haste / 100);
+    s.cd = Math.max(0.004, cd / Math.max(0.35, 1 + s.haste / 100));
     const xCfg = main ? crossbowConfig(main) : null;
     if (xCfg) {
       s.crossbowMag = xCfg.magSize;
-      // Crossbow reload speed scales from BOTH +reloadSpeed% AND Attack Speed (haste)!
+      // Crossbow reload speed scales from BOTH +reloadSpeed% AND uncapped Attack Speed (haste)!
       const effReloadScale = Math.max(0.35, 1 + (s.reloadSpeed || 0) / 100 + Math.max(-45, s.haste || 0) / 100);
-      s.crossbowReloadSec = Math.max(0.24, Math.round((xCfg.reloadSec / effReloadScale) * 100) / 100);
+      s.crossbowReloadSec = Math.max(0.08, Math.round((xCfg.reloadSec / effReloadScale) * 100) / 100);
     }
     return s;
   }
@@ -6681,6 +6960,16 @@ export function mountGearAndGrave(elements: {
         }
       });
     }
+    if (desired.length > 0) {
+      recordClientTriumphStat((st) => {
+        st.minionsSummoned += desired.length;
+      });
+    }
+    if (desired.length > 0) {
+      recordClientTriumphStat((st) => {
+        st.minionsSummoned += desired.length;
+      });
+    }
     minions = desired.map((d, idx) => {
       const bp = MINION_BLUEPRINTS[d.archId];
       const maxHp = Math.max(40, Math.round(((ST && ST.maxLife) || 120) * bp.hpRatio * (1 + ((ST && ST.minionLifePct) || 0) / 100)));
@@ -6754,10 +7043,16 @@ export function mountGearAndGrave(elements: {
       burstParticles(P.bodyX, P.bodyY - 12, 16, '#9bf2ea', 40, 140, { grav: -50, altCol: '#c084fc', size: 2.5 });
       say(P.x, P.y - 36, 'SOUL DETACHED · Non-offensive: Seals & Spirit Barriers · [R] Snap to Body', '#9bf2ea');
       sfx('skill');
+    recordClientTriumphStat((st) => {
+      st.skillsCast += 1;
+    });
     } else {
       snapSoulBackToBody(false);
       say(P.x, P.y - 32, 'Snapped back to Mortal Body', '#eef0f7');
       sfx('dodge');
+      recordClientTriumphStat((st) => {
+        st.dodgesTotal += 1;
+      });
     }
     ST = stats();
   }
@@ -9495,7 +9790,7 @@ export function mountGearAndGrave(elements: {
     }
   }
   function dummy(x: number, group?: number) {
-    return { type: 'dummy', group: group ? 1 : 0, x, y: FLOOR, w: 14, h: 24, hp: 1e9, max: 1e9, vx: 0, vy: 0, st: {}, res: null, born: 0 };
+    return { type: 'dummy', group: group ? 1 : 0, x, y: FLOOR, w: 14, h: 24, hp: 1e15, max: 1e15, vx: 0, vy: 0, st: {}, res: null, born: 0 };
   }
   function toHub() {
     ensureCharShape(hero);
@@ -9675,10 +9970,25 @@ export function mountGearAndGrave(elements: {
         noticeMsg = `Purchased ${ast.name} (T${tierBuy})!`;
       }],
       ['Random Crafting Omen (650g)', 650, () => {
-        const oid = rollRandomOmenId();
+        const oid = rollRandomOmenId(100);
         hero.omens = hero.omens || {};
         hero.omens[oid] = (hero.omens[oid] || 0) + 1;
         noticeMsg = `Purchased ${CRAFTING_OMENS[oid].name}!`;
+      }],
+      ['Vow of Twin Echoes · 2x Aug (420g)', 420, () => {
+        hero.omens = hero.omens || {};
+        hero.omens.vow_twin_exalt = (hero.omens.vow_twin_exalt || 0) + 1;
+        noticeMsg = `Purchased ${CRAFTING_OMENS.vow_twin_exalt.name}!`;
+      }],
+      ['Vow of the Pruning Knife · Low-iLvl (480g)', 480, () => {
+        hero.omens = hero.omens || {};
+        hero.omens.vow_pruning = (hero.omens.vow_pruning || 0) + 1;
+        noticeMsg = `Purchased ${CRAFTING_OMENS.vow_pruning.name}!`;
+      }],
+      ['Vow of the Twice-Cursed · Safe Vaal (560g)', 560, () => {
+        hero.omens = hero.omens || {};
+        hero.omens.vow_ward_corrupt = (hero.omens.vow_ward_corrupt || 0) + 1;
+        noticeMsg = `Purchased ${CRAFTING_OMENS.vow_ward_corrupt.name}!`;
       }],
       ['Sprout Transmute Orb · Grey→Green (30g)', 30, () => {
         hero.craft.awake = (hero.craft.awake || 0) + 1;
@@ -9779,8 +10089,8 @@ export function mountGearAndGrave(elements: {
             ? sb.depth
             : startDepth || 1;
     let reg = regionForDepth(d, astrolabe ? (astrolabe.region as RegionId) : efStats ? efStats.region : pb ? pb.region : sb ? sb.region : regionId);
-    // Strict Campaign Act Order: prevent entering a later Act before defeating the previous Act's boss!
-    if (!astrolabe && !efStats && !pb && !sb && !trialTier && !isPenance && !opts?.joiningExistingZone && !isActRegionUnlocked(reg.id)) {
+    // Strict Campaign Act Order: prevent entering a later Act before defeating the previous Act's boss (unless revisiting <= hero.deep)!
+    if (!astrolabe && !efStats && !pb && !sb && !trialTier && !isPenance && !opts?.joiningExistingZone && !isActRegionUnlocked(reg.id) && d > (hero.deep || 1)) {
       let fallbackId: RegionId = REGION_ORDER[0];
       for (let i = 0; i < REGION_ORDER.length; i++) {
         if (isActRegionUnlocked(REGION_ORDER[i])) fallbackId = REGION_ORDER[i];
@@ -11171,8 +11481,9 @@ export function mountGearAndGrave(elements: {
     if (fix.kind === 'buff_shrine') {
       fix.used = true;
       sealOtherSideFixtures(fix);
-      S.alcoveBuffs = S.alcoveBuffs || { dmgPct: 0, move: 0, crit: 0, maxLifePct: 0, minionDmgPct: 0, count: 0 };
-      S.alcoveBuffs.dmgPct += 15;
+      S.alcoveBuffs = S.alcoveBuffs || { physDmgPct: 0, elemDmgPct: 0, move: 0, crit: 0, maxLifePct: 0, minionDmgPct: 0, count: 0 };
+      S.alcoveBuffs.physDmgPct = (S.alcoveBuffs.physDmgPct || 0) + 15;
+      S.alcoveBuffs.elemDmgPct = (S.alcoveBuffs.elemDmgPct || 0) + 15;
       S.alcoveBuffs.move += 10;
       S.alcoveBuffs.crit += 6;
       S.alcoveBuffs.maxLifePct += 10;
@@ -11347,7 +11658,7 @@ export function mountGearAndGrave(elements: {
       else if (mm[0] === 'flaskCost') localCostPct += mm[1];
       else if (mm[0] === 'flaskDur') localDurPct += mm[1];
       else if (mm[0] === 'flaskInstant') instantPct += mm[1];
-      else if (['flaskMove', 'flaskArmor', 'flaskCrit', 'flaskRes', 'flaskHaste'].includes(mm[0])) {
+      else if (['flaskMove', 'flaskArmor', 'flaskCrit', 'flaskRes', 'flaskHaste', 'flaskDotWard'].includes(mm[0])) {
         sufBuffs.push([mm[0], mm[1]]);
       }
     });
@@ -11504,10 +11815,10 @@ export function mountGearAndGrave(elements: {
     }
     const noCd = sbFlags().noCooldowns;
     const trigMult = isTriggered && triggerOpts?.dmgMult ? triggerOpts.dmgMult : 1;
-    // Lowered, Base-Additive Skill scaling: +6% Base Damage per Rank + compressed Skill % added directly off Base Damage in strike()!
-    const skillRankAddPct = (rk - 1) * 6 + (ST.effSkillDmgPct || 0);
+    // Base-Additive Skill scaling: +14% Base Damage per Rank + Skill % added directly off Base Damage in strike()!
+    const skillRankAddPct = (rk - 1) * 14 + (ST.effSkillDmgPct || 0);
     const skillRankAoeBonus = (rk - 1) * 2;
-    const skillRankCritBonus = (rk - 1) * 1.2;
+    const skillRankCritBonus = (rk - 1) * 1.5;
     const supWithRank: any = {
       ...sup,
       critChanceBonus: (sup.critChanceBonus || 0) + skillRankCritBonus,
@@ -11515,11 +11826,14 @@ export function mountGearAndGrave(elements: {
     };
     const baseMultScale = trigMult;
     if (!isTriggered) {
-      P.skillCds[idx] = noCd ? 0 : Math.max(1.5, (sk.cd * sup.cdMult) / Math.max(0.35, 1 + ST.cdr / 100));
+      P.skillCds[idx] = noCd ? 0 : Math.max(0.6, (sk.cd * sup.cdMult) / Math.max(0.35, 1 + ST.cdr / 100));
     } else if (triggerOpts?.triggerLabel) {
       say(P.x, P.y - 34, `${triggerOpts.triggerLabel}: ${sk.name}!`, triggerOpts.triggerCol || sk.color || '#ffe066');
     }
     sfx('skill');
+    recordClientTriumphStat((st) => {
+      st.skillsCast += 1;
+    });
     if (!isTriggered && ST.skillHealPct > 0) {
       const rHeal = (ST.maxLife * ST.skillHealPct) / 100;
       applyRecovery(rHeal, 'skill');
@@ -13536,11 +13850,19 @@ export function mountGearAndGrave(elements: {
 
   // Charge a Cast-On Essence Meta Gem meter (0 -> 100%) and auto-cast its slotted Skill Gem!
   let castOnRecurseGuard = false;
+  function canUseCastOnSkill(sid: string | null | undefined): boolean {
+    if (!sid || !SKILLS[sid]) return false;
+    if (sandboxActive) return true;
+    const sk = SKILLS[sid];
+    const owned = ((hero && hero.skills && hero.skills[sid]) || 0) > 0;
+    const lvlOk = ((hero && hero.lvl) || 1) >= (sk.req || 1);
+    return owned && lvlOk;
+  }
   function chargeCastOnMeter(metaId: CastOnGemId, baseGain: number) {
     if (castOnRecurseGuard || !hero || !P || S.mode === 'dead' || P.spectral) return;
     if (!isCastOnUnlocked(metaId)) return;
     const cfg = hero.castOn && hero.castOn[metaId];
-    if (!cfg || !cfg.active || !cfg.skillId || !SKILLS[cfg.skillId]) return;
+    if (!cfg || !cfg.active || !canUseCastOnSkill(cfg.skillId)) return;
     const def = CAST_ON_BY_ID[metaId];
     if (!def) return;
     P.metaMeters = P.metaMeters || { cast_on_crit: 0, cast_on_evade: 0, cast_on_ailment: 0 };
@@ -14064,10 +14386,98 @@ export function mountGearAndGrave(elements: {
     if (S && Array.isArray(S.dps)) S.dps = [];
   }
 
+  let lastClientTriumphEvalAt = 0;
+
+  /** Purely client-side stat tracker: NEVER sends progress to the server; only triggers completion sync on actual unlocks. */
+  function recordClientTriumphStat(mutator: (st: ClientTriumphStats) => void, immediate = false) {
+    if (!save) return;
+    save.triumphStats = ensureTriumphStats(save.triumphStats);
+    mutator(save.triumphStats);
+    const now = performance.now();
+    if (immediate || now - lastClientTriumphEvalAt >= 1500) {
+      lastClientTriumphEvalAt = now;
+      checkAccountTriumphs({});
+    }
+  }
+
+  function hydrateClientTriumphSnapshot(st: ClientTriumphStats) {
+    if (!save) return;
+    st.overflowUnlocked = Math.max(st.overflowUnlocked, save.overflowUnlocked ? 1 : 0);
+    st.maxDepth = Math.max(st.maxDepth, Number(save.best || 1));
+    st.maxSpireFloor = Math.max(st.maxSpireFloor, Number(save.bestEndlessFloor || 0));
+    if (Array.isArray(save.chars)) {
+      st.heroesCreated = Math.max(st.heroesCreated, save.chars.length);
+      const cls100 = new Set<string>();
+      for (const ch of save.chars) {
+        if (!ch) continue;
+        st.maxHeroLvl = Math.max(st.maxHeroLvl, Number(ch.lvl || 1));
+        st.maxPrestigeLvl = Math.max(st.maxPrestigeLvl, Number(ch.prestige || 0));
+        st.maxDepth = Math.max(st.maxDepth, Number(ch.deep || 1));
+        if ((ch.lvl || 1) >= MAX_LEVEL && ch.cls) cls100.add(String(ch.cls));
+      }
+      st.classesAt100 = Math.max(st.classesAt100, cls100.size);
+    }
+    if (save.pinnacleCleared && typeof save.pinnacleCleared === 'object') {
+      const unlockedRaces = RACE_ORDER.filter(
+        (rid) => RACES[rid].unlockPinnacleBossId && save.pinnacleCleared[RACES[rid].unlockPinnacleBossId!]
+      ).length;
+      st.racesUnlocked = Math.max(st.racesUnlocked, unlockedRaces);
+    }
+    if (hero) {
+      st.maxHeroLvl = Math.max(st.maxHeroLvl, Number(hero.lvl || 1));
+      st.maxPrestigeLvl = Math.max(st.maxPrestigeLvl, Number(hero.prestige || 0));
+      st.maxDepth = Math.max(st.maxDepth, Number(hero.deep || 1));
+      st.maxSpireFloor = Math.max(st.maxSpireFloor, Number(hero.bestEndlessFloor || 0));
+      st.maxAstrolabeTier = Math.max(st.maxAstrolabeTier, Number(hero.maxMapTierCleared || 0));
+      st.maxTrialRite = Math.max(st.maxTrialRite, Number(hero.trials || 0));
+      st.maxWebPtsSpent = Math.max(st.maxWebPtsSpent, spentTreePts(hero));
+      st.goldEarned = Math.max(st.goldEarned, Number(hero.gold || 0));
+      st.shardsEarned = Math.max(st.shardsEarned, Number(hero.shards || 0));
+      if (hero.clearedActs && typeof hero.clearedActs === 'object') {
+        for (const [rk, ok] of Object.entries(hero.clearedActs)) {
+          if (ok && !st.clearedRegions.includes(rk)) st.clearedRegions.push(rk);
+        }
+      }
+      if (hero.reliquary) {
+        const rq = ensureReliquaryState(hero.reliquary);
+        st.cisternClears = Math.max(st.cisternClears, rq.cisternClears);
+        st.cisternFlawless = Math.max(st.cisternFlawless, rq.flawlessCisternClears);
+        st.sealKeysEarned = Math.max(st.sealKeysEarned, rq.sealKeys + (rq.gateUnlocked ? 1 : 0));
+        if (rq.bestCisternTimeSec && (st.cisternBestSec === 0 || rq.bestCisternTimeSec < st.cisternBestSec)) {
+          st.cisternBestSec = rq.bestCisternTimeSec;
+        }
+      }
+      if (hero.gear) {
+        for (const it of Object.values(hero.gear as Record<string, any>)) {
+          if (!it) continue;
+          st.maxIlvl = Math.max(st.maxIlvl, Number(it.ilvl || 1));
+          st.maxItemEnhance = Math.max(st.maxItemEnhance, Number(it.enhance || 0));
+        }
+      }
+      if (Array.isArray(hero.bag)) {
+        for (const it of hero.bag) {
+          if (!it) continue;
+          st.maxIlvl = Math.max(st.maxIlvl, Number(it.ilvl || 1));
+          st.maxItemEnhance = Math.max(st.maxItemEnhance, Number(it.enhance || 0));
+        }
+      }
+      if (Array.isArray(hero.gemBag)) {
+        st.gemsFound = Math.max(st.gemsFound, hero.gemBag.length);
+        for (const gm of hero.gemBag) {
+          if (gm) st.maxGemRank = Math.max(st.maxGemRank, Number(gm.rank || 1));
+        }
+      }
+      if (Array.isArray(hero.jewelBag)) st.jewelsFound = Math.max(st.jewelsFound, hero.jewelBag.length);
+      if (Array.isArray(hero.setBag)) st.setPiecesFound = Math.max(st.setPiecesFound, hero.setBag.length);
+    }
+  }
+
   function checkAccountTriumphs(ctx: Parameters<typeof evaluateTriumphs>[1] = {}) {
     if (!save) return [];
     save.triumphs = Array.isArray(save.triumphs) ? save.triumphs : [];
-    const merged: Parameters<typeof evaluateTriumphs>[1] = { ...ctx };
+    save.triumphStats = ensureTriumphStats(save.triumphStats);
+    hydrateClientTriumphSnapshot(save.triumphStats);
+    const merged: Parameters<typeof evaluateTriumphs>[1] = { ...ctx, stats: save.triumphStats };
     if (hero) {
       const rq = hero.reliquary ? ensureReliquaryState(hero.reliquary) : null;
       if (rq) {
@@ -14103,6 +14513,10 @@ export function mountGearAndGrave(elements: {
           max: 4.5
         };
         sfx('lvl');
+      }
+      // ONLY send to multiplayer server upon actual completion — zero progress/tracking packets!
+      if (mpClient.inRoom) {
+        mpClient.emitTriumphCompleted(newly, save.triumphs.length, getTriumphPoints(save.triumphs));
       }
       persist(true);
     }
@@ -14218,33 +14632,35 @@ export function mountGearAndGrave(elements: {
       if (e.pinnacleDR && e.pinnacleDR > 0) {
         finalAmt *= 1 - e.pinnacleDR;
       }
-      if (e.maxSingleHit && e.maxSingleHit > 0) {
-        finalAmt = Math.min(finalAmt, e.maxSingleHit);
-      }
       if (!S.cisternRaid) {
-        // Outdoor Soft Depth Compression (applies to player hits, DoTs, thorns, and minions with higher minion floor)
         const isMinionHit =
           typeof dmgSrcLabel === 'string' &&
           /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
         const effDepth = Math.max(1, (S.depth || 1) + (e.pinnacleTier ? (e.pinnacleTier - 1) * 2 : 0));
-        const dmgFloor = isMinionHit ? DEPTH_DMG_FLOOR_MINION : DEPTH_DMG_FLOOR;
-        finalAmt *= depthDamageScale(effDepth, finalAmt, dmgFloor);
-
-        // Optional light rolling 1s per-enemy soft cap (anti-delete at depth 12+ / pinnacle bosses)
-        if (effDepth >= DEPTH_DMG_START || e.pinnacleBossId) {
-          if (!e._attWinT || S.t - e._attWinT >= 1.0) {
-            e._attWinT = S.t;
-            e._attWinDmg = 0;
+        if (e.pinnacleBossId) {
+          // Dedicated gentler Pinnacle Boss attenuation (leaves non-pinnacle attenuation untouched):
+          // prevents 300B/s builds from getting double-crushed down to ~1B/s while preserving meaningful boss pacing
+          const pinFloor = isMinionHit ? 0.48 : 0.42;
+          const pinExpected = expectedHitAtDepth(effDepth) / 0.32;
+          if (finalAmt > pinExpected) {
+            const over = finalAmt / pinExpected;
+            finalAmt *= Math.max(pinFloor, 1 / Math.pow(over, 0.22));
           }
-          const softPct = e.dpsSoftCapPct > 0 ? Math.min(0.5, e.dpsSoftCapPct + 0.15) : 0.5;
-          const softCap = Math.max(1, (e.max || 100) * softPct);
-          const room = Math.max(0, softCap - (e._attWinDmg || 0));
-          if (finalAmt > room) {
-            finalAmt = room + (finalAmt - room) * 0.4;
+          if (e.maxSingleHit && e.maxSingleHit > 0) {
+            finalAmt = Math.min(finalAmt, e.maxSingleHit);
           }
-          e._attWinDmg = (e._attWinDmg || 0) + finalAmt;
+        } else {
+          if (e.maxSingleHit && e.maxSingleHit > 0) {
+            finalAmt = Math.min(finalAmt, e.maxSingleHit);
+          }
+          // Outdoor Soft Depth Compression (unchanged for non-pinnacle enemies)
+          const dmgFloor = isMinionHit ? DEPTH_DMG_FLOOR_MINION : DEPTH_DMG_FLOOR;
+          finalAmt *= depthDamageScale(effDepth, finalAmt, dmgFloor);
         }
       } else if (e.reliquaryBossId || e.type === 'boss') {
+        if (e.maxSingleHit && e.maxSingleHit > 0) {
+          finalAmt = Math.min(finalAmt, e.maxSingleHit);
+        }
         const isMinionHit =
           typeof dmgSrcLabel === 'string' &&
           /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
@@ -14330,8 +14746,8 @@ export function mountGearAndGrave(elements: {
       if (finalAmt > entry.maxHit) entry.maxHit = finalAmt;
       dummyDamageLog[dmgSrcLabel] = entry;
       S.dps.push([S.t, finalAmt, e.group]);
-      if (S.dps.length > 260) S.dps.splice(0, S.dps.length - 260);
-      e.hp = 1e9;
+      if (S.dps.length > 4000) S.dps.splice(0, S.dps.length - 4000);
+      e.hp = 1e15;
       // Evaluate Harbor Tactician Triumph (25,000+ sustained dummy DPS over 2s window)
       const nowT = S.t;
       let winSum = 0;
@@ -14339,7 +14755,21 @@ export function mountGearAndGrave(elements: {
         if (nowT - S.dps[di][0] <= 2.0) winSum += S.dps[di][1];
         else break;
       }
-      if (winSum / 2 >= 25000) checkAccountTriumphs({ dummyDps: winSum / 2 });
+      const dps2s = winSum / 2;
+      if (dps2s >= 5000) {
+        recordClientTriumphStat((st) => {
+          if (dps2s > st.bestDummyDps) st.bestDummyDps = Math.round(dps2s);
+        });
+      }
+      if (dps2s >= 25000) checkAccountTriumphs({ dummyDps: dps2s });
+    } else if (!fromNet) {
+      if (finalAmt > (save?.triumphStats?.maxHit || 0) || critTier >= 1) {
+        recordClientTriumphStat((st) => {
+          if (finalAmt > st.maxHit) st.maxHit = Math.round(finalAmt);
+          if (critTier >= 1 || color === '#ffd23f') st.critsLanded += 1;
+          if (critTier >= 2) st.overcritsLanded += 1;
+        });
+      }
     }
   }
   function has(e: any, k: string) {
@@ -14359,7 +14789,7 @@ export function mountGearAndGrave(elements: {
     combatDepth++;
     try {
     const rawSupDmgMult = sup ? sup.dmgMult : 1;
-    const supDmgMult = rawSupDmgMult > 1.35 ? 1.35 + (0.75 * (rawSupDmgMult - 1.35)) / (0.75 + (rawSupDmgMult - 1.35)) : rawSupDmgMult;
+    const supDmgMult = rawSupDmgMult;
     const addedElemTotal = sup && !sup.physOnly ? sup.addedFire + sup.addedCold + sup.addedLight + sup.addedChaos : 0;
     const trueBasePhys = ST.basePhysDamage || ST.physDamage || 5;
     const trueBaseElem = ST.baseElemDamage || ST.elemDamage || 0;
@@ -14375,24 +14805,30 @@ export function mountGearAndGrave(elements: {
     const crit = !hasU('dull') && !ST.noCrit && (Math.random() * 100 < effCritChance || usedRollCrit || deadeyeCrit);
     if (crit && usedRollCrit && !chained) P.open = 0;
 
-    // ALL % increases (global, skill, class, conditional, boons, gems) sum ADDITIVELY off the true BASE number!
-    let totalAddPct = physFrac * (ST.baseAddPctPhys || 0) + elemFrac * (ST.baseAddPctElem || 0);
+    // Separate Multiplicative Damage Buckets (Type Phys/Elem% x Web/Unique/Class Global% x Skill/Proj/Conditional/Boon/Gem%)!
+    // Outdoor depth attenuation smoothly tames burst while letting maxed endgame kits fight multi-trillion Pinnacle bosses.
+    const typeBucketMult =
+      physFrac * Math.max(0.2, 1 + (ST.baseAddPctPhys || 0) / 100) +
+      elemFrac * Math.max(0.2, 1 + (ST.baseAddPctElem || 0) / 100);
+    const globalBucketMult = Math.max(0.2, 1 + (ST.effGlobalDmgPct || 0) / 100);
+
+    let skillCondPct = ST.effSkillDmgPct || 0;
     const skillAddPct = (sup as any)?.skillAddPct || 0;
-    totalAddPct += skillAddPct;
-    if (hero.cls === 'melee' && isMelee(ST.weapon)) totalAddPct += 10;
-    if (isProj && ST.projPct) totalAddPct += ST.projPct * 0.42;
-    if (sup && sup.pinpoint && (sup.extraProj || 0) <= 0) totalAddPct += 18;
+    skillCondPct += skillAddPct;
+    if (hero.cls === 'melee' && isMelee(ST.weapon)) skillCondPct += 18;
+    if (isProj && ST.projPct) skillCondPct += ST.projPct;
+    if (sup && sup.pinpoint && (sup.extraProj || 0) <= 0) skillCondPct += 32;
 
     const dist = Math.abs(e.x - P.x);
-    if (ST.farPct) totalAddPct += ST.farPct * 0.42 * Math.min(1, dist / 240);
+    if (ST.farPct) skillCondPct += ST.farPct * Math.min(1, dist / 240);
     if (isProj && ST.pointBlank) {
-      const pbMod = dist <= 65 ? 22 : Math.max(-18, 22 - ((dist - 65) / 160) * 40);
-      totalAddPct += pbMod;
+      const pbMod = dist <= 65 ? 32 : Math.max(-18, 32 - ((dist - 65) / 160) * 50);
+      skillCondPct += pbMod;
     }
-    if (ST.airPct && !P.onGround) totalAddPct += ST.airPct * 0.42;
-    if (ST.wExec && e.hp < e.max * 0.4) totalAddPct += ST.wExec * 0.42;
-    if (ST.dmgVsPoisoned && has(e, 'poison')) totalAddPct += ST.dmgVsPoisoned * 0.42;
-    if (ST.dmgVsChilled && (has(e, 'chill') || has(e, 'freeze'))) totalAddPct += ST.dmgVsChilled * 0.42;
+    if (ST.airPct && !P.onGround) skillCondPct += ST.airPct;
+    if (ST.wExec && e.hp < e.max * 0.4) skillCondPct += ST.wExec;
+    if (ST.dmgVsPoisoned && has(e, 'poison')) skillCondPct += ST.dmgVsPoisoned;
+    if (ST.dmgVsChilled && (has(e, 'chill') || has(e, 'freeze'))) skillCondPct += ST.dmgVsChilled;
 
     const convRk = boonRank('boon_elemental_conv');
     if (convRk > 0) {
@@ -14402,56 +14838,57 @@ export function mountGearAndGrave(elements: {
       if (has(e, 'poison')) stCnt++;
       if (has(e, 'shock')) stCnt++;
       if (has(e, 'wither')) stCnt++;
-      if (stCnt > 0) totalAddPct += stCnt * 5 * convRk;
+      if (stCnt > 0) skillCondPct += stCnt * 14 * convRk;
     }
     const kinHex = boonRank('curse_kinetic_hex');
     if (kinHex > 0 && (!P.onGround || Math.abs(P.vx || 0) > 18)) {
-      totalAddPct += 18 * kinHex;
+      skillCondPct += 36 * kinHex;
     }
     const sbRk = boonRank('boon_spellblade');
     let echoTrigger = false;
     if (!chained && sbRk > 0 && P.echoCharges > 0) {
       P.echoCharges--;
-      totalAddPct += 14 * sbRk;
+      skillCondPct += 30 * sbRk;
       echoTrigger = true;
     }
     const isLowLife40 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.4;
     const isLowLife60 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.6;
-    if (hasU('last') && isLowLife40) totalAddPct += 18;
-    if (hasU('sky') && !P.onGround) totalAddPct += 14;
-    if (hasU('siege')) totalAddPct += Math.min(18, (dist / 350) * 18);
+    if (hasU('last') && isLowLife40) skillCondPct += 50;
+    if (hasU('sky') && !P.onGround) skillCondPct += 35;
+    if (hasU('siege')) skillCondPct += Math.min(50, (dist / 350) * 50);
 
     if (hasU('shatter') && !has(e, 'freeze') && Math.random() < 0.35) {
       applyChillAndFreeze(e, 1, 1.5);
     }
-    if (hasU('shatter') && has(e, 'freeze')) totalAddPct += 26;
+    if (hasU('shatter') && has(e, 'freeze')) skillCondPct += 80;
 
     const gFxHit = ST.gemStats && ST.gemStats.effects;
     if (gFxHit) {
       if (gFxHit.bossDmgPct > 0 && (e.type === 'boss' || e.pinnacleBossId || e.isMidBoss)) {
-        totalAddPct += gFxHit.bossDmgPct * 0.42;
+        skillCondPct += gFxHit.bossDmgPct;
       }
       if (gFxHit.procBerserkRage > 0 && isLowLife60) {
-        totalAddPct += gFxHit.procBerserkRage * 0.42;
+        skillCondPct += gFxHit.procBerserkRage;
       }
       if (gFxHit.procBloodSoaked > 0) {
         const hpRatio = clamp(P.hp / Math.max(1, ST.maxLife), 0.35, 1);
-        totalAddPct += gFxHit.procBloodSoaked * 0.42 * hpRatio;
+        skillCondPct += gFxHit.procBloodSoaked * hpRatio;
       }
       if (gFxHit.procChipStoned > 0 && (has(e, 'stun') || has(e, 'freeze'))) {
-        totalAddPct += Math.min(28, gFxHit.procChipStoned * 0.16);
+        skillCondPct += gFxHit.procChipStoned * 0.6;
       }
     }
 
-    // Apply single additive % increase directly off the unbuffed base damage!
-    let d = trueBase * Math.max(0.2, 1 + totalAddPct / 100) * mult * supDmgMult * (1 + addedElemTotal * 0.45) * rnd(0.92, 1.08);
+    const condSkillBucketMult = Math.max(0.2, 1 + skillCondPct / 100);
+    // Multiply across distinct RPG scaling layers off the true Prestige-augmented Base Damage!
+    let d = trueBase * typeBucketMult * globalBucketMult * condSkillBucketMult * mult * supDmgMult * (1 + addedElemTotal) * rnd(0.92, 1.08);
     if (!Number.isFinite(d) || d <= 0) return undefined;
 
-    // Separate enemy-side vulnerability debuffs (toned down) & explicit penalties
-    if (has(e, 'shock')) d *= 1.12;
-    if (has(e, 'wither')) d *= 1.12;
-    if ((e.sunderT || 0) > 0) d *= 1.15;
-    if ((e.markedT || 0) > 0) d *= 1.12;
+    // Separate enemy-side vulnerability debuffs & explicit penalties
+    if (has(e, 'shock')) d *= 1.3;
+    if (has(e, 'wither')) d *= 1.25;
+    if ((e.sunderT || 0) > 0) d *= 1.28;
+    if ((e.markedT || 0) > 0) d *= 1.24;
     const dreadVault = boonRank('curse_dread_vault');
     if (dreadVault > 0 && P.onGround) d *= 0.78;
     if (hasU('spine')) d *= 0.78;
@@ -14462,7 +14899,7 @@ export function mountGearAndGrave(elements: {
         e.sunderT = 0;
         e.markedT = 0;
         e.primedT = 0;
-        d *= Math.min(1.65, 1 + cStates * (0.2 + Math.min(0.2, (ST.finisherDmgPct || 0) / 250)));
+        d *= Math.min(3.2, 1 + cStates * (0.35 + Math.min(0.45, (ST.finisherDmgPct || 0) / 180)));
         say(e.x, e.y - e.h - 14, `FINISHER x${cStates}!`, '#ffe066');
       }
     }
@@ -14474,36 +14911,35 @@ export function mountGearAndGrave(elements: {
       if (has(e, 'shock')) ailCount++;
       if (has(e, 'wither')) ailCount++;
       if (ailCount > 0) {
-        d *= 1 + ailCount * 0.1;
+        d *= 1 + ailCount * 0.22;
         if (has(e, 'burn')) e.st.burn.t *= 0.65;
         if (has(e, 'poison')) e.st.poison.t *= 0.65;
       }
     }
 
-    // Crit & Crit-Specialist Exclusive OVERCRIT (Tier 2 !! 100-200%, Tier 3 !!! 200%+)
+    // Crit & Crit-Specialist Exclusive OVERCRIT (Tier 2 !! 100-200% = 1.75x crit mult, Tier 3 !!! 200%+ = 2.6x crit mult)
     let critTier = 0;
     let appliedCritMult = 1;
     if (crit) {
       critTier = 1;
-      let overcritBonusPct = 0;
+      let overcritMult = 1;
       if (ST.overcritEnabled && effCritChance > 100) {
         if (Math.random() * 100 < effCritChance - 100) {
           critTier = 2;
-          overcritBonusPct = 35;
+          overcritMult = 1.75;
           if (effCritChance > 200 && Math.random() * 100 < effCritChance - 200) {
             critTier = 3;
-            overcritBonusPct = 65;
+            overcritMult = 2.6;
           }
         }
       }
-      const rawCBonus = ST.critDmg + (deadeyeCrit ? 28 : 0) + (sup ? sup.critDmgBonus : 0) + extraCritDmg + overcritBonusPct;
-      const cBonus = rawCBonus > 220 ? 220 + (180 * (rawCBonus - 220)) / (180 + (rawCBonus - 220)) : rawCBonus;
-      appliedCritMult = 1 + cBonus / 100;
+      const cBonus = ST.critDmg + (deadeyeCrit ? 45 : 0) + (sup ? sup.critDmgBonus : 0) + extraCritDmg;
+      appliedCritMult = (1 + cBonus / 100) * overcritMult;
       d *= appliedCritMult;
       if (critTier >= 2) checkAccountTriumphs({ overcritTier: critTier });
     }
 
-    // Depth-based Enemy Armor & Elemental Resistances on EVERY non-dummy enemy (partially shredded by Sunder / Wither)
+    // Depth-based Enemy Armor & Elemental Resistances on EVERY non-dummy enemy (dummies take 100% raw unmitigated damage!)
     if (e.type !== 'dummy') {
       if (e.enemyArmorDr === undefined || e.enemyElemRes === undefined) {
         const fallbackDefs = computeEnemyDefenses(
@@ -14520,10 +14956,10 @@ export function mountGearAndGrave(elements: {
       const effElemShare = clamp(elemFrac + addedElemTotal * 0.25, 0, 1);
       const effPhysShare = 1 - effElemShare;
       d *= effPhysShare * (1 - effArmorDr) + effElemShare * (1 - effElemRes);
+      if (e.armorBonus > 0) d *= 1 - Math.min(0.55, e.armorBonus);
+      if (hasAffix(e, 'armored') || hasEnemyMod(e, 'em_ironclad')) d = Math.max(d * 0.25, d - 9 * dmgScale(S.depth || 1) * 1.4);
+      if (sbFlags().oneHitKill) d = Math.max(d, e.hp + 9999);
     }
-    if (e.armorBonus > 0) d *= 1 - Math.min(0.55, e.armorBonus);
-    if (hasAffix(e, 'armored') || hasEnemyMod(e, 'em_ironclad')) d = Math.max(d * 0.25, d - 9 * dmgScale(S.depth || 1) * 1.4);
-    if (sbFlags().oneHitKill && e.type !== 'dummy') d = Math.max(d, e.hp + 9999);
 
     // Sandbox-Only Big-Hit Multiplier Debug Snapshot
     if (sandboxActive) {
@@ -15168,6 +15604,18 @@ export function mountGearAndGrave(elements: {
     const rarGoldMult = bossFlag ? 1 : [1, 1.4, 2.2, 4.5][rar] || 1;
     const gGain = Math.round((bossFlag ? 24 + d * 14 : (ri(2, 5) + d * 1.5) * rarGoldMult) * (1 + ST.goldPct / 100) * goldMult);
     hero.gold = (hero.gold || 0) + gGain;
+    recordClientTriumphStat((st) => {
+      st.totalKills += 1;
+      if (S.kills > st.bestRunKills) st.bestRunKills = S.kills;
+      if (rar === 3) st.rareKills += 1;
+      if (bossFlag) st.bossKills += 1;
+      if (has(e, 'burn')) st.burnKills += 1;
+      if (has(e, 'poison')) st.poisonKills += 1;
+      if (has(e, 'chill') || has(e, 'freeze')) st.chillKills += 1;
+      if (has(e, 'shock')) st.shockKills += 1;
+      if (has(e, 'bleed')) st.bleedKills += 1;
+      st.goldEarned += gGain;
+    }, bossFlag);
     say(e.x, e.y - e.h - 10, '+' + gGain + 'g', '#f2c14e');
     const xpMult = bossFlag ? 1 : [1, 1.5, 2.2, 4.0][rar] || 1;
     const xpGain = (bossFlag ? 95 + d * 40 : (11 + d * 5.5) * xpMult) * xpModMult;
@@ -15450,6 +15898,10 @@ export function mountGearAndGrave(elements: {
         hero.bestMapTier = hero.bestMapTier || {};
         hero.bestMapTier[S.astrolabe.region] = Math.max(hero.bestMapTier[S.astrolabe.region] || 0, curTier);
         hero.maxMapTierCleared = Math.max(hero.maxMapTierCleared || 0, curTier);
+        recordClientTriumphStat((st) => {
+          st.astrolabesCleared += 1;
+          if (curTier > st.maxAstrolabeTier) st.maxAstrolabeTier = curTier;
+        }, true);
         grantAstrolabeDrop(dropOriginX, curFloor, {
           tier: nextTier,
           region: Math.random() < 0.55 ? S.astrolabe.region : undefined,
@@ -15462,7 +15914,21 @@ export function mountGearAndGrave(elements: {
         const starterTier = (hero.maxMapTierCleared || 0) >= 6 && Math.random() < 0.25 ? 2 : 1;
         grantAstrolabeDrop(dropOriginX, curFloor, { tier: starterTier });
       }
-      hero.shards = (hero.shards || 0) + Math.max(1, Math.round((ri(1, 3) + (ctx.secretBossId ? 2 : 0)) * craftMult));
+      const bossShardsGain = Math.max(1, Math.round((ri(1, 3) + (ctx.secretBossId ? 2 : 0)) * craftMult));
+      hero.shards = (hero.shards || 0) + bossShardsGain;
+      recordClientTriumphStat((st) => {
+        st.shardsEarned += bossShardsGain;
+        if (ctx.pinnacleBossId) {
+          const pT = Math.max(1, ctx.pinnacleTier || S.pinnacleTier || 1);
+          st.pinnacleKillsTotal += 1;
+          if (pT > st.maxPinnacleTier) st.maxPinnacleTier = pT;
+          st.pinnacleKillsById[ctx.pinnacleBossId] = (st.pinnacleKillsById[ctx.pinnacleBossId] || 0) + 1;
+          st.pinnacleTierById[ctx.pinnacleBossId] = Math.max(st.pinnacleTierById[ctx.pinnacleBossId] || 0, pT);
+        }
+        if (ctx.secretBossId) st.secretBossKills += 1;
+        if (ctx.raidBossId) st.crestHuntKills += 1;
+        if (ctx.reliquaryBossId) st.reliquaryBossClears += 1;
+      }, true);
       hero.craft.awake = (hero.craft.awake || 0) + (Math.random() < mMod.craftBonus / 100 ? 2 : 1);
       if (Math.random() < 0.62 * craftMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
       if (alCur >= 18 && Math.random() < 0.22 * craftMult) {
@@ -15499,7 +15965,7 @@ export function mountGearAndGrave(elements: {
         say(dropOriginX, curFloor - 82, '+1 Orb of Corruption', '#ff3b5c');
       }
       if (Math.random() < 0.22 * craftMult) {
-        const oid = rollRandomOmenId();
+        const oid = rollRandomOmenId(alCur);
         hero.omens = hero.omens || {};
         hero.omens[oid] = (hero.omens[oid] || 0) + 1;
         say(dropOriginX + 18, curFloor - 92, `+1 ${CRAFTING_OMENS[oid].name}`, CRAFTING_OMENS[oid].color);
@@ -15585,6 +16051,9 @@ export function mountGearAndGrave(elements: {
         if (Math.random() < Math.min(0.85, 0.45 + pTier * 0.05)) {
           hero.reliquary = ensureReliquaryState(hero.reliquary);
           hero.reliquary.sealKeys += 1;
+          recordClientTriumphStat((st) => {
+            st.sealKeysEarned += 1;
+          }, true);
           if (P) say(P.x, P.y - 138, '+1 Reliquary Seal Key!', '#38bdf8');
         }
         checkAccountTriumphs({ pinnacleTierKilled: pTier });
@@ -15622,7 +16091,7 @@ export function mountGearAndGrave(elements: {
         }
         hero.craft.corrupt = (hero.craft.corrupt || 0) + 1;
         if (P) say(P.x, P.y - 118, '+1 Orb of Corruption', '#ff3b5c');
-        const pOmen = rollRandomOmenId();
+        const pOmen = rollRandomOmenId(100);
         hero.omens = hero.omens || {};
         hero.omens[pOmen] = (hero.omens[pOmen] || 0) + 1;
         if (P) say(P.x + 20, P.y - 130, `+1 ${CRAFTING_OMENS[pOmen].name}`, CRAFTING_OMENS[pOmen].color);
@@ -15636,6 +16105,9 @@ export function mountGearAndGrave(elements: {
         if (Math.random() < 0.35) {
           hero.reliquary = ensureReliquaryState(hero.reliquary);
           hero.reliquary.sealKeys += 1;
+          recordClientTriumphStat((st) => {
+            st.sealKeysEarned += 1;
+          }, true);
           if (P) say(P.x, P.y - 90, '+1 Reliquary Seal Key!', '#38bdf8');
         }
         if (Math.random() < 0.45 + mMod.setDropBonus / 100) {
@@ -15857,7 +16329,7 @@ export function mountGearAndGrave(elements: {
           say(ctx.x, ctx.y - 68, '+1 Orb of Corruption', '#ff3b5c');
         }
         if (Math.random() < 0.04 * shardMult) {
-          const roid = rollRandomOmenId();
+          const roid = rollRandomOmenId(alMob);
           hero.omens = hero.omens || {};
           hero.omens[roid] = (hero.omens[roid] || 0) + 1;
           say(ctx.x, ctx.y - 76, `+1 ${CRAFTING_OMENS[roid].name}`, CRAFTING_OMENS[roid].color);
@@ -15964,23 +16436,49 @@ export function mountGearAndGrave(elements: {
   function gainXp(v: number) {
     if (!hero || (S && S.mode === 'dead')) return;
     const gained = Math.round(v * (1 + ST.xpPct / 100));
+    const applyPrestigeXp = (xpAmt: number) => {
+      if (xpAmt <= 0) return;
+      hero.prestige = hero.prestige || 0;
+      hero.prestigeXp = hero.prestigeXp || 0;
+      const softCap = currentPrestigeSoftCap();
+      let rawRemaining = xpAmt;
+      let leveled = false;
+      let guard = 0;
+      while (rawRemaining > 1e-12 && guard < 200) {
+        guard++;
+        const rate = prestigeXpRateAt(hero.prestige, softCap);
+        if (rate <= 0) break;
+        const needXp = prestigeXpNeed(hero.prestige);
+        const effGain = rawRemaining * rate;
+        if (hero.prestigeXp + effGain >= needXp) {
+          const xpToNext = Math.max(0, needXp - hero.prestigeXp);
+          const rawUsed = xpToNext / rate;
+          rawRemaining = Math.max(0, rawRemaining - rawUsed);
+          hero.prestigeXp = 0;
+          hero.prestige++;
+          leveled = true;
+          sfx('lvl');
+          spawnLvlPulse('#c084fc');
+          if (P) {
+            const nextRate = prestigeXpRateAt(hero.prestige, softCap);
+            const rateNote = nextRate < 1 ? ` · XP ${formatPrestigeXpRatePct(nextRate)}` : '';
+            say(P.x, P.y - 56, `LV 100(${hero.prestige}) · +1 PRESTIGE PT!${rateNote}`, '#c084fc');
+          }
+        } else {
+          hero.prestigeXp += effGain;
+          rawRemaining = 0;
+        }
+      }
+      if (leveled) {
+        ST = stats();
+        if (P && !P.downed && P.hp > 0 && S && S.mode !== 'dead') {
+          P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.25);
+        }
+      }
+    };
     if (hero.lvl >= MAX_LEVEL) {
       hero.xp = 0;
-      hero.prestige = hero.prestige || 0;
-      const pCap = prestigeCapFromRaids(hero.clearedRaidBosses || {});
-      if (hero.prestige >= pCap && !sandboxActive) {
-        hero.prestigeXp = 0;
-        if (Math.random() < 0.08 && P) say(P.x, P.y - 54, `Prestige Cap (P${pCap}) reached · Clear Crest Hunt Tier ${Math.floor(pCap / 100)}!`, '#f59e0b');
-        return;
-      }
-      hero.prestigeXp = (hero.prestigeXp || 0) + gained;
-      while (hero.prestigeXp >= prestigeXpNeed(hero.prestige) && (sandboxActive || hero.prestige < pCap)) {
-        hero.prestigeXp -= prestigeXpNeed(hero.prestige);
-        hero.prestige++;
-        sfx('lvl');
-        spawnLvlPulse('#60a5fa');
-        if (P) say(P.x, P.y - 56, `LV 100 (${hero.prestige}/${pCap}) · +1 PRESTIGE PT!`, '#60a5fa');
-      }
+      applyPrestigeXp(gained);
       return;
     }
     hero.xp += gained;
@@ -15998,13 +16496,17 @@ export function mountGearAndGrave(elements: {
       spawnLvlPulse('#f2c14e');
       if (hero.lvl >= MAX_LEVEL) {
         hero.campaignCleared = true;
-        if (P) say(P.x, P.y - 58, 'LEVEL 100! Prestige Levels & Crest Hunts Unlocked!', '#e056fd');
+        if (P) say(P.x, P.y - 58, 'LEVEL 100! Prestige Levels 100(X) Unlocked!', '#c084fc');
       } else {
         if (P) say(P.x, P.y - 54, 'LEVEL ' + hero.lvl, '#f2c14e');
       }
       if (hero.lvl % 5 === 0) triggerDraftLvl = hero.lvl;
     }
-    if (hero.lvl >= MAX_LEVEL) hero.xp = 0;
+    if (hero.lvl >= MAX_LEVEL) {
+      const overflowXp = Math.max(0, hero.xp || 0);
+      hero.xp = 0;
+      if (overflowXp > 0) applyPrestigeXp(overflowXp);
+    }
     if (triggerDraftLvl > 0 && S && S.mode === 'run' && P && !P.downed && P.hp > 0) {
       queueDraft(`Level ${triggerDraftLvl} Milestone · Draft a Synergy Boon or Decree`, 3);
     }
@@ -16054,6 +16556,27 @@ export function mountGearAndGrave(elements: {
     die();
   }
 
+  function shavePlayerDots(sec: number): boolean {
+    if (!P || !P.status || sec <= 0) return false;
+    const st = P.status;
+    let shaved = false;
+    (['poison', 'bleed', 'burn', 'chill', 'shock', 'wither', 'corrupt'] as const).forEach((k) => {
+      if (st[k] && st[k].t > 0) {
+        shaved = true;
+        st[k].t = Math.max(0, st[k].t - sec);
+        if (st[k].t <= 0) {
+          if ('dps' in st[k]) st[k].dps = 0;
+          if ('stacks' in st[k]) st[k].stacks = 0;
+        }
+      }
+    });
+    if ((P.chillT || 0) > 0) {
+      shaved = true;
+      P.chillT = Math.max(0, P.chillT - sec);
+    }
+    return shaved;
+  }
+
   function applyPlayerStatus(
     kind: 'poison' | 'bleed' | 'burn' | 'chill' | 'shock' | 'wither' | 'corrupt',
     dur: number,
@@ -16062,33 +16585,35 @@ export function mountGearAndGrave(elements: {
     if (!P || P.downed || S.mode !== 'run' || S.done || sbFlags().godMode) return;
     const st = ensurePlayerStatus();
     if (!st) return;
+    const durScale = Math.max(0.35, 1 - clamp((ST?.ailmentDurReducePct || 0) / 100, 0, 0.65));
+    const effDur = Math.max(0.4, dur * durScale);
     const wasActive = (st[kind]?.t || 0) > 0;
     if (kind === 'poison') {
       const nextStacks = Math.min(5, (st.poison.t > 0 ? st.poison.stacks || 1 : 0) + 1);
       st.poison.stacks = nextStacks;
-      st.poison.t = Math.max(st.poison.t, dur);
+      st.poison.t = Math.max(st.poison.t, effDur);
       st.poison.dps = Math.max(st.poison.dps, dps);
       if (!wasActive) say(P.x, P.y - 32, 'POISONED!', '#4ade80');
     } else if (kind === 'bleed') {
-      st.bleed.t = Math.max(st.bleed.t, dur);
+      st.bleed.t = Math.max(st.bleed.t, effDur);
       st.bleed.dps = Math.max(st.bleed.dps, dps);
       if (!wasActive) say(P.x, P.y - 32, 'BLEEDING!', '#dc2626');
     } else if (kind === 'burn') {
-      st.burn.t = Math.max(st.burn.t, dur);
+      st.burn.t = Math.max(st.burn.t, effDur);
       st.burn.dps = Math.max(st.burn.dps, dps);
       if (!wasActive) say(P.x, P.y - 32, 'BURNING!', '#fb923c');
     } else if (kind === 'chill') {
-      st.chill.t = Math.max(st.chill.t, dur);
-      P.chillT = Math.max(P.chillT || 0, dur);
+      st.chill.t = Math.max(st.chill.t, effDur);
+      P.chillT = Math.max(P.chillT || 0, effDur);
       if (!wasActive) say(P.x, P.y - 32, 'CHILLED!', '#38bdf8');
     } else if (kind === 'shock') {
-      st.shock.t = Math.max(st.shock.t, dur);
+      st.shock.t = Math.max(st.shock.t, effDur);
       if (!wasActive) say(P.x, P.y - 32, 'SHOCKED!', '#fde047');
     } else if (kind === 'wither') {
-      st.wither.t = Math.max(st.wither.t, dur);
+      st.wither.t = Math.max(st.wither.t, effDur);
       if (!wasActive) say(P.x, P.y - 32, 'WITHERED!', '#c084fc');
     } else if (kind === 'corrupt') {
-      st.corrupt.t = Math.max(st.corrupt.t, dur);
+      st.corrupt.t = Math.max(st.corrupt.t, effDur);
       st.corrupt.dps = Math.max(st.corrupt.dps, dps);
       if (!wasActive) say(P.x, P.y - 32, 'CORRUPTED!', '#f43f5e');
     }
@@ -16450,9 +16975,9 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // Last Stand Safety Net (survive 1 lethal hit at 1 HP + 1.2s invuln + 20% ES burst, 90s CD)
+    // Last Stand Safety Net (survive 1 lethal hit at 1 HP + 1.2s invuln + 20% ES burst, 90s base CD)
     if (P.hp <= 0 && (P.lastStandCd || 0) <= 0) {
-      P.lastStandCd = 90;
+      P.lastStandCd = Math.max(30, Math.round(90 * (1 - clamp((ST?.lastStandCdPct || 0) / 100, 0, 0.6))));
       P.hp = 1;
       P.inv = 1.2;
       if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + Math.round(ST.maxES * 0.2));
@@ -18187,7 +18712,8 @@ export function mountGearAndGrave(elements: {
         if (st.corrupt.t <= 0) st.corrupt.dps = 0;
       }
       if (dotTotal > 0) {
-        const dotScaled = dotTotal * (1 - (ST.dmgReduce || 0) / 100);
+        const dotWardMult = Math.max(0.3, 1 - clamp((ST.dotTakenReducePct || 0) / 100, 0, 0.7));
+        const dotScaled = dotTotal * (1 - (ST.dmgReduce || 0) / 100) * dotWardMult;
         if (P.spectral) {
           P.soulHp = Math.max(1, (P.soulHp || 1) - dotScaled);
         } else {
@@ -18896,6 +19422,9 @@ export function mountGearAndGrave(elements: {
           markStatsDirty();
           fx.push({ ring: [P.x, P.y - 10, 26], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
           say(P.x, P.y - 32, 'PERFECT DODGE! +25% SPD · +15% DMG', '#7fe0ff');
+          if ((ST?.dodgeDotCleanse || 0) > 0 && shavePlayerDots(1.5)) {
+            say(P.x, P.y - 46, 'AILMENT SHAVED (-1.5s)!', '#34d399');
+          }
           chargeCastOnMeter('cast_on_evade', 30);
         }
       }
@@ -19059,6 +19588,9 @@ export function mountGearAndGrave(elements: {
       P.momentum = 1; // Strict 1-stack cap
       P.momentumT = 2.6;
       sfx('dodge');
+      recordClientTriumphStat((st) => {
+        st.dodgesTotal += 1;
+      });
       if (!P.spectral && canRollTrig('coeRoll', 6)) chargeCastOnMeter('cast_on_evade', 28);
       burstParticles(P.x, P.y - 8, 8, P.spectral ? '#9bf2ea' : '#7fe0ff', 35, 110, { grav: 40, altCol: '#ffffff', size: 2, life: 0.25 });
       if (!P.spectral) {
@@ -19103,7 +19635,20 @@ export function mountGearAndGrave(elements: {
       triggerParry();
     }
     if (!uiOpen && (keys.attack || pressed.attack || mouse) && P.cd <= 0 && P.roll <= 0) {
-      if (!P.spectral || pressed.attack) attack();
+      if (P.spectral) {
+        if (pressed.attack) attack();
+      } else {
+        let fired = 0;
+        const maxPerFrame = 8;
+        while (P.cd <= 0 && fired < maxPerFrame) {
+          const prevRem = Math.min(0, P.cd);
+          attack();
+          P.cd = Math.max(0.004, ST.cd) + prevRem;
+          fired++;
+          if (P.reloadT > 0 || P.roll > 0) break;
+        }
+        if (P.cd < 0) P.cd = 0;
+      }
     }
     const wasAir = !P.onGround && P.vy > 75;
     const landed = physics(P, dt, true);
@@ -19142,6 +19687,9 @@ export function mountGearAndGrave(elements: {
         if (downedAlly) {
           mpClient.emitRevive(downedAlly.playerId);
           downedAlly.downed = false;
+          recordClientTriumphStat((st) => {
+            st.alliesRevived += 1;
+          }, true);
           sfx('heal');
           fx.push({ ring: [downedAlly.x, downedAlly.y - 10, 34], c: '#54d17a', t: 0.34, maxT: 0.34 });
           say(downedAlly.x, downedAlly.y - 38, `Revived ${downedAlly.name}!`, '#54d17a');
@@ -19177,6 +19725,11 @@ export function mountGearAndGrave(elements: {
               dObj.item.gx = sp.gx;
               dObj.item.gy = sp.gy;
               hero.bag.push(dObj.item);
+              if ((dObj.item.rar || 0) >= 4) {
+                recordClientTriumphStat((st) => {
+                  st.uniquesFound += 1;
+                }, true);
+              }
               drops.splice(di, 1);
               sfx('loot');
               say(P.x, P.y - 30, 'Picked up ' + dObj.item.name, ['#ddd', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][dObj.item.rar]);
@@ -20856,7 +21409,13 @@ export function mountGearAndGrave(elements: {
     burstParticles(P.x, P.y - 10, 14, '#ffe066', 55, 165, { altCol: '#ffffff', size: 2.5 });
     say(P.x, P.y - 30, reflectedProj ? 'BUCKLER REFLECT!' : 'PERFECT PARRY!', '#ffe066');
     hero.parriesInLife = (hero.parriesInLife || 0) + 1;
+    recordClientTriumphStat((st) => {
+      st.parriesTotal += 1;
+    });
     if (hero.parriesInLife >= 10) checkAccountTriumphs({ parriesInLife: hero.parriesInLife });
+    if ((ST?.parryDotCleanse || 0) > 0 && shavePlayerDots(1.5)) {
+      say(P.x, P.y - 46, 'PARRY PURGE (-1.5s DoT)!', '#34d399');
+    }
     chargeCastOnMeter('cast_on_evade', 45);
     // Unique Buckler procs on Perfect Parry
     if (hasU('quicksilver_parrier')) {
@@ -22692,7 +23251,7 @@ export function mountGearAndGrave(elements: {
         ? Math.min(100, (100 * (hero.prestigeXp || 0)) / prestigeXpNeed(hero.prestige || 0))
         : (100 * hero.xp) / need(),
       3,
-      hero.lvl >= MAX_LEVEL ? '#60a5fa' : hudPal.canvasXp
+      hero.lvl >= MAX_LEVEL ? '#c084fc' : hudPal.canvasXp
     );
     const lvLives = hero.lives ?? 3;
     const lvMax = hero.maxLives ?? 3;
@@ -22703,8 +23262,8 @@ export function mountGearAndGrave(elements: {
     const baseLvW = g.measureText(baseLvTxt).width;
     let nextX = 8 + baseLvW;
     if (hero.lvl >= MAX_LEVEL && (hero.prestige || 0) > 0) {
-      const pTxt = ` (${hero.prestige})`;
-      text(pTxt, nextX, infoY, '#60a5fa');
+      const pTxt = `(${hero.prestige})`;
+      text(pTxt, nextX, infoY, '#c084fc');
       nextX += g.measureText(pTxt).width;
     }
     text(
@@ -24076,6 +24635,12 @@ export function mountGearAndGrave(elements: {
       heroTag: string;
       popoverOpen: boolean;
       showAsc: boolean;
+      showJewels: boolean;
+      confirmRespec: boolean;
+      targetSockId: string | null;
+      jewelSearch: string;
+      jewelFilter: 'all' | 'unique' | 'rare' | 'magic' | 'radius';
+      jewelSort: 'rar' | 'ilvl' | 'name';
     } = {
       cx: 0,
       cy: 0,
@@ -24084,7 +24649,13 @@ export function mountGearAndGrave(elements: {
       search: '',
       heroTag: '',
       popoverOpen: false,
-      showAsc: false
+      showAsc: false,
+      showJewels: false,
+      confirmRespec: false,
+      targetSockId: null,
+      jewelSearch: '',
+      jewelFilter: 'all',
+      jewelSort: 'rar'
     };
 
   function hideItemPopover() {
@@ -25019,14 +25590,26 @@ export function mountGearAndGrave(elements: {
   }
 
   const sbUi: {
-    tab: 'hero' | 'forge' | 'world' | 'cheats';
+    tab: 'hero' | 'forge' | 'uniques' | 'world' | 'cheats';
+    editTarget: string;
+    editAllPools: boolean;
     forgeBase: string;
+    forgeBaseSearch: string;
+    forgeBaseCat: 'all' | 'weapon' | 'offhand' | 'armor' | 'jewelry' | 'flask';
+    forgeFlaskKind: FlaskKind;
     forgeRar: number;
     forgeIlvl: number;
     forgeSock: number;
-    forgePre: string;
-    forgeSuf: string;
-    uniqIdx: number;
+    forgeEnhance: number;
+    forgeRain: string;
+    forgeCorrupt: string;
+    forgePrefixes: { key: string; tier: number; val: string }[];
+    forgeSuffixes: { key: string; tier: number; val: string }[];
+    uniqSearch: string;
+    uniqCat: 'all' | 'weapon' | 'offhand' | 'armor' | 'jewelry' | 'pinnacle';
+    uniqSort: 'req_asc' | 'req_desc' | 'name' | 'slot';
+    uniqIlvlMode: 'auto' | 'custom';
+    uniqCustomIlvl: number;
     worldRegion: RegionId;
     worldDepth: number;
     bossKind: string;
@@ -25037,13 +25620,33 @@ export function mountGearAndGrave(elements: {
     resetConfirm: boolean;
   } = {
     tab: 'hero',
+    editTarget: 'gear:main',
+    editAllPools: false,
     forgeBase: 'sword',
+    forgeBaseSearch: '',
+    forgeBaseCat: 'all',
+    forgeFlaskKind: 'life',
     forgeRar: 3,
     forgeIlvl: 50,
     forgeSock: -1,
-    forgePre: '',
-    forgeSuf: '',
-    uniqIdx: 0,
+    forgeEnhance: 0,
+    forgeRain: '',
+    forgeCorrupt: '',
+    forgePrefixes: [
+      { key: '', tier: 10, val: '' },
+      { key: '', tier: 10, val: '' },
+      { key: '', tier: 10, val: '' }
+    ],
+    forgeSuffixes: [
+      { key: '', tier: 10, val: '' },
+      { key: '', tier: 10, val: '' },
+      { key: '', tier: 10, val: '' }
+    ],
+    uniqSearch: '',
+    uniqCat: 'all',
+    uniqSort: 'req_asc',
+    uniqIlvlMode: 'auto',
+    uniqCustomIlvl: 100,
     worldRegion: 'whisperwood',
     worldDepth: 5,
     bossKind: 'gate',
@@ -25053,6 +25656,32 @@ export function mountGearAndGrave(elements: {
     secretKind: 'spite_echo',
     resetConfirm: false
   };
+
+  function getModTierBounds(def: any[], tier: number, mult: number): [number, number] {
+    if (!def) return [1, 10];
+    const m = def[5] ? mult : 1;
+    const minT = def[7] || 1;
+    const maxCap = def[8];
+    const stepIdx = Math.max(0, tier - minT);
+    let lo = (def[1] + stepIdx * def[3]) * m;
+    let hi = (def[2] + stepIdx * def[3]) * m;
+    if (maxCap !== undefined) {
+      lo = Math.min(lo, maxCap);
+      hi = Math.min(hi, maxCap);
+    }
+    if (def[6]) {
+      lo = Math.max(0.2, Math.round(lo * 10) / 10);
+      hi = Math.max(lo, Math.round(hi * 10) / 10);
+    } else {
+      lo = Math.max(1, Math.round(lo));
+      hi = Math.max(lo, Math.round(hi));
+    }
+    if (maxCap !== undefined) {
+      lo = Math.min(maxCap, lo);
+      hi = Math.min(maxCap, hi);
+    }
+    return [lo, hi];
+  }
 
   function sandboxMenu() {
     if (!testerAuthorized || !sandboxActive || !hero) return;
@@ -25093,14 +25722,16 @@ export function mountGearAndGrave(elements: {
     banner.appendChild(bRow);
     menu.appendChild(banner);
 
+    const totalUniqueCount = UNIQUES.length + PINNACLE_UNIQUES.length;
     const tabs = el('div', 'sandbox-tabs');
     (
       [
         ['hero', 'Hero & Stats'],
-        ['forge', 'Item Forge'],
+        ['forge', 'Item Editor & Forge'],
+        ['uniques', `Uniques Grid (${totalUniqueCount})`],
         ['world', 'World, Bosses & Foes'],
         ['cheats', 'Toggles & Utilities']
-      ] as ['hero' | 'forge' | 'world' | 'cheats', string][]
+      ] as ['hero' | 'forge' | 'uniques' | 'world' | 'cheats', string][]
     ).forEach(([tid, lbl]) => {
       tabs.appendChild(
         btn(sbUi.tab === tid ? `[${lbl}]` : lbl, () => {
@@ -25119,6 +25750,40 @@ export function mountGearAndGrave(elements: {
       if (msg) noticeMsg = msg;
       persist();
       sandboxMenu();
+    };
+
+    const sandboxEquipItem = (it: any): string => {
+      if (!it) return 'Invalid item.';
+      if (hero.lvl < (it.req || 1)) it.req = hero.lvl;
+      const tRes = targets(it);
+      if (tRes.list && tRes.list.length) {
+        const slot = tRes.list[0][1];
+        equipFromBag(it, slot);
+        return `Equipped ${displayItemName(it)} into ${slot}.`;
+      }
+      placeOrDrop(it);
+      return `Added ${displayItemName(it)} to bag (${tRes.why || 'slot unavailable'}).`;
+    };
+
+    const syncEditedItem = (it: any) => {
+      if (!it) return;
+      const B = BASES[it.base] || BASES.ring;
+      it.sock = clamp(Number(it.sock) || 0, 0, B.sock || 0);
+      if (!Array.isArray(it.runes)) it.runes = [];
+      if (it.runes.length > it.sock) it.runes = it.runes.slice(0, it.sock);
+      if (!Array.isArray(it.mods)) it.mods = [];
+      if (it.base === 'flask') {
+        const fk: FlaskKind = (it.flaskKind && FLASK_TYPES[it.flaskKind as FlaskKind] ? it.flaskKind : 'life') as FlaskKind;
+        it.flaskKind = fk;
+        const ft = FLASK_TYPES[fk];
+        let bonusFill = 0;
+        it.mods.forEach((m: any) => {
+          if (m[0] === 'flaskMaxFill') bonusFill += Number(m[1]) || 0;
+        });
+        it.maxFill = Math.max(10, ft.maxFill + bonusFill);
+        it.fill = it.maxFill;
+        it.heal = ft.healBase > 0 ? ft.healBase + Math.round((it.ilvl || 1) * (ft.id === 'life' ? 5.2 : 3.4)) : 0;
+      }
     };
 
     if (sbUi.tab === 'hero') {
@@ -25212,7 +25877,11 @@ export function mountGearAndGrave(elements: {
         hero.craft.lock = (hero.craft.lock || 0) + 6;
         hero.craft.linker = (hero.craft.linker || 0) + 9;
         hero.craft.corrupt = (hero.craft.corrupt || 0) + 15;
-        refreshHero('+All Rarity Orbs, Tiered Augments, Annul, Lock Seals, Linker Prisms & Corruption Orbs');
+        hero.omens = hero.omens || {};
+        CRAFTING_OMEN_IDS.forEach((oid) => {
+          hero.omens[oid] = (hero.omens[oid] || 0) + 5;
+        });
+        refreshHero('+All Orbs, Augments, Seals, Prisms, Corruption Orbs & +5 of All Crafting Vows');
       }));
       r1.appendChild(btn('+10 Prestige Pts', () => {
         hero.lvl = MAX_LEVEL;
@@ -25316,26 +25985,689 @@ export function mountGearAndGrave(elements: {
       grid.appendChild(critBox);
       menu.appendChild(grid);
     } else if (sbUi.tab === 'forge') {
-      const grid = el('div', 'sandbox-grid');
-      const fBox = el('div', 'sandbox-box', '<h3>Custom Item Generator</h3>');
+      const slotLabels: Record<string, string> = {
+        main: 'Main', off: 'Off', helm: 'Helm', amulet: 'Amulet', armor: 'Armor',
+        gloves: 'Gloves', belt: 'Belt', greaves: 'Greaves', boots: 'Boots',
+        ring1: 'R1', ring2: 'R2', ring3: 'R3', ring4: 'R4', ring5: 'R5',
+        ring6: 'R6', ring7: 'R7', ring8: 'R8', ring9: 'R9', ring10: 'R10'
+      };
+
+      // Gather every editable item (Equipped Gear, Flasks, Bag)
+      const editEntries: { key: string; label: string; group: 'gear' | 'flask' | 'bag'; item: any; bagIdx?: number }[] = [];
+      SLOTS.forEach((sl) => {
+        if (hero.gear[sl]) editEntries.push({ key: `gear:${sl}`, label: `${slotLabels[sl] || sl}: ${displayItemName(hero.gear[sl])}`, group: 'gear', item: hero.gear[sl] });
+      });
+      (hero.flasks || []).forEach((fl: any, fi: number) => {
+        if (fl) editEntries.push({ key: `flask:${fi}`, label: `Flask ${fi + 1}: ${displayItemName(fl)}`, group: 'flask', item: fl });
+      });
+      (hero.bag || []).forEach((bi: any, idx: number) => {
+        if (bi) editEntries.push({ key: `bag:${idx}`, label: `Bag #${idx + 1}: ${displayItemName(bi)}`, group: 'bag', item: bi, bagIdx: idx });
+      });
+
+      let activeEntry = editEntries.find((e) => e.key === sbUi.editTarget) || editEntries[0] || null;
+      if (activeEntry) sbUi.editTarget = activeEntry.key;
+
+      // =========================================================================
+      // SECTION 1: FULL-WIDTH LIVE ITEM AFFIX EDITOR
+      // =========================================================================
+      const editorBox = el('div', 'sandbox-box sandbox-editor-box');
+      const edHead = el('div', 'sandbox-editor-head');
+      edHead.innerHTML = `<h3>Live Item &amp; Affix Editor</h3><span class="dim" style="font-size:11px">Select any equipped gear, flask, or bag item to edit every affix, tier, exact roll, rune, corruption &amp; infusion in place.</span>`;
+      editorBox.appendChild(edHead);
+
+      if (!editEntries.length) {
+        editorBox.appendChild(el('p', 'dim', 'No equipped or bag items found yet. Forge an item below or equip a starter kit from Hero & Stats.'));
+      } else {
+        const strip = el('div', 'sandbox-target-strip');
+        editEntries.forEach((entry) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `sandbox-target-btn r${entry.item.rar || 0}${activeEntry && activeEntry.key === entry.key ? ' active' : ''}`;
+          const shortName = entry.label.length > 28 ? entry.label.slice(0, 27) + '…' : entry.label;
+          b.textContent = shortName;
+          b.title = entry.label;
+          b.onclick = () => {
+            sbUi.editTarget = entry.key;
+            sandboxMenu();
+          };
+          strip.appendChild(b);
+        });
+        editorBox.appendChild(strip);
+
+        if (activeEntry) {
+          const it = activeEntry.item;
+          syncEditedItem(it);
+          const B = BASES[it.base] || BASES.ring;
+          const pools = poolsForBase(it.base);
+          const allModKeys = Object.keys(ALL_MODS).sort((a, b) => String(ALL_MODS[a][0]).localeCompare(String(ALL_MODS[b][0])));
+
+          const layout = el('div', 'sandbox-editor-layout');
+          const leftCol = el('div', 'sandbox-editor-controls');
+          const rightCol = el('div', 'sandbox-editor-preview');
+          const previewHost = el('div', 'sandbox-editor-preview-card');
+
+          const refreshLivePreview = () => {
+            syncEditedItem(it);
+            ST = stats();
+            if (P) P.hp = Math.min(ST.maxLife, P.hp);
+            persist();
+            previewHost.innerHTML = '';
+            previewHost.appendChild(itemCard(it));
+          };
+
+          // --- Core Item Properties Row ---
+          const coreRow = el('div', 'sandbox-row');
+          coreRow.appendChild(el('label', null, 'iLvl:'));
+          const eIlvl = document.createElement('input');
+          eIlvl.type = 'number';
+          eIlvl.min = '1';
+          eIlvl.max = '1000';
+          eIlvl.value = String(it.ilvl || 1);
+          eIlvl.style.width = '64px';
+          eIlvl.oninput = () => {
+            it.ilvl = clamp(Number(eIlvl.value) || 1, 1, 1000);
+            refreshLivePreview();
+          };
+          coreRow.appendChild(eIlvl);
+          [
+            [50, '50'],
+            [100, '100'],
+            [150, '100(50)'],
+            [200, '100(100)']
+          ].forEach(([iv, lbl]) => {
+            coreRow.appendChild(btn(String(lbl), () => {
+              it.ilvl = Number(iv);
+              refreshHero(`Set ${displayItemName(it)} iLvl to ${formatIlvl(Number(iv))}.`);
+            }));
+          });
+
+          coreRow.appendChild(el('label', null, 'Req Lv:'));
+          const eReq = document.createElement('input');
+          eReq.type = 'number';
+          eReq.min = '1';
+          eReq.max = '100';
+          eReq.value = String(it.req || 1);
+          eReq.style.width = '54px';
+          eReq.oninput = () => {
+            it.req = clamp(Number(eReq.value) || 1, 1, 100);
+            refreshLivePreview();
+          };
+          coreRow.appendChild(eReq);
+
+          coreRow.appendChild(el('label', null, 'Rarity:'));
+          const eRar = document.createElement('select');
+          const rarOpts = it.rar === 4
+            ? [['4', 'Unique (4)'], ['3', 'Rare (3)'], ['2', 'Magic (2)'], ['1', 'Uncommon (1)'], ['0', 'Common (0)']]
+            : [['0', 'Common (0)'], ['1', 'Uncommon (1)'], ['2', 'Magic (2)'], ['3', 'Rare (3)']];
+          rarOpts.forEach(([val, txt]) => {
+            const o = document.createElement('option');
+            o.value = val;
+            o.textContent = txt;
+            if (Number(val) === it.rar) o.selected = true;
+            eRar.appendChild(o);
+          });
+          eRar.onchange = () => {
+            it.rar = Number(eRar.value);
+            refreshHero();
+          };
+          coreRow.appendChild(eRar);
+
+          coreRow.appendChild(el('label', null, 'Enhance:'));
+          const eEnh = document.createElement('select');
+          for (let en = 0; en <= 10; en++) {
+            const o = document.createElement('option');
+            o.value = String(en);
+            o.textContent = `+${en}`;
+            if ((it.enhance || 0) === en) o.selected = true;
+            eEnh.appendChild(o);
+          }
+          eEnh.onchange = () => {
+            it.enhance = Number(eEnh.value);
+            refreshHero();
+          };
+          coreRow.appendChild(eEnh);
+
+          if ((B.sock || 0) > 0) {
+            coreRow.appendChild(el('label', null, 'Sockets:'));
+            const eSock = document.createElement('select');
+            for (let si = 0; si <= B.sock; si++) {
+              const o = document.createElement('option');
+              o.value = String(si);
+              o.textContent = String(si);
+              if ((it.sock || 0) === si) o.selected = true;
+              eSock.appendChild(o);
+            }
+            eSock.onchange = () => {
+              it.sock = Number(eSock.value);
+              syncEditedItem(it);
+              refreshHero();
+            };
+            coreRow.appendChild(eSock);
+          }
+
+          if (isBeltBase(it.base)) {
+            coreRow.appendChild(el('label', null, 'Flasks:'));
+            const eFl = document.createElement('select');
+            for (let flc = 1; flc <= 5; flc++) {
+              const o = document.createElement('option');
+              o.value = String(flc);
+              o.textContent = String(flc);
+              if ((it.flasks || 3) === flc) o.selected = true;
+              eFl.appendChild(o);
+            }
+            eFl.onchange = () => {
+              it.flasks = Number(eFl.value);
+              refreshHero();
+            };
+            coreRow.appendChild(eFl);
+          }
+          leftCol.appendChild(coreRow);
+
+          // --- Unique Base Roll Overrides (if applicable) ---
+          if (it.rar === 4 && (it.uqDmg !== undefined || it.uqDef !== undefined || it.uqEv !== undefined || it.uqEs !== undefined)) {
+            const uqRollRow = el('div', 'sandbox-row');
+            uqRollRow.appendChild(el('label', null, 'Unique Base Roll:'));
+            (
+              [
+                ['uqDmg', 'Base Dmg'],
+                ['uqDef', 'Base Armor'],
+                ['uqEv', 'Base Evasion'],
+                ['uqEs', 'Base ES']
+              ] as [string, string][]
+            ).forEach(([prop, lbl]) => {
+              if (it[prop] !== undefined) {
+                uqRollRow.appendChild(el('label', null, `${lbl}:`));
+                const inp = document.createElement('input');
+                inp.type = 'number';
+                inp.min = '0';
+                inp.max = '9999';
+                inp.value = String(it[prop]);
+                inp.style.width = '68px';
+                inp.oninput = () => {
+                  it[prop] = Math.max(0, Number(inp.value) || 0);
+                  refreshLivePreview();
+                };
+                uqRollRow.appendChild(inp);
+              }
+            });
+            leftCol.appendChild(uqRollRow);
+          }
+
+          // --- Infusion & Corruption Row ---
+          const infRow = el('div', 'sandbox-row');
+          infRow.appendChild(el('label', null, 'Rain Material:'));
+          const eRain = document.createElement('select');
+          const rNone = document.createElement('option');
+          rNone.value = '';
+          rNone.textContent = 'None';
+          eRain.appendChild(rNone);
+          Object.keys(RAINS).forEach((rid) => {
+            const rd = RAINS[rid as RainId];
+            const o = document.createElement('option');
+            o.value = rid;
+            o.textContent = `${rd.materialPrefix} (${rd.name})`;
+            if (it.rainMat === rid) o.selected = true;
+            eRain.appendChild(o);
+          });
+          eRain.onchange = () => {
+            if (eRain.value) it.rainMat = eRain.value;
+            else delete it.rainMat;
+            refreshHero();
+          };
+          infRow.appendChild(eRain);
+
+          infRow.appendChild(el('label', null, 'Corrupted Implicit:'));
+          const eCor = document.createElement('select');
+          const cNone = document.createElement('option');
+          cNone.value = '';
+          cNone.textContent = 'None';
+          eCor.appendChild(cNone);
+          CORRUPT_IMPLICITS.forEach((ci) => {
+            const o = document.createElement('option');
+            o.value = ci.id;
+            o.textContent = ci.label;
+            if (it.corruptImplicit && it.corruptImplicit.id === ci.id) o.selected = true;
+            eCor.appendChild(o);
+          });
+          eCor.onchange = () => {
+            const found = CORRUPT_IMPLICITS.find((c) => c.id === eCor.value);
+            if (found) {
+              it.corrupted = true;
+              it.corruptImplicit = { ...found, effects: { ...found.effects } };
+            } else {
+              delete it.corruptImplicit;
+              it.corrupted = false;
+            }
+            refreshHero();
+          };
+          infRow.appendChild(eCor);
+          leftCol.appendChild(infRow);
+
+          // --- Socketed Runes Row ---
+          if ((it.sock || 0) > 0) {
+            const runeRow = el('div', 'sandbox-row');
+            runeRow.appendChild(el('label', null, 'Runes:'));
+            const runeKeys = Object.keys(RUNES);
+            for (let si = 0; si < it.sock; si++) {
+              const rSel = document.createElement('select');
+              const emp = document.createElement('option');
+              emp.value = '';
+              emp.textContent = `S${si + 1}: (Empty)`;
+              rSel.appendChild(emp);
+              runeKeys.forEach((rk) => {
+                const o = document.createElement('option');
+                o.value = rk;
+                o.textContent = `S${si + 1}: ${RUNES[rk].name}`;
+                if (it.runes[si] === rk) o.selected = true;
+                rSel.appendChild(o);
+              });
+              rSel.onchange = () => {
+                const nextRunes: string[] = [];
+                for (let j = 0; j < it.sock; j++) {
+                  const v = j === si ? rSel.value : (it.runes[j] || '');
+                  if (v) nextRunes.push(v);
+                }
+                it.runes = nextRunes;
+                refreshHero();
+              };
+              runeRow.appendChild(rSel);
+            }
+            leftCol.appendChild(runeRow);
+          }
+
+          // --- Affix Toolbar ---
+          const preCount = it.mods.filter((m: any) => m[2] === 0).length;
+          const sufCount = it.mods.filter((m: any) => m[2] === 1).length;
+          const afBar = el('div', 'sandbox-row sandbox-affix-toolbar');
+          afBar.appendChild(el('b', null, `Affixes (${it.mods.length} · ${preCount} Pre / ${sufCount} Suf)`));
+
+          const addNewAffix = (isSuf: 0 | 1) => {
+            const pool = sbUi.editAllPools ? ALL_MODS : pools[isSuf];
+            const existingKeys = new Set(it.mods.map((m: any) => m[0]));
+            const keys = Object.keys(pool);
+            const chosenKey = keys.find((k) => !existingKeys.has(k)) || keys[0] || Object.keys(ALL_MODS)[0];
+            const def = ALL_MODS[chosenKey];
+            const tier = clamp(Math.max(def?.[7] || 1, maxTierForIlvl(it.ilvl || 50)), 1, 10);
+            const [, hi] = getModTierBounds(def, tier, B.mult || 1);
+            it.mods.push([chosenKey, hi, isSuf, tier, false, it.ilvl || 50]);
+            if (it.rar === 0) it.rar = 1;
+            refreshHero();
+          };
+
+          afBar.appendChild(btn('+ Prefix', () => addNewAffix(0)));
+          afBar.appendChild(btn('+ Suffix', () => addNewAffix(1)));
+          afBar.appendChild(btn('All T10 Max', () => {
+            it.mods.forEach((m: any) => {
+              const def = ALL_MODS[m[0]];
+              if (!def) return;
+              if (m[3] !== 'U') m[3] = 10;
+              const [, hi] = getModTierBounds(def, 10, B.mult || 1);
+              m[1] = hi;
+              m[5] = Math.max(it.ilvl || 80, 80);
+            });
+            refreshHero(`Maxed all ${it.mods.length} affixes to T10 peak rolls.`);
+          }));
+          afBar.appendChild(btn('Max Current Tiers', () => {
+            it.mods.forEach((m: any) => {
+              const def = ALL_MODS[m[0]];
+              if (!def) return;
+              const tNum = m[3] === 'U' ? 10 : clamp(Number(m[3]) || 1, 1, 10);
+              const [, hi] = getModTierBounds(def, tNum, B.mult || 1);
+              m[1] = hi;
+            });
+            refreshHero('Snapped all affixes to max roll for their tier.');
+          }));
+          afBar.appendChild(btn('Clear Mods', () => {
+            it.mods = [];
+            refreshHero('Cleared all affixes on item.');
+          }));
+
+          const poolWrap = el('label', 'sandbox-check-lbl');
+          const poolChk = document.createElement('input');
+          poolChk.type = 'checkbox';
+          poolChk.checked = sbUi.editAllPools;
+          poolChk.onchange = () => {
+            sbUi.editAllPools = poolChk.checked;
+            sandboxMenu();
+          };
+          poolWrap.appendChild(poolChk);
+          poolWrap.appendChild(document.createTextNode(' Unlock All Affix Pools'));
+          afBar.appendChild(poolWrap);
+          leftCol.appendChild(afBar);
+
+          // --- Individual Editable Affix Rows ---
+          const afList = el('div', 'sandbox-affix-list');
+          if (!it.mods.length) {
+            afList.appendChild(el('div', 'dim', 'No affixes yet — click "+ Prefix" or "+ Suffix" above to add any stat.'));
+          } else {
+            it.mods.forEach((m: any, mIdx: number) => {
+              const row = el('div', 'sandbox-affix-row');
+              const isSuf = m[2] === 1 ? 1 : 0;
+
+              // Pre/Suf toggle
+              const psBtn = document.createElement('button');
+              psBtn.type = 'button';
+              psBtn.className = `sandbox-ps-btn ${isSuf ? 'suf' : 'pre'}`;
+              psBtn.textContent = isSuf ? 'SUF' : 'PRE';
+              psBtn.title = 'Click to toggle Prefix / Suffix';
+              psBtn.onclick = () => {
+                m[2] = isSuf ? 0 : 1;
+                refreshHero();
+              };
+              row.appendChild(psBtn);
+
+              // Affix Key select
+              const kSel = document.createElement('select');
+              kSel.className = 'sandbox-affix-key';
+              const candidateKeys = sbUi.editAllPools
+                ? allModKeys
+                : Array.from(new Set([...Object.keys(pools[isSuf]), m[0]])).filter((k) => !!ALL_MODS[k]);
+              candidateKeys.forEach((mk) => {
+                const def = ALL_MODS[mk];
+                if (!def) return;
+                const o = document.createElement('option');
+                o.value = mk;
+                o.textContent = `${def[0]} (${def[4].trim()})`;
+                if (mk === m[0]) o.selected = true;
+                kSel.appendChild(o);
+              });
+              kSel.onchange = () => {
+                const newKey = kSel.value;
+                const def = ALL_MODS[newKey];
+                m[0] = newKey;
+                if (def) {
+                  const curT = m[3] === 'U' ? 10 : clamp(Number(m[3]) || 1, def[7] || 1, 10);
+                  if (m[3] !== 'U') m[3] = curT;
+                  const [, hi] = getModTierBounds(def, curT, B.mult || 1);
+                  m[1] = hi;
+                }
+                refreshHero();
+              };
+              row.appendChild(kSel);
+
+              // Tier select (T1..T10 + Unique)
+              const def = ALL_MODS[m[0]];
+              const minT = def?.[7] || 1;
+              const tSel = document.createElement('select');
+              tSel.className = 'sandbox-affix-tier';
+              if (it.rar === 4 || m[3] === 'U') {
+                const uo = document.createElement('option');
+                uo.value = 'U';
+                uo.textContent = 'U';
+                if (m[3] === 'U') uo.selected = true;
+                tSel.appendChild(uo);
+              }
+              for (let ti = 1; ti <= 10; ti++) {
+                const o = document.createElement('option');
+                o.value = String(ti);
+                o.textContent = `T${ti}`;
+                if (m[3] === ti) o.selected = true;
+                if (ti < minT) o.textContent = `T${ti}*`;
+                tSel.appendChild(o);
+              }
+              tSel.onchange = () => {
+                if (tSel.value === 'U') {
+                  m[3] = 'U';
+                } else {
+                  const nt = clamp(Number(tSel.value) || 1, 1, 10);
+                  m[3] = nt;
+                  m[5] = Math.max(TIER_LVLS[nt - 1] || 1, it.ilvl || 1);
+                  if (def) {
+                    const [, hi] = getModTierBounds(def, nt, B.mult || 1);
+                    m[1] = hi;
+                  }
+                }
+                refreshHero();
+              };
+              row.appendChild(tSel);
+
+              // Exact Value numeric input
+              const isFloat = !!(def && def[6]);
+              const tNum = m[3] === 'U' ? 10 : clamp(Number(m[3]) || 1, 1, 10);
+              const [lo, hi] = def ? getModTierBounds(def, tNum, B.mult || 1) : [1, 100];
+              const vIn = document.createElement('input');
+              vIn.type = 'number';
+              vIn.className = 'sandbox-affix-val';
+              vIn.step = isFloat ? '0.1' : '1';
+              vIn.value = String(m[1]);
+              vIn.title = `Tier ${m[3]} normal roll range: ${lo}–${hi} (any custom number allowed)`;
+              vIn.oninput = () => {
+                const parsed = Number(vIn.value);
+                if (!Number.isNaN(parsed)) {
+                  m[1] = isFloat ? Math.round(parsed * 10) / 10 : Math.round(parsed);
+                  refreshLivePreview();
+                }
+              };
+              row.appendChild(vIn);
+
+              // Range hint
+              const rngSpan = el('span', 'sandbox-affix-rng', `${lo}–${hi}`);
+              row.appendChild(rngSpan);
+
+              // Max snap button
+              const maxB = btn('Max', () => {
+                m[1] = hi;
+                refreshHero();
+              });
+              maxB.className = 'sandbox-mini-btn';
+              row.appendChild(maxB);
+
+              // Lock toggle
+              const lockB = btn(m[4] ? 'Locked' : 'Lock', () => {
+                m[4] = !m[4];
+                refreshHero();
+              });
+              lockB.className = `sandbox-mini-btn${m[4] ? ' active' : ''}`;
+              row.appendChild(lockB);
+
+              // Delete affix
+              const delB = btn('×', () => {
+                it.mods.splice(mIdx, 1);
+                refreshHero();
+              });
+              delB.className = 'sandbox-mini-btn danger';
+              delB.title = 'Remove this affix';
+              row.appendChild(delB);
+
+              afList.appendChild(row);
+            });
+          }
+          leftCol.appendChild(afList);
+
+          // --- Right Column: Live Preview & Quick Actions ---
+          previewHost.appendChild(itemCard(it));
+          rightCol.appendChild(previewHost);
+
+          const pAct = el('div', 'sandbox-row');
+          pAct.style.marginTop = '6px';
+          pAct.appendChild(btn('Duplicate to Bag', () => {
+            const clone = JSON.parse(JSON.stringify(it));
+            clone.id = Math.random().toString(36).slice(2);
+            delete clone.gx;
+            delete clone.gy;
+            placeOrDrop(clone);
+            refreshHero(`Duplicated ${displayItemName(clone)} into bag.`);
+          }));
+          if (activeEntry.group === 'bag') {
+            pAct.appendChild(btn('Equip Item', () => {
+              const msg = sandboxEquipItem(it);
+              sbUi.editTarget = `gear:${B.slot === 'ring' ? 'ring1' : B.slot}`;
+              refreshHero(msg);
+            }));
+          }
+          if (it.rar !== 4) {
+            pAct.appendChild(btn('Reroll Name', () => {
+              it.name = nameForItem(it);
+              refreshHero(`Renamed item to ${it.name}.`);
+            }));
+          }
+          pAct.appendChild(btn('Drop Copy', () => {
+            const clone = JSON.parse(JSON.stringify(it));
+            clone.id = Math.random().toString(36).slice(2);
+            dropOnFloor(clone, P.x, P.y);
+            refreshHero(`Dropped copy of ${displayItemName(clone)}.`);
+          }));
+          if (activeEntry.group === 'bag' && activeEntry.bagIdx !== undefined) {
+            pAct.appendChild(btn('Delete', () => {
+              hero.bag.splice(activeEntry.bagIdx!, 1);
+              sbUi.editTarget = 'gear:main';
+              refreshHero('Deleted item from bag.');
+            }));
+          }
+          rightCol.appendChild(pAct);
+
+          layout.appendChild(leftCol);
+          layout.appendChild(rightCol);
+          editorBox.appendChild(layout);
+        }
+      }
+      menu.appendChild(editorBox);
+
+      // =========================================================================
+      // SECTION 2: CUSTOM 6-AFFIX ITEM FORGE (FULL-WIDTH WITH VISUAL BASE GRID)
+      // =========================================================================
+      const fBox = el('div', 'sandbox-box sandbox-editor-box');
+      const curBaseDef = BASES[sbUi.forgeBase] || BASES.sword;
+      const baseSlotNames: Record<string, string> = {
+        main: 'Weapon', off: 'Off-Hand', helm: 'Helm', armor: 'Body Armor',
+        gloves: 'Gloves', greaves: 'Greaves', boots: 'Boots',
+        belt: 'Belt', amulet: 'Amulet', ring: 'Ring', flask: 'Flask'
+      };
+      const fHead = el('div', 'sandbox-editor-head');
+      fHead.innerHTML = `<h3>Custom 6-Affix Item Forge</h3><span class="dim" style="font-size:11px">Selected Base: <b style="color:#7fe0ff">${curBaseDef.name}</b> (${baseSlotNames[curBaseDef.slot] || curBaseDef.slot}${curBaseDef.two ? ' · 2H' : ''} · Max ${curBaseDef.sock || 0} Sockets)</span>`;
+      fBox.appendChild(fHead);
+
+      // Build non-scrolling Item Base Grid (like Uniques Grid)
+      const baseCatFor = (b: any): 'weapon' | 'offhand' | 'armor' | 'jewelry' | 'flask' => {
+        if (b.slot === 'main') return 'weapon';
+        if (b.slot === 'off') return 'offhand';
+        if (b.slot === 'flask') return 'flask';
+        if (b.slot === 'ring' || b.slot === 'amulet' || b.slot === 'belt') return 'jewelry';
+        return 'armor';
+      };
+
+      const allBaseEntries = Object.keys(BASES).map((bk) => {
+        const b = BASES[bk];
+        const cat = baseCatFor(b);
+        const bits: string[] = [];
+        if (b.dmg) {
+          const aps = b.cd ? ` · ${(1 / b.cd).toFixed(1)}/s` : '';
+          bits.push(`Dmg ${b.dmg}${aps}`);
+        }
+        if (b.crit && b.slot === 'main') bits.push(`${b.crit}% Crit`);
+        if (b.magSize) bits.push(`Mag ${b.magSize}`);
+        if (b.def) bits.push(`Armor ${b.def}`);
+        if (b.evasion) bits.push(`Ev ${b.evasion}`);
+        if (b.es) bits.push(`ES ${b.es}`);
+        if (b.essenceFlat) bits.push(`Ess +${b.essenceFlat}`);
+        if (b.sock > 0) bits.push(`${b.sock} Sock`);
+        const statsLine = bits.join(' · ') || `${b.w || 1}×${b.h || 1} slot`;
+        return {
+          key: bk,
+          b,
+          cat,
+          slotLabel: baseSlotNames[b.slot] || b.slot,
+          statsLine,
+          searchBlob: `${bk} ${b.name} ${b.slot} ${baseSlotNames[b.slot] || ''} ${b.wClass || ''} ${b.defenseClass || ''} ${statsLine}`.toLowerCase()
+        };
+      });
+
+      const baseCatCounts: Record<typeof sbUi.forgeBaseCat, number> = {
+        all: allBaseEntries.length,
+        weapon: allBaseEntries.filter((e) => e.cat === 'weapon').length,
+        offhand: allBaseEntries.filter((e) => e.cat === 'offhand').length,
+        armor: allBaseEntries.filter((e) => e.cat === 'armor').length,
+        jewelry: allBaseEntries.filter((e) => e.cat === 'jewelry').length,
+        flask: allBaseEntries.filter((e) => e.cat === 'flask').length
+      };
+
+      const baseToolbar = el('div', 'sandbox-unique-toolbar');
+      const baseSearchIn = document.createElement('input');
+      baseSearchIn.type = 'text';
+      baseSearchIn.className = 'sandbox-unique-search';
+      baseSearchIn.placeholder = 'Filter item bases by name, slot, weapon class, or defense type...';
+      baseSearchIn.value = sbUi.forgeBaseSearch;
+      baseToolbar.appendChild(baseSearchIn);
+
+      (
+        [
+          ['all', 'All'],
+          ['weapon', 'Weapons'],
+          ['offhand', 'Offhands'],
+          ['armor', 'Armor'],
+          ['jewelry', 'Jewelry & Belts'],
+          ['flask', 'Flasks']
+        ] as [typeof sbUi.forgeBaseCat, string][]
+      ).forEach(([cid, lbl]) => {
+        const cb = btn(`${lbl} (${baseCatCounts[cid]})`, () => {
+          sbUi.forgeBaseCat = cid;
+          sandboxMenu();
+        });
+        if (sbUi.forgeBaseCat === cid) cb.classList.add('sandbox-cat-active');
+        baseToolbar.appendChild(cb);
+      });
+      fBox.appendChild(baseToolbar);
+
+      const baseGridHost = el('div', 'sandbox-base-grid');
+      const renderBaseCards = () => {
+        const q = sbUi.forgeBaseSearch.trim().toLowerCase();
+        const filtered = allBaseEntries.filter((entry) => {
+          if (sbUi.forgeBaseCat !== 'all' && entry.cat !== sbUi.forgeBaseCat) return false;
+          if (q && !entry.searchBlob.includes(q)) return false;
+          return true;
+        });
+
+        baseGridHost.innerHTML = '';
+        if (!filtered.length) {
+          baseGridHost.appendChild(el('div', 'dim', 'No item bases match your filter.'));
+          return;
+        }
+
+        filtered.forEach((entry) => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = `sandbox-base-card${sbUi.forgeBase === entry.key ? ' active' : ''}`;
+          const previewStub = { base: entry.key, rar: sbUi.forgeRar, mods: [], runes: [], sock: 0, flaskKind: sbUi.forgeFlaskKind };
+          card.innerHTML =
+            `<div class="sandbox-base-icon">${itemSVG(previewStub, 24)}</div>` +
+            `<div class="sandbox-base-info">` +
+              `<div class="sandbox-base-name">${entry.b.name}${entry.b.two ? ' <span class="sandbox-base-tag">2H</span>' : ''}</div>` +
+              `<div class="sandbox-base-meta">${entry.slotLabel}</div>` +
+              `<div class="sandbox-base-stats">${entry.statsLine}</div>` +
+            `</div>`;
+          card.onclick = () => {
+            if (sbUi.forgeBase !== entry.key) {
+              sbUi.forgeBase = entry.key;
+              sbUi.forgePrefixes.forEach((p) => { p.key = ''; p.val = ''; });
+              sbUi.forgeSuffixes.forEach((sf) => { sf.key = ''; sf.val = ''; });
+              sandboxMenu();
+            }
+          };
+          baseGridHost.appendChild(card);
+        });
+      };
+
+      baseSearchIn.oninput = () => {
+        sbUi.forgeBaseSearch = baseSearchIn.value;
+        renderBaseCards();
+      };
+      renderBaseCards();
+      fBox.appendChild(baseGridHost);
 
       const baseRow = el('div', 'sandbox-row');
-      baseRow.appendChild(el('label', null, 'Base:'));
-      const baseSel = document.createElement('select');
-      Object.keys(BASES).forEach((bk) => {
-        const opt = document.createElement('option');
-        opt.value = bk;
-        opt.textContent = `${BASES[bk].name} (${BASES[bk].slot})`;
-        if (bk === sbUi.forgeBase) opt.selected = true;
-        baseSel.appendChild(opt);
-      });
-      baseSel.onchange = () => {
-        sbUi.forgeBase = baseSel.value;
-        sbUi.forgePre = '';
-        sbUi.forgeSuf = '';
-        sandboxMenu();
-      };
-      baseRow.appendChild(baseSel);
+      if (sbUi.forgeBase === 'flask') {
+        baseRow.appendChild(el('label', null, 'Flask Type:'));
+        const fkSel = document.createElement('select');
+        FLASK_KIND_LIST.forEach((fk) => {
+          const o = document.createElement('option');
+          o.value = fk;
+          o.textContent = FLASK_TYPES[fk].name;
+          if (fk === sbUi.forgeFlaskKind) o.selected = true;
+          fkSel.appendChild(o);
+        });
+        fkSel.onchange = () => { sbUi.forgeFlaskKind = fkSel.value as FlaskKind; };
+        baseRow.appendChild(fkSel);
+      }
 
       baseRow.appendChild(el('label', null, 'Rarity:'));
       const rarSel = document.createElement('select');
@@ -25348,25 +26680,41 @@ export function mountGearAndGrave(elements: {
       });
       rarSel.onchange = () => { sbUi.forgeRar = Number(rarSel.value); };
       baseRow.appendChild(rarSel);
+
+      baseRow.appendChild(el('label', null, 'Enhance:'));
+      const fEnhSel = document.createElement('select');
+      for (let en = 0; en <= 10; en++) {
+        const o = document.createElement('option');
+        o.value = String(en);
+        o.textContent = `+${en}`;
+        if (sbUi.forgeEnhance === en) o.selected = true;
+        fEnhSel.appendChild(o);
+      }
+      fEnhSel.onchange = () => { sbUi.forgeEnhance = Number(fEnhSel.value); };
+      baseRow.appendChild(fEnhSel);
       fBox.appendChild(baseRow);
 
       const lvlRow = el('div', 'sandbox-row');
-      lvlRow.appendChild(el('label', null, 'iLvl (1-100):'));
+      lvlRow.appendChild(el('label', null, 'iLvl:'));
       const ilvlIn = document.createElement('input');
       ilvlIn.type = 'number';
       ilvlIn.min = '1';
-      ilvlIn.max = '100';
+      ilvlIn.max = '1000';
       ilvlIn.value = String(sbUi.forgeIlvl);
-      ilvlIn.style.width = '68px';
-      ilvlIn.onchange = () => { sbUi.forgeIlvl = clamp(Number(ilvlIn.value) || 1, 1, 100); };
+      ilvlIn.style.width = '64px';
+      ilvlIn.onchange = () => { sbUi.forgeIlvl = clamp(Number(ilvlIn.value) || 1, 1, 1000); };
       lvlRow.appendChild(ilvlIn);
-      [1, 25, 40, 50, 75, 100].forEach((iv) => {
-        lvlRow.appendChild(btn(`${iv}`, () => { sbUi.forgeIlvl = iv; sandboxMenu(); }));
+      [
+        [50, '50'],
+        [100, '100'],
+        [125, '100(25)'],
+        [150, '100(50)'],
+        [200, '100(100)']
+      ].forEach(([iv, lbl]) => {
+        lvlRow.appendChild(btn(String(lbl), () => { sbUi.forgeIlvl = Number(iv); sandboxMenu(); }));
       });
-      fBox.appendChild(lvlRow);
 
-      const sockRow = el('div', 'sandbox-row');
-      sockRow.appendChild(el('label', null, 'Sockets:'));
+      lvlRow.appendChild(el('label', null, 'Sockets:'));
       const maxS = BASES[sbUi.forgeBase]?.sock || 0;
       const skSel = document.createElement('select');
       const aOpt = document.createElement('option');
@@ -25382,115 +26730,224 @@ export function mountGearAndGrave(elements: {
         skSel.appendChild(o);
       }
       skSel.onchange = () => { sbUi.forgeSock = Number(skSel.value); };
-      sockRow.appendChild(skSel);
-      fBox.appendChild(sockRow);
+      lvlRow.appendChild(skSel);
+      fBox.appendChild(lvlRow);
 
-      const pools = poolsForBase(sbUi.forgeBase);
-      const modRow = el('div', 'sandbox-row');
-      modRow.appendChild(el('label', null, 'Prefix:'));
-      const preSel = document.createElement('select');
-      const preNone = document.createElement('option');
-      preNone.value = '';
-      preNone.textContent = 'Random';
-      preSel.appendChild(preNone);
-      Object.keys(pools[0]).forEach((mk) => {
+      const extraRow = el('div', 'sandbox-row');
+      extraRow.appendChild(el('label', null, 'Rain:'));
+      const fRainSel = document.createElement('select');
+      const frNone = document.createElement('option');
+      frNone.value = '';
+      frNone.textContent = 'None';
+      fRainSel.appendChild(frNone);
+      Object.keys(RAINS).forEach((rid) => {
         const o = document.createElement('option');
-        o.value = mk;
-        o.textContent = `${pools[0][mk][0]} (${mk}${pools[0][mk][7] ? ` T${pools[0][mk][7]}+` : ''})`;
-        if (mk === sbUi.forgePre) o.selected = true;
-        preSel.appendChild(o);
+        o.value = rid;
+        o.textContent = RAINS[rid as RainId].materialPrefix;
+        if (sbUi.forgeRain === rid) o.selected = true;
+        fRainSel.appendChild(o);
       });
-      preSel.onchange = () => { sbUi.forgePre = preSel.value; };
-      modRow.appendChild(preSel);
+      fRainSel.onchange = () => { sbUi.forgeRain = fRainSel.value; };
+      extraRow.appendChild(fRainSel);
 
-      modRow.appendChild(el('label', null, 'Suffix:'));
-      const sufSel = document.createElement('select');
-      const sufNone = document.createElement('option');
-      sufNone.value = '';
-      sufNone.textContent = 'Random';
-      sufSel.appendChild(sufNone);
-      Object.keys(pools[1]).forEach((mk) => {
+      extraRow.appendChild(el('label', null, 'Corrupt:'));
+      const fCorSel = document.createElement('select');
+      const fcNone = document.createElement('option');
+      fcNone.value = '';
+      fcNone.textContent = 'None';
+      fCorSel.appendChild(fcNone);
+      CORRUPT_IMPLICITS.forEach((ci) => {
         const o = document.createElement('option');
-        o.value = mk;
-        o.textContent = `${pools[1][mk][0]} (${mk})`;
-        if (mk === sbUi.forgeSuf) o.selected = true;
-        sufSel.appendChild(o);
+        o.value = ci.id;
+        o.textContent = ci.label;
+        if (sbUi.forgeCorrupt === ci.id) o.selected = true;
+        fCorSel.appendChild(o);
       });
-      sufSel.onchange = () => { sbUi.forgeSuf = sufSel.value; };
-      modRow.appendChild(sufSel);
-      fBox.appendChild(modRow);
+      fCorSel.onchange = () => { sbUi.forgeCorrupt = fCorSel.value; };
+      extraRow.appendChild(fCorSel);
+      fBox.appendChild(extraRow);
+
+      // 3 Prefix + 3 Suffix custom affix pickers
+      const fPools = poolsForBase(sbUi.forgeBase);
+      const forgeSlotsGrid = el('div', 'sandbox-forge-affixes');
+      const buildForgeSlotList = (title: string, isPre: boolean, arr: { key: string; tier: number; val: string }[]) => {
+        const col = el('div', 'sandbox-forge-col');
+        col.appendChild(el('div', 'dim', `<small><b>${title}</b> (blank value = Max Tier Roll)</small>`));
+        const pool = isPre ? fPools[0] : fPools[1];
+        const poolKeys = Object.keys(pool);
+        arr.forEach((slotCfg, idx) => {
+          const r = el('div', 'sandbox-row');
+          r.style.marginBottom = '4px';
+          r.appendChild(el('label', null, `${isPre ? 'P' : 'S'}${idx + 1}:`));
+          const sel = document.createElement('select');
+          sel.style.flex = '1 1 130px';
+          sel.style.minWidth = '110px';
+          const optRand = document.createElement('option');
+          optRand.value = '';
+          optRand.textContent = 'Random / Auto';
+          sel.appendChild(optRand);
+          const optNone = document.createElement('option');
+          optNone.value = '__none__';
+          optNone.textContent = '(Empty)';
+          if (slotCfg.key === '__none__') optNone.selected = true;
+          sel.appendChild(optNone);
+          poolKeys.forEach((mk) => {
+            const o = document.createElement('option');
+            o.value = mk;
+            o.textContent = `${pool[mk][0]} (${pool[mk][4].trim()})`;
+            if (mk === slotCfg.key) o.selected = true;
+            sel.appendChild(o);
+          });
+          sel.onchange = () => { slotCfg.key = sel.value; };
+          r.appendChild(sel);
+
+          const tSel = document.createElement('select');
+          for (let ti = 1; ti <= 10; ti++) {
+            const o = document.createElement('option');
+            o.value = String(ti);
+            o.textContent = `T${ti}`;
+            if (slotCfg.tier === ti) o.selected = true;
+            tSel.appendChild(o);
+          }
+          tSel.onchange = () => { slotCfg.tier = Number(tSel.value); };
+          r.appendChild(tSel);
+
+          const vIn = document.createElement('input');
+          vIn.type = 'number';
+          vIn.step = '0.1';
+          vIn.placeholder = 'Max';
+          vIn.value = slotCfg.val;
+          vIn.style.width = '56px';
+          vIn.oninput = () => { slotCfg.val = vIn.value; };
+          r.appendChild(vIn);
+          col.appendChild(r);
+        });
+        return col;
+      };
+      forgeSlotsGrid.appendChild(buildForgeSlotList('Prefixes (up to 3)', true, sbUi.forgePrefixes));
+      forgeSlotsGrid.appendChild(buildForgeSlotList('Suffixes (up to 3)', false, sbUi.forgeSuffixes));
+      fBox.appendChild(forgeSlotsGrid);
 
       const buildCustomItem = () => {
-        const ilvl = clamp(Number(ilvlIn.value) || sbUi.forgeIlvl, 1, 100);
+        const ilvl = clamp(Number(ilvlIn.value) || sbUi.forgeIlvl, 1, 1000);
         sbUi.forgeIlvl = ilvl;
-        const forcedMods: { key: string; isPre: boolean; tier: number }[] = [];
-        if (sbUi.forgePre) forcedMods.push({ key: sbUi.forgePre, isPre: true, tier: Math.max(pools[0][sbUi.forgePre]?.[7] || 1, maxTierForIlvl(ilvl)) });
-        if (sbUi.forgeSuf) forcedMods.push({ key: sbUi.forgeSuf, isPre: false, tier: Math.max(pools[1][sbUi.forgeSuf]?.[7] || 1, maxTierForIlvl(ilvl)) });
-        const dApprox = Math.max(1, Math.round((ilvl - 1) / 5) + 1);
-        return makeItem(dApprox, {
-          base: sbUi.forgeBase,
-          rarity: sbUi.forgeRar,
-          ilvl,
-          sock: sbUi.forgeSock >= 0 ? sbUi.forgeSock : undefined,
-          forcedMods: forcedMods.length ? forcedMods : undefined
-        });
+        const dApprox = Math.max(1, Math.round((Math.min(100, ilvl) - 1) / 5) + 1);
+        const fBase = BASES[sbUi.forgeBase] || BASES.sword;
+        const hasAnyManual =
+          sbUi.forgePrefixes.some((p) => p.key !== '') || sbUi.forgeSuffixes.some((sf) => sf.key !== '');
+
+        const it: any =
+          sbUi.forgeBase === 'flask'
+            ? makeFlask(dApprox, sbUi.forgeRar, sbUi.forgeFlaskKind)
+            : makeItem(dApprox, {
+                base: sbUi.forgeBase,
+                rarity: sbUi.forgeRar,
+                ilvl,
+                sock: sbUi.forgeSock >= 0 ? sbUi.forgeSock : undefined
+              });
+
+        it.ilvl = ilvl;
+        it.req = Math.min(100, Math.max(1, ilvl - 1));
+        if (hasAnyManual) {
+          const customMods: any[] = [];
+          const usedKeys = new Set<string>();
+          const applyList = (list: { key: string; tier: number; val: string }[], isSuf: 0 | 1) => {
+            list.forEach((cfg) => {
+              if (cfg.key === '__none__') return;
+              if (cfg.key && ALL_MODS[cfg.key] && !usedKeys.has(cfg.key)) {
+                const def = ALL_MODS[cfg.key];
+                const tier = clamp(cfg.tier || 10, def[7] || 1, 10);
+                const [, hi] = getModTierBounds(def, tier, fBase.mult || 1);
+                const customNum = cfg.val.trim() !== '' && !Number.isNaN(Number(cfg.val)) ? Number(cfg.val) : hi;
+                const val = def[6] ? Math.round(customNum * 10) / 10 : Math.round(customNum);
+                customMods.push([cfg.key, val, isSuf, tier, false, ilvl]);
+                usedKeys.add(cfg.key);
+              }
+            });
+          };
+          applyList(sbUi.forgePrefixes, 0);
+          applyList(sbUi.forgeSuffixes, 1);
+          it.mods = customMods;
+          // Fill any remaining 'Random / Auto' slots when rarity wants more mods
+          const wantPre = sbUi.forgePrefixes.filter((p) => p.key === '').length;
+          const wantSuf = sbUi.forgeSuffixes.filter((sf) => sf.key === '').length;
+          const capPre = sbUi.forgeRar === 3 ? 3 : sbUi.forgeRar === 2 ? 1 : sbUi.forgeRar === 1 ? 1 : 0;
+          const capSuf = sbUi.forgeRar === 3 ? 3 : sbUi.forgeRar === 2 ? 1 : 0;
+          let addedPre = 0;
+          while (addedPre < wantPre && it.mods.filter((m: any) => m[2] === 0).length < capPre) {
+            if (!addSingleMod(it, true, Array.from(usedKeys))) break;
+            usedKeys.add(it.mods[it.mods.length - 1][0]);
+            addedPre++;
+          }
+          let addedSuf = 0;
+          while (addedSuf < wantSuf && it.mods.filter((m: any) => m[2] === 1).length < capSuf) {
+            if (!addSingleMod(it, false, Array.from(usedKeys))) break;
+            usedKeys.add(it.mods[it.mods.length - 1][0]);
+            addedSuf++;
+          }
+          it.name = nameForItem(it);
+        }
+
+        if (sbUi.forgeEnhance > 0) it.enhance = sbUi.forgeEnhance;
+        if (sbUi.forgeRain && RAINS[sbUi.forgeRain as RainId]) {
+          it.rainMat = sbUi.forgeRain;
+          if (!String(it.name || '').startsWith(RAINS[sbUi.forgeRain as RainId].materialPrefix)) {
+            it.name = `${RAINS[sbUi.forgeRain as RainId].materialPrefix} ${it.name}`;
+          }
+        }
+        if (sbUi.forgeCorrupt) {
+          const found = CORRUPT_IMPLICITS.find((c) => c.id === sbUi.forgeCorrupt);
+          if (found) {
+            it.corrupted = true;
+            it.corruptImplicit = { ...found, effects: { ...found.effects } };
+          }
+        }
+        syncEditedItem(it);
+        return it;
       };
 
       const actRow = el('div', 'sandbox-row');
+      actRow.appendChild(btn('Forge & Edit', () => {
+        const it = buildCustomItem();
+        placeOrDrop(it);
+        const bi = hero.bag.indexOf(it);
+        if (bi >= 0) sbUi.editTarget = `bag:${bi}`;
+        refreshHero(`Forged ${displayItemName(it)} (iLvl ${it.ilvl}) and loaded into Editor.`);
+      }));
+      actRow.appendChild(btn('Equip Now', () => {
+        const it = buildCustomItem();
+        const msg = sandboxEquipItem(it);
+        refreshHero(msg);
+      }));
       actRow.appendChild(btn('Spawn to Bag', () => {
         const it = buildCustomItem();
         placeOrDrop(it);
-        refreshHero(`Forged ${it.name} (iLvl ${it.ilvl}).`);
+        refreshHero(`Forged ${displayItemName(it)} (iLvl ${it.ilvl}).`);
       }));
       actRow.appendChild(btn('Drop at Feet', () => {
         const it = buildCustomItem();
         dropOnFloor(it, P.x, P.y);
-        refreshHero(`Dropped ${it.name} on ground.`);
+        refreshHero(`Dropped ${displayItemName(it)} on ground.`);
       }));
       actRow.appendChild(btn('Clear Bag', () => {
         hero.bag = [];
+        if (sbUi.editTarget.startsWith('bag:')) sbUi.editTarget = 'gear:main';
         refreshHero('Bag cleared.');
       }));
       fBox.appendChild(actRow);
-      grid.appendChild(fBox);
+      menu.appendChild(fBox);
 
-      const uBox = el('div', 'sandbox-box', '<h3>Unique Catalog Spawner</h3>');
-      const uRow = el('div', 'sandbox-row');
-      const uSel = document.createElement('select');
-      UNIQUES.forEach((u, idx) => {
-        const o = document.createElement('option');
-        o.value = String(idx);
-        o.textContent = `${u.name} (${BASES[u.base].name} · Lv ${u.req})`;
-        if (idx === sbUi.uniqIdx) o.selected = true;
-        uSel.appendChild(o);
-      });
-      uSel.onchange = () => { sbUi.uniqIdx = Number(uSel.value); sandboxMenu(); };
-      uRow.appendChild(uSel);
-      uBox.appendChild(uRow);
-      const curU = UNIQUES[sbUi.uniqIdx] || UNIQUES[0];
-      uBox.appendChild(el('p', 'r4', `<small>${curU.text}</small>`));
-      const uAct = el('div', 'sandbox-row');
-      uAct.appendChild(btn('Spawn Unique to Bag', () => {
-        const it = makeItem(1, { rarity: 4, unique: curU });
-        placeOrDrop(it);
-        refreshHero(`Spawned ${it.name}.`);
-      }));
-      uAct.appendChild(btn('Drop Unique at Feet', () => {
-        const it = makeItem(1, { rarity: 4, unique: curU });
-        dropOnFloor(it, P.x, P.y);
-        refreshHero(`Dropped ${it.name}.`);
-      }));
-      uAct.appendChild(btn('Random Unique', () => {
-        const uq = pick(UNIQUES);
-        const it = makeItem(1, { rarity: 4, unique: uq });
-        placeOrDrop(it);
-        refreshHero(`Spawned ${it.name}.`);
-      }));
-      uBox.appendChild(uAct);
-      grid.appendChild(uBox);
+      // Endgame Spawner: 8-Slot Set Pieces, 6-Color Base & Prismatic Shards + Shortcut to Uniques Grid
+      const egBox = el('div', 'sandbox-box', '<h3>Endgame Sets, Shards &amp; Uniques</h3>');
+      const uqShortcut = el('div', 'sandbox-row');
+      uqShortcut.appendChild(
+        btn(`Open Full Uniques Grid (${totalUniqueCount} Uniques)`, () => {
+          sbUi.tab = 'uniques';
+          sandboxMenu();
+        })
+      );
+      egBox.appendChild(uqShortcut);
 
-      // Endgame Spawner: 8-Slot Set Pieces, 6-Color Base & Prismatic Shards, and Pinnacle-Exclusive Weapons
-      const egBox = el('div', 'sandbox-box', '<h3>Endgame Set Pieces, Shards & Pinnacle Uniques</h3>');
       const setRow = el('div', 'sandbox-row');
       const setSel = document.createElement('select');
       SET_IDS.forEach((sid) => {
@@ -25557,27 +27014,278 @@ export function mountGearAndGrave(elements: {
         })
       );
       egBox.appendChild(shRow);
+      menu.appendChild(egBox);
+    } else if (sbUi.tab === 'uniques') {
+      type UniqueCatalogEntry = {
+        def: any;
+        isPinnacle: boolean;
+        bossName?: string;
+        baseName: string;
+        slot: string;
+        category: 'weapon' | 'offhand' | 'armor' | 'jewelry';
+        searchBlob: string;
+      };
 
-      const puRow = el('div', 'sandbox-row');
-      const puSel = document.createElement('select');
-      PINNACLE_UNIQUES.forEach((pu, idx) => {
-        const o = document.createElement('option');
-        o.value = String(idx);
-        o.textContent = `${pu.name} (${BASES[pu.base].name})`;
-        puSel.appendChild(o);
+      const bossNameById: Record<string, string> = {};
+      PINNACLE_BOSSES.forEach((pb) => { bossNameById[pb.id] = pb.name; });
+
+      const catForSlot = (slot: string): 'weapon' | 'offhand' | 'armor' | 'jewelry' => {
+        if (slot === 'main') return 'weapon';
+        if (slot === 'off') return 'offhand';
+        if (slot === 'ring' || slot === 'amulet' || slot === 'belt') return 'jewelry';
+        return 'armor';
+      };
+
+      const catalog: UniqueCatalogEntry[] = [
+        ...UNIQUES.map((u) => ({ def: u, isPinnacle: false })),
+        ...PINNACLE_UNIQUES.map((pu) => ({ def: pu, isPinnacle: true }))
+      ].map(({ def, isPinnacle }) => {
+        const B = BASES[def.base] || BASES.ring;
+        const bossName = isPinnacle && def.pinnacleBossId ? bossNameById[def.pinnacleBossId] : undefined;
+        const modText = (def.mods || [])
+          .map((m: any[]) => {
+            const md = ALL_MODS[m[0]];
+            return md ? `${md[0]} ${md[4]}` : m[0];
+          })
+          .join(' ');
+        return {
+          def,
+          isPinnacle,
+          bossName,
+          baseName: B.name,
+          slot: B.slot,
+          category: catForSlot(B.slot),
+          searchBlob: `${def.name} ${B.name} ${B.slot} ${def.text || ''} ${modText} ${bossName || ''}`.toLowerCase()
+        };
       });
-      puRow.appendChild(puSel);
-      puRow.appendChild(
-        btn('Spawn Pinnacle Weapon', () => {
-          const pu = PINNACLE_UNIQUES[Number(puSel.value)] || PINNACLE_UNIQUES[0];
-          const it = makeItem(25, { rarity: 4, unique: pu });
+
+      const spawnUnique = (entry: UniqueCatalogEntry) => {
+        const heroEffIlvl = (hero.lvl || 1) >= MAX_LEVEL ? 100 + Math.max(0, Math.floor(hero.prestige || 0)) : hero.lvl || 1;
+        const targetIlvl =
+          sbUi.uniqIlvlMode === 'custom'
+            ? clamp(sbUi.uniqCustomIlvl, entry.def.req || 1, 1000)
+            : clamp(Math.max(entry.def.req || 1, heroEffIlvl), entry.def.req || 1, 1000);
+        return makeItem(entry.isPinnacle ? 25 : 1, { rarity: 4, unique: entry.def, ilvl: targetIlvl });
+      };
+
+      const wrap = el('div', 'sandbox-box');
+      const topBar = el('div', 'sandbox-unique-toolbar');
+
+      const searchIn = document.createElement('input');
+      searchIn.type = 'text';
+      searchIn.className = 'sandbox-unique-search';
+      searchIn.placeholder = 'Search uniques by name, power, stat, base, or boss...';
+      searchIn.value = sbUi.uniqSearch;
+      topBar.appendChild(searchIn);
+
+      const sortSel = document.createElement('select');
+      (
+        [
+          ['req_asc', 'Sort: Req Lv ↑'],
+          ['req_desc', 'Sort: Req Lv ↓'],
+          ['name', 'Sort: Name A–Z'],
+          ['slot', 'Sort: Slot']
+        ] as [typeof sbUi.uniqSort, string][]
+      ).forEach(([val, lbl]) => {
+        const o = document.createElement('option');
+        o.value = val;
+        o.textContent = lbl;
+        if (sbUi.uniqSort === val) o.selected = true;
+        sortSel.appendChild(o);
+      });
+      topBar.appendChild(sortSel);
+
+      const ilvlSel = document.createElement('select');
+      const ilAuto = document.createElement('option');
+      ilAuto.value = 'auto';
+      ilAuto.textContent = `Spawn iLvl: Hero (Lv ${formatHeroLevel(hero.lvl, hero.prestige)})`;
+      if (sbUi.uniqIlvlMode === 'auto') ilAuto.selected = true;
+      ilvlSel.appendChild(ilAuto);
+      const ilCust = document.createElement('option');
+      ilCust.value = 'custom';
+      ilCust.textContent = 'Spawn iLvl: Custom';
+      if (sbUi.uniqIlvlMode === 'custom') ilCust.selected = true;
+      ilvlSel.appendChild(ilCust);
+      topBar.appendChild(ilvlSel);
+
+      const ilCustIn = document.createElement('input');
+      ilCustIn.type = 'number';
+      ilCustIn.min = '1';
+      ilCustIn.max = '1000';
+      ilCustIn.value = String(sbUi.uniqCustomIlvl);
+      ilCustIn.style.width = '64px';
+      ilCustIn.style.display = sbUi.uniqIlvlMode === 'custom' ? '' : 'none';
+      ilCustIn.oninput = () => {
+        sbUi.uniqCustomIlvl = clamp(Number(ilCustIn.value) || 100, 1, 1000);
+      };
+      topBar.appendChild(ilCustIn);
+
+      topBar.appendChild(
+        btn('Spawn Random Unique', () => {
+          const entry = pick(catalog);
+          const it = spawnUnique(entry);
           placeOrDrop(it);
-          refreshHero(`Spawned Pinnacle Unique ${it.name}.`);
+          refreshHero(`Spawned ${it.name} (iLvl ${formatIlvl(it.ilvl)}) into bag.`);
         })
       );
-      egBox.appendChild(puRow);
-      grid.appendChild(egBox);
-      menu.appendChild(grid);
+      wrap.appendChild(topBar);
+
+      // Category Filter Bar with Counts
+      const catCounts: Record<typeof sbUi.uniqCat, number> = {
+        all: catalog.length,
+        weapon: catalog.filter((c) => c.category === 'weapon').length,
+        offhand: catalog.filter((c) => c.category === 'offhand').length,
+        armor: catalog.filter((c) => c.category === 'armor').length,
+        jewelry: catalog.filter((c) => c.category === 'jewelry').length,
+        pinnacle: catalog.filter((c) => c.isPinnacle).length
+      };
+      const catBar = el('div', 'sandbox-row sandbox-unique-cats');
+      const countLbl = el('span', 'dim');
+      countLbl.style.marginLeft = 'auto';
+      countLbl.style.fontSize = '11px';
+
+      const gridHost = el('div', 'sandbox-unique-grid');
+
+      const renderUniqueCards = () => {
+        const q = sbUi.uniqSearch.trim().toLowerCase();
+        const filtered = catalog.filter((entry) => {
+          if (sbUi.uniqCat === 'pinnacle' && !entry.isPinnacle) return false;
+          if (sbUi.uniqCat !== 'all' && sbUi.uniqCat !== 'pinnacle' && entry.category !== sbUi.uniqCat) return false;
+          if (q && !entry.searchBlob.includes(q)) return false;
+          return true;
+        });
+
+        filtered.sort((a, b) => {
+          if (sbUi.uniqSort === 'req_asc') return (a.def.req || 1) - (b.def.req || 1) || a.def.name.localeCompare(b.def.name);
+          if (sbUi.uniqSort === 'req_desc') return (b.def.req || 1) - (a.def.req || 1) || a.def.name.localeCompare(b.def.name);
+          if (sbUi.uniqSort === 'slot') return a.slot.localeCompare(b.slot) || (a.def.req || 1) - (b.def.req || 1);
+          return a.def.name.localeCompare(b.def.name);
+        });
+
+        countLbl.textContent = `Showing ${filtered.length} of ${catalog.length} Uniques`;
+        gridHost.innerHTML = '';
+
+        if (!filtered.length) {
+          gridHost.appendChild(el('div', 'dim', 'No uniques match your current search or category filter.'));
+          return;
+        }
+
+        const slotNames: Record<string, string> = {
+          main: 'Weapon', off: 'Off-Hand', helm: 'Helm', armor: 'Body Armor',
+          gloves: 'Gloves', greaves: 'Greaves', boots: 'Boots',
+          ring: 'Ring', amulet: 'Amulet', belt: 'Belt'
+        };
+
+        filtered.forEach((entry) => {
+          const u = entry.def;
+          const card = el('div', `sandbox-unique-card${entry.isPinnacle ? ' pinnacle' : ''}`);
+          const previewStub = { base: u.base, rar: 4, u: u.u, mods: [], runes: [], sock: 0 };
+
+          const head = el('div', 'sandbox-unique-head');
+          const iconBox = el('div', 'sandbox-unique-icon');
+          iconBox.innerHTML = itemSVG(previewStub, 30);
+          head.appendChild(iconBox);
+
+          const titleWrap = el('div', 'sandbox-unique-title');
+          titleWrap.innerHTML =
+            `<div class="sandbox-unique-name-row"><b class="r4">${u.name}</b>${entry.isPinnacle ? '<span class="sandbox-pinnacle-badge">PINNACLE</span>' : ''}</div>` +
+            `<div class="sandbox-unique-meta">${entry.baseName} · ${slotNames[entry.slot] || entry.slot} · Req Lv ${u.req || 1}${entry.bossName ? ` · <span style="color:#ff9a47">${entry.bossName.split(',')[0]}</span>` : ''}</div>`;
+          head.appendChild(titleWrap);
+          card.appendChild(head);
+
+          // Base Roll Summary
+          const statBits: string[] = [];
+          const fmtRange = (v: any) => (Array.isArray(v) ? `${v[0]}–${v[1]}` : String(v));
+          if (u.dmg) statBits.push(`Dmg ${fmtRange(u.dmg)}`);
+          if (u.def) statBits.push(`Armor ${fmtRange(u.def)}`);
+          if (u.evasion) statBits.push(`Evasion ${fmtRange(u.evasion)}`);
+          if (u.es) statBits.push(`ES ${fmtRange(u.es)}`);
+          if (u.flasks) statBits.push(`${fmtRange(u.flasks)} Flask Slots`);
+          if (statBits.length) {
+            card.appendChild(el('div', 'sandbox-unique-base-stats', statBits.join(' · ')));
+          }
+
+          // Rolled Affixes
+          if (u.mods && u.mods.length) {
+            const modsDiv = el('div', 'sandbox-unique-mods');
+            u.mods.forEach((m: any[]) => {
+              const md = ALL_MODS[m[0]];
+              const rng = m[1] === m[2] ? `${m[1]}` : `${m[1]}–${m[2]}`;
+              const label = md ? `+${rng}${md[4]}` : `+${rng} ${m[0]}`;
+              modsDiv.appendChild(el('div', 'r2', label));
+            });
+            card.appendChild(modsDiv);
+          }
+
+          // Unique Power Box
+          card.appendChild(el('div', 'sandbox-unique-power', u.text || 'Unique effect'));
+
+          // Action Buttons
+          const act = el('div', 'sandbox-unique-actions');
+          act.appendChild(btn('Equip', () => {
+            const it = spawnUnique(entry);
+            const msg = sandboxEquipItem(it);
+            refreshHero(msg);
+          }));
+          act.appendChild(btn('Bag', () => {
+            const it = spawnUnique(entry);
+            placeOrDrop(it);
+            refreshHero(`Added ${it.name} (iLvl ${it.ilvl}) to bag.`);
+          }));
+          act.appendChild(btn('Edit', () => {
+            const it = spawnUnique(entry);
+            placeOrDrop(it);
+            const bi = hero.bag.indexOf(it);
+            if (bi >= 0) sbUi.editTarget = `bag:${bi}`;
+            sbUi.tab = 'forge';
+            refreshHero(`Spawned ${it.name} and opened it in the Affix Editor.`);
+          }));
+          act.appendChild(btn('Drop', () => {
+            const it = spawnUnique(entry);
+            dropOnFloor(it, P.x, P.y);
+            refreshHero(`Dropped ${it.name} at feet.`);
+          }));
+          card.appendChild(act);
+          gridHost.appendChild(card);
+        });
+      };
+
+      (
+        [
+          ['all', 'All'],
+          ['weapon', 'Weapons'],
+          ['offhand', 'Offhands'],
+          ['armor', 'Armor'],
+          ['jewelry', 'Jewelry & Belts'],
+          ['pinnacle', 'Pinnacle']
+        ] as [typeof sbUi.uniqCat, string][]
+      ).forEach(([cid, lbl]) => {
+        const b = btn(`${lbl} (${catCounts[cid]})`, () => {
+          sbUi.uniqCat = cid;
+          sandboxMenu();
+        });
+        if (sbUi.uniqCat === cid) b.classList.add('sandbox-cat-active');
+        catBar.appendChild(b);
+      });
+      catBar.appendChild(countLbl);
+      wrap.appendChild(catBar);
+
+      searchIn.oninput = () => {
+        sbUi.uniqSearch = searchIn.value;
+        renderUniqueCards();
+      };
+      sortSel.onchange = () => {
+        sbUi.uniqSort = sortSel.value as typeof sbUi.uniqSort;
+        renderUniqueCards();
+      };
+      ilvlSel.onchange = () => {
+        sbUi.uniqIlvlMode = ilvlSel.value as 'auto' | 'custom';
+        ilCustIn.style.display = sbUi.uniqIlvlMode === 'custom' ? '' : 'none';
+      };
+
+      renderUniqueCards();
+      wrap.appendChild(gridHost);
+      menu.appendChild(wrap);
     } else if (sbUi.tab === 'world') {
       const grid = el('div', 'sandbox-grid');
       const wBox = el('div', 'sandbox-box', '<h3>Region, Depth & Boss Launcher</h3>');
@@ -26210,7 +27918,7 @@ export function mountGearAndGrave(elements: {
     const previewWrap = el('div', 'preview-box');
     const prevCv = document.createElement('canvas');
     prevCv.width = 144;
-    prevCv.height = 128;
+    prevCv.height = 144;
     prevCv.className = 'preview-canvas';
     drawHeroPreviewCanvas(prevCv, cs.race, cs.cls, cs.app, undefined, 0.4);
     previewWrap.appendChild(prevCv);
@@ -26367,7 +28075,7 @@ export function mountGearAndGrave(elements: {
     const previewWrap = el('div', 'preview-box');
     const prevCv = document.createElement('canvas');
     prevCv.width = 144;
-    prevCv.height = 128;
+    prevCv.height = 144;
     prevCv.className = 'preview-canvas';
     drawHeroPreviewCanvas(prevCv, raceId, hero.cls, hero.appearance, hero.gear, S.t || 0);
     previewWrap.appendChild(prevCv);
@@ -28004,12 +29712,32 @@ export function mountGearAndGrave(elements: {
     const totalPts = hero.prestige || 0;
     const spent = Object.values(hero.prestigeAlloc).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
     const avail = Math.max(0, totalPts - spent);
-    const pCap = prestigeCapFromRaids(hero.clearedRaidBosses || {});
     const pNeed = prestigeXpNeed(totalPts);
+    const pSoftCap = currentPrestigeSoftCap();
+    const pXpRate = prestigeXpRateAt(totalPts, pSoftCap);
+    const pXpRateLabel = formatPrestigeXpRatePct(pXpRate);
+    const pXpVal = hero.prestigeXp || 0;
+    const pXpStr =
+      pXpVal >= 10 || Math.abs(pXpVal - Math.round(pXpVal)) < 0.005
+        ? String(Math.floor(pXpVal))
+        : pXpVal >= 0.01
+          ? pXpVal.toFixed(2)
+          : pXpVal > 0
+            ? pXpVal.toExponential(1)
+            : '0';
+    const softCapNote =
+      pXpRate < 1
+        ? ` · <b style="color:#fbbf24">Past Soft Cap P${pSoftCap}: ${pXpRateLabel} XP Gain</b>`
+        : ` · Soft Cap: <b style="color:#c084fc">P${pSoftCap}</b> (${RELEASED_PRESTIGE_LADDERS} Boss Ladder${RELEASED_PRESTIGE_LADDERS > 1 ? 's' : ''})`;
+    const passiveBaseDmg = totalPts > 0 ? Math.round(totalPts * 45 + Math.pow(totalPts, 1.35) * 8) : 0;
+    const passiveBasePct = totalPts > 0 ? Math.round((totalPts * 6 + Math.pow(totalPts, 1.18) * 1.4) * 10) / 10 : 0;
 
     show(
-      `<h2>Prestige Flat-Stat Allocator · Lv ${formatHeroLevelHTML(hero.lvl, hero.prestige)}</h2>` +
-        `<p class="dim">Prestige Cap: <b style="color:#60a5fa">${totalPts} / ${pCap}</b> (${hero.prestigeXp || 0}/${pNeed} XP to next) · Clear all 5 bosses of <b>Crest Hunt Tier ${Math.floor(pCap / 100)}</b> to unlock the next +100 Prestige Cap! Unspent Points: <b style="color:#ffe066">${avail}</b></p>`,
+      `<h2>Prestige Base-Stat Allocator · Lv ${formatHeroLevelHTML(hero.lvl, hero.prestige)}</h2>` +
+        `<p class="dim">Prestige Level: <b style="color:#c084fc">100(${totalPts})</b> (${pXpStr}/${pNeed} XP to next${softCapNote}) · Unspent Points: <b style="color:#ffe066">${avail}</b> · All Prestige bonuses add directly to your <b>Base Damage &amp; Defenses</b> before % increases, Crit &amp; Supports multiply off them!</p>` +
+        (totalPts > 0
+          ? `<p class="dim" style="color:#d9a8ff">Innate Prestige Lv (${totalPts}) Base Aura: <b>+${passiveBaseDmg} Base Phys &amp; Elem</b> · <b>+${passiveBasePct}% Base Dmg &amp; Minion Mult</b> · <b>+${totalPts * 65} Base Life</b> · <b>+${totalPts * 32} Base Armor</b> · <b>+${totalPts * 85} Base Evasion</b> · <b>+${totalPts * 50} Base ES</b></p>`
+          : ''),
       [
         ['Open Crest Hunts & Vault', () => openRaidsModal(() => openPrestigeWebModal(onBack))],
         [
@@ -28029,31 +29757,36 @@ export function mountGearAndGrave(elements: {
     PRESTIGE_FLAT_STATS.forEach((st) => {
       const pts = Math.max(0, Math.floor(hero.prestigeAlloc[st.id] || 0));
       const totVal = Number((pts * st.perRank).toFixed(2));
+      const totBasePct = st.basePctPerRank ? Number((pts * st.basePctPerRank).toFixed(2)) : 0;
+      const bonusLine = st.basePctPerRank
+        ? st.basePctKey === 'flatBaseCrit'
+          ? `+${totVal}% Crit Dmg & +${totBasePct}% Base Crit`
+          : `+${totVal} Base & +${totBasePct}% Base Mult`
+        : `+${totVal} ${st.unit}`;
       const card = el(
         'div',
         'item prestige-stat-card',
         `<div style="display:flex;justify-content:space-between;align-items:center"><b style="color:${st.color}">${st.name}</b><span class="badge-kind">${pts} pts</span></div>` +
           `<div class="dim" style="font-size:11px;margin:3px 0">${st.desc}</div>` +
-          `<div style="font-size:12px;color:#eef0f7;margin-bottom:6px">Current Bonus: <b style="color:${st.color}">+${totVal} ${st.unit}</b></div>`
+          `<div style="font-size:12px;color:#eef0f7;margin-bottom:6px">Current Bonus: <b style="color:${st.color}">${bonusLine}</b></div>`
       );
       const row = el('div', 'cust-row');
-      const b1 = btn('+1', () => {
-        if (avail < 1) return;
-        hero.prestigeAlloc[st.id] = pts + 1;
-        ST = stats();
-        persist();
-        openPrestigeWebModal(onBack);
-      });
-      if (avail < 1) b1.disabled = true;
-      const b5 = btn('+5', () => {
-        const add = Math.min(5, avail);
+      const addPts = (n: number) => {
+        const add = Math.min(n, avail);
         if (add < 1) return;
         hero.prestigeAlloc[st.id] = pts + add;
         ST = stats();
         persist();
         openPrestigeWebModal(onBack);
-      });
+      };
+      const b1 = btn('+1', () => addPts(1));
+      if (avail < 1) b1.disabled = true;
+      const b5 = btn('+5', () => addPts(5));
       if (avail < 1) b5.disabled = true;
+      const b10 = btn('+10', () => addPts(10));
+      if (avail < 1) b10.disabled = true;
+      const bMax = btn('+Max', () => addPts(avail));
+      if (avail < 1) bMax.disabled = true;
       const bSub = btn('-1', () => {
         if (pts < 1) return;
         hero.prestigeAlloc[st.id] = pts - 1;
@@ -28064,6 +29797,8 @@ export function mountGearAndGrave(elements: {
       if (pts < 1) bSub.disabled = true;
       row.appendChild(b1);
       row.appendChild(b5);
+      row.appendChild(b10);
+      row.appendChild(bMax);
       row.appendChild(bSub);
       card.appendChild(row);
       grid.appendChild(card);
@@ -28782,10 +30517,13 @@ export function mountGearAndGrave(elements: {
       mapTab = 'atlas';
     }
 
+    const heroMaxDeep = Math.max(1, hero.deep || 1);
+    const maxDeepReg = regionForDepth(heroMaxDeep);
     show(
       `<h2>The Seven Rains · Residue Atlas · <span class="r3">Bonus Pts ${hero.bonusPts || 0}/${MAX_BONUS_PTS} (${slainSB}/${SECRET_BOSSES.length} Secret Bosses)</span></h2>` +
-        `<p class="dim">Charted lands reveal as you push deeper into the Residue. Unexplored acts stay veiled in Cistern mist until reached. Res (Max 75%): F ${sNow.resFire}% · C ${sNow.resCold}% · L ${sNow.resLight}% · V ${sNow.resVoid}% · Chaos ${sNow.resChaos}%.</p>`,
+        `<p class="dim">Charted lands reveal as you push deeper into the Residue. Max Reached Depth: <b style="color:#c084fc">Depth ${heroMaxDeep}</b> (Area Lv ${areaLevel(heroMaxDeep)} · ${maxDeepReg.name}). Res (Max 75%): F ${sNow.resFire}% · C ${sNow.resCold}% · L ${sNow.resLight}% · V ${sNow.resVoid}% · Chaos ${sNow.resChaos}%.</p>`,
       [
+        [`Revisit Max Depth (D${heroMaxDeep})`, () => startRun(heroMaxDeep)],
         ['Pell’s Forecast', () => openForecastModal(() => worldMapMenu(backFn))],
         ['Quick Depth List', portalMenu]
       ],
@@ -29745,6 +31483,11 @@ export function mountGearAndGrave(elements: {
     );
     if (!selUnlocked) goBtn.disabled = true;
     actRow.appendChild(goBtn);
+    if ((hero.deep || 1) > enterDepth) {
+      const revBtn = btn(`Revisit Max Depth (D${hero.deep} · Lv ${areaLevel(hero.deep)})`, () => startRun(hero.deep));
+      revBtn.className = 'active-opt';
+      actRow.appendChild(revBtn);
+    }
     det.appendChild(actRow);
     menu.appendChild(det);
 
@@ -29819,15 +31562,40 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(regGrid);
 
-    menu.appendChild(el('h3', null, 'Direct Depth Jump (Unlocked Acts Only)'));
+    menu.appendChild(el('h3', null, `Direct Depth Jump (Max Reached: Depth ${hero.deep || 1})`));
+    const revisitBar = el('div', 'cust-row');
+    const heroMaxD = Math.max(1, hero.deep || 1);
+    const revMaxBtn = btn(`★ Revisit Max Depth: Depth ${heroMaxD} (Area Lv ${areaLevel(heroMaxD)})`, () => startRun(heroMaxD));
+    revMaxBtn.className = 'active-opt';
+    revisitBar.appendChild(revMaxBtn);
+    const customDepthIn = document.createElement('input');
+    customDepthIn.type = 'number';
+    customDepthIn.min = '1';
+    customDepthIn.max = String(Math.max(heroMaxD, actDepthCap));
+    customDepthIn.value = String(heroMaxD);
+    customDepthIn.style.width = '64px';
+    revisitBar.appendChild(customDepthIn);
+    revisitBar.appendChild(
+      btn('Jump to Depth', () => {
+        const targetD = clamp(Math.floor(Number(customDepthIn.value) || heroMaxD), 1, Math.max(heroMaxD, actDepthCap));
+        startRun(targetD);
+      })
+    );
+    menu.appendChild(revisitBar);
+
     const row = el('div');
-    const maxAllowedDepth = Math.max(1, Math.min(maxD + 1, actDepthCap));
-    const depths = [1];
-    for (let d = 2; d <= maxAllowedDepth; d++) if (d <= 6 || d % 2 === 0 || d === maxAllowedDepth) depths.push(d);
-    depths.forEach((d) => {
-      const hasBonus = DEPTH_BONUS_MILESTONES.indexOf(d) >= 0 && !(hero.bonusMilestones && hero.bonusMilestones['d_' + d]);
-      row.appendChild(btn(`Depth ${d} (Lv ${areaLevel(d)})${hasBonus ? ' ★+1 Pt' : ''}`, () => startRun(d)));
-    });
+    const maxAllowedDepth = Math.max(heroMaxD, Math.min(maxD + 1, actDepthCap));
+    const depthSet = new Set<number>([1, heroMaxD, maxAllowedDepth]);
+    for (let d = 2; d <= maxAllowedDepth; d++) if (d <= 6 || d % 2 === 0 || d === heroMaxD || d === maxAllowedDepth) depthSet.add(d);
+    Array.from(depthSet)
+      .sort((a, b) => a - b)
+      .forEach((d) => {
+        const hasBonus = DEPTH_BONUS_MILESTONES.indexOf(d) >= 0 && !(hero.bonusMilestones && hero.bonusMilestones['d_' + d]);
+        const isMax = d === heroMaxD && heroMaxD > 1;
+        const db = btn(`Depth ${d} (Lv ${areaLevel(d)})${isMax ? ' ★MAX' : ''}${hasBonus ? ' ★+1 Pt' : ''}`, () => startRun(d));
+        if (isMax) db.className = 'active-opt';
+        row.appendChild(db);
+      });
     menu.appendChild(row);
   }
 
@@ -29857,10 +31625,12 @@ export function mountGearAndGrave(elements: {
       def_es: { label: 'Energy Shield', suffix: '' },
       def_essenceFlat: { label: 'Base Essence', suffix: '' },
       imp_life: { label: 'Max Life (Implicit)', suffix: '' },
-      imp_dmgPct: { label: 'Global/Bow Damage (Implicit)', suffix: '%' },
+      imp_dmgPct: { label: 'Total Damage (Implicit)', suffix: '%' },
+      imp_bowDmgPct: { label: 'Bow Damage (Implicit)', suffix: '%' },
+      imp_allStat: { label: 'All Attributes (Implicit)', suffix: '' },
       imp_elem: { label: 'Elemental Damage (Implicit)', suffix: '%' },
       imp_armor: { label: 'Armor (Implicit)', suffix: '' },
-      imp_armorPct: { label: 'Global Armor % (Implicit)', suffix: '%' },
+      imp_armorPct: { label: 'Armor % (Implicit)', suffix: '%' },
       imp_evasion: { label: 'Evasion (Implicit)', suffix: '' },
       imp_evasionPct: { label: 'Evasion % (Implicit)', suffix: '%' },
       imp_maxES: { label: 'Energy Shield (Implicit)', suffix: '' },
@@ -30004,6 +31774,61 @@ export function mountGearAndGrave(elements: {
     return `<span class="cmp-arrow-eq"> =</span>`;
   }
 
+  /** Estimates approximate gold-equivalent market value of an item so trading players can spot unfair deals at a glance. */
+  function estimateItemTradeValue(it: any): { value: number; breakdown: string } {
+    if (!it || typeof it !== 'object') return { value: 0, breakdown: 'No item' };
+    const ilvl = Math.max(1, Number(it.ilvl) || 1);
+    const baseIlvl = Math.min(100, ilvl);
+    const mTier = prestigeIlvlMilestoneTier(ilvl);
+    const prestMult = prestigeIlvlBonusMult(ilvl) * (1 + mTier * 0.35);
+    const rar = clamp(Number(it.rar) || 0, 0, 4);
+    const rarMult = [1, 2.2, 4.8, 12.5, 30][rar] || 1;
+    const baseVal = (25 + Math.pow(baseIlvl, 1.55) * 2.2) * rarMult * prestMult;
+
+    let modBonus = 0;
+    let lockedCnt = 0;
+    let highTierCnt = 0;
+    const mods = Array.isArray(it.mods) ? it.mods : [];
+    for (let i = 0; i < mods.length; i++) {
+      const m = mods[i];
+      if (!m) continue;
+      const tier = Array.isArray(m) ? (m[3] === 'U' ? 9 : m[3] === 'C' ? 10 : Number(m[3]) || 1) : 4;
+      const locked = Array.isArray(m) ? Boolean(m[4]) : Boolean(m.locked);
+      if (tier >= 8) highTierCnt++;
+      if (locked) lockedCnt++;
+      modBonus += (18 + tier * tier * 14) * (1 + baseIlvl * 0.025) * (locked ? 1.5 : 1);
+    }
+
+    const enh = clamp(Number(it.enhance) || 0, 0, 10);
+    const enhBonus = enh > 0 ? Math.round((220 * Math.pow(1.62, enh) - 220) * (1 + baseIlvl * 0.015)) : 0;
+
+    const sockCnt = Math.max(0, Number(it.sock ?? it.sockets) || 0);
+    const runeCnt = Array.isArray(it.runes) ? it.runes.length : 0;
+    const sockBonus = sockCnt * 180 + runeCnt * 420;
+
+    let specialBonus = 0;
+    if (it.corruptImplicit) specialBonus += Math.round(baseVal * 0.45 + 1500);
+    else if (it.corrupted) specialBonus -= Math.round(baseVal * 0.15);
+    if (it.pinnacleTier > 0) specialBonus += Math.round(baseVal * (0.35 + it.pinnacleTier * 0.12));
+    if (it.setId) specialBonus += 2200 + baseIlvl * 35;
+    if (it.isGem || it.gemId) {
+      const star = Math.max(1, Number(it.star) || 1);
+      const rank = Math.max(1, Number(it.rank) || 1);
+      specialBonus += Math.round(1200 * Math.pow(2.2, star - 1) * (1 + (rank - 1) * 0.55));
+    }
+
+    const total = Math.max(10, Math.round(baseVal + modBonus + enhBonus + sockBonus + specialBonus));
+    const parts: string[] = [];
+    parts.push(`${['Common', 'Uncommon', 'Magic', 'Rare', 'Unique'][rar]} iLvl ${formatIlvl(ilvl)}`);
+    if (mods.length) parts.push(`${mods.length} mods${highTierCnt ? ` (${highTierCnt} T8+)` : ''}${lockedCnt ? ` · ${lockedCnt} locked` : ''}`);
+    if (enh > 0) parts.push(`+${enh} Forge`);
+    if (sockCnt > 0 || runeCnt > 0) parts.push(`${runeCnt}/${sockCnt} Runes`);
+    if (it.corruptImplicit) parts.push('Corrupt Implicit');
+    else if (it.corrupted) parts.push('Corrupted');
+    if (it.pinnacleTier > 0) parts.push(`Pinnacle T${it.pinnacleTier}`);
+    return { value: total, breakdown: parts.join(' · ') };
+  }
+
   function itemCard(it: any, actions?: [string, () => void][], compareOpt?: ItemCompareContext) {
     const sz = itemSize(it);
     const d = el('div', 'item b' + it.rar + (it.corrupted ? ' corrupted-item' : ''));
@@ -30016,8 +31841,10 @@ export function mountGearAndGrave(elements: {
         : '';
     const corrTag = it.corrupted ? ' <span style="color:#ff3b5c;font-weight:700">[CORRUPTED]</span>' : '';
     const enhTag = (it.enhance || 0) > 0 ? ` <span style="color:#ffe066;font-weight:700">[+${it.enhance} · +${Math.round((enhanceMult(it) - 1) * 100)}%]</span>` : '';
+    const mTier = prestigeIlvlMilestoneTier(it.ilvl || 1);
+    const mTierTag = mTier > 0 ? ` · <span class="prestige-num">M${mTier}</span>` : '';
     const baseMeta = BASES[it.base] || BASES.ring;
-    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${it.ilvl} · Req Lv ${it.req}${uqScaleTag}${pTierTag}</small></div></div>`;
+    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${formatIlvlHTML(it.ilvl)}${mTierTag} · Req Lv ${it.req}${uqScaleTag}${pTierTag}</small></div></div>`;
 
     if (compareOpt) {
       const dpsDiff = compareOpt.projDps - compareOpt.otherProjDps;
@@ -30239,13 +32066,17 @@ export function mountGearAndGrave(elements: {
     const heldDrag =
       drag &&
       (drag.from.type === 'cursor' ||
-        (drag.kind === 'orb' && drag.from.type === 'orb_cursor' && bagTab === 'gear' && (hero.craft?.[drag.orbKey] || 0) > 0))
+        (drag.kind === 'orb' && drag.from.type === 'orb_cursor' && bagTab === 'gear' && (hero.craft?.[drag.orbKey] || 0) > 0) ||
+        (drag.kind === 'rune' && drag.from.type === 'rune_cursor' && bagTab === 'gear' && (hero.runes?.[drag.runeKey] || 0) > 0))
         ? drag
         : null;
     if (!heldDrag) cancelOrReturnDrag();
     if (heldDrag && heldDrag.kind === 'orb' && heldDrag.ghost) {
       const cntEl = heldDrag.ghost.querySelector('.orb-ghost-cnt');
       if (cntEl) cntEl.textContent = String(hero.craft?.[heldDrag.orbKey] || 0);
+    } else if (heldDrag && heldDrag.kind === 'rune' && heldDrag.ghost) {
+      const cntEl = heldDrag.ghost.querySelector('.orb-ghost-cnt');
+      if (cntEl) cntEl.textContent = String(hero.runes?.[heldDrag.runeKey] || 0);
     }
     hideItemPopover();
     bagHandlers = null;
@@ -30324,9 +32155,10 @@ export function mountGearAndGrave(elements: {
       wrap.appendChild(
         makeSection('⚔ Offense & Damage Modifiers', '#f59e0b', [
           ['Total Hit Damage', `${formatNum(Math.round(s.damage))}`, `${formatNum(Math.round(s.physDamage))} Phys + ${formatNum(Math.round(s.elemDamage))} Elem`],
-          ['Global % Damage Increase', `+${Math.round(s.dmgPct)}%`, s.armorDmgPctApplied > 0 ? `incl. +${s.armorDmgPctApplied}% Armor→Dmg (soft-cap 240%)` : undefined],
-          ['Physical Damage Increase', `+${Math.round(s.physDmgPct)}%`, `STR ${Math.round(s.str)}`],
-          ['Elemental Damage Increase', `+${Math.round(s.elem)}%`, `INT ${Math.round(s.int)}`],
+          ['Added Flat Damage', `+${Math.round(s.flatPhys || 0)} Phys / +${Math.round(s.flatElem || 0)} Elem`, 'Gear & Gems'],
+          ['Skill Web & Unique % Damage', `+${Math.round(s.dmgPct)}%`, s.armorDmgPctApplied > 0 ? `incl. +${s.armorDmgPctApplied}% Armor→Dmg (soft-cap 240%)` : undefined],
+          ['Physical Damage Increase', `+${Math.round(s.physDmgPct)}%`, `STR ${Math.round(s.str)}${s.strPct ? ` (+${Math.round(s.strPct)}%)` : ''}`],
+          ['Elemental Damage Increase', `+${Math.round(s.elem)}%`, `INT ${Math.round(s.int)}${s.intPct ? ` (+${Math.round(s.intPct)}%)` : ''}`],
           ['Melee Damage Increase', `+${Math.round(s.meleeDmgPct || 0)}%`, isMelee(s.weapon) ? 'Active' : 'Inactive'],
           ['Bow / Crossbow Damage', `+${Math.round(s.bowDmgPct || 0)}%`, isBow(s.weapon) ? 'Active' : 'Inactive'],
           ['Magic Weapon Damage', `+${Math.round(s.magicWepDmgPct || 0)}%`, isMagic(s.weapon) ? 'Active' : 'Inactive'],
@@ -30334,9 +32166,9 @@ export function mountGearAndGrave(elements: {
           ['Projectile Damage', `+${Math.round(s.projPct || 0)}%`],
           ['Skill Damage Increase', `+${Math.round(s.skillDmgPct || 0)}%`, '+14% MORE / Skill Rank'],
           ['Area of Effect Increase', `+${Math.round(s.aoePct || 0)}%`],
-          ['Attack / Cast Speed', `+${Math.round(s.haste)}%`, `${(1 / s.cd).toFixed(2)} atk/s · Cap +160%`],
-          ['Cooldown Recovery', `+${Math.round(s.cdr)}%`, 'Cap 68%'],
-          ['Double-Hit Chance', `${s.doubleHitChance || 0}%`, s.rawDoubleHitChance > (s.doubleHitChance || 0) ? `raw ${s.rawDoubleHitChance}% · soft-cap 60% · 75% dmg` : '75% dmg, no re-chain'],
+          ['Attack / Cast Speed', `+${Math.round(s.haste)}%`, `${(1 / s.cd).toFixed(2)} atk/s · Uncapped`],
+          ['Cooldown Recovery', `+${Math.round(s.cdr)}%`, 'Cap 82%'],
+          ['Double-Hit Chance', `${s.doubleHitChance || 0}%`, s.rawDoubleHitChance > (s.doubleHitChance || 0) ? `raw ${s.rawDoubleHitChance}% · soft-cap 90% · 75% dmg` : 'Linear up to 65% · 75% dmg'],
           ['Burn / Poison Damage', `+${Math.round(s.burnPct || 0)}% / +${Math.round(s.poisonPct || 0)}%`, `Poison Chance +${Math.round(s.poisonChance || 0)}%`],
           ['Minion Damage / Speed', `+${Math.round(s.minionDmgPct || 0)}% / +${Math.round(s.minionSpdPct || 0)}%`, `Max Minions ${s.maxMinions || 0}`],
           ['Parry Counter Damage', `+${Math.round(s.parryDmgPct || 0)}%`, `Parry CDR +${Math.round(s.parryCdrPct || 0)}%`]
@@ -30345,11 +32177,11 @@ export function mountGearAndGrave(elements: {
 
       wrap.appendChild(
         makeSection('✦ Critical Strikes & Overcrit', '#ff8c1a', [
-          ['Critical Strike Chance', `${Number(s.crit.toFixed(1))}%`, s.overcritEnabled ? 'Crit-Specialist Cap 250%' : 'Standard Cap 85%'],
-          ['Overcrit Eligibility', s.overcritEnabled ? 'UNLOCKED (T2 !! / T3 !!!)' : 'Standard Crits Only', s.overcritEnabled ? '100-200%: +40% mult · 200%+: +75% mult' : 'Thief / Ranger / Crit Ascendancies'],
-          ['Crit Multiplier Bonus', `+${s.critDmg}% (×${(1 + s.critDmg / 100).toFixed(2)})`, s.rawCritDmg > s.critDmg ? `raw +${s.rawCritDmg}% · soft-cap +450%` : 'Linear up to +250%'],
+          ['Critical Strike Chance', `${Number(s.crit.toFixed(1))}%`, s.overcritEnabled ? 'Crit-Specialist Cap 300%' : 'Standard Cap 100%'],
+          ['Overcrit Eligibility', s.overcritEnabled ? 'UNLOCKED (T2 !! / T3 !!!)' : 'Standard Crits Only', s.overcritEnabled ? '100-200%: +80% mult · 200%+: +175% mult' : 'Thief / Ranger / Crit Ascendancies'],
+          ['Crit Multiplier Bonus', `+${s.critDmg}% (×${(1 + s.critDmg / 100).toFixed(2)})`, s.rawCritDmg > s.critDmg ? `raw +${s.rawCritDmg}% · gentle taper above +800%` : 'Linear up to +800%'],
           ['Flat Base Crit Added', `+${Number((s.flatBaseCrit || 0).toFixed(2))}%`],
-          ['Status Proc Chance', `+${Math.round(s.proc || 0)}%`, 'Cap 60%'],
+          ['Status Proc Chance', `+${Math.round(s.proc || 0)}%`, 'Cap 100%'],
           ['Execute / Far / Airborne', `+${Math.round(s.wExec || 0)}% / +${Math.round(s.farPct || 0)}% / +${Math.round(s.airPct || 0)}%`],
           ['Vs Poisoned / Vs Chilled', `+${Math.round(s.dmgVsPoisoned || 0)}% / +${Math.round(s.dmgVsChilled || 0)}%`]
         ])
@@ -30361,9 +32193,11 @@ export function mountGearAndGrave(elements: {
           ['Low-Life Keystone', s.alwaysLowLife ? 'ALWAYS LOW LIFE (Covenant)' : 'Normal (<40% HP)'],
           ['Total Armor', `${s.armor}`, `+${Math.round(s.armorPct)}% inc · ~${s.estPhysDrPct ?? 0}% Phys DR`],
           ['Miser’s Band Armor', s.miserArmorBonus ? `+${s.miserArmorBonus.toFixed(3)} flat` : 'Not equipped', '0.001 Armor / 60g (uncapped)'],
-          ['Evasion Rating', `${s.evasionRating}`, `+${Math.round(s.evasionPct || 0)}% inc · ~${s.estEvadePct ?? 0}% Evade`],
+          ['Evasion Rating', `${s.evasionRating}`, `+${Math.round(s.evasionPct || 0)}% inc · DEX ${Math.round(s.dex)}${s.dexPct ? ` (+${Math.round(s.dexPct)}%)` : ''} · ~${s.estEvadePct ?? 0}% Evade`],
           ['Energy Shield', `${s.maxES}`, `+${Math.round(s.esPct || 0)}% inc · Delay ${s.esRechargeDelaySec}s`],
           ['Flat Damage Reduction', `${Math.round(s.dmgReduce || 0)}%`, 'Cap 55%'],
+          ['Enemy DoT Mitigation', `${Math.round(s.dotTakenReducePct || 0)}%`, 'Cap 70%'],
+          ['Enemy Ailment / DoT Dur. Red.', `${Math.round(s.ailmentDurReducePct || 0)}%`, 'Cap 65%'],
           ['Life Regen / Leech', `${Number((s.regen || 0).toFixed(1))}/s (+${Number((s.regenPct || 0).toFixed(1))}%) / ${Number((s.leech || 0).toFixed(1))}%`],
           ['Thorns Reflect', `${Math.round(s.thornsPct || 0)}%`],
           ['Fire / Cold / Light Res', `${s.resFire}% / ${s.resCold}% / ${s.resLight}%`, `Raw ${s.rawResFire}/${s.rawResCold}/${s.rawResLight}`],
@@ -30382,7 +32216,7 @@ export function mountGearAndGrave(elements: {
           ['Flask Heal / Charge Fill', `+${Math.round(s.flaskPct || 0)}% / +${Math.round(s.flaskFillPct || 0)}%`],
           ['Essence Pool', `${s.freeEssence}/${s.maxEssence}`, `Aura Eff +${Math.round(s.auraEffPct || 0)}%`],
           ['Offensive Auras Active', `${s.offensiveAuraCount || 0}`, s.offensiveAuraCount >= 3 ? `Stack DR avg ${Math.round((s.offensiveAuraMult || 1) * 100)}%` : 'No DR (<=2)'],
-          ['Legendary Gem Resonance', `${s.gemStats?.totalResonance || 0}`, `+${s.gemStats?.gearBonusPct || 0}% Base Gear Power`],
+          ['Legendary Gem Resonance', `${s.gemStats?.totalResonance || 0}`, `+${s.resonanceBonusPct ?? s.gemStats?.gearBonusPct ?? 0}% Base Gear Power${s.resonancePct ? ` (+${s.resonancePct}% Web)` : ''}`],
           ['Active Armor Sets', activeSetNames.length ? activeSetNames.join(', ') : 'None'],
           ['Reliquary Relics', relicList.length ? `${relicList.length}/5 Collected` : '0/5 Collected']
         ])
@@ -30407,10 +32241,35 @@ export function mountGearAndGrave(elements: {
         webView.search = '';
         webView.popoverOpen = false;
         webView.showAsc = false;
+        webView.showJewels = false;
+        webView.confirmRespec = false;
+        webView.targetSockId = null;
+        webView.jewelSearch = '';
+        webView.jewelFilter = 'all';
+        webView.jewelSort = 'rar';
       }
       if (!webView.selId || !SKILL_WEB.byId[webView.selId]) webView.selId = startId;
 
+      hero.jewelBag = Array.isArray(hero.jewelBag) ? hero.jewelBag : [];
+      hero.socketedJewels = hero.socketedJewels || {};
       const spent = spentTreePts(hero);
+      const socketedEntries = Object.entries(hero.socketedJewels || {}).filter(([, jw]) => !!jw);
+      const jewelBagCount = hero.jewelBag.length;
+      const allocSockets = SKILL_WEB.nodes.filter((nd) => nd.kind === 'jewel' && !!hero.tree[nd.id]);
+      if (webView.targetSockId && !hero.tree[webView.targetSockId]) webView.targetSockId = null;
+      if (!webView.targetSockId && allocSockets.length > 0) {
+        const firstEmpty = allocSockets.find((nd) => !hero.socketedJewels[nd.id]);
+        webView.targetSockId = (firstEmpty || allocSockets[0]).id;
+      }
+
+      const rarNames = ['Normal', 'Uncommon', 'Magic', 'Rare', 'Unique'];
+      const fmtJModLines = (jw: SkillJewelItem): string[] => {
+        const lines = (jw.mods || []).map((m: [string, number, string]) => `+${m[1]}${m[2] || ` ${m[0]}`}`);
+        if (jw.uniqueDesc) lines.push(jw.uniqueDesc);
+        return lines;
+      };
+      const fmtJMods = (jw: SkillJewelItem) => fmtJModLines(jw).join(' · ');
+
       const ascSummary = hasAscAccess
         ? ` · <b>Ascendancy:</b> ${hero.asc ? ASCENDANCIES[hero.asc].name : 'Unlocked!'} (${hero.ascPts}/${totalAscEarned(hero)} pts)`
         : ` · <b>Ascendancy:</b> Trial Rites at Lv 25/50/75/85`;
@@ -30438,14 +32297,87 @@ export function mountGearAndGrave(elements: {
               : `Ascendancy Guide (${hero.trials || 0}/4)`,
           () => {
             webView.showAsc = !webView.showAsc;
+            if (webView.showAsc) webView.showJewels = false;
+            webView.confirmRespec = false;
             webView.popoverOpen = false;
             bagMenu();
           }
         )
       );
 
+      const jStudioBtn = btn(
+        webView.showJewels
+          ? 'Hide Jewel Studio'
+          : `Jewel Studio (${jewelBagCount} Stored${allocSockets.length ? ` · ${socketedEntries.length}/${allocSockets.length}` : ''})`,
+        () => {
+          webView.showJewels = !webView.showJewels;
+          if (webView.showJewels) webView.showAsc = false;
+          webView.confirmRespec = false;
+          webView.popoverOpen = false;
+          bagMenu();
+        }
+      );
+      if (webView.showJewels) jStudioBtn.style.borderColor = '#7fe0ff';
+      tb.appendChild(jStudioBtn);
+
+      const canFullRespec = spent > 0 || socketedEntries.length > 0;
+      if (webView.confirmRespec && canFullRespec) {
+        const cBtn = btn(
+          `Confirm Full Respec (+${spent} pts${socketedEntries.length ? ` · Unsocket ${socketedEntries.length} Jewel${socketedEntries.length === 1 ? '' : 's'}` : ''})`,
+          () => {
+            hero.jewelBag = Array.isArray(hero.jewelBag) ? hero.jewelBag : [];
+            let returnedJewels = 0;
+            Object.keys(hero.socketedJewels || {}).forEach((sockNodeId) => {
+              const jw = hero.socketedJewels[sockNodeId];
+              if (jw) {
+                hero.jewelBag.push(jw);
+                returnedJewels++;
+              }
+              delete hero.socketedJewels[sockNodeId];
+            });
+            hero.socketedJewels = {};
+            hero.tree = { [startId]: 1 };
+            webView.selId = startId;
+            webView.targetSockId = null;
+            webView.popoverOpen = false;
+            webView.confirmRespec = false;
+            ensureCharShape(hero);
+            ST = stats();
+            if (P) {
+              P.hp = Math.min(P.hp, ST.maxLife);
+              if (ST.maxES !== undefined) P.es = Math.min(P.es || 0, ST.maxES);
+            }
+            persist();
+            sfx('loot');
+            noticeMsg =
+              `Respecced entire Skill Web (+${spent} skill pt${spent === 1 ? '' : 's'} refunded)` +
+              (returnedJewels > 0 ? ` and returned ${returnedJewels} socketed jewel${returnedJewels === 1 ? '' : 's'} to storage!` : '!');
+            bagMenu();
+          }
+        );
+        cBtn.style.background = '#5a1d2a';
+        cBtn.style.borderColor = '#ff5d6c';
+        cBtn.style.color = '#ffd4da';
+        tb.appendChild(cBtn);
+        tb.appendChild(
+          btn('Cancel', () => {
+            webView.confirmRespec = false;
+            bagMenu();
+          })
+        );
+      } else {
+        const respecBtn = btn(`Respec All (${spent} pts)`, () => {
+          if (!canFullRespec) return;
+          webView.confirmRespec = true;
+          webView.popoverOpen = false;
+          bagMenu();
+        });
+        if (!canFullRespec) respecBtn.disabled = true;
+        tb.appendChild(respecBtn);
+      }
+
       const nodeRefundCostPreview = 15 + (hero.lvl || 1) * 5;
-      tb.appendChild(el('span', 'dim', `· Tap any owned node to refund for <b>${nodeRefundCostPreview}g</b>`));
+      tb.appendChild(el('span', 'dim', `· Tap node to inspect/refund (${nodeRefundCostPreview}g)`));
       menu.appendChild(tb);
 
       // Show Ascendancy Guide & Subclass Preview (and allocation once Trial I is cleared)
@@ -30554,7 +32486,7 @@ export function mountGearAndGrave(elements: {
         return;
       }
 
-      const layoutEl = el('div', 'web-layout');
+      const layoutEl = el('div', 'web-layout' + (webView.showJewels ? ' studio-open' : ''));
       const vp = el('div', 'web-viewport');
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -30578,34 +32510,155 @@ export function mountGearAndGrave(elements: {
           n.desc.toLowerCase().indexOf(qTerm) >= 0 ||
           n.kind.toLowerCase().indexOf(qTerm) >= 0);
 
-      // Background concentric spider-web rings and sector spokes (including Grand Necropolis Summoner Halo)
+      // SVG Visual Overhaul: Radial gradients, glow filters & starfield astrolabe rings
+      const defs = document.createElementNS(svgNS, 'defs');
+      defs.innerHTML = `
+        <radialGradient id="web-bg-grad" cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stop-color="#212b4a"/>
+          <stop offset="42%" stop-color="#121728"/>
+          <stop offset="100%" stop-color="#080a12"/>
+        </radialGradient>
+        <radialGradient id="web-grad-str" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#ff8d96"/><stop offset="100%" stop-color="#a8323c"/>
+        </radialGradient>
+        <radialGradient id="web-grad-dex" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#7ef2a4"/><stop offset="100%" stop-color="#2c7e49"/>
+        </radialGradient>
+        <radialGradient id="web-grad-int" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#8ab8ff"/><stop offset="100%" stop-color="#3158a8"/>
+        </radialGradient>
+        <radialGradient id="web-grad-hybrid" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#c9a0ff"/><stop offset="100%" stop-color="#6c42a8"/>
+        </radialGradient>
+        <radialGradient id="web-grad-keystone-on" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#fff4b8"/><stop offset="55%" stop-color="#f2c14e"/><stop offset="100%" stop-color="#b87b1a"/>
+        </radialGradient>
+        <radialGradient id="web-grad-keystone-off" cx="50%" cy="40%" r="70%">
+          <stop offset="0%" stop-color="#36281c"/><stop offset="100%" stop-color="#161215"/>
+        </radialGradient>
+        <radialGradient id="web-grad-start-melee" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#ff7a6b"/><stop offset="60%" stop-color="#b82e36"/><stop offset="100%" stop-color="#4d131a"/>
+        </radialGradient>
+        <radialGradient id="web-grad-start-ranger" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#86efac"/><stop offset="60%" stop-color="#237a45"/><stop offset="100%" stop-color="#0f3820"/>
+        </radialGradient>
+        <radialGradient id="web-grad-start-mage" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#93c5fd"/><stop offset="60%" stop-color="#2a52a8"/><stop offset="100%" stop-color="#112254"/>
+        </radialGradient>
+        <radialGradient id="web-grad-start-summoner" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#e9d5ff"/><stop offset="60%" stop-color="#6b21a8"/><stop offset="100%" stop-color="#2a0c4a"/>
+        </radialGradient>
+        <radialGradient id="web-grad-start-thief" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#f9a8d4"/><stop offset="60%" stop-color="#9d174d"/><stop offset="100%" stop-color="#3d0921"/>
+        </radialGradient>
+        <filter id="web-glow-green" x="-35%" y="-35%" width="170%" height="170%">
+          <feGaussianBlur stdDeviation="4" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="web-glow-gold" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="6" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="web-glow-cyan" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="5" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      `;
+      svg.appendChild(defs);
+
+      const bgBackdrop = document.createElementNS(svgNS, 'rect');
+      bgBackdrop.setAttribute('x', '-5400');
+      bgBackdrop.setAttribute('y', '-5400');
+      bgBackdrop.setAttribute('width', '10800');
+      bgBackdrop.setAttribute('height', '10800');
+      bgBackdrop.setAttribute('fill', 'url(#web-bg-grad)');
+      bgBackdrop.setAttribute('pointer-events', 'none');
+      svg.appendChild(bgBackdrop);
+
+      // Scaled concentric astrolabe rings matching EXPAND_SCALE = 1.22
       const bgGroup = document.createElementNS(svgNS, 'g');
-      [128, 235, 390, 565, 725, 930, 1100, 1545, 1895, 2140, 2430].forEach((r) => {
+      bgGroup.setAttribute('pointer-events', 'none');
+      const zoneRings: [number, string, string, string][] = [
+        [156, '#36446b', '2.0', '4 4'],
+        [287, '#242c47', '1.4', '6 6'],
+        [476, '#242c47', '1.4', '6 6'],
+        [689, '#242c47', '1.4', '6 6'],
+        [885, '#273150', '1.5', '6 6'],
+        [1135, '#273150', '1.5', '6 6'],
+        [1342, '#2d395c', '1.8', '8 6'],
+        [1885, '#35456d', '2.2', '10 6'],
+        [2312, '#342c54', '1.8', '8 6'],
+        [2611, '#4a3275', '2.6', '12 6'],
+        [2965, '#3b2b5e', '1.8', '8 6'],
+        [3343, '#2d4b63', '2.4', '14 7'],
+        [3776, '#273f54', '1.8', '8 6'],
+        [4197, '#5c4b2c', '2.4', '10 8']
+      ];
+      zoneRings.forEach(([r, col, sw, dash]) => {
         const c = document.createElementNS(svgNS, 'circle');
         c.setAttribute('cx', '0');
         c.setAttribute('cy', '0');
         c.setAttribute('r', String(r));
         c.setAttribute('fill', 'none');
-        c.setAttribute('stroke', r >= 2140 ? '#31264a' : '#232a40');
-        c.setAttribute('stroke-width', r >= 2140 ? '2' : '1.5');
-        c.setAttribute('stroke-dasharray', '6 6');
+        c.setAttribute('stroke', col);
+        c.setAttribute('stroke-width', sw);
+        c.setAttribute('stroke-dasharray', dash);
+        c.setAttribute('stroke-opacity', '0.78');
         bgGroup.appendChild(c);
       });
-      const sumLbl = document.createElementNS(svgNS, 'text');
-      sumLbl.setAttribute('x', '0');
-      sumLbl.setAttribute('y', '-2610');
-      sumLbl.setAttribute('fill', '#c084fc');
-      sumLbl.setAttribute('font-size', '28');
-      sumLbl.setAttribute('font-weight', 'bold');
-      sumLbl.setAttribute('text-anchor', 'middle');
-      sumLbl.textContent = '✦ SUMMONER NECROPOLIS HALO (+100 NODES) ✦';
-      bgGroup.appendChild(sumLbl);
+
+      // Subtle inner astrolabe filigree octagon around center origin
+      const octPts: string[] = [];
+      for (let oi = 0; oi < 8; oi++) {
+        const oa = (oi * Math.PI) / 4 + Math.PI / 8;
+        octPts.push(`${Math.cos(oa) * 188},${Math.sin(oa) * 188}`);
+      }
+      const oct = document.createElementNS(svgNS, 'polygon');
+      oct.setAttribute('points', octPts.join(' '));
+      oct.setAttribute('fill', 'none');
+      oct.setAttribute('stroke', '#445480');
+      oct.setAttribute('stroke-width', '1.5');
+      oct.setAttribute('stroke-opacity', '0.45');
+      bgGroup.appendChild(oct);
+
+      // Subtle compass tick marks & star dots at zone boundaries
+      for (let ti = 0; ti < 24; ti++) {
+        const ang = (ti * 15 * Math.PI) / 180;
+        const innerR = ti % 2 === 0 ? 1865 : 2590;
+        const outerR = ti % 2 === 0 ? 1905 : 2635;
+        const tk = document.createElementNS(svgNS, 'line');
+        tk.setAttribute('x1', String(Math.cos(ang) * innerR));
+        tk.setAttribute('y1', String(Math.sin(ang) * innerR));
+        tk.setAttribute('x2', String(Math.cos(ang) * outerR));
+        tk.setAttribute('y2', String(Math.sin(ang) * outerR));
+        tk.setAttribute('stroke', ti % 2 === 0 ? '#49608c' : '#6b47a8');
+        tk.setAttribute('stroke-width', '2');
+        tk.setAttribute('stroke-opacity', '0.55');
+        bgGroup.appendChild(tk);
+      }
+
+      const addZoneText = (x: number, y: number, txt: string, col: string, size = 28) => {
+        const t = document.createElementNS(svgNS, 'text');
+        t.setAttribute('x', String(x));
+        t.setAttribute('y', String(y));
+        t.setAttribute('fill', col);
+        t.setAttribute('fill-opacity', '0.88');
+        t.setAttribute('font-size', String(size));
+        t.setAttribute('font-weight', 'bold');
+        t.setAttribute('letter-spacing', '3');
+        t.setAttribute('text-anchor', 'middle');
+        t.textContent = txt;
+        bgGroup.appendChild(t);
+      };
+      addZoneText(0, -3150, '✦ SUMMONER NECROPOLIS HALO ✦', '#c084fc', 30);
+      addZoneText(0, -4325, '✦ ASTRAL FRONTIER & SOVEREIGN KEYSTONES ✦', '#7fe0ff', 32);
+
       const sectorLabels: [number, string, string][] = [
-        [150, 'WARRIOR · STR', '#e05a5a'],
+        [150, 'WARRIOR · STR', '#f27982'],
         [210, 'TEMPLAR · STR/INT', '#c78dff'],
-        [270, 'MAGE · INT', '#6498ff'],
+        [270, 'MAGE · INT', '#73a6ff'],
         [330, 'SHADOW · DEX/INT', '#7fe0ff'],
-        [30, 'RANGER · DEX', '#54d17a'],
+        [30, 'RANGER · DEX', '#62e088'],
         [90, 'GLADIATOR · STR/DEX', '#f2c14e']
       ];
       sectorLabels.forEach((sl) => {
@@ -30613,15 +32666,17 @@ export function mountGearAndGrave(elements: {
         const ln = document.createElementNS(svgNS, 'line');
         ln.setAttribute('x1', '0');
         ln.setAttribute('y1', '0');
-        ln.setAttribute('x2', String(Math.cos(rad) * 2430));
-        ln.setAttribute('y2', String(Math.sin(rad) * 2430));
-        ln.setAttribute('stroke', '#20263a');
-        ln.setAttribute('stroke-width', '1.5');
+        ln.setAttribute('x2', String(Math.cos(rad) * 4197));
+        ln.setAttribute('y2', String(Math.sin(rad) * 4197));
+        ln.setAttribute('stroke', sl[2]);
+        ln.setAttribute('stroke-opacity', '0.16');
+        ln.setAttribute('stroke-width', '2');
         bgGroup.appendChild(ln);
         const lb = document.createElementNS(svgNS, 'text');
-        lb.setAttribute('x', String(Math.cos(rad) * 1265));
-        lb.setAttribute('y', String(Math.sin(rad) * 1265));
+        lb.setAttribute('x', String(Math.cos(rad) * 1615));
+        lb.setAttribute('y', String(Math.sin(rad) * 1615));
         lb.setAttribute('fill', sl[2]);
+        lb.setAttribute('fill-opacity', '0.9');
         lb.setAttribute('font-size', '22');
         lb.setAttribute('font-weight', 'bold');
         lb.setAttribute('text-anchor', 'middle');
@@ -30631,158 +32686,610 @@ export function mountGearAndGrave(elements: {
       });
       svg.appendChild(bgGroup);
 
-      // Edges
+      // Dual-layer luminous edges (with subtle frontier gold sheen on allocatable branches)
       const edgeGroup = document.createElementNS(svgNS, 'g');
+      const edgeGlowGroup = document.createElementNS(svgNS, 'g');
       SKILL_WEB.edges.forEach((ed) => {
         const a = SKILL_WEB.byId[ed[0]],
           b = SKILL_WEB.byId[ed[1]];
         if (!a || !b) return;
-        const activeEdge = !!(hero.tree[a.id] && hero.tree[b.id]);
+        const aOwned = !!hero.tree[a.id];
+        const bOwned = !!hero.tree[b.id];
+        const activeEdge = aOwned && bOwned;
+        const frontierEdge = !activeEdge && (aOwned || bOwned);
         const pathEdge =
-          (pathSet[a.id] && (pathSet[b.id] || hero.tree[b.id])) ||
-          (pathSet[b.id] && (pathSet[a.id] || hero.tree[a.id]));
+          (pathSet[a.id] && (pathSet[b.id] || bOwned)) ||
+          (pathSet[b.id] && (pathSet[a.id] || aOwned));
+        if (activeEdge || pathEdge) {
+          const glowLn = document.createElementNS(svgNS, 'line');
+          glowLn.setAttribute('x1', String(a.x));
+          glowLn.setAttribute('y1', String(a.y));
+          glowLn.setAttribute('x2', String(b.x));
+          glowLn.setAttribute('y2', String(b.y));
+          glowLn.setAttribute('stroke', activeEdge ? '#54d17a' : '#f2c14e');
+          glowLn.setAttribute('stroke-opacity', activeEdge ? '0.26' : '0.22');
+          glowLn.setAttribute('stroke-width', activeEdge ? '11' : '9');
+          glowLn.setAttribute('stroke-linecap', 'round');
+          edgeGlowGroup.appendChild(glowLn);
+        }
         const ln = document.createElementNS(svgNS, 'line');
         ln.setAttribute('x1', String(a.x));
         ln.setAttribute('y1', String(a.y));
         ln.setAttribute('x2', String(b.x));
         ln.setAttribute('y2', String(b.y));
-        ln.setAttribute('stroke', activeEdge ? '#54d17a' : pathEdge ? '#f2c14e' : '#323b57');
-        ln.setAttribute('stroke-width', activeEdge ? '4.5' : pathEdge ? '3.5' : '2');
-        if (!activeEdge && !pathEdge) ln.setAttribute('stroke-opacity', '0.85');
+        ln.setAttribute(
+          'stroke',
+          activeEdge ? '#6be892' : pathEdge ? '#ffe066' : frontierEdge ? '#6b5c38' : '#2d3754'
+        );
+        ln.setAttribute('stroke-width', activeEdge ? '4.2' : pathEdge ? '3.4' : frontierEdge ? '2.5' : '1.9');
+        ln.setAttribute('stroke-linecap', 'round');
+        if (pathEdge && !activeEdge) ln.setAttribute('stroke-dasharray', '9 5');
+        if (!activeEdge && !pathEdge) ln.setAttribute('stroke-opacity', frontierEdge ? '0.92' : '0.78');
         edgeGroup.appendChild(ln);
       });
+      svg.appendChild(edgeGlowGroup);
       svg.appendChild(edgeGroup);
 
-      // Socketed Unique Radius Jewel Aura Circles on the Skill Web!
-      const extraJewelUnlocks: Set<string> = (ST && ST.jewelEval && ST.jewelEval.unlinkedUnlockNodeIds) || new Set<string>();
+      // Socketed Unique Radius Jewel Aura Circles + live jewel-affected sets
+      const jEval = ST && ST.jewelEval;
+      const extraJewelUnlocks: Set<string> = (jEval && jEval.unlinkedUnlockNodeIds) || new Set<string>();
+      const doubledNodeIds: Set<string> = (jEval && jEval.doubledNodeIds) || new Set<string>();
+      const abyssalNodeIds: Set<string> = (jEval && jEval.transformedAbyssalIds) || new Set<string>();
+      const radiusSummaries: Record<string, { affectedCount: number; desc: string }> = (jEval && jEval.radiusSummaries) || {};
+
       const radiusGroup = document.createElementNS(svgNS, 'g');
       Object.entries(hero.socketedJewels || {}).forEach(([sockId, jw]: [string, any]) => {
         if (!jw || !jw.radius || !hero.tree[sockId]) return;
         const snd = SKILL_WEB.byId[sockId];
         if (!snd) return;
         const rPx = jw.radius === 'large' ? 390 : jw.radius === 'medium' ? 285 : 185;
+        const rCol = jw.color || (jw.rar === 4 ? '#ff9a47' : '#7fe0ff');
         const rc = document.createElementNS(svgNS, 'circle');
         rc.setAttribute('cx', String(snd.x));
         rc.setAttribute('cy', String(snd.y));
         rc.setAttribute('r', String(rPx));
-        rc.setAttribute('fill', 'rgba(127,224,255,0.06)');
-        rc.setAttribute('stroke', jw.rar === 4 ? '#ff9a47' : '#7fe0ff');
-        rc.setAttribute('stroke-width', '2');
-        rc.setAttribute('stroke-dasharray', '7 5');
+        rc.setAttribute('fill', rCol);
+        rc.setAttribute('fill-opacity', '0.07');
+        rc.setAttribute('stroke', rCol);
+        rc.setAttribute('stroke-width', '2.6');
+        rc.setAttribute('stroke-dasharray', '10 6');
         rc.setAttribute('pointer-events', 'none');
         radiusGroup.appendChild(rc);
       });
       svg.appendChild(radiusGroup);
 
-      // Nodes
+      // Effect-themed node motif & silhouette resolver so nodes visually match their mechanics!
+      type NodeTheme =
+        | 'fire'
+        | 'cold'
+        | 'light'
+        | 'poison'
+        | 'crit'
+        | 'life'
+        | 'es'
+        | 'armor'
+        | 'evasion'
+        | 'melee'
+        | 'bow'
+        | 'minion'
+        | 'skill';
+      const detectNodeTheme = (nd: any): NodeTheme | null => {
+        const fx = nd.effects || {};
+        const nm = String(nd.name || '').toLowerCase();
+        if (fx.burnPct || fx.resFire || fx.fireDmgPct || nm.includes('cauteriz') || nm.includes('ember') || nm.includes('pyre'))
+          return 'fire';
+        if (fx.chillBonus || fx.resCold || fx.coldDmgPct || nm.includes('frost') || nm.includes('rime')) return 'cold';
+        if (fx.resLight || fx.lightDmgPct || fx.shockPct || nm.includes('tempest') || nm.includes('storm')) return 'light';
+        if (
+          fx.dotTakenReducePct ||
+          fx.ailmentDurReducePct ||
+          fx.poisonPct ||
+          fx.poisonChance ||
+          fx.resChaos ||
+          fx.flaskPct ||
+          fx.flaskFillPct
+        )
+          return 'poison';
+        if (fx.overcritEnabled || fx.flatBaseCrit || fx.critDmg || (fx.crit && fx.crit >= 12) || fx.bowCrit) return 'crit';
+        if (fx.parryDmgPct || fx.parryCdrPct || fx.parryDotCleanse || fx.armorPct || fx.armor || fx.dmgReduce || fx.thornsPct)
+          return 'armor';
+        if (fx.dodgeCd || fx.dodgeDotCleanse || fx.evadeChance || fx.evasionPct || fx.evasion || fx.move) return 'evasion';
+        if (fx.maxLifePct || fx.maxLife || fx.regenPct || fx.leech || fx.onKill || fx.lastStandCdPct) return 'life';
+        if (fx.resonancePct || fx.auraEffPct || fx.esPct || fx.maxES || fx.esRechargePct || fx.essenceFlat) return 'es';
+        if (fx.minionDmgPct || fx.minionLifePct || fx.maxMinions || fx.resVoid) return 'minion';
+        if (fx.bowDmgPct || fx.projPct || fx.bonusPierce || fx.farPct || fx.reloadSpeed) return 'bow';
+        if (fx.meleeDmgPct || fx.physDmgPct || fx.twoHandDmgPct || fx.oneHandSwordSpd) return 'melee';
+        if (fx.skillDmgPct || fx.cdr || fx.aoePct || fx.elem) return 'skill';
+        return null;
+      };
+
+      const themeAccent: Record<NodeTheme, string> = {
+        fire: '#ff9a47',
+        cold: '#7fe0ff',
+        light: '#ffe866',
+        poison: '#6ee7b7',
+        crit: '#f472b6',
+        life: '#ff6b7a',
+        es: '#7fe0ff',
+        armor: '#f2c14e',
+        evasion: '#54d17a',
+        melee: '#ff8a93',
+        bow: '#86efac',
+        minion: '#c084fc',
+        skill: '#93c5fd'
+      };
+
+      const appendThemeGlyph = (parent: SVGGElement, theme: NodeTheme, x: number, y: number, r: number, col: string) => {
+        const p = document.createElementNS(svgNS, 'path');
+        p.setAttribute('pointer-events', 'none');
+        const s = r * 0.56;
+        if (theme === 'fire') {
+          p.setAttribute(
+            'd',
+            `M${x},${y - s} C${x + s * 0.65},${y - s * 0.15} ${x + s * 0.7},${y + s * 0.55} ${x},${y + s * 0.85} C${x - s * 0.7},${y + s * 0.55} ${x - s * 0.6},${y - s * 0.1} ${x - s * 0.15},${y - s * 0.45} L${x},${y - s} Z`
+          );
+          p.setAttribute('fill', col);
+        } else if (theme === 'cold') {
+          p.setAttribute(
+            'd',
+            `M${x},${y - s} L${x},${y + s} M${x - s * 0.86},${y - s * 0.5} L${x + s * 0.86},${y + s * 0.5} M${x - s * 0.86},${y + s * 0.5} L${x + s * 0.86},${y - s * 0.5}`
+          );
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '1.8');
+          p.setAttribute('stroke-linecap', 'round');
+          p.setAttribute('fill', 'none');
+        } else if (theme === 'light') {
+          p.setAttribute(
+            'd',
+            `M${x + s * 0.2},${y - s} L${x - s * 0.45},${y + s * 0.05} L${x + s * 0.08},${y + s * 0.05} L${x - s * 0.25},${y + s} L${x + s * 0.45},${y - s * 0.12} L${x - s * 0.05},${y - s * 0.12} Z`
+          );
+          p.setAttribute('fill', col);
+        } else if (theme === 'poison') {
+          p.setAttribute(
+            'd',
+            `M${x},${y - s * 0.95} C${x + s * 0.7},${y - s * 0.1} ${x + s * 0.65},${y + s * 0.85} ${x},${y + s * 0.85} C${x - s * 0.65},${y + s * 0.85} ${x - s * 0.7},${y - s * 0.1} ${x},${y - s * 0.95} Z`
+          );
+          p.setAttribute('fill', col);
+        } else if (theme === 'crit') {
+          p.setAttribute(
+            'd',
+            `M${x},${y - s} L${x + s * 0.28},${y - s * 0.28} L${x + s},${y} L${x + s * 0.28},${y + s * 0.28} L${x},${y + s} L${x - s * 0.28},${y + s * 0.28} L${x - s},${y} L${x - s * 0.28},${y - s * 0.28} Z`
+          );
+          p.setAttribute('fill', col);
+        } else if (theme === 'life') {
+          p.setAttribute(
+            'd',
+            `M${x - s * 0.28},${y - s * 0.85} H${x + s * 0.28} V${y - s * 0.28} H${x + s * 0.85} V${y + s * 0.28} H${x + s * 0.28} V${y + s * 0.85} H${x - s * 0.28} V${y + s * 0.28} H${x - s * 0.85} V${y - s * 0.28} H${x - s * 0.28} Z`
+          );
+          p.setAttribute('fill', col);
+        } else if (theme === 'es') {
+          p.setAttribute(
+            'd',
+            `M${x},${y - s} L${x + s * 0.75},${y} L${x},${y + s} L${x - s * 0.75},${y} Z`
+          );
+          p.setAttribute('fill', 'none');
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '1.9');
+        } else if (theme === 'armor') {
+          p.setAttribute(
+            'd',
+            `M${x - s * 0.72},${y - s * 0.72} H${x + s * 0.72} V${y + s * 0.05} C${x + s * 0.72},${y + s * 0.55} ${x},${y + s * 0.92} ${x},${y + s * 0.92} C${x},${y + s * 0.92} ${x - s * 0.72},${y + s * 0.55} ${x - s * 0.72},${y + s * 0.05} Z`
+          );
+          p.setAttribute('fill', 'none');
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '1.8');
+        } else if (theme === 'evasion') {
+          p.setAttribute(
+            'd',
+            `M${x - s * 0.7},${y + s * 0.35} L${x},${y - s * 0.55} L${x + s * 0.7},${y + s * 0.35} M${x - s * 0.45},${y + s * 0.8} L${x},${y + s * 0.15} L${x + s * 0.45},${y + s * 0.8}`
+          );
+          p.setAttribute('fill', 'none');
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '1.8');
+          p.setAttribute('stroke-linecap', 'round');
+        } else if (theme === 'melee') {
+          p.setAttribute(
+            'd',
+            `M${x - s * 0.7},${y + s * 0.7} L${x + s * 0.75},${y - s * 0.75} M${x - s * 0.45},${y + s * 0.05} L${x - s * 0.05},${y + s * 0.45}`
+          );
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '2.1');
+          p.setAttribute('stroke-linecap', 'round');
+          p.setAttribute('fill', 'none');
+        } else if (theme === 'bow') {
+          p.setAttribute(
+            'd',
+            `M${x - s * 0.35},${y - s * 0.8} Q${x + s * 0.5},${y} ${x - s * 0.35},${y + s * 0.8} M${x - s * 0.65},${y} L${x + s * 0.75},${y} L${x + s * 0.38},${y - s * 0.32} M${x + s * 0.75},${y} L${x + s * 0.38},${y + s * 0.32}`
+          );
+          p.setAttribute('fill', 'none');
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '1.7');
+          p.setAttribute('stroke-linecap', 'round');
+        } else if (theme === 'minion') {
+          p.setAttribute(
+            'd',
+            `M${x - s * 0.55},${y + s * 0.45} C${x - s * 0.65},${y - s * 0.65} ${x + s * 0.65},${y - s * 0.65} ${x + s * 0.55},${y + s * 0.45} L${x + s * 0.22},${y + s * 0.15} L${x},${y + s * 0.55} L${x - s * 0.22},${y + s * 0.15} Z`
+          );
+          p.setAttribute('fill', col);
+        } else {
+          // skill / arcane tri-star
+          p.setAttribute(
+            'd',
+            `M${x},${y - s * 0.85} L${x + s * 0.75},${y + s * 0.55} H${x - s * 0.75} Z`
+          );
+          p.setAttribute('fill', 'none');
+          p.setAttribute('stroke', col);
+          p.setAttribute('stroke-width', '1.7');
+        }
+        parent.appendChild(p);
+      };
+
+      const appendClassOriginEmblem = (parent: SVGGElement, clsName: string, x: number, y: number, r: number) => {
+        const gEm = document.createElementNS(svgNS, 'g');
+        gEm.setAttribute('pointer-events', 'none');
+        if (clsName === 'melee') {
+          // Crossed Broadswords over Iron Vanguard Shield
+          gEm.innerHTML =
+            `<line x1="${x - 10}" y1="${y + 10}" x2="${x + 11}" y2="${y - 11}" stroke="#fff4d6" stroke-width="2.4" stroke-linecap="round"/>` +
+            `<line x1="${x + 10}" y1="${y + 10}" x2="${x - 11}" y2="${y - 11}" stroke="#fff4d6" stroke-width="2.4" stroke-linecap="round"/>` +
+            `<path d="M${x - 7},${y - 6} H${x + 7} V${y + 1} C${x + 7},${y + 7} ${x},${y + 10} ${x},${y + 10} C${x},${y + 10} ${x - 7},${y + 7} ${x - 7},${y + 1} Z" fill="#9e2a34" stroke="#f2c14e" stroke-width="1.8"/>` +
+            `<line x1="${x}" y1="${y - 4}" x2="${x}" y2="${y + 7}" stroke="#ffe885" stroke-width="1.6"/>`;
+        } else if (clsName === 'ranger') {
+          // Taut Recurve Bow with Nocked Emerald-Gold Arrow
+          gEm.innerHTML =
+            `<path d="M${x - 4},${y - 11} Q${x + 7},${y} ${x - 4},${y + 11}" fill="none" stroke="#f2c14e" stroke-width="2.3" stroke-linecap="round"/>` +
+            `<line x1="${x - 4}" y1="${y - 10}" x2="${x - 4}" y2="${y + 10}" stroke="rgba(255,255,255,0.65)" stroke-width="1.1"/>` +
+            `<line x1="${x - 10}" y1="${y}" x2="${x + 11}" y2="${y}" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>` +
+            `<polygon points="${x + 12},${y} ${x + 6},${y - 3.5} ${x + 7.5},${y} ${x + 6},${y + 3.5}" fill="#86efac"/>` +
+            `<line x1="${x - 10}" y1="${y}" x2="${x - 12}" y2="${y - 2.5}" stroke="#86efac" stroke-width="1.5"/>` +
+            `<line x1="${x - 10}" y1="${y}" x2="${x - 12}" y2="${y + 2.5}" stroke="#86efac" stroke-width="1.5"/>`;
+        } else if (clsName === 'mage') {
+          // Arcane 6-Pointed Astral Hexagram & Floating Core
+          gEm.innerHTML =
+            `<polygon points="${x},${y - 11} ${x + 9.5},${y + 5.5} ${x - 9.5},${y + 5.5}" fill="none" stroke="#7fe0ff" stroke-width="1.7"/>` +
+            `<polygon points="${x},${y + 11} ${x + 9.5},${y - 5.5} ${x - 9.5},${y - 5.5}" fill="none" stroke="#93c5fd" stroke-width="1.7"/>` +
+            `<circle cx="${x}" cy="${y}" r="3.4" fill="#ffffff"/>` +
+            `<circle cx="${x}" cy="${y}" r="6.2" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1"/>`;
+        } else if (clsName === 'summoner') {
+          // Sovereign Horned Necropolis Skull + Orbiting Soul Wisps
+          gEm.innerHTML =
+            `<path d="M${x - 7},${y - 4} Q${x - 11},${y - 11} ${x - 4},${y - 9} M${x + 7},${y - 4} Q${x + 11},${y - 11} ${x + 4},${y - 9}" fill="none" stroke="#e9d5ff" stroke-width="2" stroke-linecap="round"/>` +
+            `<circle cx="${x}" cy="${y - 1}" r="6.5" fill="#e9d5ff"/>` +
+            `<rect x="${x - 3.5}" y="${y + 3.5}" width="7" height="4.5" rx="1" fill="#e9d5ff"/>` +
+            `<circle cx="${x - 2.3}" cy="${y - 1}" r="1.5" fill="#2a0c4a"/>` +
+            `<circle cx="${x + 2.3}" cy="${y - 1}" r="1.5" fill="#2a0c4a"/>` +
+            `<circle cx="${x - 11}" cy="${y + 5}" r="2.2" fill="#5eead4"/>` +
+            `<circle cx="${x + 11}" cy="${y + 5}" r="2.2" fill="#c084fc"/>`;
+        } else {
+          // Thief: Crossed Curved Assassin Daggers & Shadow Crescent
+          gEm.innerHTML =
+            `<path d="M${x - 9},${y + 9} Q${x},${y - 1} ${x + 10},${y - 10} L${x + 5},${y - 1} Q${x - 1},${y + 3} ${x - 7},${y + 10} Z" fill="#f9a8d4" stroke="#ffffff" stroke-width="0.9"/>` +
+            `<path d="M${x + 9},${y + 9} Q${x},${y - 1} ${x - 10},${y - 10} L${x - 5},${y - 1} Q${x + 1},${y + 3} ${x + 7},${y + 10} Z" fill="#f472b6" stroke="#ffffff" stroke-width="0.9"/>` +
+            `<circle cx="${x}" cy="${y + 2}" r="2.2" fill="#ffe066"/>`;
+        }
+        // Subtle outer compass ticks on medallion
+        const ring = document.createElementNS(svgNS, 'circle');
+        ring.setAttribute('cx', String(x));
+        ring.setAttribute('cy', String(y));
+        ring.setAttribute('r', String(r - 4));
+        ring.setAttribute('fill', 'none');
+        ring.setAttribute('stroke', 'rgba(255,255,255,0.35)');
+        ring.setAttribute('stroke-width', '1.1');
+        ring.setAttribute('stroke-dasharray', '3 3');
+        gEm.insertBefore(ring, gEm.firstChild);
+        parent.appendChild(gEm);
+      };
+
+      // Nodes with gradients, ornate bevels, effect-matched silhouettes/glyphs, and jewel-radius indicators
       const nodeGroup = document.createElementNS(svgNS, 'g');
       const attrFill: Record<string, string> = {
-        str: '#b8424a',
-        dex: '#3c995c',
-        int: '#4270c9',
-        hybrid: '#8a5bc4'
+        str: 'url(#web-grad-str)',
+        dex: 'url(#web-grad-dex)',
+        int: 'url(#web-grad-int)',
+        hybrid: 'url(#web-grad-hybrid)'
       };
+      const attrStroke: Record<string, string> = {
+        str: '#d85c64',
+        dex: '#54d17a',
+        int: '#6498ff',
+        hybrid: '#b482f2'
+      };
+
       SKILL_WEB.nodes.forEach((nd) => {
         const owned = !!hero.tree[nd.id];
         const avail = canAllocateNode(hero.tree, nd.id, hero.cls, extraJewelUnlocks);
         const onPath = !!pathSet[nd.id];
         const matched = isMatch(nd);
-        const isSel = nd.id === selId && webView.popoverOpen;
+        const isSel = (nd.id === selId && webView.popoverOpen) || (webView.showJewels && nd.id === webView.targetSockId);
         const sockJewel = nd.kind === 'jewel' && hero.socketedJewels ? hero.socketedJewels[nd.id] : null;
-        const rad = nd.kind === 'keystone' ? 23 : nd.kind === 'start' ? 20 : nd.kind === 'jewel' ? 17 : nd.kind === 'major' ? 16 : nd.kind === 'lesser' ? 12 : 9.5;
-        const baseCol = attrFill[nd.attr || 'hybrid'] || '#7d6bd6';
+        const isDoubled = doubledNodeIds.has(nd.id);
+        const isAbyssal = abyssalNodeIds.has(nd.id);
+        const isUnlinkedOpen = !owned && extraJewelUnlocks.has(nd.id);
+        const rad = nd.kind === 'keystone' ? 26 : nd.kind === 'start' ? 26 : nd.kind === 'jewel' ? 19 : nd.kind === 'major' ? 17.5 : nd.kind === 'lesser' ? 13 : 9.8;
+        const gradCol = attrFill[nd.attr || 'hybrid'] || 'url(#web-grad-hybrid)';
+        const baseStroke = attrStroke[nd.attr || 'hybrid'] || '#9b7be6';
+        const theme = detectNodeTheme(nd);
+        const tCol = theme ? themeAccent[theme] : '#ffffff';
 
         const gNode = document.createElementNS(svgNS, 'g');
         gNode.setAttribute('class', 'web-node-btn');
         gNode.setAttribute('data-nid', nd.id);
 
+        if (isDoubled || isAbyssal || isUnlinkedOpen) {
+          const jHalo = document.createElementNS(svgNS, 'circle');
+          jHalo.setAttribute('cx', String(nd.x));
+          jHalo.setAttribute('cy', String(nd.y));
+          jHalo.setAttribute('r', String(rad + 5.5));
+          jHalo.setAttribute('fill', 'none');
+          jHalo.setAttribute('stroke', isAbyssal ? '#e056fd' : isDoubled ? '#ffe066' : '#7fe0ff');
+          jHalo.setAttribute('stroke-width', '2.4');
+          if (isUnlinkedOpen) jHalo.setAttribute('stroke-dasharray', '4 3');
+          jHalo.setAttribute('pointer-events', 'none');
+          gNode.appendChild(jHalo);
+        }
+
         if (matched || isSel) {
           const halo = document.createElementNS(svgNS, 'circle');
+          if (matched && !isSel) halo.setAttribute('data-search-halo', '1');
           halo.setAttribute('cx', String(nd.x));
           halo.setAttribute('cy', String(nd.y));
-          halo.setAttribute('r', String(rad + 7));
+          halo.setAttribute('r', String(rad + 8.5));
           halo.setAttribute('fill', 'none');
           halo.setAttribute('stroke', isSel ? '#ffffff' : '#7fe0ff');
-          halo.setAttribute('stroke-width', isSel ? '3' : '2.5');
+          halo.setAttribute('stroke-width', isSel ? '3.4' : '2.8');
+          if (isSel) halo.setAttribute('filter', 'url(#web-glow-cyan)');
+          halo.setAttribute('pointer-events', 'none');
           gNode.appendChild(halo);
         }
 
-        if (nd.kind === 'jewel') {
-          const poly = document.createElementNS(svgNS, 'polygon');
-          poly.setAttribute(
+        if (nd.kind === 'start') {
+          const isPlayerStart = nd.id === startId;
+          const sCls = nd.cls || 'melee';
+          const sStroke =
+            sCls === 'melee'
+              ? '#f2c14e'
+              : sCls === 'ranger'
+                ? '#6be892'
+                : sCls === 'mage'
+                  ? '#7fe0ff'
+                  : sCls === 'summoner'
+                    ? '#c084fc'
+                    : '#f472b6';
+
+          if (isPlayerStart) {
+            const pAura = document.createElementNS(svgNS, 'circle');
+            pAura.setAttribute('cx', String(nd.x));
+            pAura.setAttribute('cy', String(nd.y));
+            pAura.setAttribute('r', String(rad + 7));
+            pAura.setAttribute('fill', 'none');
+            pAura.setAttribute('stroke', '#ffe866');
+            pAura.setAttribute('stroke-width', '2.4');
+            pAura.setAttribute('stroke-dasharray', '6 4');
+            pAura.setAttribute('filter', 'url(#web-glow-gold)');
+            pAura.setAttribute('pointer-events', 'none');
+            gNode.appendChild(pAura);
+          }
+
+          const medallion = document.createElementNS(svgNS, 'circle');
+          medallion.setAttribute('cx', String(nd.x));
+          medallion.setAttribute('cy', String(nd.y));
+          medallion.setAttribute('r', String(rad));
+          medallion.setAttribute('fill', `url(#web-grad-start-${sCls})`);
+          medallion.setAttribute('stroke', owned ? '#ffffff' : sStroke);
+          medallion.setAttribute('stroke-width', isPlayerStart ? '3.8' : '2.8');
+          if (owned || isPlayerStart) medallion.setAttribute('filter', 'url(#web-glow-green)');
+          gNode.appendChild(medallion);
+
+          appendClassOriginEmblem(gNode, sCls, nd.x, nd.y, rad);
+
+          const sTag =
+            sCls === 'melee'
+              ? 'WARRIOR'
+              : sCls === 'ranger'
+                ? 'RANGER'
+                : sCls === 'mage'
+                  ? 'MAGE'
+                  : sCls === 'summoner'
+                    ? 'SUMMONER'
+                    : 'THIEF';
+          const sPillW = sTag.length * 6.8 + 14;
+          const sBg = document.createElementNS(svgNS, 'rect');
+          sBg.setAttribute('x', String(nd.x - sPillW / 2));
+          sBg.setAttribute('y', String(nd.y + rad + 4));
+          sBg.setAttribute('width', String(sPillW));
+          sBg.setAttribute('height', '15');
+          sBg.setAttribute('rx', '4');
+          sBg.setAttribute('fill', 'rgba(9,12,22,0.9)');
+          sBg.setAttribute('stroke', isPlayerStart ? '#ffe066' : sStroke);
+          sBg.setAttribute('stroke-width', isPlayerStart ? '1.3' : '0.9');
+          sBg.setAttribute('pointer-events', 'none');
+          gNode.appendChild(sBg);
+
+          const sTxt = document.createElementNS(svgNS, 'text');
+          sTxt.setAttribute('x', String(nd.x));
+          sTxt.setAttribute('y', String(nd.y + rad + 14.5));
+          sTxt.setAttribute('fill', isPlayerStart ? '#ffe866' : sStroke);
+          sTxt.setAttribute('font-size', '9.5');
+          sTxt.setAttribute('font-weight', 'bold');
+          sTxt.setAttribute('letter-spacing', '0.8');
+          sTxt.setAttribute('text-anchor', 'middle');
+          sTxt.setAttribute('pointer-events', 'none');
+          sTxt.textContent = sTag;
+          gNode.appendChild(sTxt);
+        } else if (nd.kind === 'jewel') {
+          const outer = document.createElementNS(svgNS, 'polygon');
+          outer.setAttribute(
             'points',
             `${nd.x},${nd.y - rad} ${nd.x + rad},${nd.y} ${nd.x},${nd.y + rad} ${nd.x - rad},${nd.y}`
           );
-          const jCol = sockJewel ? (sockJewel.rar === 4 ? '#ff9a47' : sockJewel.rar === 3 ? '#ffe066' : '#7fe0ff') : owned ? '#1d3c4d' : '#141928';
-          poly.setAttribute('fill', jCol);
-          poly.setAttribute('stroke', sockJewel ? '#ffffff' : owned ? '#7fe0ff' : avail ? '#f2c14e' : '#4a6085');
-          poly.setAttribute('stroke-width', owned || sockJewel ? '3' : '2');
-          gNode.appendChild(poly);
+          const jCol = sockJewel
+            ? sockJewel.color || (sockJewel.rar === 4 ? '#ff9a47' : sockJewel.rar === 3 ? '#ffe066' : '#7fe0ff')
+            : owned
+              ? '#18374a'
+              : '#111626';
+          outer.setAttribute('fill', jCol);
+          outer.setAttribute('stroke', sockJewel ? '#ffffff' : owned ? '#7fe0ff' : avail ? '#f2c14e' : '#4a6085');
+          outer.setAttribute('stroke-width', owned || sockJewel ? '3' : '2');
+          if (sockJewel || owned) outer.setAttribute('filter', 'url(#web-glow-cyan)');
+          gNode.appendChild(outer);
+
+          // Inner faceted bevel
+          const ir = rad * 0.58;
+          const inner = document.createElementNS(svgNS, 'polygon');
+          inner.setAttribute('points', `${nd.x},${nd.y - ir} ${nd.x + ir},${nd.y} ${nd.x},${nd.y + ir} ${nd.x - ir},${nd.y}`);
+          inner.setAttribute('fill', sockJewel ? 'rgba(255,255,255,0.28)' : 'none');
+          inner.setAttribute('stroke', owned && !sockJewel ? '#7fe0ff' : 'rgba(255,255,255,0.4)');
+          inner.setAttribute('stroke-width', '1.4');
+          if (owned && !sockJewel) inner.setAttribute('stroke-dasharray', '3 2');
+          inner.setAttribute('pointer-events', 'none');
+          gNode.appendChild(inner);
+
           const jt = document.createElementNS(svgNS, 'text');
           jt.setAttribute('x', String(nd.x));
-          jt.setAttribute('y', String(nd.y + 4));
+          jt.setAttribute('y', String(nd.y + 4.5));
           jt.setAttribute('fill', '#ffffff');
-          jt.setAttribute('font-size', '12');
+          jt.setAttribute('font-size', sockJewel ? '13' : '11');
           jt.setAttribute('font-weight', 'bold');
           jt.setAttribute('text-anchor', 'middle');
           jt.setAttribute('pointer-events', 'none');
-          jt.textContent = sockJewel ? '✦' : '◇';
+          jt.textContent = sockJewel ? '✦' : owned ? '+' : '◇';
           gNode.appendChild(jt);
         } else if (nd.kind === 'keystone') {
           const pts: string[] = [];
+          const innerPts: string[] = [];
           for (let k = 0; k < 8; k++) {
-            const ang = (k * Math.PI) / 4;
-            pts.push(`${nd.x + Math.cos(ang) * rad},${nd.y + Math.sin(ang) * rad}`);
+            const ang = (k * Math.PI) / 4 + Math.PI / 8;
+            const spike = k % 2 === 0 ? 1.04 : 0.96;
+            pts.push(`${nd.x + Math.cos(ang) * rad * spike},${nd.y + Math.sin(ang) * rad * spike}`);
+            innerPts.push(`${nd.x + Math.cos(ang) * (rad * 0.72)},${nd.y + Math.sin(ang) * (rad * 0.72)}`);
           }
           const poly = document.createElementNS(svgNS, 'polygon');
           poly.setAttribute('points', pts.join(' '));
-          poly.setAttribute('fill', owned ? '#f2c14e' : '#261e1a');
-          poly.setAttribute('stroke', owned ? '#fff' : avail ? '#f2c14e' : onPath ? '#f2c14e' : '#b88635');
-          poly.setAttribute('stroke-width', owned || avail ? '3.5' : '2.2');
+          poly.setAttribute('fill', owned ? 'url(#web-grad-keystone-on)' : 'url(#web-grad-keystone-off)');
+          poly.setAttribute('stroke', owned ? '#fff8d6' : avail ? '#ffe066' : onPath ? '#f2c14e' : theme ? tCol : '#b88635');
+          poly.setAttribute('stroke-width', owned || avail ? '3.4' : '2.3');
+          if (owned || avail) poly.setAttribute('filter', 'url(#web-glow-gold)');
           gNode.appendChild(poly);
+
+          const innerPoly = document.createElementNS(svgNS, 'polygon');
+          innerPoly.setAttribute('points', innerPts.join(' '));
+          innerPoly.setAttribute('fill', 'none');
+          innerPoly.setAttribute('stroke', owned ? 'rgba(255,255,255,0.68)' : theme ? `${tCol}77` : 'rgba(242,193,78,0.42)');
+          innerPoly.setAttribute('stroke-width', '1.4');
+          innerPoly.setAttribute('pointer-events', 'none');
+          gNode.appendChild(innerPoly);
+
+          if (theme) {
+            appendThemeGlyph(gNode, theme, nd.x, nd.y, rad * 0.86, owned ? '#1d1408' : tCol);
+          } else {
+            const kStar = document.createElementNS(svgNS, 'text');
+            kStar.setAttribute('x', String(nd.x));
+            kStar.setAttribute('y', String(nd.y + 5));
+            kStar.setAttribute('fill', owned ? '#1d1408' : '#f2c14e');
+            kStar.setAttribute('font-size', '14');
+            kStar.setAttribute('font-weight', 'bold');
+            kStar.setAttribute('text-anchor', 'middle');
+            kStar.setAttribute('pointer-events', 'none');
+            kStar.textContent = '✦';
+            gNode.appendChild(kStar);
+          }
+
+          const cleanTitle = nd.name.replace('KEYSTONE: ', '');
+          const pillW = Math.max(88, cleanTitle.length * 7.2 + 16);
+          const lblBg = document.createElementNS(svgNS, 'rect');
+          lblBg.setAttribute('x', String(nd.x - pillW / 2));
+          lblBg.setAttribute('y', String(nd.y + rad + 5));
+          lblBg.setAttribute('width', String(pillW));
+          lblBg.setAttribute('height', '18');
+          lblBg.setAttribute('rx', '4');
+          lblBg.setAttribute('fill', 'rgba(10,13,22,0.88)');
+          lblBg.setAttribute('stroke', owned ? '#54d17a' : theme ? tCol : '#735828');
+          lblBg.setAttribute('stroke-width', '1');
+          lblBg.setAttribute('pointer-events', 'none');
+          gNode.appendChild(lblBg);
 
           const kLbl = document.createElementNS(svgNS, 'text');
           kLbl.setAttribute('x', String(nd.x));
-          kLbl.setAttribute('y', String(nd.y + rad + 15));
-          kLbl.setAttribute('fill', owned ? '#54d17a' : '#f2c14e');
-          kLbl.setAttribute('font-size', '12');
+          kLbl.setAttribute('y', String(nd.y + rad + 18));
+          kLbl.setAttribute('fill', owned ? '#6be892' : '#f7d574');
+          kLbl.setAttribute('font-size', '11.5');
           kLbl.setAttribute('font-weight', 'bold');
           kLbl.setAttribute('text-anchor', 'middle');
           kLbl.setAttribute('pointer-events', 'none');
-          kLbl.textContent = nd.name.replace('KEYSTONE: ', '');
+          kLbl.textContent = cleanTitle;
           gNode.appendChild(kLbl);
         } else if (nd.kind === 'major') {
-          const poly = document.createElementNS(svgNS, 'polygon');
-          poly.setAttribute(
-            'points',
-            `${nd.x},${nd.y - rad} ${nd.x + rad},${nd.y} ${nd.x},${nd.y + rad} ${nd.x - rad},${nd.y}`
-          );
-          poly.setAttribute('fill', owned ? baseCol : '#1b2030');
-          poly.setAttribute('stroke', owned ? '#54d17a' : avail ? '#f2c14e' : onPath ? '#f2c14e' : baseCol);
-          poly.setAttribute('stroke-width', owned || avail ? '3' : '2');
-          gNode.appendChild(poly);
+          // Effect-matched silhouette for Majors (Shield crest, 6-pt Star, Hex, or Beveled Diamond)
+          let shapeEl: SVGElement;
+          if (theme === 'armor') {
+            shapeEl = document.createElementNS(svgNS, 'path');
+            shapeEl.setAttribute(
+              'd',
+              `M${nd.x - rad * 0.85},${nd.y - rad * 0.78} H${nd.x + rad * 0.85} V${nd.y + rad * 0.1} C${nd.x + rad * 0.85},${nd.y + rad * 0.68} ${nd.x},${nd.y + rad * 1.05} ${nd.x},${nd.y + rad * 1.05} C${nd.x},${nd.y + rad * 1.05} ${nd.x - rad * 0.85},${nd.y + rad * 0.68} ${nd.x - rad * 0.85},${nd.y + rad * 0.1} Z`
+            );
+          } else if (theme === 'crit' || theme === 'light') {
+            const starPts: string[] = [];
+            for (let si = 0; si < 8; si++) {
+              const sa = (si * Math.PI) / 4;
+              const sr = si % 2 === 0 ? rad * 1.12 : rad * 0.72;
+              starPts.push(`${nd.x + Math.cos(sa) * sr},${nd.y + Math.sin(sa) * sr}`);
+            }
+            shapeEl = document.createElementNS(svgNS, 'polygon');
+            shapeEl.setAttribute('points', starPts.join(' '));
+          } else if (theme === 'es' || theme === 'skill' || theme === 'minion') {
+            const hexPts: string[] = [];
+            for (let hi = 0; hi < 6; hi++) {
+              const ha = (hi * Math.PI) / 3 - Math.PI / 6;
+              hexPts.push(`${nd.x + Math.cos(ha) * rad * 0.96},${nd.y + Math.sin(ha) * rad * 0.96}`);
+            }
+            shapeEl = document.createElementNS(svgNS, 'polygon');
+            shapeEl.setAttribute('points', hexPts.join(' '));
+          } else {
+            shapeEl = document.createElementNS(svgNS, 'polygon');
+            shapeEl.setAttribute(
+              'points',
+              `${nd.x},${nd.y - rad} ${nd.x + rad},${nd.y} ${nd.x},${nd.y + rad} ${nd.x - rad},${nd.y}`
+            );
+          }
+          shapeEl.setAttribute('fill', owned ? gradCol : '#181e30');
+          shapeEl.setAttribute('stroke', owned ? '#6be892' : avail ? '#ffe066' : onPath ? '#f2c14e' : theme ? tCol : baseStroke);
+          shapeEl.setAttribute('stroke-width', owned || avail ? '3' : '2');
+          if (owned) shapeEl.setAttribute('filter', 'url(#web-glow-green)');
+          gNode.appendChild(shapeEl);
+
+          if (theme) {
+            appendThemeGlyph(gNode, theme, nd.x, nd.y, rad * 0.82, owned ? '#ffffff' : tCol);
+          } else {
+            const ir = rad * 0.5;
+            const inner = document.createElementNS(svgNS, 'polygon');
+            inner.setAttribute('points', `${nd.x},${nd.y - ir} ${nd.x + ir},${nd.y} ${nd.x},${nd.y + ir} ${nd.x - ir},${nd.y}`);
+            inner.setAttribute('fill', owned ? 'rgba(255,255,255,0.28)' : 'none');
+            inner.setAttribute('stroke', owned ? '#d9ffe6' : 'rgba(255,255,255,0.22)');
+            inner.setAttribute('stroke-width', '1.1');
+            inner.setAttribute('pointer-events', 'none');
+            gNode.appendChild(inner);
+          }
         } else {
           const c = document.createElementNS(svgNS, 'circle');
           c.setAttribute('cx', String(nd.x));
           c.setAttribute('cy', String(nd.y));
           c.setAttribute('r', String(rad));
-          c.setAttribute('fill', owned ? baseCol : '#181c2b');
-          c.setAttribute('stroke', owned ? '#54d17a' : avail ? '#f2c14e' : onPath ? '#f2c14e' : baseCol);
-          c.setAttribute('stroke-width', nd.kind === 'start' ? '3.5' : owned || avail ? '2.5' : '1.6');
+          c.setAttribute('fill', owned ? gradCol : '#151a2a');
+          c.setAttribute('stroke', owned ? '#6be892' : avail ? '#ffe066' : onPath ? '#f2c14e' : baseStroke);
+          c.setAttribute('stroke-width', owned || avail ? '2.5' : '1.6');
           gNode.appendChild(c);
-        }
 
-        if (nd.kind === 'start') {
-          const t = document.createElementNS(svgNS, 'text');
-          t.setAttribute('x', String(nd.x));
-          t.setAttribute('y', String(nd.y + 5));
-          t.setAttribute('fill', '#fff');
-          t.setAttribute('font-size', '14');
-          t.setAttribute('font-weight', 'bold');
-          t.setAttribute('text-anchor', 'middle');
-          t.setAttribute('pointer-events', 'none');
-          t.textContent = nd.cls === 'melee' ? 'W' : nd.cls === 'ranger' ? 'R' : nd.cls === 'summoner' ? 'S' : nd.cls === 'thief' ? 'T' : 'M';
-          gNode.appendChild(t);
+          if (nd.kind === 'lesser' && theme) {
+            appendThemeGlyph(gNode, theme, nd.x, nd.y, rad * 0.78, owned ? '#ffffff' : `${tCol}cc`);
+          } else if (owned) {
+            const core = document.createElementNS(svgNS, 'circle');
+            core.setAttribute('cx', String(nd.x));
+            core.setAttribute('cy', String(nd.y));
+            core.setAttribute('r', String(rad * 0.35));
+            core.setAttribute('fill', 'rgba(255,255,255,0.48)');
+            core.setAttribute('pointer-events', 'none');
+            gNode.appendChild(core);
+          }
         }
         nodeGroup.appendChild(gNode);
       });
@@ -30793,7 +33300,7 @@ export function mountGearAndGrave(elements: {
       const vpCtrl = el('div', 'web-vp-controls');
       vpCtrl.appendChild(
         btn('-', () => {
-          webView.zoom = clamp(webView.zoom * 0.78, 0.11, 1.85);
+          webView.zoom = clamp(webView.zoom * 0.78, 0.095, 1.85);
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -30801,7 +33308,7 @@ export function mountGearAndGrave(elements: {
       );
       vpCtrl.appendChild(
         btn('+', () => {
-          webView.zoom = clamp(webView.zoom * 1.28, 0.11, 1.85);
+          webView.zoom = clamp(webView.zoom * 1.28, 0.095, 1.85);
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -30821,7 +33328,7 @@ export function mountGearAndGrave(elements: {
         btn('Fit', () => {
           webView.cx = 0;
           webView.cy = 0;
-          webView.zoom = 0.135;
+          webView.zoom = 0.105;
           webView.popoverOpen = false;
           renderNodePopover();
           applyViewBox();
@@ -30832,7 +33339,7 @@ export function mountGearAndGrave(elements: {
       const leg = el(
         'div',
         'web-legend',
-        'Drag: Pan · Pinch/Wheel/+/-: Zoom · Tap node: Overlay & Allocate · Green = Owned · Gold = Available'
+        'Drag: Pan · Wheel/Pinch: Zoom · Green = Owned · Gold = Available · Gold/Violet Ring = Jewel-Modified'
       );
       vp.appendChild(leg);
 
@@ -30879,16 +33386,35 @@ export function mountGearAndGrave(elements: {
           )
         );
 
-        // Jewel Slotting Picker inside allocated Jewel Sockets!
+        // Live jewel radius feedback on any affected node
+        if (doubledNodeIds.has(selNode.id)) {
+          pop.appendChild(el('div', 'r3', '<small>✦ Doubled (+100%) by Thread of the Sovereign!</small>'));
+        }
+        if (abyssalNodeIds.has(selNode.id)) {
+          pop.appendChild(el('div', 'r4', '<small>✦ Abyssal-Transformed (+12% Elem/Chaos Dmg & +2.5% Chaos Res)</small>'));
+        }
+        if (!owned && extraJewelUnlocks.has(selNode.id)) {
+          pop.appendChild(el('div', 'r1', '<small>✦ Unlinked Allocation Enabled by Astral Unbinding!</small>'));
+        }
+
+        // Rich Jewel Slotting Picker inside allocated Jewel Sockets!
         if (owned && selNode.kind === 'jewel') {
-          hero.socketedJewels = hero.socketedJewels || {};
-          hero.jewelBag = hero.jewelBag || [];
           const curJw: SkillJewelItem | undefined = hero.socketedJewels[selNode.id];
           const jBox = el('div', 'jewel-picker-box');
           if (curJw) {
-            jBox.innerHTML = `<div style="margin-bottom:4px"><b class="r${curJw.rar}">${curJw.name}</b>${curJw.radius ? ` <span class="badge-kind">Radius ${curJw.radius}</span>` : ''}<div class="dim" style="font-size:11px">${curJw.uniqueDesc || curJw.mods.map((m: [string, number, string]) => `+${m[1]} ${m[0]}`).join(' · ')}</div></div>`;
-            jBox.appendChild(
-              btn('Unslot Jewel to Bag', () => {
+            const jHead = el('div', 'jewel-pop-cur');
+            jHead.innerHTML =
+              `<div class="jewel-icon-box r${curJw.rar}">${jewelSVG(curJw.color || '#7fe0ff', curJw.rar === 4, 26)}</div>` +
+              `<div style="min-width:0;flex:1">` +
+              `<b class="r${curJw.rar}">${curJw.name}</b> <small class="dim">iLvl ${curJw.ilvl || 1}</small>` +
+              `${curJw.radius ? ` <span class="badge-kind">Radius ${curJw.radius}</span>` : ''}` +
+              `<div class="jewel-stat-list">${fmtJModLines(curJw).map((ln) => `<div>• ${ln}</div>`).join('')}</div>` +
+              (radiusSummaries[selNode.id] ? `<div class="r1" style="font-size:11px;margin-top:2px">✦ ${radiusSummaries[selNode.id].desc}</div>` : '') +
+              `</div>`;
+            jBox.appendChild(jHead);
+            const jActs = el('div', 'jewel-btn-row');
+            jActs.appendChild(
+              btn('Unslot', () => {
                 hero.jewelBag.push(curJw);
                 delete hero.socketedJewels[selNode.id];
                 ST = stats();
@@ -30896,11 +33422,38 @@ export function mountGearAndGrave(elements: {
                 redo();
               })
             );
+            jActs.appendChild(
+              btn(`Swap / Studio (${hero.jewelBag.length})`, () => {
+                webView.targetSockId = selNode.id;
+                webView.showJewels = true;
+                webView.showAsc = false;
+                webView.popoverOpen = false;
+                bagMenu();
+              })
+            );
+            jBox.appendChild(jActs);
           } else if (hero.jewelBag.length > 0) {
-            jBox.appendChild(el('div', 'dim', '<small>Socket a Jewel from your Jewel Bag:</small>'));
-            hero.jewelBag.slice(0, 6).forEach((jw: SkillJewelItem, ji: number) => {
-              jBox.appendChild(
-                btn(`Socket: ${jw.name}${jw.radius ? ` (R${jw.radius})` : ''}`, () => {
+            const topBar = el('div', 'jewel-btn-row');
+            topBar.appendChild(el('span', 'dim', `<small>Stored Jewels (${hero.jewelBag.length}):</small>`));
+            topBar.appendChild(
+              btn('Open Full Studio', () => {
+                webView.targetSockId = selNode.id;
+                webView.showJewels = true;
+                webView.showAsc = false;
+                webView.popoverOpen = false;
+                bagMenu();
+              })
+            );
+            jBox.appendChild(topBar);
+            const jScroll = el('div', 'jewel-pop-scroll');
+            hero.jewelBag.forEach((jw: SkillJewelItem, ji: number) => {
+              const row = el('div', `jewel-mini-card r${jw.rar}-border`);
+              const topLine = el('div', 'jewel-mini-top');
+              topLine.innerHTML =
+                `<span class="jewel-icon-sm">${jewelSVG(jw.color || '#7fe0ff', jw.rar === 4, 20)}</span>` +
+                `<span style="flex:1;min-width:0"><b class="r${jw.rar}">${jw.name}</b> <small class="dim">iLvl ${jw.ilvl || 1}${jw.radius ? ` · R:${jw.radius}` : ''}</small></span>`;
+              topLine.appendChild(
+                btn('Equip', () => {
                   hero.socketedJewels[selNode.id] = jw;
                   hero.jewelBag.splice(ji, 1);
                   sfx('socket');
@@ -30909,9 +33462,13 @@ export function mountGearAndGrave(elements: {
                   redo();
                 })
               );
+              row.appendChild(topLine);
+              row.appendChild(el('div', 'jewel-mini-mods', fmtJMods(jw)));
+              jScroll.appendChild(row);
             });
+            jBox.appendChild(jScroll);
           } else {
-            jBox.appendChild(el('div', 'dim', '<small>Empty Jewel Socket — Defeat Bosses & Elites to drop rare & unique Radius Jewels!</small>'));
+            jBox.appendChild(el('div', 'dim', '<small>Empty Jewel Socket — Defeat Bosses & Elites to drop Rare & Unique Radius Jewels!</small>'));
           }
           pop.appendChild(jBox);
         }
@@ -31008,19 +33565,21 @@ export function mountGearAndGrave(elements: {
             (nd.name.toLowerCase().indexOf(term) >= 0 ||
               nd.desc.toLowerCase().indexOf(term) >= 0 ||
               nd.kind.toLowerCase().indexOf(term) >= 0);
-          const first = gn.firstChild as SVGElement | null;
+          const existing = gn.querySelector('[data-search-halo="1"]');
           if (nid === webView.selId && webView.popoverOpen) return;
-          if (first && first.tagName === 'circle' && first.getAttribute('fill') === 'none') {
-            if (!m) gn.removeChild(first);
+          if (existing) {
+            if (!m) gn.removeChild(existing);
           } else if (m) {
-            const rad = nd.kind === 'keystone' ? 23 : nd.kind === 'start' ? 20 : nd.kind === 'major' ? 16 : nd.kind === 'lesser' ? 12 : 9.5;
+            const rad = nd.kind === 'keystone' ? 26 : nd.kind === 'start' ? 26 : nd.kind === 'jewel' ? 19 : nd.kind === 'major' ? 17.5 : nd.kind === 'lesser' ? 13 : 9.8;
             const halo = document.createElementNS(svgNS, 'circle');
+            halo.setAttribute('data-search-halo', '1');
             halo.setAttribute('cx', String(nd.x));
             halo.setAttribute('cy', String(nd.y));
-            halo.setAttribute('r', String(rad + 7));
+            halo.setAttribute('r', String(rad + 8.5));
             halo.setAttribute('fill', 'none');
             halo.setAttribute('stroke', '#7fe0ff');
-            halo.setAttribute('stroke-width', '2.5');
+            halo.setAttribute('stroke-width', '2.8');
+            halo.setAttribute('pointer-events', 'none');
             gn.insertBefore(halo, gn.firstChild);
           }
         });
@@ -31056,7 +33615,7 @@ export function mountGearAndGrave(elements: {
         if (vpPointers.size === 2 && pinchState) {
           const pts = Array.from(vpPointers.values());
           const d1 = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
-          webView.zoom = clamp(pinchState.zoom0 * (d1 / pinchState.d0), 0.11, 1.85);
+          webView.zoom = clamp(pinchState.zoom0 * (d1 / pinchState.d0), 0.095, 1.85);
           applyViewBox();
           return;
         }
@@ -31070,8 +33629,8 @@ export function mountGearAndGrave(elements: {
           }
           if (panState.moved) {
             const scale = 960 / webView.zoom / Math.max(1, vp.clientWidth);
-            webView.cx = clamp(panState.cx - dx * scale, -2750, 2750);
-            webView.cy = clamp(panState.cy - dy * scale, -2750, 2750);
+            webView.cx = clamp(panState.cx - dx * scale, -4500, 4500);
+            webView.cy = clamp(panState.cy - dy * scale, -4500, 4500);
             applyViewBox();
           }
         }
@@ -31090,6 +33649,10 @@ export function mountGearAndGrave(elements: {
             if (nEl) {
               const nid = nEl.getAttribute('data-nid')!;
               webView.selId = nid;
+              const clickedNd = SKILL_WEB.byId[nid];
+              if (clickedNd && clickedNd.kind === 'jewel' && hero.tree[nid]) {
+                webView.targetSockId = nid;
+              }
               webView.popoverOpen = true;
               bagMenu();
             } else {
@@ -31112,7 +33675,7 @@ export function mountGearAndGrave(elements: {
         'wheel',
         (e: WheelEvent) => {
           e.preventDefault();
-          webView.zoom = clamp(webView.zoom * (e.deltaY < 0 ? 1.15 : 0.87), 0.11, 1.85);
+          webView.zoom = clamp(webView.zoom * (e.deltaY < 0 ? 1.15 : 0.87), 0.095, 1.85);
           webView.popoverOpen = false;
           closeNodePopover();
           applyViewBox();
@@ -31121,6 +33684,261 @@ export function mountGearAndGrave(elements: {
       );
 
       layoutEl.appendChild(vp);
+
+      // Docked Jewel Socketing Studio (Live Side-by-Side / Responsive Panel)
+      if (webView.showJewels) {
+        const studio = el('div', 'web-jewel-studio');
+        const stHdr = el('div', 'jewel-studio-hdr');
+        stHdr.appendChild(
+          el(
+            'div',
+            null,
+            `<b>Jewel Socketing Studio</b><div class="dim" style="font-size:11px">${hero.jewelBag.length} Stored · ${socketedEntries.length}/${allocSockets.length} Sockets Filled</div>`
+          )
+        );
+        const closeStudioBtn = btn('×', () => {
+          webView.showJewels = false;
+          bagMenu();
+        });
+        closeStudioBtn.className = 'popover-close';
+        stHdr.appendChild(closeStudioBtn);
+        studio.appendChild(stHdr);
+
+        // Allocated Socket Selector Strip
+        if (allocSockets.length > 0) {
+          const sockStrip = el('div', 'jewel-socket-strip');
+          allocSockets.forEach((snd) => {
+            const sjw: SkillJewelItem | undefined = hero.socketedJewels[snd.id];
+            const active = webView.targetSockId === snd.id;
+            const shortLabel = snd.name.replace('Jewel Socket · ', '').replace('Jewel Socket ', '');
+            const pill = document.createElement('button');
+            pill.className = 'jewel-socket-pill' + (active ? ' active' : '') + (sjw ? ' filled' : '');
+            pill.innerHTML =
+              `<span class="jewel-icon-sm">${jewelSVG(sjw ? sjw.color || '#7fe0ff' : '#4a6085', sjw?.rar === 4, 16)}</span>` +
+              `<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${shortLabel}</span>` +
+              `<small class="${sjw ? 'r' + sjw.rar : 'dim'}">${sjw ? 'Filled' : 'Empty'}</small>`;
+            pill.onclick = () => {
+              webView.targetSockId = snd.id;
+              webView.cx = snd.x;
+              webView.cy = snd.y;
+              webView.zoom = Math.max(webView.zoom, 0.48);
+              webView.popoverOpen = false;
+              bagMenu();
+            };
+            sockStrip.appendChild(pill);
+          });
+          studio.appendChild(sockStrip);
+
+          // Target Socket Inspector
+          const targetSock = allocSockets.find((sNd) => sNd.id === webView.targetSockId) || allocSockets[0];
+          const curJw: SkillJewelItem | undefined = hero.socketedJewels[targetSock.id];
+          const curBox = el('div', 'jewel-target-box' + (curJw ? ` r${curJw.rar}-border` : ''));
+          if (curJw) {
+            curBox.innerHTML =
+              `<div class="jewel-pop-cur">` +
+              `<div class="jewel-icon-box r${curJw.rar}">${jewelSVG(curJw.color || '#7fe0ff', curJw.rar === 4, 30)}</div>` +
+              `<div style="flex:1;min-width:0">` +
+              `<div style="display:flex;justify-content:space-between;gap:6px;align-items:center"><b class="r${curJw.rar}">${curJw.name}</b><small class="dim">${targetSock.name.replace('Jewel Socket · ', '')}</small></div>` +
+              `<div class="dim" style="font-size:11px;margin:2px 0">${rarNames[curJw.rar] || 'Jewel'} · iLvl ${curJw.ilvl || 1}${curJw.radius ? ` · Radius ${curJw.radius}` : ''}</div>` +
+              `<div class="jewel-stat-list">${fmtJModLines(curJw).map((ln) => `<div>• ${ln}</div>`).join('')}</div>` +
+              (radiusSummaries[targetSock.id] ? `<div class="r1" style="font-size:11px;margin-top:3px">✦ ${radiusSummaries[targetSock.id].desc}</div>` : '') +
+              `</div></div>`;
+            const curActs = el('div', 'jewel-btn-row');
+            curActs.appendChild(
+              btn('Unslot to Storage', () => {
+                hero.jewelBag.push(curJw);
+                delete hero.socketedJewels[targetSock.id];
+                sfx('loot');
+                redo();
+              })
+            );
+            curActs.appendChild(
+              btn('Center on Web', () => {
+                webView.cx = targetSock.x;
+                webView.cy = targetSock.y;
+                webView.zoom = 0.56;
+                applyViewBox();
+              })
+            );
+            curBox.appendChild(curActs);
+          } else {
+            curBox.innerHTML = `<div class="dim" style="font-size:12px"><b>${targetSock.name}</b> · <span class="r3">Empty Socket</span> — Click <b>Equip</b> on any stored jewel below to socket it and preview its radius live.</div>`;
+          }
+          studio.appendChild(curBox);
+        } else {
+          const noSock = el('div', 'jewel-target-box');
+          noSock.innerHTML = `<div class="dim" style="font-size:12px">No Jewel Sockets allocated yet. Allocate any ◇ Jewel Socket on the Skill Web to socket jewels!</div>`;
+          noSock.appendChild(
+            btn('Jump to Nearest Jewel Socket', () => {
+              const refX = startNode ? startNode.x : 0;
+              const refY = startNode ? startNode.y : 0;
+              const allSockets = SKILL_WEB.nodes.filter((n) => n.kind === 'jewel');
+              allSockets.sort((a, b) => Math.hypot(a.x - refX, a.y - refY) - Math.hypot(b.x - refX, b.y - refY));
+              const nearest = allSockets[0];
+              if (nearest) {
+                webView.cx = nearest.x;
+                webView.cy = nearest.y;
+                webView.zoom = 0.55;
+                webView.selId = nearest.id;
+                webView.popoverOpen = true;
+                bagMenu();
+              }
+            })
+          );
+          studio.appendChild(noSock);
+        }
+
+        // Search / Filter / Sort Controls for Jewel Bag
+        const ctrlRow = el('div', 'jewel-filter-bar');
+        const jSearch = document.createElement('input');
+        jSearch.placeholder = 'Filter jewel name or stat...';
+        jSearch.value = webView.jewelSearch;
+        ctrlRow.appendChild(jSearch);
+
+        const jFilterSel = document.createElement('select');
+        [
+          ['all', 'All Rarities'],
+          ['unique', 'Unique'],
+          ['rare', 'Rare'],
+          ['magic', 'Magic / Base'],
+          ['radius', 'Radius Jewels']
+        ].forEach(([val, lbl]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = lbl;
+          if (webView.jewelFilter === val) opt.selected = true;
+          jFilterSel.appendChild(opt);
+        });
+        ctrlRow.appendChild(jFilterSel);
+
+        const jSortSel = document.createElement('select');
+        [
+          ['rar', 'Sort: Rarity'],
+          ['ilvl', 'Sort: iLvl'],
+          ['name', 'Sort: Name']
+        ].forEach(([val, lbl]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = lbl;
+          if (webView.jewelSort === val) opt.selected = true;
+          jSortSel.appendChild(opt);
+        });
+        ctrlRow.appendChild(jSortSel);
+        studio.appendChild(ctrlRow);
+
+        const listEl = el('div', 'jewel-studio-list');
+        studio.appendChild(listEl);
+
+        let confirmSalvageId: string | null = null;
+        const renderJewelList = () => {
+          listEl.innerHTML = '';
+          const term = webView.jewelSearch.trim().toLowerCase();
+          const indexed = hero.jewelBag
+            .map((jw: SkillJewelItem, idx: number) => ({ jw, idx }))
+            .filter(({ jw }: { jw: SkillJewelItem }) => {
+              if (webView.jewelFilter === 'unique' && jw.rar !== 4) return false;
+              if (webView.jewelFilter === 'rare' && jw.rar !== 3) return false;
+              if (webView.jewelFilter === 'magic' && jw.rar > 2) return false;
+              if (webView.jewelFilter === 'radius' && !jw.radius) return false;
+              if (term) {
+                const hay = `${jw.name} ${rarNames[jw.rar] || ''} ${jw.radius || ''} ${fmtJMods(jw)}`.toLowerCase();
+                if (!hay.includes(term)) return false;
+              }
+              return true;
+            });
+
+          indexed.sort((a: { jw: SkillJewelItem; idx: number }, b: { jw: SkillJewelItem; idx: number }) => {
+            if (webView.jewelSort === 'ilvl') return (b.jw.ilvl || 0) - (a.jw.ilvl || 0) || b.jw.rar - a.jw.rar;
+            if (webView.jewelSort === 'name') return (a.jw.name || '').localeCompare(b.jw.name || '');
+            return (b.jw.rar - a.jw.rar) || ((b.jw.ilvl || 0) - (a.jw.ilvl || 0));
+          });
+
+          if (indexed.length === 0) {
+            listEl.appendChild(
+              el(
+                'div',
+                'dim',
+                hero.jewelBag.length === 0
+                  ? 'Jewel Storage is empty. Defeat Bosses & Elites to drop Rare & Unique Jewels, or respec to retrieve socketed jewels.'
+                  : 'No stored jewels match this filter.'
+              )
+            );
+            return;
+          }
+
+          const targetSock = allocSockets.find((sNd) => sNd.id === webView.targetSockId) || allocSockets[0] || null;
+          const targetOccupied = !!(targetSock && hero.socketedJewels[targetSock.id]);
+
+          indexed.forEach(({ jw, idx }: { jw: SkillJewelItem; idx: number }) => {
+            const card = el('div', `jewel-card r${jw.rar}-border`);
+            const left = el('div', 'jewel-card-main');
+            left.innerHTML =
+              `<div class="jewel-icon-box r${jw.rar}">${jewelSVG(jw.color || '#7fe0ff', jw.rar === 4, 28)}</div>` +
+              `<div style="flex:1;min-width:0">` +
+              `<div class="jewel-card-title"><b class="r${jw.rar}">${jw.name}</b>` +
+              `<span class="badge-kind">${rarNames[jw.rar] || 'Jewel'} · iLvl ${jw.ilvl || 1}</span>` +
+              `${jw.radius ? `<span class="badge-kind">Radius ${jw.radius}</span>` : ''}</div>` +
+              `<div class="jewel-stat-list">${fmtJModLines(jw).map((ln) => `<div>• ${ln}</div>`).join('')}</div>` +
+              `</div>`;
+            card.appendChild(left);
+
+            const acts = el('div', 'jewel-card-acts');
+            if (targetSock) {
+              const eqBtn = btn(targetOccupied ? 'Swap' : 'Equip', () => {
+                const prevJw = hero.socketedJewels[targetSock.id];
+                hero.jewelBag.splice(idx, 1);
+                if (prevJw) hero.jewelBag.push(prevJw);
+                hero.socketedJewels[targetSock.id] = jw;
+                sfx('socket');
+                redo();
+              });
+              eqBtn.style.borderColor = targetOccupied ? '#f2c14e' : '#54d17a';
+              acts.appendChild(eqBtn);
+            }
+            const shardGain = jw.rar === 4 ? 12 : jw.rar === 3 ? 4 : jw.rar === 2 ? 2 : 1;
+            const goldGain = (jw.rar + 1) * 30;
+            const needsConf = jw.rar >= 4 && confirmSalvageId !== jw.id;
+            const salvBtn = btn(needsConf ? 'Salvage?' : `Salvage (+${shardGain} Shards)`, () => {
+              if (jw.rar >= 4 && confirmSalvageId !== jw.id) {
+                confirmSalvageId = jw.id;
+                renderJewelList();
+                return;
+              }
+              confirmSalvageId = null;
+              hero.jewelBag.splice(idx, 1);
+              hero.shards = (hero.shards || 0) + shardGain;
+              hero.gold = (hero.gold || 0) + goldGain;
+              sfx('loot');
+              noticeMsg = `Salvaged ${jw.name} (+${shardGain} Shards, +${goldGain}g).`;
+              redo();
+            });
+            salvBtn.title = `Salvage for +${shardGain} Shards & +${goldGain}g`;
+            if (!needsConf && jw.rar >= 4) {
+              salvBtn.style.borderColor = '#ff5d6c';
+              salvBtn.style.color = '#ffd4da';
+            }
+            acts.appendChild(salvBtn);
+            card.appendChild(acts);
+            listEl.appendChild(card);
+          });
+        };
+
+        jSearch.oninput = () => {
+          webView.jewelSearch = jSearch.value;
+          renderJewelList();
+        };
+        jFilterSel.onchange = () => {
+          webView.jewelFilter = jFilterSel.value as any;
+          renderJewelList();
+        };
+        jSortSel.onchange = () => {
+          webView.jewelSort = jSortSel.value as any;
+          renderJewelList();
+        };
+        renderJewelList();
+        layoutEl.appendChild(studio);
+      }
+
       menu.appendChild(layoutEl);
       if (webView.popoverOpen) renderNodePopover();
       menu.scrollTop = top;
@@ -31256,6 +34074,9 @@ export function mountGearAndGrave(elements: {
                 while (hero.eqSupports[slotI].length < MAX_SUPPORT_SOCKETS) hero.eqSupports[slotI].push(null);
                 const newMax = unlockedSupportSocketsForLevel(hero.lvl || 1, sandboxActive, hero.skillBonusSockets[slotI]);
                 sfx('loot');
+                recordClientTriumphStat((st) => {
+                  st.linkersUsed += 1;
+                }, true);
                 checkAccountTriumphs({ maxSkillSockets: newMax });
                 noticeMsg = `Expanded Slot ${slotI + 1} to ${newMax}/${MAX_SUPPORT_SOCKETS} Support Sockets!`;
                 persist(true);
@@ -31292,6 +34113,9 @@ export function mountGearAndGrave(elements: {
                 while (hero.eqSupports[slotI].length < MAX_SUPPORT_SOCKETS) hero.eqSupports[slotI].push(null);
                 const newMax = unlockedSupportSocketsForLevel(hero.lvl || 1, sandboxActive, hero.skillBonusSockets[slotI]);
                 sfx('loot');
+                recordClientTriumphStat((st) => {
+                  st.linkersUsed += 1;
+                }, true);
                 checkAccountTriumphs({ maxSkillSockets: newMax });
                 noticeMsg = `Expanded empty Slot ${slotI + 1} to ${newMax}/${MAX_SUPPORT_SOCKETS} Support Sockets!`;
                 persist(true);
@@ -32677,6 +35501,9 @@ export function mountGearAndGrave(elements: {
       if (targetItem.runes.length < targetItem.sock) {
         targetItem.runes.push(runeKey);
         hero.runes[runeKey]--;
+        recordClientTriumphStat((st) => {
+          st.runesSocketed += 1;
+        }, true);
         sfx('socket');
         noticeMsg = `Socketed ${RUNES[runeKey].name} into ${displayItemName(targetItem)}!`;
         cancelOrbMode();
@@ -32688,6 +35515,9 @@ export function mountGearAndGrave(elements: {
         const prev = RUNES[targetItem.runes[0]]?.name || targetItem.runes[0];
         targetItem.runes[0] = runeKey;
         hero.runes[runeKey]--;
+        recordClientTriumphStat((st) => {
+          st.runesSocketed += 1;
+        }, true);
         sfx('socket');
         noticeMsg = `Overwrote ${prev} with ${RUNES[runeKey].name} on ${displayItemName(targetItem)}!`;
         cancelOrbMode();
@@ -33616,6 +36446,10 @@ export function mountGearAndGrave(elements: {
           btn(`Sell ${nm} (${matches.length} · +${sum}g)`, () => {
             hero.gold += sum;
             hero.bag = hero.bag.filter((it: any) => !(it.rar === rr && it.base !== 'flask'));
+            recordClientTriumphStat((st) => {
+              st.itemsSalvaged += matches.length;
+              st.goldEarned += sum;
+            }, true);
             done();
           })
         );
@@ -33629,8 +36463,13 @@ export function mountGearAndGrave(elements: {
           [
             `Sell ${worth(it)}g`,
             () => {
-              hero.gold += worth(it);
+              const gVal = worth(it);
+              hero.gold += gVal;
               hero.bag.splice(i, 1);
+              recordClientTriumphStat((st) => {
+                st.itemsSalvaged += 1;
+                st.goldEarned += gVal;
+              }, true);
               done();
             }
           ]
@@ -34089,11 +36928,17 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(grid);
   }
 
-  let activeTriumphFilter: 'all' | 'cistern' | 'reliquary' | 'combat' | 'endgame' | 'mastery' = 'all';
+  let activeTriumphFilter: 'all' | TriumphCategory = 'all';
+  let activeTriumphStatus: 'all' | 'done' | 'todo' = 'all';
+  let activeTriumphSearch = '';
+  let activeTriumphPage = 0;
 
   function openTriumphsModal(onBack?: () => void) {
     save.triumphs = Array.isArray(save.triumphs) ? save.triumphs : [];
+    save.triumphStats = ensureTriumphStats(save.triumphStats);
+    hydrateClientTriumphSnapshot(save.triumphStats);
     const unlocked = save.triumphs as string[];
+    const unlockedSet = new Set<string>(unlocked);
     const totalPts = getTriumphPoints(unlocked);
     const eqTitle = getTitleById(save.equippedTitle);
     S.closable = true;
@@ -34107,18 +36952,20 @@ export function mountGearAndGrave(elements: {
       `<h1>Triumphs Record Book &amp; Cosmetic Titles</h1>` +
         `<div class="endgame-banner">` +
         `<b>Triumphs Unlocked: ${unlocked.length} / ${TRIUMPHS.length}</b> · ` +
-        `Account Triumph Points: <b style="color:#fbbf24">${totalPts} pts</b> · ` +
+        `Account Triumph Points: <b style="color:#fbbf24">${totalPts.toLocaleString()} pts</b> · ` +
         `Equipped Title: <b style="color:${eqTitle ? eqTitle.color : '#94a3b8'}">${eqTitle ? eqTitle.label : 'None'}</b>` +
-        `<div class="endgame-milestones">Triumphs and Cosmetic Titles are shared account-wide across all characters and displayed on Character Select, your HUD, and Inventory Header.</div>` +
+        `<div class="endgame-milestones">All ${TRIUMPHS.length} Triumphs track locally on your client (zero progress bandwidth) and sync to party/server only when completed or when you equip a Title.</div>` +
         `</div>`,
       topActs,
       'triumphs'
     );
 
-    // Cosmetic Titles Section (10 Equippable Titles)
+    // Cosmetic Titles Section (25 Equippable Titles)
     const tHdr = el('h3', '', `Cosmetic Titles (${getUnlockedTitles(unlocked).length}/${COSMETIC_TITLES.length} Unlocked)`);
     menu.appendChild(tHdr);
     const tGrid = el('div', 'pinnacle-grid');
+    tGrid.style.maxHeight = '230px';
+    tGrid.style.overflowY = 'auto';
     COSMETIC_TITLES.forEach((td) => {
       const ok = isTitleUnlocked(td, unlocked);
       const equipped = save.equippedTitle === td.id;
@@ -34132,6 +36979,7 @@ export function mountGearAndGrave(elements: {
         card.appendChild(
           btn(equipped ? 'Unequip Title' : 'Equip Title', () => {
             save.equippedTitle = equipped ? null : td.id;
+            if (mpClient.inRoom) mpClient.emitTitleEquipped(save.equippedTitle);
             persist(true);
             sfx('loot');
             openTriumphsModal(onBack);
@@ -34142,21 +36990,32 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(tGrid);
 
-    // Category Filter Tabs
+    // Category Filter Tabs with live completion counts
     const fRow = el('div', 'cust-row');
     fRow.style.marginTop = '12px';
-    (
-      [
-        ['all', 'All (24)'],
-        ['cistern', 'Cistern Raid'],
-        ['reliquary', 'Reliquary'],
-        ['combat', 'Combat'],
-        ['endgame', 'Endgame'],
-        ['mastery', 'Mastery']
-      ] as const
-    ).forEach(([cid, lbl]) => {
+    const catKeys: Array<'all' | TriumphCategory> = [
+      'all',
+      'slayer',
+      'combat',
+      'bosses',
+      'crafting',
+      'collection',
+      'progression',
+      'endgame',
+      'cistern',
+      'reliquary',
+      'mastery'
+    ];
+    catKeys.forEach((cid) => {
+      const list = cid === 'all' ? TRIUMPHS : TRIUMPHS.filter((t) => t.category === cid);
+      const doneCnt = list.filter((t) => unlockedSet.has(t.id)).length;
+      const lbl =
+        cid === 'all'
+          ? `All (${doneCnt}/${list.length})`
+          : `${TRIUMPH_CATEGORY_META[cid].icon} ${TRIUMPH_CATEGORY_META[cid].label} (${doneCnt}/${list.length})`;
       const fb = btn(lbl, () => {
         activeTriumphFilter = cid;
+        activeTriumphPage = 0;
         openTriumphsModal(onBack);
       });
       if (activeTriumphFilter === cid) fb.className = 'active-opt';
@@ -34164,19 +37023,105 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(fRow);
 
-    // Triumph Cards
-    const triGrid = el('div', 'pinnacle-grid');
-    TRIUMPHS.filter((tr) => activeTriumphFilter === 'all' || tr.category === activeTriumphFilter).forEach((tr) => {
-      const done = unlocked.includes(tr.id);
-      const card = el(
-        'div',
-        'item' + (done ? ' b3' : ''),
-        `<b style="color:${done ? tr.color : '#94a3b8'}">${tr.icon} ${tr.name} <span style="color:#fbbf24">(+${tr.points} pts)</span> ${done ? '<span class="r1">[DONE]</span>' : ''}</b>` +
-          `<small class="dim">${tr.desc}</small>`
-      );
-      triGrid.appendChild(card);
+    // Search + Status Filter Row
+    const searchRow = el('div', 'tri-search-row');
+    const searchInp = document.createElement('input');
+    searchInp.type = 'text';
+    searchInp.className = 'tri-search-input';
+    searchInp.placeholder = 'Search 524 triumphs by name or requirement...';
+    searchInp.value = activeTriumphSearch;
+    searchInp.addEventListener('input', () => {
+      activeTriumphSearch = searchInp.value;
+      activeTriumphPage = 0;
+      renderTriumphPage();
     });
+    searchRow.appendChild(searchInp);
+
+    (
+      [
+        ['all', 'All'],
+        ['done', 'Completed'],
+        ['todo', 'In Progress']
+      ] as const
+    ).forEach(([sid, slbl]) => {
+      const sb = btn(slbl, () => {
+        activeTriumphStatus = sid;
+        activeTriumphPage = 0;
+        openTriumphsModal(onBack);
+      });
+      if (activeTriumphStatus === sid) sb.className = 'active-opt';
+      searchRow.appendChild(sb);
+    });
+    menu.appendChild(searchRow);
+
+    const pagerBar = el('div', 'cust-row');
+    pagerBar.style.marginBottom = '6px';
+    menu.appendChild(pagerBar);
+
+    const triGrid = el('div', 'pinnacle-grid');
     menu.appendChild(triGrid);
+
+    const PAGE_SIZE = 48;
+    const renderTriumphPage = () => {
+      const q = activeTriumphSearch.trim().toLowerCase();
+      const filtered = TRIUMPHS.filter((tr) => {
+        if (activeTriumphFilter !== 'all' && tr.category !== activeTriumphFilter) return false;
+        const done = unlockedSet.has(tr.id);
+        if (activeTriumphStatus === 'done' && !done) return false;
+        if (activeTriumphStatus === 'todo' && done) return false;
+        if (q && !tr.name.toLowerCase().includes(q) && !tr.desc.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (activeTriumphPage >= totalPages) activeTriumphPage = totalPages - 1;
+      const start = activeTriumphPage * PAGE_SIZE;
+      const slice = filtered.slice(start, start + PAGE_SIZE);
+
+      pagerBar.innerHTML = '';
+      const info = el('small', 'dim', `Showing ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + PAGE_SIZE)} of ${filtered.length} matching Triumphs (Page ${activeTriumphPage + 1}/${totalPages})`);
+      info.style.alignSelf = 'center';
+      pagerBar.appendChild(info);
+      if (totalPages > 1) {
+        const prevB = btn('◀ Prev', () => {
+          if (activeTriumphPage > 0) {
+            activeTriumphPage--;
+            renderTriumphPage();
+          }
+        });
+        prevB.disabled = activeTriumphPage <= 0;
+        const nextB = btn('Next ▶', () => {
+          if (activeTriumphPage < totalPages - 1) {
+            activeTriumphPage++;
+            renderTriumphPage();
+          }
+        });
+        nextB.disabled = activeTriumphPage >= totalPages - 1;
+        pagerBar.appendChild(prevB);
+        pagerBar.appendChild(nextB);
+      }
+
+      triGrid.innerHTML = '';
+      slice.forEach((tr) => {
+        const done = unlockedSet.has(tr.id);
+        const prog = getTriumphProgress(tr, unlockedSet, save.triumphStats, {
+          unlockedCount: unlocked.length,
+          totalPoints: totalPts
+        });
+        const pct = done ? 100 : prog && prog.target > 0 ? Math.min(100, Math.round((prog.current / prog.target) * 100)) : 0;
+        const progHtml = prog
+          ? `<div class="tri-prog-bar"><div class="tri-prog-fill${done ? ' done' : ''}" style="width:${pct}%"></div></div><small class="dim" style="font-size:10px">${done ? 'Completed' : prog.text}</small>`
+          : '';
+        const card = el(
+          'div',
+          'item' + (done ? ' b3' : ''),
+          `<b style="color:${done ? tr.color : '#94a3b8'}">${tr.icon} ${tr.name} <span style="color:#fbbf24">(+${tr.points} pts)</span> ${done ? '<span class="r1">[DONE]</span>' : ''}</b>` +
+            `<small class="dim">${tr.desc}</small>${progHtml}`
+        );
+        triGrid.appendChild(card);
+      });
+    };
+
+    renderTriumphPage();
   }
 
   let activeRaidTierView = 1;
@@ -34200,7 +37145,7 @@ export function mountGearAndGrave(elements: {
     const prestigeReady = (hero.lvl || 1) >= MAX_LEVEL || (hero.prestige || 0) > 0 || sandboxActive;
     const unlockedTier = highestUnlockedRaidTier(hero.clearedRaidBosses);
     const pCap = prestigeCapFromRaids(hero.clearedRaidBosses);
-    if (activeRaidTierView < 1 || activeRaidTierView > unlockedTier + 1) activeRaidTierView = unlockedTier;
+    if (activeRaidTierView < 1 || activeRaidTierView > RELEASED_PRESTIGE_LADDERS) activeRaidTierView = Math.min(unlockedTier, RELEASED_PRESTIGE_LADDERS);
     const tierBosses = getRaidBossesForTier(activeRaidTierView);
     const clearedInTier = tierBosses.filter((b) => hero.clearedRaidBosses && hero.clearedRaidBosses[b.id]).length;
 
@@ -34393,37 +37338,38 @@ export function mountGearAndGrave(elements: {
     // =========================================================================
     const crestSec = el('section', 'crest-hunts-section');
     crestSec.innerHTML =
-      `<h2 class="crest-hunts-heading">Crest Hunts · Raise Prestige Cap</h2>` +
-      `<p class="crest-hunts-sub">Farmable single-boss Prestige encounters (Level 100+). Defeat all 5 Primes in a Tier to raise your Prestige Level Cap by +100, earn permanent first-clear stats, and collect Crests for your 10-Slot Crest Vault.</p>`;
+      `<h2 class="crest-hunts-heading">Crest Hunts · Prestige Boss Ladder</h2>` +
+      `<p class="crest-hunts-sub">Farmable single-boss Prestige ladder (Level 100+). Each released 5-boss ladder sets the Prestige Soft Cap (+100 per ladder; currently P${pCap}) — past the soft cap, Prestige XP decays 10× per level (10%, 1%, 0.1%, 0.01%…). Earn permanent first-clear Prestige Pts and Crests for your 10-Slot Crest Vault.</p>`;
 
     if (!prestigeReady) {
       crestSec.appendChild(
         el(
           'div',
           'endgame-banner',
-          `<b>Unlocks at Level ${MAX_LEVEL}</b> · Current Level: <b>${formatHeroLevelHTML(hero)}</b>` +
-            `<div class="endgame-milestones">Reach Level ${MAX_LEVEL} to unlock Prestige Levels, Crest Hunt Tiers, and the 10-Slot Crest Vault.</div>`
+          `<b>Unlocks at Level ${MAX_LEVEL}</b> · Current Level: <b>${formatHeroLevelHTML(hero.lvl, hero.prestige)}</b>` +
+            `<div class="endgame-milestones">Reach Level ${MAX_LEVEL} to unlock Prestige Levels 100(X), Crest Hunt Tiers, and the 10-Slot Crest Vault.</div>`
         )
       );
       menu.appendChild(crestSec);
       return;
     }
 
+    const curXpRate = prestigeXpRateAt(hero.prestige || 0, pCap);
     const crestMeta = el(
       'div',
       'cistern-meta-strip',
-      `<span>Level: <b style="color:#f1f5f9">${formatHeroLevelHTML(hero)}</b></span>` +
+      `<span>Level: <b style="color:#f1f5f9">${formatHeroLevelHTML(hero.lvl, hero.prestige)}</b></span>` +
         `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
-        `<span>Prestige Cap: <b style="color:#7fe0ff">P${pCap}</b></span>` +
+        `<span>Prestige Soft Cap: <b style="color:#c084fc">P${pCap}</b> (${RELEASED_PRESTIGE_LADDERS} Boss Ladder${RELEASED_PRESTIGE_LADDERS > 1 ? 's' : ''})</span>` +
         `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
-        `<span>Highest Crest Hunt Tier: <b style="color:#ffe066">Tier ${unlockedTier}</b></span>`
+        `<span>XP Rate: <b style="color:${curXpRate < 1 ? '#fbbf24' : '#54d17a'}">${formatPrestigeXpRatePct(curXpRate)}</b></span>`
     );
     crestMeta.style.marginBottom = '10px';
     crestSec.appendChild(crestMeta);
 
     // Tier Selector Row
     const tierBar = el('div', 'cust-row');
-    const maxShowTier = Math.max(unlockedTier + 1, activeRaidTierView);
+    const maxShowTier = RELEASED_PRESTIGE_LADDERS;
     for (let t = 1; t <= maxShowTier; t++) {
       const tb = btn(`Tier ${t} (P${(t - 1) * 100}–P${t * 100})${t > unlockedTier ? ' [Locked]' : ''}`, () => {
         activeRaidTierView = t;
@@ -34441,8 +37387,8 @@ export function mountGearAndGrave(elements: {
         `<div class="endgame-milestones">${
           activeRaidTierView <= unlockedTier
             ? clearedInTier >= 5
-              ? `Tier ${activeRaidTierView} Complete! Prestige Cap raised to P${(activeRaidTierView + 1) * 100}.`
-              : `Defeat all 5 single-boss hunts to push your Prestige Cap to P${(activeRaidTierView + 1) * 100}.`
+              ? `Tier ${activeRaidTierView} Complete! Current Prestige Soft Cap is P${pCap} (past soft cap, XP decays 10x per level: 10% → 1% → 0.1% → 0.01%…). Future 5-boss ladders raise the soft cap by +100 each.`
+              : `Defeat all 5 Primes for first-clear Prestige Pts and Crest Vault relics. Current Prestige Soft Cap: P${pCap} (10x XP decay per level past P${pCap}).`
             : `Clear all 5 Primes of Tier ${activeRaidTierView - 1} to unlock Tier ${activeRaidTierView}.`
         }</div>`
     );
@@ -34635,16 +37581,20 @@ export function mountGearAndGrave(elements: {
       )
     );
     const ownedSkillIds = SKILL_IDS.filter((sid) => ((hero.skills && hero.skills[sid]) || 0) > 0);
+    const eligibleCastOnSkillIds = ownedSkillIds.filter((sid) => sandboxActive || (hero.lvl || 1) >= (SKILLS[sid].req || 1));
     const castGrid = el('div', 'essence-grid');
     CAST_ON_GEMS.forEach((cg) => {
       const unlocked = isCastOnUnlocked(cg.id);
       const cfg = (hero.castOn && hero.castOn[cg.id]) || { active: false, skillId: null, supports: [null, null] };
+      if (cfg.skillId && !canUseCastOnSkill(cfg.skillId)) {
+        cfg.skillId = null;
+      }
       const linked = Array.isArray(cfg.supports) ? cfg.supports : [null, null];
       const effCost = calcEssCostUI(cg.cost, linked);
       const isOn = unlocked && !!cfg.active;
       const canToggleOn = unlocked && !isOn && (ST.freeEssence || 0) >= effCost;
       const meterPct = clamp(Math.round((P && P.metaMeters && P.metaMeters[cg.id]) || 0), 0, 100);
-      const slottedSk = cfg.skillId && SKILLS[cfg.skillId] ? SKILLS[cfg.skillId] : null;
+      const slottedSk = cfg.skillId && SKILLS[cfg.skillId] && canUseCastOnSkill(cfg.skillId) ? SKILLS[cfg.skillId] : null;
       const card = el(
         'div',
         'item' + (isOn ? ' b2' : !unlocked ? ' dim' : ''),
@@ -34690,11 +37640,11 @@ export function mountGearAndGrave(elements: {
         el(
           'small',
           'dim',
-          `Trigger Energy: ${meterPct}% / 100%${slottedSk ? ` · Auto-Casts: ${slottedSk.name}` : ' · Select a Skill Gem below'}`
+          `Trigger Energy: ${meterPct}% / 100%${slottedSk ? ` · Auto-Casts: ${slottedSk.name}` : ' · Select an eligible Skill Gem below'}`
         )
       );
 
-      // Slotted Skill Gem dropdown
+      // Slotted Skill Gem dropdown (enforces character level >= skill req!)
       const skSel = document.createElement('select');
       skSel.className = 'cast-on-select';
       const noneOpt = document.createElement('option');
@@ -34704,16 +37654,26 @@ export function mountGearAndGrave(elements: {
       ownedSkillIds.forEach((sid) => {
         const sk = SKILLS[sid];
         const rk = (hero.skills && hero.skills[sid]) || 1;
+        const reqLvl = sk.req || 1;
+        const lvlOk = sandboxActive || (hero.lvl || 1) >= reqLvl;
         const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok;
         const o = document.createElement('option');
         o.value = sid;
-        o.textContent = `${sk.name} (R${rk})${wOk ? '' : ' [Wrong Weapon]'}`;
-        if (cfg.skillId === sid) o.selected = true;
+        o.disabled = !lvlOk;
+        o.textContent = `${sk.name} (R${rk})${!lvlOk ? ` [Requires Lv ${reqLvl}]` : wOk ? '' : ' [Wrong Weapon]'}`;
+        if (cfg.skillId === sid && lvlOk) o.selected = true;
         skSel.appendChild(o);
       });
       skSel.onchange = () => {
+        const picked = skSel.value || null;
+        if (picked && !canUseCastOnSkill(picked)) {
+          const reqL = SKILLS[picked]?.req || 1;
+          noticeMsg = `${SKILLS[picked]?.name || 'Skill'} requires Character Level ${reqL}.`;
+          openEssenceModal(onBack);
+          return;
+        }
         hero.castOn = hero.castOn || {};
-        hero.castOn[cg.id] = { active: isOn, skillId: skSel.value || null, supports: linked };
+        hero.castOn[cg.id] = { active: isOn, skillId: picked, supports: linked };
         persist();
         openEssenceModal(onBack);
       };
@@ -34723,7 +37683,7 @@ export function mountGearAndGrave(elements: {
       card.appendChild(
         buildEssSupRow('cast_on', linked, (nextSups) => {
           hero.castOn = hero.castOn || {};
-          hero.castOn[cg.id] = { active: isOn, skillId: cfg.skillId || null, supports: nextSups };
+          hero.castOn[cg.id] = { active: isOn, skillId: canUseCastOnSkill(cfg.skillId) ? cfg.skillId : null, supports: nextSups };
           ST = stats();
           persist();
           openEssenceModal(onBack);
@@ -34733,10 +37693,11 @@ export function mountGearAndGrave(elements: {
       const tog = btn(isOn ? `Deactivate (+${effCost} Ess)` : `Activate (-${effCost} Ess)`, () => {
         hero.castOn = hero.castOn || {};
         if (isOn) {
-          hero.castOn[cg.id] = { active: false, skillId: cfg.skillId || null, supports: linked };
+          hero.castOn[cg.id] = { active: false, skillId: canUseCastOnSkill(cfg.skillId) ? cfg.skillId : null, supports: linked };
         } else {
           if ((ST.freeEssence || 0) < effCost) return;
-          hero.castOn[cg.id] = { active: true, skillId: cfg.skillId || ownedSkillIds[0] || null, supports: linked };
+          const nextSid = canUseCastOnSkill(cfg.skillId) ? cfg.skillId : eligibleCastOnSkillIds[0] || null;
+          hero.castOn[cg.id] = { active: true, skillId: nextSid, supports: linked };
         }
         ST = stats();
         if (P) P.hp = Math.min(P.hp, ST.maxLife);
@@ -35623,6 +38584,7 @@ export function mountGearAndGrave(elements: {
       lvl: Math.max(1, Number(hero?.lvl) || 1),
       prestige: Math.max(0, Number(hero?.prestige) || 0),
       rarityLuck: Math.round(ST?.rarityPct || 0),
+      equippedTitle: save?.equippedTitle || null,
       appearance: hero?.appearance,
       zoneId: curZone,
       x: Math.round(P?.x || 160),
@@ -36007,12 +38969,181 @@ export function mountGearAndGrave(elements: {
         trBox.appendChild(waitP);
         trBox.appendChild(btn('Cancel Request', () => mpClient.cancelTrade(tr.tradeId)));
       } else {
+        const TRADE_SLOT_LABELS: Record<string, string> = {
+          main: 'Main Hand',
+          off: 'Off Hand',
+          helm: 'Helm',
+          amulet: 'Amulet',
+          armor: 'Armor',
+          gloves: 'Gloves',
+          belt: 'Belt',
+          greaves: 'Greaves',
+          boots: 'Boots',
+          ring1: 'Ring 1',
+          ring2: 'Ring 2',
+          ring3: 'Ring 3',
+          ring4: 'Ring 4',
+          ring5: 'Ring 5',
+          ring6: 'Ring 6',
+          ring7: 'Ring 7',
+          ring8: 'Ring 8',
+          ring9: 'Ring 9',
+          ring10: 'Ring 10'
+        };
+        const buildTradeCompare = (it: any): { eqItem: any; eqSlot: string; cmpCtx?: ItemCompareContext; dpsDeltaPct: number | null; dpsDiff: number } => {
+          const baseSlot = BASES[it?.base]?.slot;
+          let eqSlot = baseSlot || '';
+          if (baseSlot === 'ring') {
+            eqSlot =
+              SLOTS.filter((s) => s.startsWith('ring')).find((rs) => hero.gear && hero.gear[rs]) || 'ring1';
+          }
+          const eqItem = eqSlot && hero.gear ? hero.gear[eqSlot] : null;
+          if (!eqItem || it?.base === 'flask' || it?.isGem) {
+            return { eqItem: null, eqSlot, cmpCtx: undefined, dpsDeltaPct: null, dpsDiff: 0 };
+          }
+          const myStats = extractComparableItemStats(it);
+          const otherStats = extractComparableItemStats(eqItem);
+          const myDps = simulateProjectedDpsForItem(it, eqSlot);
+          const otDps = simulateProjectedDpsForItem(eqItem, eqSlot);
+          const dpsDiff = myDps.projDps - otDps.projDps;
+          const dpsDeltaPct = otDps.projDps > 0 ? Math.round((dpsDiff / otDps.projDps) * 1000) / 10 : null;
+          return {
+            eqItem,
+            eqSlot,
+            dpsDeltaPct,
+            dpsDiff,
+            cmpCtx: {
+              other: eqItem,
+              myStats,
+              otherStats,
+              projDps: myDps.projDps,
+              otherProjDps: otDps.projDps,
+              weaponDps: myDps.weaponDps,
+              otherWeaponDps: otDps.weaponDps
+            }
+          };
+        };
+
+        // Approximate Market Value & Rip-off Warning Banner
+        const myItemsVal = (myOffer.items || []).reduce((acc: number, it: any) => acc + estimateItemTradeValue(it).value, 0);
+        const theirItemsVal = (theirOffer.items || []).reduce((acc: number, it: any) => acc + estimateItemTradeValue(it).value, 0);
+        const myTotalVal = myItemsVal + Math.max(0, Number(myOffer.gold) || 0);
+        const theirTotalVal = theirItemsVal + Math.max(0, Number(theirOffer.gold) || 0);
+        const valDiff = theirTotalVal - myTotalVal;
+        let fairnessCls = 'fair';
+        let fairnessTxt = 'FAIR TRADE';
+        let fairnessColor = '#4ade80';
+        if (myTotalVal === 0 && theirTotalVal === 0) {
+          fairnessCls = '';
+          fairnessTxt = 'ADD ITEMS OR GOLD TO EVALUATE';
+          fairnessColor = '#94a3b8';
+        } else if (myTotalVal > 0 && theirTotalVal < myTotalVal * 0.5) {
+          fairnessCls = 'ripoff';
+          fairnessTxt = `⚠ RIP-OFF RISK! You lose ~${formatNum(Math.abs(valDiff))}g in est. value`;
+          fairnessColor = '#f87171';
+        } else if (myTotalVal > 0 && theirTotalVal < myTotalVal * 0.8) {
+          fairnessCls = 'warn';
+          fairnessTxt = `UNEVEN — You're overpaying by ~${formatNum(Math.abs(valDiff))}g`;
+          fairnessColor = '#fbbf24';
+        } else if (theirTotalVal > myTotalVal * 1.2) {
+          fairnessCls = 'favorable';
+          fairnessTxt = `FAVORABLE (+~${formatNum(valDiff)}g in your favor)`;
+          fairnessColor = '#38bdf8';
+        } else {
+          fairnessCls = 'fair';
+          fairnessTxt = `FAIR TRADE (${valDiff >= 0 ? '+' : '-'}~${formatNum(Math.abs(valDiff))}g)`;
+          fairnessColor = '#4ade80';
+        }
+
+        const valBar = el('div', `mp-trade-value-bar ${fairnessCls}`.trim());
+        const vLeft = document.createElement('div');
+        const vL1 = document.createElement('span');
+        vL1.textContent = 'Your Est. Total: ';
+        const vL1b = document.createElement('b');
+        vL1b.style.color = '#ffe066';
+        vL1b.textContent = `~${formatNum(myTotalVal)}g`;
+        const vL2 = document.createElement('span');
+        vL2.style.color = '#94a3b8';
+        vL2.textContent = ` (${myOffer.gold || 0}g + ~${formatNum(myItemsVal)}g gear)   ⇄   ${theirName}'s Est. Total: `;
+        const vL2b = document.createElement('b');
+        vL2b.style.color = '#7fe0ff';
+        vL2b.textContent = `~${formatNum(theirTotalVal)}g`;
+        vLeft.appendChild(vL1);
+        vLeft.appendChild(vL1b);
+        vLeft.appendChild(vL2);
+        vLeft.appendChild(vL2b);
+
+        const vBadge = document.createElement('b');
+        vBadge.style.color = fairnessColor;
+        vBadge.textContent = fairnessTxt;
+        valBar.appendChild(vLeft);
+        valBar.appendChild(vBadge);
+        trBox.appendChild(valBar);
+
+        const makeOfferTile = (it: any, side: 'mine' | 'theirs', idx: number, onRemove?: () => void) => {
+          const itemKey = String(it.id || `${side}_${idx}_${it.name}`);
+          const isSel = mpTradeInspect && mpTradeInspect.side === side && mpTradeInspect.id === itemKey;
+          const tile = el('div', `mp-trade-item-tile b${it.rar || 0}${isSel ? ' selected' : ''}`);
+          tile.title = 'Click to inspect full stats & compare with your equipped gear';
+          tile.addEventListener('click', () => {
+            mpTradeInspect = isSel ? null : { side, id: itemKey };
+            openMultiplayerModal();
+          });
+
+          const iconWrap = el('div', 'mp-trade-item-icon');
+          iconWrap.innerHTML = itemSVG(it, 24);
+          tile.appendChild(iconWrap);
+
+          const meta = el('div', 'mp-trade-item-meta');
+          const nameLine = el('div', `mp-trade-item-name r${it.rar || 0}`);
+          nameLine.textContent = `${displayItemName(it)}${it.corrupted ? ' [CORRUPT]' : ''}`;
+          meta.appendChild(nameLine);
+
+          const sub = el('div', 'mp-trade-item-sub');
+          const ilvSpan = document.createElement('span');
+          ilvSpan.textContent = `iLvl ${formatIlvl(it.ilvl || 1)} · ${Array.isArray(it.mods) ? it.mods.length : 0}m`;
+          sub.appendChild(ilvSpan);
+
+          const est = estimateItemTradeValue(it);
+          const valSpan = el('span', 'mp-trade-val-tag');
+          valSpan.textContent = `~${formatNum(est.value)}g`;
+          sub.appendChild(valSpan);
+
+          const cmp = buildTradeCompare(it);
+          if (cmp.eqItem) {
+            const arrSpan = document.createElement('span');
+            if (cmp.dpsDiff > 0) {
+              arrSpan.className = 'cmp-arrow-up';
+              arrSpan.textContent = cmp.dpsDeltaPct !== null ? `▲ +${cmp.dpsDeltaPct}% DPS` : '▲ Upgrade';
+            } else if (cmp.dpsDiff < 0) {
+              arrSpan.className = 'cmp-arrow-dn';
+              arrSpan.textContent = cmp.dpsDeltaPct !== null ? `▼ ${cmp.dpsDeltaPct}% DPS` : '▼ Lower';
+            } else {
+              arrSpan.className = 'cmp-arrow-eq';
+              arrSpan.textContent = '= Even';
+            }
+            sub.appendChild(arrSpan);
+          }
+
+          meta.appendChild(sub);
+          tile.appendChild(meta);
+
+          if (onRemove) {
+            const remBtn = btn('✕', () => onRemove());
+            remBtn.title = 'Remove from offer';
+            remBtn.style.padding = '2px 6px';
+            remBtn.addEventListener('click', (ev) => ev.stopPropagation());
+            tile.appendChild(remBtn);
+          }
+          return tile;
+        };
+
         const tGrid = el('div', 'mp-trade-grid');
 
         // My Offer Column
         const myCol = el('div', 'item');
         const mh = document.createElement('b');
-        mh.textContent = `Your Offer ${myLocked ? '[LOCKED]' : '[EDITING]'}`;
+        mh.textContent = `Your Offer ${myLocked ? '[LOCKED]' : '[EDITING]'} · ~${formatNum(myTotalVal)}g`;
         myCol.appendChild(mh);
 
         const gRow = el('div', 'cust-row');
@@ -36033,15 +39164,49 @@ export function mountGearAndGrave(elements: {
         gRow.appendChild(setG);
         myCol.appendChild(gRow);
 
+        const myOfferTiles = el('div', 'mp-trade-offer-list');
+        if (!myOffer.items.length) {
+          const noneM = document.createElement('small');
+          noneM.className = 'dim';
+          noneM.textContent = 'No items offered yet — pick from your bag below.';
+          myOfferTiles.appendChild(noneM);
+        } else {
+          myOffer.items.forEach((it: any, idx: number) => {
+            myOfferTiles.appendChild(
+              makeOfferTile(
+                it,
+                'mine',
+                idx,
+                myLocked
+                  ? undefined
+                  : () => {
+                      mpTradeDraftItems = mpTradeDraftItems.filter((x) => (x.id && it.id ? x.id !== it.id : x.name !== it.name));
+                      mpClient.updateTradeOffer(tr.tradeId, { items: mpTradeDraftItems, gold: mpTradeDraftGold });
+                    }
+              )
+            );
+          });
+        }
+        myCol.appendChild(myOfferTiles);
+
+        const bagHdr = document.createElement('small');
+        bagHdr.className = 'dim';
+        bagHdr.style.display = 'block';
+        bagHdr.style.marginTop = '8px';
+        bagHdr.textContent = 'Your Bag (Click + to offer up to 6 · Click 👁 to inspect):';
+        myCol.appendChild(bagHdr);
+
         const myList = el('div', 'cust-row');
-        myList.style.marginTop = '6px';
-        myList.style.maxHeight = '150px';
+        myList.style.marginTop = '4px';
+        myList.style.maxHeight = '135px';
         myList.style.overflowY = 'auto';
         (hero.bag || []).forEach((bagIt: any, bIdx: number) => {
           if (!bagIt.id) bagIt.id = `it_${Date.now().toString(36)}_${bIdx}_${Math.random().toString(36).slice(2, 5)}`;
           const offered = mpTradeDraftItems.some((x) => x.id === bagIt.id);
-          const modCnt = Array.isArray(bagIt.mods) ? bagIt.mods.length : 0;
-          const ib = btn(`${offered ? '✓ ' : '+ '}${bagIt.name} (iLv ${bagIt.ilvl || 1}${modCnt ? ` · ${modCnt}m` : ''})`, () => {
+          const estVal = estimateItemTradeValue(bagIt).value;
+          const wrapRow = el('div', 'cust-row');
+          wrapRow.style.gap = '3px';
+          const ib = btn(`${offered ? '✓ ' : '+ '}${bagIt.name} (iLv ${formatIlvl(bagIt.ilvl || 1)} · ~${formatNum(estVal)}g)`, () => {
             if (myLocked) return;
             if (offered) mpTradeDraftItems = mpTradeDraftItems.filter((x) => x.id !== bagIt.id);
             else if (mpTradeDraftItems.length < 6) mpTradeDraftItems.push(bagIt);
@@ -36049,54 +39214,111 @@ export function mountGearAndGrave(elements: {
           });
           ib.className = offered ? `active-opt r${bagIt.rar || 0}` : `r${bagIt.rar || 0}`;
           if (myLocked) ib.disabled = true;
-          myList.appendChild(ib);
+          const eyeB = btn('👁', () => {
+            mpTradeInspect = { side: 'bag', id: String(bagIt.id) };
+            openMultiplayerModal();
+          });
+          eyeB.title = 'Inspect stats & compare with equipped';
+          eyeB.style.padding = '3px 6px';
+          wrapRow.appendChild(ib);
+          wrapRow.appendChild(eyeB);
+          myList.appendChild(wrapRow);
         });
         myCol.appendChild(myList);
-
-        const mySum = document.createElement('small');
-        mySum.className = 'dim';
-        mySum.textContent = `Offering: ${myOffer.items.length} item(s) · ${myOffer.gold}g`;
-        myCol.appendChild(mySum);
-        if (myOffer.items.length) {
-          myOffer.items.forEach((it: any) => {
-            const mline = document.createElement('small');
-            mline.className = `r${it.rar || 0}`;
-            mline.style.display = 'block';
-            mline.textContent = `✓ ${String(it.name || 'Item')} (iLv ${it.ilvl || 1} · ${Array.isArray(it.mods) ? it.mods.length : 0} mods)`;
-            myCol.appendChild(mline);
-          });
-        }
         tGrid.appendChild(myCol);
 
         // Partner Offer Column
         const thCol = el('div', 'item');
         const thTitle = document.createElement('b');
-        thTitle.textContent = `${theirName}'s Offer ${theirLocked ? '[LOCKED]' : '[EDITING]'}`;
+        thTitle.textContent = `${theirName}'s Offer ${theirLocked ? '[LOCKED]' : '[EDITING]'} · ~${formatNum(theirTotalVal)}g`;
         thCol.appendChild(thTitle);
 
         const thGold = document.createElement('small');
         thGold.style.color = 'var(--gold)';
         thGold.style.display = 'block';
-        thGold.textContent = `Gold: ${theirOffer.gold || 0}g`;
+        thGold.textContent = `Gold Offered: ${theirOffer.gold || 0}g · Click any item below to inspect full stats & compare arrows`;
         thCol.appendChild(thGold);
 
+        const thOfferTiles = el('div', 'mp-trade-offer-list');
         if (!theirOffer.items.length) {
           const noneS = document.createElement('small');
           noneS.className = 'dim';
           noneS.textContent = 'No items offered yet.';
-          thCol.appendChild(noneS);
+          thOfferTiles.appendChild(noneS);
         } else {
-          theirOffer.items.forEach((it: any) => {
-            const line = document.createElement('small');
-            line.className = `r${it.rar || 0}`;
-            line.style.display = 'block';
-            const mCnt = Array.isArray(it.mods) ? it.mods.length : 0;
-            line.textContent = `• ${String(it.name || 'Item')} (iLv ${it.ilvl || 1}${mCnt ? ` · ${mCnt} mods` : ''})`;
-            thCol.appendChild(line);
+          theirOffer.items.forEach((it: any, idx: number) => {
+            thOfferTiles.appendChild(makeOfferTile(it, 'theirs', idx));
           });
         }
+        thCol.appendChild(thOfferTiles);
         tGrid.appendChild(thCol);
         trBox.appendChild(tGrid);
+
+        // Click-to-Inspect Full Item Stats + Equipped Comparison Drawer (with native compare arrows!)
+        let inspectedItem: any = null;
+        let inspectedOwnerLabel = '';
+        if (mpTradeInspect) {
+          if (mpTradeInspect.side === 'mine') {
+            inspectedItem = (myOffer.items || []).find((it: any, i: number) => String(it.id || `mine_${i}_${it.name}`) === mpTradeInspect!.id);
+            inspectedOwnerLabel = 'Your Offered Item';
+          } else if (mpTradeInspect.side === 'theirs') {
+            inspectedItem = (theirOffer.items || []).find((it: any, i: number) => String(it.id || `theirs_${i}_${it.name}`) === mpTradeInspect!.id);
+            inspectedOwnerLabel = `${theirName}'s Offered Item`;
+          } else if (mpTradeInspect.side === 'bag') {
+            inspectedItem = (hero.bag || []).find((it: any) => String(it.id) === mpTradeInspect!.id);
+            inspectedOwnerLabel = 'Your Bag Item';
+          }
+        }
+        if (inspectedItem) {
+          const est = estimateItemTradeValue(inspectedItem);
+          const cmp = buildTradeCompare(inspectedItem);
+          const inspBox = el('div', 'mp-trade-inspect-box');
+          const iHead = el('div', 'mp-trade-inspect-head');
+          const iTitle = document.createElement('b');
+          iTitle.style.color = '#fbbf24';
+          iTitle.textContent = `Inspecting ${inspectedOwnerLabel} · Est. Value: ~${formatNum(est.value)}g`;
+          const iSub = document.createElement('small');
+          iSub.className = 'dim';
+          iSub.textContent = est.breakdown;
+          const iClose = btn('Close Inspector', () => {
+            mpTradeInspect = null;
+            openMultiplayerModal();
+          });
+          iClose.style.padding = '2px 8px';
+          iHead.appendChild(iTitle);
+          iHead.appendChild(iSub);
+          iHead.appendChild(iClose);
+          inspBox.appendChild(iHead);
+
+          const cmpCols = el('div', cmp.eqItem ? 'two' : '');
+          const leftWrap = el('div', '');
+          const lTag = document.createElement('small');
+          lTag.style.color = '#7fe0ff';
+          lTag.style.fontWeight = '700';
+          lTag.textContent = inspectedOwnerLabel + (cmp.eqItem ? ' (Arrows vs Your Equipped)' : '');
+          leftWrap.appendChild(lTag);
+          leftWrap.appendChild(itemCard(inspectedItem, undefined, cmp.cmpCtx));
+          cmpCols.appendChild(leftWrap);
+
+          if (cmp.eqItem) {
+            const rightWrap = el('div', '');
+            const rTag = document.createElement('small');
+            rTag.style.color = '#ffe066';
+            rTag.style.fontWeight = '700';
+            rTag.textContent = `Your Currently Equipped (${TRADE_SLOT_LABELS[cmp.eqSlot] || cmp.eqSlot})`;
+            rightWrap.appendChild(rTag);
+            const eqEst = estimateItemTradeValue(cmp.eqItem);
+            const eqValNote = document.createElement('small');
+            eqValNote.className = 'dim';
+            eqValNote.style.marginLeft = '6px';
+            eqValNote.textContent = `Est. ~${formatNum(eqEst.value)}g`;
+            rightWrap.appendChild(eqValNote);
+            rightWrap.appendChild(itemCard(cmp.eqItem));
+            cmpCols.appendChild(rightWrap);
+          }
+          inspBox.appendChild(cmpCols);
+          trBox.appendChild(inspBox);
+        }
 
         const trActs = el('div', 'cust-row');
         trActs.style.marginTop = '8px';
@@ -36132,7 +39354,8 @@ export function mountGearAndGrave(elements: {
     const selfB = document.createElement('b');
     selfB.style.color = '#ffe066';
     const selfIsLeader = mpClient.leaderId === mpClient.localPlayerId;
-    selfB.textContent = `${selfIsLeader ? '★ ' : ''}${hero.name} (You) · Lv ${hero.lvl}${hero.prestige ? `+P${hero.prestige}` : ''}`;
+    const selfTitleDef = getTitleById(save?.equippedTitle);
+    selfB.textContent = `${selfIsLeader ? '★ ' : ''}${hero.name}${selfTitleDef ? ` · ${selfTitleDef.label}` : ''} (You) · Lv ${formatHeroLevel(hero.lvl, hero.prestige)}`;
     selfRow.appendChild(selfB);
     const selfS = document.createElement('small');
     selfS.className = 'dim';
@@ -36152,7 +39375,8 @@ export function mountGearAndGrave(elements: {
         const pb = document.createElement('b');
         pb.style.color = rp.partyColor || '#7fe0ff';
         const isLeader = mpClient.leaderId === rp.playerId;
-        pb.textContent = `${isLeader ? '★ ' : ''}${rp.name}${rp.downed ? ' [DOWNED]' : ''} · Lv ${rp.lvl}${rp.prestige ? `+P${rp.prestige}` : ''}`;
+        const rpTitleDef = getTitleById(rp.equippedTitle);
+        pb.textContent = `${isLeader ? '★ ' : ''}${rp.name}${rpTitleDef ? ` · ${rpTitleDef.label}` : ''}${rp.downed ? ' [DOWNED]' : ''} · Lv ${rp.lvl}${rp.prestige ? `(${rp.prestige})` : ''}`;
         pr.appendChild(pb);
         const ps = document.createElement('small');
         ps.className = 'dim';

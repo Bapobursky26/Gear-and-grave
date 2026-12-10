@@ -1718,6 +1718,28 @@ export class MultiplayerClient {
     });
   }
 
+  /** Bandwidth-lean: ONLY fires when one or more Triumphs actually complete client-side (never sends progress). */
+  public emitTriumphCompleted(triumphIds: string[], totalCompleted: number, totalPoints: number): void {
+    if (!this.connected || !this.inRoom || !Array.isArray(triumphIds) || triumphIds.length === 0) return;
+    this.send({
+      type: 'triumph:completed',
+      eventId: this.nextEventId('tri'),
+      triumphIds: triumphIds.slice(0, 12),
+      totalCompleted,
+      totalPoints
+    });
+  }
+
+  /** Bandwidth-lean: ONLY fires when the player equips or unequips an unlocked Title. */
+  public emitTitleEquipped(titleId: string | null): void {
+    if (!this.connected || !this.inRoom) return;
+    this.send({
+      type: 'title:equipped',
+      eventId: this.nextEventId('ttl'),
+      titleId
+    });
+  }
+
   public send(msg: ClientNetMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
@@ -1980,6 +2002,18 @@ export class MultiplayerClient {
       this.hubPortals[msg.portal.portalId] = msg.portal;
     } else if (msg.type === 'hub:astrolabe_closed') {
       delete this.hubPortals[msg.portalId];
+    } else if (msg.type === 'title:updated') {
+      const rp = this.remotePlayers[msg.playerId];
+      if (rp) rp.equippedTitle = msg.titleId;
+    } else if (msg.type === 'triumph:announced') {
+      const cnt = msg.triumphIds.length;
+      const summary = cnt === 1 ? `unlocked a Triumph!` : `unlocked ${cnt} Triumphs!`;
+      this.chatLog.push({
+        name: '✦ Record Book',
+        text: `${msg.name} ${summary} (${msg.totalCompleted} total · ${msg.totalPoints} pts)`,
+        at: Date.now()
+      });
+      if (this.chatLog.length > 40) this.chatLog.shift();
     } else if (msg.type === 'error') {
       this.connecting = false;
       this.lastError = msg.message;

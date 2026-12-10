@@ -77,8 +77,8 @@ function buildSpiteWeb(): SpiteWebData {
       cost: 15,
       deg: 180,
       r: 110,
-      desc: '+6% Total Damage',
-      effects: { dmgPct: 6 },
+      desc: '+6% Physical & Elemental Damage',
+      effects: { physDmgPct: 6, elem: 6 },
       links: ['spite_core']
     },
     {
@@ -113,8 +113,8 @@ function buildSpiteWeb(): SpiteWebData {
       cost: 65,
       deg: 180,
       r: 295,
-      desc: '+10% Total Damage, +20% Crit Damage',
-      effects: { dmgPct: 10, critDmg: 20 },
+      desc: '+10% Physical & Elemental Damage, +20% Crit Damage',
+      effects: { physDmgPct: 10, elem: 10, critDmg: 20 },
       links: ['sp_off_2a', 'sp_off_2b']
     },
     {
@@ -125,8 +125,8 @@ function buildSpiteWeb(): SpiteWebData {
       cost: 140,
       deg: 180,
       r: 405,
-      desc: '+15% Total Damage, +20% Increased Crit Chance, +0.4% Base Weapon Crit Chance',
-      effects: { dmgPct: 15, crit: 20, flatBaseCrit: 0.4 },
+      desc: '+15% Physical & Skill Damage, +20% Increased Crit Chance, +0.4% Base Weapon Crit Chance',
+      effects: { physDmgPct: 15, skillDmgPct: 15, crit: 20, flatBaseCrit: 0.4 },
       links: ['sp_off_3']
     },
     // Outer Offense Expansion
@@ -186,8 +186,8 @@ function buildSpiteWeb(): SpiteWebData {
       cost: 220,
       deg: 180,
       r: 680,
-      desc: '+24% Total Damage, +8% Attack Speed, +30% Crit Damage, +0.5% Base Crit',
-      effects: { dmgPct: 24, haste: 8, critDmg: 30, flatBaseCrit: 0.5 },
+      desc: '+24% Physical & Elemental Damage, +8% Attack Speed, +30% Crit Damage, +0.5% Base Crit',
+      effects: { physDmgPct: 24, elem: 24, haste: 8, critDmg: 30, flatBaseCrit: 0.5 },
       links: ['sp_off_5a', 'sp_off_5b']
     },
 
@@ -656,8 +656,8 @@ function buildSpiteWeb(): SpiteWebData {
       cost: 175,
       deg: 225,
       r: 585,
-      desc: '+2.5% Life Leech, +16% Total Damage, +10% Max Life',
-      effects: { leech: 2.5, dmgPct: 16, maxLifePct: 10 },
+      desc: '+2.5% Life Leech, +16% Physical & Elemental Damage, +10% Max Life',
+      effects: { leech: 2.5, physDmgPct: 16, elem: 16, maxLifePct: 10 },
       links: ['sp_nw_2', 'sp_nw_3']
     },
 
@@ -806,8 +806,8 @@ function buildSpiteWeb(): SpiteWebData {
       cost: 175,
       deg: 135,
       r: 585,
-      desc: '+22% Total Damage, +20% Skill Damage, +25% Increased Crit Chance',
-      effects: { dmgPct: 22, skillDmgPct: 20, crit: 25 },
+      desc: '+24% Active Skill Damage, +24% Projectile & Melee Damage, +25% Increased Crit Chance',
+      effects: { skillDmgPct: 24, projPct: 24, meleeDmgPct: 24, crit: 25 },
       links: ['sp_sw_2', 'sp_sw_3']
     }
   ];

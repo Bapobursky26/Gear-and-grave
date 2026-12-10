@@ -96,7 +96,7 @@ export interface RaceDef {
     esPct?: number;
     movePct?: number;
     hastePct?: number;
-    dmgPct?: number;
+    skillDmgPct?: number;
     meleeDmgPct?: number;
     bowDmgPct?: number;
     elemDmgPct?: number;
@@ -380,7 +380,7 @@ export const RACES: Record<RaceId, RaceDef> = {
     color: '#c084fc',
     unlockPinnacleBossId: 'pinnacle_vexarion',
     unlockHint: 'Defeat Pinnacle Boss: Vexarion, Shepherd of the Hollow',
-    benefits: ['+30% Minion Damage', '+24% Energy Shield', '+22% Void Resistance', '+10% Total Damage'],
+    benefits: ['+30% Minion Damage', '+24% Energy Shield', '+22% Void Resistance', '+12% Skill Damage'],
     drawbacks: ['-12% Armor', '-12% Fire Resistance'],
     defaultSkin: '#a5a1c4',
     defaultHair: '#e2e8f0',
@@ -388,7 +388,7 @@ export const RACES: Record<RaceId, RaceDef> = {
     defaultCloak: '#312054',
     defaultDetail: 'mask',
     traits: { ears: 'pointed', horns: 'hollow', stature: 'tall', eyeGlow: true, auraColor: '#c084fc' },
-    mods: { minionDmgPct: 30, esPct: 24, resVoid: 22, dmgPct: 10, armorPct: -12, resFire: -12 }
+    mods: { minionDmgPct: 30, esPct: 24, resVoid: 22, skillDmgPct: 12, armorPct: -12, resFire: -12 }
   }
 };
 

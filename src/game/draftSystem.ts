@@ -64,7 +64,7 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['momentum'],
     color: '#54d17a',
     summary: (r) =>
-      `Moving, jumping, & wall-kicking builds Momentum (max ${5 + r}). Each stack grants +${2 + Math.ceil(r * 0.6)}% Damage & +1.5% Move Speed.`,
+      `Moving, jumping, & wall-kicking builds Momentum (max ${5 + r}). Each stack grants +${2 + Math.ceil(r * 0.6)}% Skill Damage & +1.5% Move Speed.`,
     statPerRank: { move: 4 }
   },
   {
@@ -185,8 +185,8 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['kill', 'momentum'],
     color: '#ff6b6b',
     summary: (r) =>
-      `On Kill: refresh +${8 * r}% Attack Speed & +${5 * r}% Move Speed for 4s (1 stack max). +${5 * r}% Global Dmg.`,
-    statPerRank: { dmgPct: 5, onKill: 4 }
+      `On Kill: refresh +${8 * r}% Attack Speed & +${5 * r}% Move Speed for 4s (1 stack max). +${6 * r}% Phys & Elem Dmg.`,
+    statPerRank: { physDmgPct: 6, elem: 6, onKill: 4 }
   },
   {
     id: 'boon_tempest_dodge',
@@ -209,9 +209,9 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['cursed', 'crit'],
     color: '#ff4d79',
     summary: (r) =>
-      `+${38 * r}% Global Damage, +${14 * r}% Attack Speed, & +${22 * r}% Crit Damage.`,
+      `+${38 * r}% Physical & Elemental Damage, +${14 * r}% Attack Speed, & +${22 * r}% Crit Damage.`,
     penalty: 'CURSE: -28% Max Life & -14% All Elemental Resistances per rank.',
-    statPerRank: { dmgPct: 38, haste: 14, critDmg: 22, maxLifePct: -28, resFire: -14, resCold: -14, resLight: -14, resVoid: -14 }
+    statPerRank: { physDmgPct: 38, elem: 38, haste: 14, critDmg: 22, maxLifePct: -28, resFire: -14, resCold: -14, resLight: -14, resVoid: -14 }
   },
   {
     id: 'curse_blood_tithe',
@@ -274,7 +274,7 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['cursed', 'kill'],
     color: '#e03131',
     summary: (r) =>
-      `+${45 * r}% More Damage & +${18 * r}% Attack Speed while below 55% Life. +${22 * r}% Crit Chance.`,
+      `+${45 * r}% Physical & Elemental Damage & +${18 * r}% Attack Speed while below 55% Life. +${22 * r}% Crit Chance.`,
     penalty: 'CURSE: Passive life regen disabled & Flask fill gained -30%.',
     statPerRank: { crit: 22, flaskFillPct: -30 }
   },
@@ -486,7 +486,7 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     tags: ['crit', 'kill'],
     color: '#fb7185',
     summary: (r) => `+${12 * r}% Physical & Poison Damage, +${10 * r}% Poison Chance & +${10 * r}% Crit Damage.`,
-    statPerRank: { dmgPct: 6, poisonPct: 12, poisonChance: 10, critDmg: 10 }
+    statPerRank: { physDmgPct: 12, poisonPct: 12, poisonChance: 10, critDmg: 10 }
   },
   {
     id: 'boon_arcane_focus',
@@ -595,8 +595,8 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     maxRank: 4,
     tags: ['crit', 'kill'],
     color: '#f43f5e',
-    summary: (r) => `+${10 * r}% Global Damage, +${0.18 * r}% Base Weapon Crit & +${15 * r}% Boss/Elite Execution Finish.`,
-    statPerRank: { dmgPct: 10, flatBaseCrit: 0.18, critDmg: 12 }
+    summary: (r) => `+${12 * r}% Physical & Crit Damage, +${0.18 * r}% Base Weapon Crit & +${15 * r}% Boss/Elite Execution Finish.`,
+    statPerRank: { physDmgPct: 12, flatBaseCrit: 0.18, critDmg: 16 }
   },
   {
     id: 'boon_apex_equilibrium',
@@ -607,6 +607,16 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     color: '#fde047',
     summary: (r) => `+${6 * r}% All Elemental Res, +${5 * r}% Chaos Res, +${10 * r}% Armor, Evasion & Energy Shield.`,
     statPerRank: { resAll: 6, resChaos: 5, armorPct: 10, evasionPct: 10, esPct: 10 }
+  },
+  {
+    id: 'boon_purging_ward',
+    name: 'Purifying Ward',
+    minLvl: 6,
+    maxRank: 3,
+    tags: ['defense', 'flask'],
+    color: '#34d399',
+    summary: (r) => `-${12 * r}% Enemy DoT Damage Taken & -${15 * r}% Enemy DoT/Ailment Duration.`,
+    statPerRank: { dotTakenReducePct: 12, ailmentDurReducePct: 15 }
   },
   {
     id: 'curse_assassin_vow',

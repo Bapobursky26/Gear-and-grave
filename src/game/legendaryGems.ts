@@ -32,7 +32,8 @@ export interface LegendaryGemInstance {
 }
 
 export interface LegendaryGemEffectMap {
-  dmgPct?: number;
+  physDmgPct?: number;
+  skillDmgPct?: number;
   crit?: number;
   critDmg?: number;
   haste?: number;
@@ -50,6 +51,8 @@ export interface LegendaryGemEffectMap {
   minionLifePct?: number;
   parryDmgPct?: number;
   dmgReduce?: number;
+  dotTakenReducePct?: number;
+  ailmentDurReducePct?: number;
   rarityPct?: number;
   goldPct?: number;
   procChainLightning?: number;
@@ -204,8 +207,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#ffe066',
     shape: 'eye',
     tagline: 'Brink Fury & Crit',
-    descAtRank: (r) => `+${rLerp(r, 6, 18)}% All Damage and +${rLerp(r, 1.5, 5)}% Crit Chance; +${rLerp(r, 6, 14)}% bonus damage while on Low Life (<60% HP).`,
-    effectsAtRank: (r) => ({ dmgPct: rLerp(r, 6, 18), crit: rLerp(r, 1.5, 5), procBerserkRage: rLerp(r, 6, 14) })
+    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Crit Damage and +${rLerp(r, 1.5, 5)}% Crit Chance; +${rLerp(r, 6, 14)}% bonus damage while on Low Life (<60% HP).`,
+    effectsAtRank: (r) => ({ critDmg: rLerp(r, 10, 28), crit: rLerp(r, 1.5, 5), procBerserkRage: rLerp(r, 6, 14) })
   },
   {
     id: 'gem_chained_death',
@@ -237,8 +240,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#e0f2fe',
     shape: 'diamond',
     tagline: 'Kinetic Tempo',
-    descAtRank: (r) => `+${rLerp(r, 5, 16)}% Attack & Cast Speed and +${rLerp(r, 3, 10)}% All Damage.`,
-    effectsAtRank: (r) => ({ haste: rLerp(r, 5, 16), dmgPct: rLerp(r, 3, 10) })
+    descAtRank: (r) => `+${rLerp(r, 5, 16)}% Attack & Cast Speed and +${rLerp(r, 4, 12)}% Physical Damage.`,
+    effectsAtRank: (r) => ({ haste: rLerp(r, 5, 16), physDmgPct: rLerp(r, 4, 12) })
   },
   {
     id: 'gem_freedom_devotion',
@@ -292,8 +295,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#dcfce7',
     shape: 'oct',
     tagline: 'Dry Harbor Bulwark',
-    descAtRank: (r) => `+${rLerp(r, 5, 16)}% Max Life and +${rLerp(r, 3, 10)}% All Elemental & Chaos Resistances.`,
-    effectsAtRank: (r) => ({ lifePct: rLerp(r, 5, 16), allRes: rLerp(r, 3, 10) })
+    descAtRank: (r) => `+${rLerp(r, 5, 16)}% Max Life, +${rLerp(r, 3, 10)}% All Resistances & -${rLerp(r, 8, 22)}% Enemy DoT Damage Taken.`,
+    effectsAtRank: (r) => ({ lifePct: rLerp(r, 5, 16), allRes: rLerp(r, 3, 10), dotTakenReducePct: rLerp(r, 8, 22) })
   },
   {
     id: 'gem_nightmare_wreath',
@@ -338,8 +341,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#fef08a',
     shape: 'hex',
     tagline: 'Alternating Surge',
-    descAtRank: (r) => `+${rLerp(r, 10, 28)}% All Damage and +${rLerp(r, 6, 18)}% Cooldown Recovery; every 3rd skill surges for +${rLerp(r, 12, 32)}% bonus damage.`,
-    effectsAtRank: (r) => ({ dmgPct: rLerp(r, 10, 28), cdr: rLerp(r, 6, 18), procArcaneSurge: rLerp(r, 12, 32) })
+    descAtRank: (r) => `+${rLerp(r, 12, 32)}% Active Skill Damage and +${rLerp(r, 6, 18)}% Cooldown Recovery; every 3rd skill surges for +${rLerp(r, 12, 32)}% bonus damage.`,
+    effectsAtRank: (r) => ({ skillDmgPct: rLerp(r, 12, 32), cdr: rLerp(r, 6, 18), procArcaneSurge: rLerp(r, 12, 32) })
   },
   {
     id: 'gem_fervent_fang',
@@ -371,8 +374,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#fecdd3',
     shape: 'teardrop',
     tagline: 'Lethal Precision',
-    descAtRank: (r) => `+${rLerp(r, 8, 24)}% All Damage, +${rLerp(r, 3, 9)}% Crit Chance, and +${rLerp(r, 10, 28)}% Crit Damage.`,
-    effectsAtRank: (r) => ({ dmgPct: rLerp(r, 8, 24), crit: rLerp(r, 3, 9), critDmg: rLerp(r, 10, 28) })
+    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Physical Damage, +${rLerp(r, 3, 9)}% Crit Chance, and +${rLerp(r, 10, 28)}% Crit Damage.`,
+    effectsAtRank: (r) => ({ physDmgPct: rLerp(r, 10, 28), crit: rLerp(r, 3, 9), critDmg: rLerp(r, 10, 28) })
   },
   {
     id: 'gem_followers_burden',
@@ -382,8 +385,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#ddd6fe',
     shape: 'hex',
     tagline: 'Shepherd’s Banner',
-    descAtRank: (r) => `+${rLerp(r, 16, 46)}% Minion Damage, +${rLerp(r, 14, 38)}% Minion Life, and +${rLerp(r, 5, 14)}% All Damage.`,
-    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 16, 46), minionLifePct: rLerp(r, 14, 38), dmgPct: rLerp(r, 5, 14) })
+    descAtRank: (r) => `+${rLerp(r, 18, 52)}% Minion Damage, +${rLerp(r, 14, 38)}% Minion Life, and +${rLerp(r, 6, 18)}% Active Skill Damage.`,
+    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 18, 52), minionLifePct: rLerp(r, 14, 38), skillDmgPct: rLerp(r, 6, 18) })
   },
   {
     id: 'gem_battleguard',
@@ -472,8 +475,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#fef08a',
     shape: 'crown',
     tagline: 'Sovereign Might & Stride',
-    descAtRank: (r) => `+${rLerp(r, 12, 32)}% All Damage, +${rLerp(r, 8, 18)}% Move Speed, and +${rLerp(r, 4, 12)}% Damage Reduction scaling with Life.`,
-    effectsAtRank: (r) => ({ dmgPct: rLerp(r, 12, 32), move: rLerp(r, 8, 18), dmgReduce: rLerp(r, 4, 12), procBloodSoaked: rLerp(r, 8, 22) })
+    descAtRank: (r) => `+${rLerp(r, 12, 32)}% Physical & Elemental Damage, +${rLerp(r, 8, 18)}% Move Speed, and +${rLerp(r, 4, 12)}% Damage Reduction scaling with Life.`,
+    effectsAtRank: (r) => ({ physDmgPct: rLerp(r, 12, 32), elemPct: rLerp(r, 12, 32), move: rLerp(r, 8, 18), dmgReduce: rLerp(r, 4, 12), procBloodSoaked: rLerp(r, 8, 22) })
   },
   {
     id: 'gem_seeping_bile',
@@ -494,7 +497,7 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#ffffff',
     shape: 'crown',
     tagline: 'Radiant Acceleration',
-    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Cooldown Recovery and +${rLerp(r, 8, 24)}% Haste; casting a skill grants +${rLerp(r, 12, 30)}% Damage & Speed for 6s.`,
+    descAtRank: (r) => `+${rLerp(r, 10, 28)}% Cooldown Recovery and +${rLerp(r, 8, 24)}% Haste; casting a skill grants +${rLerp(r, 12, 30)}% Active Skill Damage & Speed for 6s.`,
     effectsAtRank: (r) => ({ cdr: rLerp(r, 10, 28), haste: rLerp(r, 8, 24), procBottledHope: rLerp(r, 12, 30) })
   },
   {
@@ -505,8 +508,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#fef08a',
     shape: 'crown',
     tagline: 'Celestial Impact',
-    descAtRank: (r) => `+${rLerp(r, 10, 28)}% All Damage and +${rLerp(r, 10, 28)}% Elemental Damage; calls down a blazing Astrolabe Meteor (${rLerp(r, 160, 420)}% weapon dmg, 10s CD).`,
-    effectsAtRank: (r) => ({ dmgPct: rLerp(r, 10, 28), elemPct: rLerp(r, 10, 28), procStarfireShard: rLerp(r, 160, 420) })
+    descAtRank: (r) => `+${rLerp(r, 12, 32)}% Active Skill Damage and +${rLerp(r, 10, 28)}% Elemental Damage; calls down a blazing Astrolabe Meteor (${rLerp(r, 160, 420)}% weapon dmg, 10s CD).`,
+    effectsAtRank: (r) => ({ skillDmgPct: rLerp(r, 12, 32), elemPct: rLerp(r, 10, 28), procStarfireShard: rLerp(r, 160, 420) })
   },
   {
     id: 'gem_phoenix_ashes',
@@ -516,8 +519,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#fde047',
     shape: 'crown',
     tagline: 'Undying Ward',
-    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Max Life and +${rLerp(r, 8, 20)}% All Resist; dropping low triggers a ${rLerp(r, 20, 48)}% Max Life Ember Shield & Flame Nova (30s CD).`,
-    effectsAtRank: (r) => ({ lifePct: rLerp(r, 12, 34), allRes: rLerp(r, 8, 20), procPhoenixBarrier: rLerp(r, 20, 48) })
+    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Max Life, +${rLerp(r, 8, 20)}% All Resist, -${rLerp(r, 10, 26)}% Enemy DoT Damage Taken & -${rLerp(r, 12, 28)}% Enemy DoT/Ailment Duration; dropping low triggers a ${rLerp(r, 20, 48)}% Max Life Ember Shield & Flame Nova (30s CD).`,
+    effectsAtRank: (r) => ({ lifePct: rLerp(r, 12, 34), allRes: rLerp(r, 8, 20), dotTakenReducePct: rLerp(r, 10, 26), ailmentDurReducePct: rLerp(r, 12, 28), procPhoenixBarrier: rLerp(r, 20, 48) })
   },
   {
     id: 'gem_gloom_cask',
@@ -549,8 +552,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#a5f3fc',
     shape: 'crown',
     tagline: 'Abyssal Crush',
-    descAtRank: (r) => `+${rLerp(r, 12, 34)}% Boss Damage and +${rLerp(r, 8, 22)}% All Damage; summons Vault Jaws that Sunder & crush foes (${rLerp(r, 150, 390)}% weapon dmg, 11s CD).`,
-    effectsAtRank: (r) => ({ bossDmgPct: rLerp(r, 12, 34), dmgPct: rLerp(r, 8, 22), procMawDeep: rLerp(r, 150, 390) })
+    descAtRank: (r) => `+${rLerp(r, 14, 38)}% Boss Damage and +${rLerp(r, 10, 26)}% Physical Damage; summons Vault Jaws that Sunder & crush foes (${rLerp(r, 150, 390)}% weapon dmg, 11s CD).`,
+    effectsAtRank: (r) => ({ bossDmgPct: rLerp(r, 14, 38), physDmgPct: rLerp(r, 10, 26), procMawDeep: rLerp(r, 150, 390) })
   },
   {
     id: 'gem_roiling_consequence',
@@ -582,8 +585,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#fef9c3',
     shape: 'crown',
     tagline: 'Gale of Evasion',
-    descAtRank: (r) => `+${rLerp(r, 18, 48)}% Evasion Rating and +${rLerp(r, 10, 26)}% All Damage; attacks launch slicing Wind-Blades (${rLerp(r, 140, 360)}% weapon dmg, 7s CD).`,
-    effectsAtRank: (r) => ({ evasionPct: rLerp(r, 18, 48), dmgPct: rLerp(r, 10, 26), procGoldenFirmament: rLerp(r, 140, 360) })
+    descAtRank: (r) => `+${rLerp(r, 18, 48)}% Evasion Rating and +${rLerp(r, 10, 26)}% Physical Damage; attacks launch slicing Wind-Blades (${rLerp(r, 140, 360)}% weapon dmg, 7s CD).`,
+    effectsAtRank: (r) => ({ evasionPct: rLerp(r, 18, 48), physDmgPct: rLerp(r, 10, 26), procGoldenFirmament: rLerp(r, 140, 360) })
   },
   {
     id: 'gem_echoing_shade',
@@ -593,8 +596,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#ffffff',
     shape: 'crown',
     tagline: 'Refracted Mirror',
-    descAtRank: (r) => `+${rLerp(r, 14, 38)}% Minion Damage, +${rLerp(r, 10, 28)}% All Damage, and +${rLerp(r, 20, 60)}% Parry Riposte Damage; hits unleash a Refracted Mirror bolt (${rLerp(r, 140, 360)}% weapon dmg).`,
-    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 14, 38), dmgPct: rLerp(r, 10, 28), parryDmgPct: rLerp(r, 20, 60), procEchoingShade: rLerp(r, 140, 360) })
+    descAtRank: (r) => `+${rLerp(r, 14, 38)}% Minion Damage, +${rLerp(r, 12, 32)}% Active Skill Damage, and +${rLerp(r, 20, 60)}% Parry Riposte Damage; hits unleash a Refracted Mirror bolt (${rLerp(r, 140, 360)}% weapon dmg).`,
+    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 14, 38), skillDmgPct: rLerp(r, 12, 32), parryDmgPct: rLerp(r, 20, 60), procEchoingShade: rLerp(r, 140, 360) })
   }
 ];
 
@@ -668,7 +671,8 @@ export interface AggregatedGemStats {
 }
 
 const ZERO_GEM_EFFECTS: Required<LegendaryGemEffectMap> = {
-  dmgPct: 0,
+  physDmgPct: 0,
+  skillDmgPct: 0,
   crit: 0,
   critDmg: 0,
   haste: 0,
@@ -686,6 +690,8 @@ const ZERO_GEM_EFFECTS: Required<LegendaryGemEffectMap> = {
   minionLifePct: 0,
   parryDmgPct: 0,
   dmgReduce: 0,
+  dotTakenReducePct: 0,
+  ailmentDurReducePct: 0,
   rarityPct: 0,
   goldPct: 0,
   procChainLightning: 0,

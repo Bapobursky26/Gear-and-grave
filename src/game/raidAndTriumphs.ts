@@ -440,10 +440,198 @@ export function aggregateReliquaryRelics(relicIds: string[] | undefined): Record
 }
 
 // ============================================================================
-// TRIUMPHS RECORD BOOK (24 ACCOUNT-WIDE FEATS) & COSMETIC TITLES (10)
+// TRIUMPHS RECORD BOOK (524 ACCOUNT-WIDE FEATS) & COSMETIC TITLES (25)
+// All tracking runs 100% client-side; ONLY newly completed Triumph IDs or newly
+// equipped Titles are sent to the multiplayer server to preserve WebSocket bandwidth.
 // ============================================================================
 
-export type TriumphCategory = 'cistern' | 'reliquary' | 'combat' | 'endgame' | 'mastery';
+export type TriumphCategory =
+  | 'cistern'
+  | 'reliquary'
+  | 'combat'
+  | 'slayer'
+  | 'bosses'
+  | 'crafting'
+  | 'collection'
+  | 'progression'
+  | 'endgame'
+  | 'mastery';
+
+export const TRIUMPH_CATEGORY_META: Record<TriumphCategory, { label: string; icon: string; color: string }> = {
+  cistern:     { label: 'Cistern Raid',   icon: '◈', color: '#38bdf8' },
+  reliquary:   { label: 'Reliquary',      icon: '⛨', color: '#c084fc' },
+  combat:      { label: 'Combat',         icon: '⚔', color: '#facc15' },
+  slayer:      { label: 'Slayer',         icon: '☠', color: '#f87171' },
+  bosses:      { label: 'Bosses',         icon: '♛', color: '#f59e0b' },
+  crafting:    { label: 'Crafting',       icon: '⚒', color: '#fb923c' },
+  collection:  { label: 'Collection',     icon: '❖', color: '#34d399' },
+  progression: { label: 'Progression',    icon: '★', color: '#a78bfa' },
+  endgame:     { label: 'Endgame & Co-op',icon: '▲', color: '#818cf8' },
+  mastery:     { label: 'Mastery',        icon: '✦', color: '#e2e8f0' },
+};
+
+export interface ClientTriumphStats {
+  totalKills: number;
+  rareKills: number;
+  bossKills: number;
+  burnKills: number;
+  poisonKills: number;
+  chillKills: number;
+  shockKills: number;
+  bleedKills: number;
+  bestRunKills: number;
+  maxHit: number;
+  bestDummyDps: number;
+  critsLanded: number;
+  overcritsLanded: number;
+  parriesTotal: number;
+  dodgesTotal: number;
+  skillsCast: number;
+  minionsSummoned: number;
+  pinnacleKillsTotal: number;
+  maxPinnacleTier: number;
+  pinnacleKillsById: Record<string, number>;
+  pinnacleTierById: Record<string, number>;
+  secretBossKills: number;
+  maxTrialRite: number;
+  crestHuntKills: number;
+  craftOrbsUsed: number;
+  maxItemEnhance: number;
+  enhancesTotal: number;
+  corruptsUsed: number;
+  vowsUsed: number;
+  usedVowTwin: number;
+  usedVowPruning: number;
+  usedVowWard: number;
+  linkersUsed: number;
+  sealsAndAnnulsUsed: number;
+  itemsSalvaged: number;
+  goldEarned: number;
+  shardsEarned: number;
+  uniquesFound: number;
+  gemsFound: number;
+  maxGemRank: number;
+  jewelsFound: number;
+  setPiecesFound: number;
+  runesSocketed: number;
+  maxIlvl: number;
+  maxHeroLvl: number;
+  maxPrestigeLvl: number;
+  maxDepth: number;
+  clearedRegions: string[];
+  overflowUnlocked: number;
+  heroesCreated: number;
+  classesAt100: number;
+  racesUnlocked: number;
+  maxWebPtsSpent: number;
+  maxSpireFloor: number;
+  astrolabesCleared: number;
+  maxAstrolabeTier: number;
+  partiesJoined: number;
+  alliesRevived: number;
+  tradesCompleted: number;
+  cisternClears: number;
+  cisternFlawless: number;
+  cisternBestSec: number;
+  reliquaryBossClears: number;
+  sealKeysEarned: number;
+}
+
+export function createDefaultTriumphStats(): ClientTriumphStats {
+  return {
+    totalKills: 0,
+    rareKills: 0,
+    bossKills: 0,
+    burnKills: 0,
+    poisonKills: 0,
+    chillKills: 0,
+    shockKills: 0,
+    bleedKills: 0,
+    bestRunKills: 0,
+    maxHit: 0,
+    bestDummyDps: 0,
+    critsLanded: 0,
+    overcritsLanded: 0,
+    parriesTotal: 0,
+    dodgesTotal: 0,
+    skillsCast: 0,
+    minionsSummoned: 0,
+    pinnacleKillsTotal: 0,
+    maxPinnacleTier: 0,
+    pinnacleKillsById: {},
+    pinnacleTierById: {},
+    secretBossKills: 0,
+    maxTrialRite: 0,
+    crestHuntKills: 0,
+    craftOrbsUsed: 0,
+    maxItemEnhance: 0,
+    enhancesTotal: 0,
+    corruptsUsed: 0,
+    vowsUsed: 0,
+    usedVowTwin: 0,
+    usedVowPruning: 0,
+    usedVowWard: 0,
+    linkersUsed: 0,
+    sealsAndAnnulsUsed: 0,
+    itemsSalvaged: 0,
+    goldEarned: 0,
+    shardsEarned: 0,
+    uniquesFound: 0,
+    gemsFound: 0,
+    maxGemRank: 0,
+    jewelsFound: 0,
+    setPiecesFound: 0,
+    runesSocketed: 0,
+    maxIlvl: 1,
+    maxHeroLvl: 1,
+    maxPrestigeLvl: 0,
+    maxDepth: 1,
+    clearedRegions: [],
+    overflowUnlocked: 0,
+    heroesCreated: 1,
+    classesAt100: 0,
+    racesUnlocked: 0,
+    maxWebPtsSpent: 0,
+    maxSpireFloor: 0,
+    astrolabesCleared: 0,
+    maxAstrolabeTier: 0,
+    partiesJoined: 0,
+    alliesRevived: 0,
+    tradesCompleted: 0,
+    cisternClears: 0,
+    cisternFlawless: 0,
+    cisternBestSec: 0,
+    reliquaryBossClears: 0,
+    sealKeysEarned: 0,
+  };
+}
+
+export function ensureTriumphStats(raw: any): ClientTriumphStats {
+  const def = createDefaultTriumphStats();
+  if (!raw || typeof raw !== 'object') return def;
+  const out: any = { ...def };
+  for (const k of Object.keys(def) as (keyof ClientTriumphStats)[]) {
+    if (k === 'pinnacleKillsById' || k === 'pinnacleTierById') {
+      const src = raw[k];
+      out[k] = src && typeof src === 'object' && !Array.isArray(src) ? { ...src } : {};
+    } else if (k === 'clearedRegions') {
+      out[k] = Array.isArray(raw[k]) ? Array.from(new Set(raw[k].map(String))) : [];
+    } else {
+      const n = Number(raw[k]);
+      out[k] = Number.isFinite(n) && n >= 0 ? n : def[k];
+    }
+  }
+  return out as ClientTriumphStats;
+}
+
+export type TriumphStatRule =
+  | { kind: 'stat'; key: keyof ClientTriumphStats; target: number; mode?: 'gte' | 'ltePositive' }
+  | { kind: 'pinnacleKills'; bossId: string; target: number }
+  | { kind: 'pinnacleTier'; bossId: string; target: number }
+  | { kind: 'region'; regionId: string }
+  | { kind: 'allRegions'; target: number }
+  | { kind: 'triumphCount'; target: number }
+  | { kind: 'triumphPoints'; target: number };
 
 export interface TriumphDef {
   id: string;
@@ -454,10 +642,52 @@ export interface TriumphDef {
   icon: string;
   color: string;
   secret?: boolean;
+  rule?: TriumphStatRule;
 }
 
-export const TRIUMPHS: TriumphDef[] = [
-  // CISTERN RELIQUARY RAID (8)
+const ROMAN_TIERS = [
+  'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
+  'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'
+];
+
+function fmtCompact(n: number): string {
+  if (n >= 1e15) return `${(n / 1e15).toFixed(n % 1e15 === 0 ? 0 : 1)}Q`;
+  if (n >= 1e12) return `${(n / 1e12).toFixed(n % 1e12 === 0 ? 0 : 1)}T`;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n % 1e9 === 0 ? 0 : 1)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n % 1e6 === 0 ? 0 : 1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n % 1e3 === 0 ? 0 : 1)}K`;
+  return String(n);
+}
+
+function makeLadderTriumphs(cfg: {
+  idPrefix: string;
+  category: TriumphCategory;
+  titlePrefix: string;
+  descFn: (val: number) => string;
+  statKey: keyof ClientTriumphStats;
+  targets: number[];
+  icon: string;
+  color: string;
+  basePts?: number;
+  stepPts?: number;
+  mode?: 'gte' | 'ltePositive';
+}): TriumphDef[] {
+  const basePts = cfg.basePts ?? 10;
+  const stepPts = cfg.stepPts ?? 8;
+  return cfg.targets.map((target, idx) => ({
+    id: `${cfg.idPrefix}_${idx + 1}`,
+    category: cfg.category,
+    name: `${cfg.titlePrefix} ${ROMAN_TIERS[idx] || idx + 1}`,
+    desc: cfg.descFn(target),
+    points: basePts + idx * stepPts,
+    icon: cfg.icon,
+    color: cfg.color,
+    rule: { kind: 'stat', key: cfg.statKey, target, mode: cfg.mode || 'gte' },
+  }));
+}
+
+const CORE_TRIUMPHS: TriumphDef[] = [
+  // ORIGINAL CISTERN RELIQUARY RAID (8)
   { id: 'tri_cistern_clear', category: 'cistern', name: 'Diver of the Cistern', desc: 'Complete all 6 stages of The Cistern Reliquary raid.', points: 50, icon: '◈', color: '#38bdf8' },
   { id: 'tri_cistern_flawless', category: 'cistern', name: 'Unbroken Echo', desc: 'Clear The Cistern Reliquary with zero true deaths and zero encounter wipes.', points: 100, icon: '✦', color: '#fbbf24' },
   { id: 'tri_cistern_speed', category: 'cistern', name: 'Before the Tide Rises', desc: 'Complete The Cistern Reliquary in under 10 minutes.', points: 75, icon: '⚡', color: '#22d3ee' },
@@ -467,30 +697,853 @@ export const TRIUMPHS: TriumphDef[] = [
   { id: 'tri_cistern_cores_fast', category: 'cistern', name: 'Tri-Core Execution', desc: 'Shatter all 3 Orbiting Abyssal Cores within 4 seconds of the first falling.', points: 65, icon: '♛', color: '#f43f5e' },
   { id: 'tri_cistern_solo', category: 'cistern', name: 'Lone Reliquary Seal', desc: 'Complete The Cistern Reliquary completely solo.', points: 60, icon: '⛨', color: '#34d399' },
 
-  // RELIQUARY OF ECHOES 5-BOSS LADDER (5)
+  // ORIGINAL RELIQUARY OF ECHOES 5-BOSS LADDER (5)
   { id: 'tri_req_warden', category: 'reliquary', name: 'Floodgate Breaker', desc: 'Defeat Thalassar, The Gate Warden in the Reliquary of Echoes.', points: 25, icon: '⛨', color: '#38bdf8' },
   { id: 'tri_req_twins', category: 'reliquary', name: 'Mirror Shatterer', desc: 'Defeat Vespera & Nyx, The Twin Refractions.', points: 35, icon: '◈', color: '#c084fc' },
   { id: 'tri_req_bellringer', category: 'reliquary', name: 'Silencer of the Knell', desc: 'Defeat Malgorith, The Sunken Bellringer.', points: 45, icon: '⍾', color: '#fb923c' },
   { id: 'tri_req_choir', category: 'reliquary', name: 'Blind the Choir', desc: 'Defeat Ocularis, The Weeping Choir.', points: 55, icon: '◉', color: '#f472b6' },
   { id: 'tri_req_all_relics', category: 'reliquary', name: 'Curator of the Reliquary', desc: 'Collect all 5 Exclusive Reliquary Relics from the 5-boss ladder.', points: 90, icon: '✦', color: '#fbbf24' },
 
-  // COMBAT MASTERY (5)
+  // ORIGINAL COMBAT MASTERY (5)
   { id: 'tri_overcrit_t2', category: 'combat', name: 'Beyond Certainty', desc: 'Land an Overcrit (Tier 2 !!) with a Crit-specialist class or ascendancy.', points: 30, icon: '‼', color: '#ff8c1a' },
   { id: 'tri_overcrit_t3', category: 'combat', name: 'Apex Executioner', desc: 'Land an Apex Overcrit (Tier 3 !!!) exceeding 200% Critical Strike Chance.', points: 60, icon: '✦', color: '#ff3b7f' },
   { id: 'tri_buckler_parry', category: 'combat', name: 'Iron Deflection', desc: 'Execute 10 successful Buckler Parries in a single life.', points: 30, icon: '⛨', color: '#93c5fd' },
   { id: 'tri_low_life_brink', category: 'combat', name: 'Oath of the Brink', desc: 'Defeat a Boss while bound by Covenant of the Brink (Always Low Life).', points: 45, icon: '☠', color: '#ef4444' },
   { id: 'tri_dummy_100k', category: 'combat', name: 'Harbor Tactician', desc: 'Sustain 25,000+ DPS on a Dry Harbor Smart Dummy.', points: 35, icon: '⚔', color: '#facc15' },
 
-  // ENDGAME & PINNACLE (3)
+  // ORIGINAL ENDGAME & PINNACLE (3)
   { id: 'tri_pinnacle_t5', category: 'endgame', name: 'Sovereign Slayer', desc: 'Defeat any Pinnacle Boss at Tier 5 or higher.', points: 50, icon: '♛', color: '#f59e0b' },
   { id: 'tri_spire_25', category: 'endgame', name: 'Spire Climber', desc: 'Reach Floor 25 in the Endless Spire.', points: 50, icon: '▲', color: '#818cf8' },
   { id: 'tri_six_link', category: 'endgame', name: 'Prism Weaver', desc: 'Expand any Skill Slot to 5 Support Sockets using Linker Prisms.', points: 40, icon: '◇', color: '#2dd4bf' },
 
-  // PROGRESSION & COLLECTION (3)
+  // ORIGINAL PROGRESSION & COLLECTION (3)
   { id: 'tri_skill_rank5', category: 'mastery', name: 'Grandmaster of Craft', desc: 'Train any active Skill to Rank 5 or higher.', points: 30, icon: '★', color: '#fcd34d' },
   { id: 'tri_set_4pc', category: 'mastery', name: 'Regalia Complete', desc: 'Activate a 4-piece or higher Armor Set bonus.', points: 40, icon: '❖', color: '#4ade80' },
-  { id: 'tri_triumph_12', category: 'mastery', name: 'Chronicler of Graves', desc: 'Unlock at least 12 Triumphs in your Account Record Book.', points: 75, icon: '❖', color: '#e2e8f0' },
+  { id: 'tri_triumph_12', category: 'mastery', name: 'Chronicler of Graves', desc: 'Unlock at least 12 Triumphs in your Account Record Book.', points: 75, icon: '❖', color: '#e2e8f0', rule: { kind: 'triumphCount', target: 12 } },
 ];
+
+const PINNACLE_META: Array<{ id: string; short: string; full: string; color: string }> = [
+  { id: 'pinnacle_vaelor', short: 'Vaelor', full: 'Vaelor, Warden of Wax & Rust', color: '#fb923c' },
+  { id: 'pinnacle_nyxara', short: 'Nyxara', full: 'Nyxara, Warden of Glass & Ink', color: '#c084fc' },
+  { id: 'pinnacle_malakor', short: 'Malakor', full: 'Malakor, Sovereign of Ash', color: '#f43f5e' },
+  { id: 'pinnacle_aurelius', short: 'Aurelius', full: 'Aurelius, The Gilded Eclipse', color: '#facc15' },
+  { id: 'pinnacle_vexarion', short: 'Vexarion', full: 'Vexarion, The Void Sovereign', color: '#818cf8' },
+];
+
+const REGION_TRIUMPH_META: Array<{ id: string; name: string; title: string; color: string }> = [
+  { id: 'whisperwood', name: 'Whisperwood', title: 'Salt-Rim Walker', color: '#86efac' },
+  { id: 'moss_crypt', name: 'Moss Crypt', title: 'Prism Breaker', color: '#6ee7ff' },
+  { id: 'sunken_aqueduct', name: 'Sunken Aqueduct', title: 'Ink-Stack Diver', color: '#60a5fa' },
+  { id: 'thornmire', name: 'Thornmire', title: 'Tallow Burner', color: '#fbbf24' },
+  { id: 'obsidian_vault', name: 'Obsidian Vault', title: 'Vault Breacher', color: '#c084fc' },
+  { id: 'elder_sanctum', name: 'Elder Sanctum', title: 'Sanctum Banisher', color: '#f472b6' },
+  { id: 'ashen_citadel', name: 'Ashen Citadel', title: 'Cistern Breaker', color: '#f97316' },
+];
+
+function buildExpandedTriumphs(): TriumphDef[] {
+  const out: TriumphDef[] = [];
+
+  // 1. SLAYER & AILMENTS (70)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_kills',
+      category: 'slayer',
+      titlePrefix: 'Grave Harvester',
+      descFn: (v) => `Slay ${fmtCompact(v)} total enemies across your account.`,
+      statKey: 'totalKills',
+      targets: [10, 50, 150, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2500000],
+      icon: '☠',
+      color: '#f87171',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_rare_kills',
+      category: 'slayer',
+      titlePrefix: 'Elite Hunter',
+      descFn: (v) => `Slay ${fmtCompact(v)} Rare monsters.`,
+      statKey: 'rareKills',
+      targets: [1, 5, 15, 40, 100, 250, 500, 1000, 2500, 5000, 10000, 25000],
+      icon: '★',
+      color: '#fde047',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_boss_kills',
+      category: 'slayer',
+      titlePrefix: 'Warden Bane',
+      descFn: (v) => `Defeat ${fmtCompact(v)} Bosses across all zones and arenas.`,
+      statKey: 'bossKills',
+      targets: [1, 5, 15, 35, 75, 150, 300, 600, 1000, 2500, 5000, 10000],
+      icon: '♛',
+      color: '#fb923c',
+      basePts: 15,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_burn_kills',
+      category: 'slayer',
+      titlePrefix: 'Ashen Pyromancer',
+      descFn: (v) => `Slay ${fmtCompact(v)} Burning enemies.`,
+      statKey: 'burnKills',
+      targets: [10, 100, 500, 2500, 10000],
+      icon: '🔥',
+      color: '#f97316',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_poison_kills',
+      category: 'slayer',
+      titlePrefix: 'Plague Apothecary',
+      descFn: (v) => `Slay ${fmtCompact(v)} Poisoned enemies.`,
+      statKey: 'poisonKills',
+      targets: [10, 100, 500, 2500, 10000],
+      icon: '☣',
+      color: '#4ade80',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_chill_kills',
+      category: 'slayer',
+      titlePrefix: 'Glacial Executioner',
+      descFn: (v) => `Slay ${fmtCompact(v)} Chilled or Frozen enemies.`,
+      statKey: 'chillKills',
+      targets: [10, 100, 500, 2500, 10000],
+      icon: '❄',
+      color: '#38bdf8',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_shock_kills',
+      category: 'slayer',
+      titlePrefix: 'Stormcaller',
+      descFn: (v) => `Slay ${fmtCompact(v)} Shocked enemies.`,
+      statKey: 'shockKills',
+      targets: [10, 100, 500, 2500, 10000],
+      icon: '⚡',
+      color: '#facc15',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_bleed_kills',
+      category: 'slayer',
+      titlePrefix: 'Crimson Butcher',
+      descFn: (v) => `Slay ${fmtCompact(v)} Bleeding enemies.`,
+      statKey: 'bleedKills',
+      targets: [10, 100, 500, 2500, 10000],
+      icon: '🩸',
+      color: '#ef4444',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_run_streak',
+      category: 'slayer',
+      titlePrefix: 'Relentless Rampage',
+      descFn: (v) => `Slay ${fmtCompact(v)} enemies in a single expedition run.`,
+      statKey: 'bestRunKills',
+      targets: [25, 75, 150, 300, 600, 1000],
+      icon: '⚔',
+      color: '#fb7185',
+      basePts: 15,
+      stepPts: 15,
+    })
+  );
+
+  // 2. COMBAT RECORDS & MASTERY (75)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_max_hit',
+      category: 'combat',
+      titlePrefix: 'Cataclysmic Strike',
+      descFn: (v) => `Deal ${fmtCompact(v)}+ damage in a single hit.`,
+      statKey: 'maxHit',
+      targets: [100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 5e13, 2.5e14, 1e15, 5e15],
+      icon: '💥',
+      color: '#facc15',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_dummy_dps',
+      category: 'combat',
+      titlePrefix: 'Harbor Crucible',
+      descFn: (v) => `Sustain ${fmtCompact(v)}+ DPS on a Dry Harbor Smart Dummy.`,
+      statKey: 'bestDummyDps',
+      targets: [5e3, 5e4, 2.5e5, 1e6, 1e7, 1e8, 1e9, 1e10, 5e10, 2.5e11, 1e12, 5e12, 2.5e13, 1e14],
+      icon: '⚔',
+      color: '#fbbf24',
+      basePts: 10,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_crits',
+      category: 'combat',
+      titlePrefix: 'Precision Duelist',
+      descFn: (v) => `Land ${fmtCompact(v)} Critical Strikes.`,
+      statKey: 'critsLanded',
+      targets: [50, 250, 1000, 5000, 25000, 100000, 500000, 1000000, 5000000, 25000000],
+      icon: '!',
+      color: '#fde047',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_overcrits',
+      category: 'combat',
+      titlePrefix: 'Overcrit Virtuoso',
+      descFn: (v) => `Land ${fmtCompact(v)} Overcrits (Tier 2 !! or Tier 3 !!!).`,
+      statKey: 'overcritsLanded',
+      targets: [1, 10, 50, 250, 1000, 5000, 25000, 100000, 500000, 1000000],
+      icon: '‼',
+      color: '#ff3b7f',
+      basePts: 15,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_parries',
+      category: 'combat',
+      titlePrefix: 'Steel Bastion',
+      descFn: (v) => `Execute ${fmtCompact(v)} lifetime Buckler Parries.`,
+      statKey: 'parriesTotal',
+      targets: [1, 10, 50, 150, 500, 1500, 5000, 15000],
+      icon: '⛨',
+      color: '#93c5fd',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_dodges',
+      category: 'combat',
+      titlePrefix: 'Phantom Footwork',
+      descFn: (v) => `Perform ${fmtCompact(v)} Dodge Rolls.`,
+      statKey: 'dodgesTotal',
+      targets: [25, 100, 500, 2000, 10000, 25000, 75000, 250000],
+      icon: '💨',
+      color: '#67e8f9',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_skills_cast',
+      category: 'combat',
+      titlePrefix: 'Arcane Tempest',
+      descFn: (v) => `Cast Active Skills ${fmtCompact(v)} times.`,
+      statKey: 'skillsCast',
+      targets: [50, 500, 5000, 50000, 250000],
+      icon: '✦',
+      color: '#c084fc',
+      basePts: 10,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_minions',
+      category: 'combat',
+      titlePrefix: 'Commander of Bone & Ash',
+      descFn: (v) => `Summon ${fmtCompact(v)} Minions or Constructs.`,
+      statKey: 'minionsSummoned',
+      targets: [10, 100, 1000, 10000],
+      icon: '☠',
+      color: '#a78bfa',
+      basePts: 15,
+      stepPts: 15,
+    })
+  );
+
+  // 3. BOSSES, PINNACLES & TRIALS (70)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_pin_kills',
+      category: 'bosses',
+      titlePrefix: 'Pinnacle Reckoning',
+      descFn: (v) => `Defeat ${fmtCompact(v)} total Pinnacle Bosses.`,
+      statKey: 'pinnacleKillsTotal',
+      targets: [1, 3, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000],
+      icon: '♛',
+      color: '#f59e0b',
+      basePts: 20,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_pin_tier',
+      category: 'bosses',
+      titlePrefix: 'Titan Ascent',
+      descFn: (v) => `Defeat any Pinnacle Boss at Tier ${v} or higher.`,
+      statKey: 'maxPinnacleTier',
+      targets: [1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 15, 18, 20, 22, 25],
+      icon: '▲',
+      color: '#fbbf24',
+      basePts: 20,
+      stepPts: 12,
+    })
+  );
+  // 5 specific Pinnacle bosses x (4 kill tiers + 1 Tier-10 mastery) = 25
+  for (const pb of PINNACLE_META) {
+    [1, 5, 25, 100].forEach((k, idx) => {
+      out.push({
+        id: `tri_${pb.id}_k${idx + 1}`,
+        category: 'bosses',
+        name: `Bane of ${pb.short} ${ROMAN_TIERS[idx]}`,
+        desc: `Defeat ${pb.full} ${k} time${k > 1 ? 's' : ''}.`,
+        points: 20 + idx * 20,
+        icon: '♛',
+        color: pb.color,
+        rule: { kind: 'pinnacleKills', bossId: pb.id, target: k },
+      });
+    });
+    out.push({
+      id: `tri_${pb.id}_t10`,
+      category: 'bosses',
+      name: `${pb.short}, Uncrowned`,
+      desc: `Defeat ${pb.full} at Tier 10 or higher.`,
+      points: 90,
+      icon: '✦',
+      color: pb.color,
+      rule: { kind: 'pinnacleTier', bossId: pb.id, target: 10 },
+    });
+  }
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_secret_boss',
+      category: 'bosses',
+      titlePrefix: 'Hidden Sentinel Hunter',
+      descFn: (v) => `Slay ${fmtCompact(v)} Secret Bosses.`,
+      statKey: 'secretBossKills',
+      targets: [1, 3, 10, 25, 75, 200],
+      icon: '◉',
+      color: '#34d399',
+      basePts: 20,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_trial_rite',
+      category: 'bosses',
+      titlePrefix: 'Ascendancy Initiate',
+      descFn: (v) => `Complete Ascendancy Rite ${ROMAN_TIERS[v - 1] || v}.`,
+      statKey: 'maxTrialRite',
+      targets: [1, 2, 3, 4],
+      icon: '✧',
+      color: '#9bf2ea',
+      basePts: 25,
+      stepPts: 20,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_crest_hunt',
+      category: 'bosses',
+      titlePrefix: 'Crest Prime Conqueror',
+      descFn: (v) => `Defeat ${fmtCompact(v)} Crest Hunt Primes.`,
+      statKey: 'crestHuntKills',
+      targets: [1, 3, 5, 15, 35, 75, 150, 300],
+      icon: '♛',
+      color: '#60a5fa',
+      basePts: 20,
+      stepPts: 15,
+    })
+  );
+
+  // 4. CRAFTING, FORGING & VOWS (65)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_craft_orbs',
+      category: 'crafting',
+      titlePrefix: 'Harbor Artificer',
+      descFn: (v) => `Spend ${fmtCompact(v)} Crafting Orbs or Augments.`,
+      statKey: 'craftOrbsUsed',
+      targets: [1, 10, 50, 150, 500, 1500, 5000, 15000, 50000, 150000, 500000, 1000000],
+      icon: '⚒',
+      color: '#fb923c',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_enh_lvl',
+      category: 'crafting',
+      titlePrefix: 'Master Forging',
+      descFn: (v) => `Enhance an item to +${v}.`,
+      statKey: 'maxItemEnhance',
+      targets: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      icon: '★',
+      color: '#fde047',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_enh_cnt',
+      category: 'crafting',
+      titlePrefix: 'Anvil Relentless',
+      descFn: (v) => `Perform ${fmtCompact(v)} item enhancements.`,
+      statKey: 'enhancesTotal',
+      targets: [1, 10, 50, 200, 750, 2500],
+      icon: '⚒',
+      color: '#fbbf24',
+      basePts: 10,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_corrupt',
+      category: 'crafting',
+      titlePrefix: 'Vaal Daredevil',
+      descFn: (v) => `Apply ${fmtCompact(v)} Orbs of Corruption.`,
+      statKey: 'corruptsUsed',
+      targets: [1, 5, 20, 75, 250, 750, 2500, 10000],
+      icon: '🩸',
+      color: '#ff3b5c',
+      basePts: 15,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_vows',
+      category: 'crafting',
+      titlePrefix: 'Oathbound Crafter',
+      descFn: (v) => `Consume ${fmtCompact(v)} Crafting Vows / Omens.`,
+      statKey: 'vowsUsed',
+      targets: [1, 5, 15, 50, 150, 500, 1500, 5000],
+      icon: '✧',
+      color: '#c084fc',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    { id: 'tri_vow_twin', category: 'crafting', name: 'Twin Echoed Craft', desc: 'Consume a Vow of Twin Echoes (2x Aug) while crafting.', points: 30, icon: '✧', color: '#38bdf8', rule: { kind: 'stat', key: 'usedVowTwin', target: 1 } },
+    { id: 'tri_vow_pruning', category: 'crafting', name: 'Surgeon of Affixes', desc: 'Consume a Vow of the Pruning Knife (Low-iLvl) while crafting.', points: 30, icon: '✧', color: '#fb923c', rule: { kind: 'stat', key: 'usedVowPruning', target: 1 } },
+    { id: 'tri_vow_ward', category: 'crafting', name: 'Cursed Yet Whole', desc: 'Consume a Vow of the Twice-Cursed (Safe Vaal) while corrupting.', points: 35, icon: '✧', color: '#f43f5e', rule: { kind: 'stat', key: 'usedVowWard', target: 1 } },
+    { id: 'tri_vow_trinity', category: 'crafting', name: 'Keeper of Rare Vows', desc: 'Consume at least 10 Twin Echoes Vows across your crafting career.', points: 60, icon: '✦', color: '#6ee7ff', rule: { kind: 'stat', key: 'usedVowTwin', target: 10 } },
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_linker',
+      category: 'crafting',
+      titlePrefix: 'Socket Architect',
+      descFn: (v) => `Use ${fmtCompact(v)} Linker Prisms.`,
+      statKey: 'linkersUsed',
+      targets: [1, 5, 20, 75, 250],
+      icon: '◇',
+      color: '#2dd4bf',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_seals_annul',
+      category: 'crafting',
+      titlePrefix: 'Precision Fracture',
+      descFn: (v) => `Use ${fmtCompact(v)} Fracturing Seals or Orbs of Annulment.`,
+      statKey: 'sealsAndAnnulsUsed',
+      targets: [1, 5, 25, 100, 350, 1000],
+      icon: '❖',
+      color: '#fde047',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_salvage',
+      category: 'crafting',
+      titlePrefix: 'Scrap & Shards',
+      descFn: (v) => `Salvage or sell ${fmtCompact(v)} pieces of gear.`,
+      statKey: 'itemsSalvaged',
+      targets: [5, 25, 100, 500, 2500, 10000],
+      icon: '♻',
+      color: '#94a3b8',
+      basePts: 10,
+      stepPts: 10,
+    })
+  );
+
+  // 5. LOOT, WEALTH & COLLECTION (65)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_gold',
+      category: 'collection',
+      titlePrefix: 'Harbor Tycoon',
+      descFn: (v) => `Earn ${fmtCompact(v)} total Gold across your account.`,
+      statKey: 'goldEarned',
+      targets: [1e3, 5e3, 2.5e4, 1e5, 5e5, 1e6, 5e6, 2.5e7, 1e8, 5e8, 1e9, 1e10],
+      icon: '◈',
+      color: '#facc15',
+      basePts: 10,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_shards',
+      category: 'collection',
+      titlePrefix: 'Soul Collector',
+      descFn: (v) => `Collect ${fmtCompact(v)} Soul Shards.`,
+      statKey: 'shardsEarned',
+      targets: [10, 50, 200, 1000, 5000, 20000, 100000, 500000, 2000000, 10000000],
+      icon: '❖',
+      color: '#d9a8ff',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_uniques',
+      category: 'collection',
+      titlePrefix: 'Relic Hoarder',
+      descFn: (v) => `Obtain ${fmtCompact(v)} Unique items.`,
+      statKey: 'uniquesFound',
+      targets: [1, 5, 15, 35, 75, 150, 300, 600, 1000, 2500],
+      icon: '★',
+      color: '#ff9a47',
+      basePts: 15,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_gems_found',
+      category: 'collection',
+      titlePrefix: 'Gemstone Vault',
+      descFn: (v) => `Collect ${fmtCompact(v)} Legendary Gems.`,
+      statKey: 'gemsFound',
+      targets: [1, 5, 15, 40, 100, 250, 600],
+      icon: '◆',
+      color: '#38bdf8',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_gem_rank',
+      category: 'collection',
+      titlePrefix: 'Resonant Polisher',
+      descFn: (v) => `Upgrade any Legendary Gem to Rank ${v}.`,
+      statKey: 'maxGemRank',
+      targets: [2, 4, 6, 8, 10],
+      icon: '✦',
+      color: '#6ee7ff',
+      basePts: 20,
+      stepPts: 20,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_jewels',
+      category: 'collection',
+      titlePrefix: 'Web Jeweler',
+      descFn: (v) => `Collect ${fmtCompact(v)} Skill Web Jewels.`,
+      statKey: 'jewelsFound',
+      targets: [1, 5, 20, 75, 250],
+      icon: '◇',
+      color: '#a78bfa',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_sets',
+      category: 'collection',
+      titlePrefix: 'Armory Curator',
+      descFn: (v) => `Collect ${fmtCompact(v)} Armor Set pieces.`,
+      statKey: 'setPiecesFound',
+      targets: [1, 4, 12, 35, 100],
+      icon: '⛨',
+      color: '#4ade80',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_runes',
+      category: 'collection',
+      titlePrefix: 'Runesmith',
+      descFn: (v) => `Socket ${fmtCompact(v)} Runes into equipment.`,
+      statKey: 'runesSocketed',
+      targets: [1, 10, 50],
+      icon: 'ᛟ',
+      color: '#2dd4bf',
+      basePts: 15,
+      stepPts: 20,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_ilvl',
+      category: 'collection',
+      titlePrefix: 'Apex Armaments',
+      descFn: (v) =>
+        v > 100
+          ? `Obtain an item of iLvl 100(${v - 100}) or higher.`
+          : `Obtain an item of iLvl ${v} or higher.`,
+      statKey: 'maxIlvl',
+      targets: [25, 50, 75, 100, 150, 200, 250, 300],
+      icon: '⚔',
+      color: '#c084fc',
+      basePts: 15,
+      stepPts: 15,
+    })
+  );
+
+  // 6. PROGRESSION, DEPTH & PRESTIGE (65)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_lvl',
+      category: 'progression',
+      titlePrefix: 'Seasoned Gleaner',
+      descFn: (v) => `Reach Hero Level ${v}.`,
+      statKey: 'maxHeroLvl',
+      targets: [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100],
+      icon: '★',
+      color: '#facc15',
+      basePts: 10,
+      stepPts: 10,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_prestige',
+      category: 'progression',
+      titlePrefix: 'Paragon Ascendant',
+      descFn: (v) => `Reach Prestige Level 100(${v}).`,
+      statKey: 'maxPrestigeLvl',
+      targets: [1, 5, 10, 20, 30, 40, 50, 60, 75, 90, 100, 101, 102, 103, 105, 110],
+      icon: '✦',
+      color: '#c084fc',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_depth',
+      category: 'progression',
+      titlePrefix: 'Abyssal Delver',
+      descFn: (v) => `Reach Depth ${v}.`,
+      statKey: 'maxDepth',
+      targets: [5, 10, 15, 20, 25, 30, 40, 50, 65, 80, 100, 125, 150, 200, 250],
+      icon: '▼',
+      color: '#60a5fa',
+      basePts: 10,
+      stepPts: 12,
+    })
+  );
+  // 7 campaign regions + overflow + all 7 = 9
+  for (const reg of REGION_TRIUMPH_META) {
+    out.push({
+      id: `tri_reg_${reg.id}`,
+      category: 'progression',
+      name: reg.title,
+      desc: `Clear the campaign boss of ${reg.name}.`,
+      points: 25,
+      icon: '⚑',
+      color: reg.color,
+      rule: { kind: 'region', regionId: reg.id },
+    });
+  }
+  out.push(
+    { id: 'tri_overflow_open', category: 'progression', name: 'Into the Overflow', desc: 'Break the Cistern and unlock the Endgame Overflow.', points: 50, icon: '✦', color: '#ffe066', rule: { kind: 'stat', key: 'overflowUnlocked', target: 1 } },
+    { id: 'tri_all_regions', category: 'progression', name: 'Cartographer of the Seven Rains', desc: 'Clear all 7 Campaign Regions.', points: 75, icon: '♛', color: '#fbbf24', rule: { kind: 'allRegions', target: 7 } },
+    // Roster & Bloodlines (13)
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_heroes',
+      category: 'progression',
+      titlePrefix: 'Company of Graves',
+      descFn: (v) => `Have ${v} Heroes created in your roster.`,
+      statKey: 'heroesCreated',
+      targets: [2, 4, 6],
+      icon: '⚑',
+      color: '#93c5fd',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_cls100',
+      category: 'progression',
+      titlePrefix: 'Polymath Champion',
+      descFn: (v) => `Reach Level 100 on ${v} different classes.`,
+      statKey: 'classesAt100',
+      targets: [2, 3, 5],
+      icon: '★',
+      color: '#fcd34d',
+      basePts: 40,
+      stepPts: 30,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_races',
+      category: 'progression',
+      titlePrefix: 'Bloodline Awakened',
+      descFn: (v) => `Unlock ${v} Pinnacle Bloodline Race${v > 1 ? 's' : ''}.`,
+      statKey: 'racesUnlocked',
+      targets: [1, 2, 3, 5],
+      icon: '◈',
+      color: '#f472b6',
+      basePts: 30,
+      stepPts: 25,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_webpts',
+      category: 'progression',
+      titlePrefix: 'Weaver of Fate',
+      descFn: (v) => `Allocate ${v}+ points in the Skill Web on a single hero.`,
+      statKey: 'maxWebPtsSpent',
+      targets: [25, 75, 120],
+      icon: '🕸',
+      color: '#a78bfa',
+      basePts: 15,
+      stepPts: 25,
+    })
+  );
+
+  // 7. ENDGAME: SPIRE, ASTROLABES & CO-OP (45)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_spire',
+      category: 'endgame',
+      titlePrefix: 'Spire Ascendant',
+      descFn: (v) => `Reach Floor ${v} in the Endless Spire.`,
+      statKey: 'maxSpireFloor',
+      targets: [1, 5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150, 200, 250],
+      icon: '▲',
+      color: '#818cf8',
+      basePts: 15,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_ast_cnt',
+      category: 'endgame',
+      titlePrefix: 'Star Chart Navigator',
+      descFn: (v) => `Clear ${fmtCompact(v)} Astrolabe expeditions.`,
+      statKey: 'astrolabesCleared',
+      targets: [1, 5, 15, 40, 100, 250, 500, 1000, 2500, 5000],
+      icon: '✺',
+      color: '#38bdf8',
+      basePts: 15,
+      stepPts: 12,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_ast_tier',
+      category: 'endgame',
+      titlePrefix: 'Celestial Cartographer',
+      descFn: (v) => `Clear a Tier ${v} Astrolabe.`,
+      statKey: 'maxAstrolabeTier',
+      targets: [1, 3, 5, 7, 9, 10],
+      icon: '✦',
+      color: '#6ee7ff',
+      basePts: 20,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_party',
+      category: 'endgame',
+      titlePrefix: 'Fellowship of the Harbor',
+      descFn: (v) => `Join or host ${v} Multiplayer Party session${v > 1 ? 's' : ''}.`,
+      statKey: 'partiesJoined',
+      targets: [1, 5, 20, 75],
+      icon: '⚑',
+      color: '#34d399',
+      basePts: 15,
+      stepPts: 15,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_revives',
+      category: 'endgame',
+      titlePrefix: 'Lifeline of the Cistern',
+      descFn: (v) => `Revive ${v} downed party all${v > 1 ? 'ies' : 'y'} in Co-op.`,
+      statKey: 'alliesRevived',
+      targets: [1, 5, 20, 50],
+      icon: '✚',
+      color: '#4ade80',
+      basePts: 20,
+      stepPts: 20,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_trades',
+      category: 'endgame',
+      titlePrefix: 'Harbor Broker',
+      descFn: (v) => `Complete ${v} Live Player Trade${v > 1 ? 's' : ''}.`,
+      statKey: 'tradesCompleted',
+      targets: [1, 3, 10, 25, 50, 100],
+      icon: '⇄',
+      color: '#fbbf24',
+      basePts: 15,
+      stepPts: 15,
+    })
+  );
+
+  // 8. CISTERN & RELIQUARY EXTENDED MASTERY (20)
+  out.push(
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_cis_clears',
+      category: 'cistern',
+      titlePrefix: 'Cistern Veteran',
+      descFn: (v) => `Complete The Cistern Reliquary raid ${v} times.`,
+      statKey: 'cisternClears',
+      targets: [2, 5, 10, 25, 50, 100],
+      icon: '◈',
+      color: '#38bdf8',
+      basePts: 30,
+      stepPts: 20,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_cis_flaw',
+      category: 'cistern',
+      titlePrefix: 'Immortal Diver',
+      descFn: (v) => `Complete ${v} Flawless Cistern Reliquary runs.`,
+      statKey: 'cisternFlawless',
+      targets: [2, 5, 10, 25],
+      icon: '✦',
+      color: '#fbbf24',
+      basePts: 60,
+      stepPts: 30,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_cis_spd',
+      category: 'cistern',
+      titlePrefix: 'Riptide Sprinter',
+      descFn: (v) => `Clear The Cistern Reliquary in under ${Math.round(v / 60)} minutes.`,
+      statKey: 'cisternBestSec',
+      targets: [480, 360, 240],
+      icon: '⚡',
+      color: '#22d3ee',
+      basePts: 70,
+      stepPts: 35,
+      mode: 'ltePositive',
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_req_clears',
+      category: 'reliquary',
+      titlePrefix: 'Echo Vanquisher',
+      descFn: (v) => `Defeat ${v} Reliquary of Echoes bosses.`,
+      statKey: 'reliquaryBossClears',
+      targets: [5, 15, 50, 150],
+      icon: '⛨',
+      color: '#c084fc',
+      basePts: 25,
+      stepPts: 20,
+    }),
+    ...makeLadderTriumphs({
+      idPrefix: 'tri_seal_keys',
+      category: 'reliquary',
+      titlePrefix: 'Keymaster of Echoes',
+      descFn: (v) => `Earn ${v} Reliquary Seal Keys.`,
+      statKey: 'sealKeysEarned',
+      targets: [5, 25, 100],
+      icon: '⚷',
+      color: '#6ee7ff',
+      basePts: 20,
+      stepPts: 25,
+    })
+  );
+
+  // 9. ACCOUNT MASTERY & RECORD BOOK (25)
+  const countMilestones = [25, 50, 75, 100, 150, 200, 250, 300, 350, 400, 450, 475, 500, 515, 524];
+  countMilestones.forEach((cnt, idx) => {
+    out.push({
+      id: `tri_book_cnt_${idx + 1}`,
+      category: 'mastery',
+      name: `Living Archive ${ROMAN_TIERS[idx] || idx + 1}`,
+      desc: `Unlock ${cnt} Triumphs in your Account Record Book.`,
+      points: 25 + idx * 15,
+      icon: '❖',
+      color: '#e2e8f0',
+      rule: { kind: 'triumphCount', target: cnt },
+    });
+  });
+  const ptsMilestones = [1000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 30000, 35000];
+  ptsMilestones.forEach((pts, idx) => {
+    out.push({
+      id: `tri_book_pts_${idx + 1}`,
+      category: 'mastery',
+      name: `Renown of the Grave ${ROMAN_TIERS[idx] || idx + 1}`,
+      desc: `Accumulate ${fmtCompact(pts)} Account Triumph Points.`,
+      points: 30 + idx * 20,
+      icon: '✦',
+      color: '#fbbf24',
+      rule: { kind: 'triumphPoints', target: pts },
+    });
+  });
+
+  return out;
+}
+
+export const TRIUMPHS: TriumphDef[] = [...CORE_TRIUMPHS, ...buildExpandedTriumphs()];
 
 export const TRIUMPH_BY_ID: Record<string, TriumphDef> = Object.fromEntries(TRIUMPHS.map(t => [t.id, t]));
 
@@ -505,6 +1558,7 @@ export interface CosmeticTitleDef {
 }
 
 export const COSMETIC_TITLES: CosmeticTitleDef[] = [
+  // ORIGINAL 10 TITLES
   {
     id: 'title_cistern_diver',
     label: 'Cistern Diver',
@@ -585,6 +1639,128 @@ export const COSMETIC_TITLES: CosmeticTitleDef[] = [
     desc: 'Unlocked by reaching 500+ Triumph Points.',
     unlockRequirement: { minPoints: 500 },
   },
+
+  // 15 NEW COSMETIC TITLES
+  {
+    id: 'title_grave_harvester',
+    label: 'Grave Harvester',
+    color: '#f87171',
+    border: '#dc2626',
+    desc: 'Unlocked by slaying 10,000+ enemies (Grave Harvester VIII).',
+    unlockRequirement: { triumphIds: ['tri_kills_8'] },
+  },
+  {
+    id: 'title_abyss_reaper',
+    label: 'Reaper of Millions',
+    color: '#ef4444',
+    border: '#991b1b',
+    desc: 'Unlocked by slaying 100,000+ enemies (Grave Harvester XI).',
+    unlockRequirement: { triumphIds: ['tri_kills_11'] },
+  },
+  {
+    id: 'title_trillionaire_blow',
+    label: 'Worldbreaker',
+    color: '#fde047',
+    border: '#ca8a04',
+    desc: 'Unlocked by landing a single hit of 1 Trillion+ damage (Cataclysmic Strike XI).',
+    unlockRequirement: { triumphIds: ['tri_max_hit_11'] },
+  },
+  {
+    id: 'title_iron_bulwark',
+    label: 'Iron Bulwark',
+    color: '#93c5fd',
+    border: '#2563eb',
+    desc: 'Unlocked by executing 500+ lifetime Buckler Parries (Steel Bastion V).',
+    unlockRequirement: { triumphIds: ['tri_parries_5'] },
+  },
+  {
+    id: 'title_pinnacle_ascendant',
+    label: 'Pinnacle Ascendant',
+    color: '#fb923c',
+    border: '#c2410c',
+    desc: 'Unlocked by defeating a Tier 10+ Pinnacle Boss (Titan Ascent IX).',
+    unlockRequirement: { triumphIds: ['tri_pin_tier_9'] },
+  },
+  {
+    id: 'title_pinnacle_godslayer',
+    label: 'Apex Godslayer',
+    color: '#f43f5e',
+    border: '#9f1239',
+    desc: 'Unlocked by defeating a Tier 20+ Pinnacle Boss (Titan Ascent XIII).',
+    unlockRequirement: { triumphIds: ['tri_pin_tier_13'] },
+  },
+  {
+    id: 'title_spire_eternal',
+    label: 'Eternal Spirelord',
+    color: '#818cf8',
+    border: '#4338ca',
+    desc: 'Unlocked by reaching Floor 100 in the Endless Spire (Spire Ascendant XI).',
+    unlockRequirement: { triumphIds: ['tri_spire_11'] },
+  },
+  {
+    id: 'title_master_artificer',
+    label: 'Grand Artificer',
+    color: '#fb923c',
+    border: '#ea580c',
+    desc: 'Unlocked by spending 1,500+ Crafting Orbs (Harbor Artificer VI).',
+    unlockRequirement: { triumphIds: ['tri_craft_orbs_6'] },
+  },
+  {
+    id: 'title_vow_keeper',
+    label: 'Oathbound Smith',
+    color: '#d8b4fe',
+    border: '#9333ea',
+    desc: 'Unlocked by consuming 50+ Crafting Vows (Oathbound Crafter IV).',
+    unlockRequirement: { triumphIds: ['tri_vows_4'] },
+  },
+  {
+    id: 'title_gilded_baron',
+    label: 'Gilded Harbor Baron',
+    color: '#facc15',
+    border: '#a16207',
+    desc: 'Unlocked by amassing 100M+ lifetime Gold (Harbor Tycoon IX).',
+    unlockRequirement: { triumphIds: ['tri_gold_9'] },
+  },
+  {
+    id: 'title_prestige_paragon',
+    label: 'Paragon of the Hundredth',
+    color: '#c084fc',
+    border: '#7e22ce',
+    desc: 'Unlocked by reaching Prestige Level 100(100) (Paragon Ascendant XI).',
+    unlockRequirement: { triumphIds: ['tri_prestige_11'] },
+  },
+  {
+    id: 'title_beyond_the_cap',
+    label: 'Transcendent Outlier',
+    color: '#e879f9',
+    border: '#a21caf',
+    desc: 'Unlocked by breaking past the Prestige soft cap to 100(101)+.',
+    unlockRequirement: { triumphIds: ['tri_prestige_12'] },
+  },
+  {
+    id: 'title_star_navigator',
+    label: 'Star Navigator',
+    color: '#6ee7ff',
+    border: '#0284c7',
+    desc: 'Unlocked by clearing a Tier 10 Astrolabe (Celestial Cartographer VI).',
+    unlockRequirement: { triumphIds: ['tri_ast_tier_6'] },
+  },
+  {
+    id: 'title_harbor_merchant',
+    label: "Broker's Equal",
+    color: '#4ade80',
+    border: '#15803d',
+    desc: 'Unlocked by completing 10+ Live Player Trades (Harbor Broker III).',
+    unlockRequirement: { triumphIds: ['tri_trades_3'] },
+  },
+  {
+    id: 'title_living_legend',
+    label: 'Living Legend of the Grave',
+    color: '#fef08a',
+    border: '#eab308',
+    desc: 'Unlocked by completing 250+ Triumphs in your Record Book.',
+    unlockRequirement: { minTriumphs: 250 },
+  },
 ];
 
 export const TITLE_BY_ID: Record<string, CosmeticTitleDef> = Object.fromEntries(COSMETIC_TITLES.map(t => [t.id, t]));
@@ -623,6 +1799,51 @@ export function formatPlayerWithTitle(name: string, titleId: string | null | und
   return `${name} · ${t.label}`;
 }
 
+export function getTriumphProgress(
+  tr: TriumphDef,
+  unlockedSet: Set<string>,
+  stats?: ClientTriumphStats | null,
+  meta?: { unlockedCount: number; totalPoints: number }
+): { current: number; target: number; text: string } | null {
+  if (!tr.rule) return null;
+  const r = tr.rule;
+  if (r.kind === 'triumphCount') {
+    const cur = meta ? meta.unlockedCount : unlockedSet.size;
+    return { current: Math.min(cur, r.target), target: r.target, text: `${cur}/${r.target}` };
+  }
+  if (r.kind === 'triumphPoints') {
+    const cur = meta ? meta.totalPoints : 0;
+    return { current: Math.min(cur, r.target), target: r.target, text: `${fmtCompact(cur)}/${fmtCompact(r.target)} pts` };
+  }
+  if (!stats) return null;
+  if (r.kind === 'stat') {
+    const rawVal = Number((stats as any)[r.key] || 0);
+    if (r.mode === 'ltePositive') {
+      const done = rawVal > 0 && rawVal <= r.target;
+      const bestTxt = rawVal > 0 ? `${Math.floor(rawVal / 60)}:${String(Math.round(rawVal % 60)).padStart(2, '0')}` : '—';
+      return { current: done ? 1 : 0, target: 1, text: `Best ${bestTxt} (≤${Math.round(r.target / 60)}:00)` };
+    }
+    return { current: Math.min(rawVal, r.target), target: r.target, text: `${fmtCompact(rawVal)} / ${fmtCompact(r.target)}` };
+  }
+  if (r.kind === 'pinnacleKills') {
+    const cur = Number(stats.pinnacleKillsById?.[r.bossId] || 0);
+    return { current: Math.min(cur, r.target), target: r.target, text: `${cur}/${r.target}` };
+  }
+  if (r.kind === 'pinnacleTier') {
+    const cur = Number(stats.pinnacleTierById?.[r.bossId] || 0);
+    return { current: Math.min(cur, r.target), target: r.target, text: `T${cur}/T${r.target}` };
+  }
+  if (r.kind === 'region') {
+    const done = Array.isArray(stats.clearedRegions) && stats.clearedRegions.includes(r.regionId);
+    return { current: done ? 1 : 0, target: 1, text: done ? 'Cleared' : '0/1' };
+  }
+  if (r.kind === 'allRegions') {
+    const cur = Array.isArray(stats.clearedRegions) ? stats.clearedRegions.length : 0;
+    return { current: Math.min(cur, r.target), target: r.target, text: `${cur}/${r.target}` };
+  }
+  return null;
+}
+
 export interface TriumphEvalContext {
   cisternClear?: boolean;
   cisternDeaths?: number;
@@ -643,6 +1864,7 @@ export interface TriumphEvalContext {
   maxSkillSockets?: number;
   maxSkillRank?: number;
   maxSetPieces?: number;
+  stats?: ClientTriumphStats;
 }
 
 export function evaluateTriumphs(existingUnlocked: string[], ctx: TriumphEvalContext): string[] {
@@ -687,6 +1909,52 @@ export function evaluateTriumphs(existingUnlocked: string[], ctx: TriumphEvalCon
   if ((ctx.maxSkillRank || 0) >= 5) grant('tri_skill_rank5');
   if ((ctx.maxSetPieces || 0) >= 4) grant('tri_set_4pc');
 
-  if (set.size >= 12) grant('tri_triumph_12');
+  // Evaluate rule-driven triumphs from client-side stats (purely local!)
+  const st = ctx.stats;
+  if (st) {
+    if (st.maxPinnacleTier >= 5) grant('tri_pinnacle_t5');
+    if (st.maxSpireFloor >= 25) grant('tri_spire_25');
+    if (st.bestDummyDps >= 25000) grant('tri_dummy_100k');
+    for (let i = 0; i < TRIUMPHS.length; i++) {
+      const tr = TRIUMPHS[i];
+      if (!tr.rule || set.has(tr.id)) continue;
+      const r = tr.rule;
+      if (r.kind === 'stat') {
+        const v = Number((st as any)[r.key] || 0);
+        if (r.mode === 'ltePositive') {
+          if (v > 0 && v <= r.target) grant(tr.id);
+        } else if (v >= r.target) {
+          grant(tr.id);
+        }
+      } else if (r.kind === 'pinnacleKills') {
+        if (Number(st.pinnacleKillsById?.[r.bossId] || 0) >= r.target) grant(tr.id);
+      } else if (r.kind === 'pinnacleTier') {
+        if (Number(st.pinnacleTierById?.[r.bossId] || 0) >= r.target) grant(tr.id);
+      } else if (r.kind === 'region') {
+        if (Array.isArray(st.clearedRegions) && st.clearedRegions.includes(r.regionId)) grant(tr.id);
+      } else if (r.kind === 'allRegions') {
+        if (Array.isArray(st.clearedRegions) && st.clearedRegions.length >= r.target) grant(tr.id);
+      }
+    }
+  }
+
+  // Evaluate meta count & point triumphs in a converging pass (max 3 iterations)
+  for (let pass = 0; pass < 3; pass++) {
+    const before = set.size;
+    let totalPts = 0;
+    set.forEach((id) => {
+      const d = TRIUMPH_BY_ID[id];
+      if (d) totalPts += d.points;
+    });
+    for (let i = 0; i < TRIUMPHS.length; i++) {
+      const tr = TRIUMPHS[i];
+      if (!tr.rule || set.has(tr.id)) continue;
+      if (tr.rule.kind === 'triumphCount' && set.size >= tr.rule.target) grant(tr.id);
+      else if (tr.rule.kind === 'triumphPoints' && totalPts >= tr.rule.target) grant(tr.id);
+    }
+    if (set.size === before) break;
+  }
+
   return newly;
 }
+

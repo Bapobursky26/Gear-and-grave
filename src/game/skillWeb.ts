@@ -378,7 +378,6 @@ function buildWeb(): SkillWebData {
   ];
 
   const radii = [235, 390, 565, 725, 930, 1100, 1270, 1440];
-  const spokeNames = ['Might', 'Brawn', 'Titan', 'Colossus', 'Legend', 'Sovereign', 'Mythic'];
   spokes.forEach((sp) => {
     let prev = sp.hub;
     radii.forEach((r, idx) => {
@@ -433,7 +432,6 @@ function buildWeb(): SkillWebData {
         effects.dex = val;
         desc = `+${val} Strength, +${val} Dexterity`;
       }
-      if (spokeNames.length < 0) desc += '';
       add({ id, name, kind: 'attr', attr: sp.attr, x: pt.x, y: pt.y, desc, effects });
       link(prev, id);
       prev = id;
@@ -1672,7 +1670,7 @@ function buildWeb(): SkillWebData {
       r: 1565,
       attr: 'dex',
       anchors: ['sp_dex_7'],
-      desc: '+30% Attack Speed, +2 Arrow Pierce & +45% Projectile Damage, but -20% Damage Reduction.',
+      desc: '+30% Attack Speed, +2 Arrow Pierce & +45% Projectile Damage, but -10% Damage Reduction.',
       effects: { haste: 30, bonusPierce: 2, projPct: 45, dmgReduce: -10 }
     },
     {
@@ -2530,7 +2528,7 @@ function buildWeb(): SkillWebData {
       small: [
         { name: 'Riveted Plate', desc: '+20% Armor & +6% Max Life', effects: { armorPct: 20, maxLifePct: 6 } },
         { name: 'Greathelm Resolve', desc: '+35 Flat Armor & +8% All Elemental Resistances', effects: { armor: 35, resAll: 8 } },
-        { name: 'Citadel Stance', desc: '+4% Damage Reduction & +12% Melee Damage', effects: { dmgReduce: 4, dmgPct: 12 } }
+        { name: 'Citadel Stance', desc: '+4% Damage Reduction & +12% Melee Damage', effects: { dmgReduce: 4, meleeDmgPct: 12 } }
       ],
       major: {
         name: 'Heavy Plate Mastery',
@@ -3793,6 +3791,113 @@ function buildWeb(): SkillWebData {
     ks.anchors.forEach((a) => link(a, ks.id));
   });
 
+  // +5 Mechanic-Interactive Frontier Constellations & Keystones (+20 nodes: DoT Ward, Overcrit, Buckler Parry/Dodge, Gem Resonance, Last Stand)
+  const modernMechanicBranches: {
+    prefix: string;
+    deg: number;
+    anchor: string;
+    attr: AttrKind;
+    l1: [string, string, Record<string, number>];
+    l2: [string, string, Record<string, number>];
+    major: [string, string, Record<string, number>];
+    keystone: { id: string; name: string; desc: string; effects: Record<string, number> };
+  }[] = [
+    {
+      prefix: 'cl_purging_ward',
+      deg: 285,
+      anchor: 'fr_primal_m',
+      attr: 'hybrid',
+      l1: ['Cauterized Veins', '-8% Enemy DoT Damage Taken & -10% Enemy DoT/Ailment Duration.', { dotTakenReducePct: 8, ailmentDurReducePct: 10 }],
+      l2: ['Salt-Scoured Blood', '+8% Chaos Resistance & -10% Enemy DoT Damage Taken.', { resChaos: 8, dotTakenReducePct: 10 }],
+      major: ['MAJOR: Cistern Purification', '-16% Enemy DoT Damage Taken, -18% Enemy DoT/Ailment Duration & +12% Max Life.', { dotTakenReducePct: 16, ailmentDurReducePct: 18, maxLifePct: 12 }],
+      keystone: {
+        id: 'ks_cauterized_vessel',
+        name: 'KEYSTONE: Cauterized Vessel',
+        desc: '-32% Enemy DoT Damage Taken, -35% Enemy DoT/Ailment Duration & +10% All Elemental Res, but -15% Flask Healing.',
+        effects: { dotTakenReducePct: 32, ailmentDurReducePct: 35, resAll: 10, flaskPct: -15 }
+      }
+    },
+    {
+      prefix: 'cl_overcrit_prism',
+      deg: 315,
+      anchor: 'fr_shadow_m',
+      attr: 'dex',
+      l1: ['Refracted Edge', '+16% Increased Crit Chance & +0.35% Base Weapon Crit.', { crit: 16, flatBaseCrit: 0.35 }],
+      l2: ['Apex Shatter', '+20% Crit Damage & +14% Increased Crit Chance.', { critDmg: 20, crit: 14 }],
+      major: ['MAJOR: Double-Refraction Lens', '+0.6% Base Weapon Crit, +32% Crit Damage & +24% Crit Chance.', { flatBaseCrit: 0.6, critDmg: 32, crit: 24 }],
+      keystone: {
+        id: 'ks_prismatic_overcrit',
+        name: 'KEYSTONE: Prismatic Overcrit',
+        desc: 'Unlocks OVERCRIT (250% Crit Cap, T2 !! & T3 !!! Super-Crits) for any class, +40% Crit Chance & +35% Crit Damage, but -15% Max Life.',
+        effects: { overcritEnabled: 1, crit: 40, critDmg: 35, maxLifePct: -15 }
+      }
+    },
+    {
+      prefix: 'cl_buckler_riposte',
+      deg: 15,
+      anchor: 'fr_parry_m',
+      attr: 'hybrid',
+      l1: ['Slipstep Counter', '+14% Dodge Recovery & +18% Parry Counter Damage.', { dodgeCd: 14, parryDmgPct: 18 }],
+      l2: ['Cleanse on Deflect', '+14% Parry CDR & -8% Enemy DoT Damage Taken.', { parryCdrPct: 14, dotTakenReducePct: 8 }],
+      major: ['MAJOR: Tempest Buckler-Dance', '+38% Parry Counter Damage, +18% Parry CDR & +16% Dodge Recovery.', { parryDmgPct: 38, parryCdrPct: 18, dodgeCd: 16 }],
+      keystone: {
+        id: 'ks_riposte_momentum',
+        name: 'KEYSTONE: Buckler Flow',
+        desc: '+75% Parry Counter Damage, +25% Parry & Dodge CDR, and Perfect Parries & Perfect Dodges shave 1.5s off Enemy DoTs & Ailments, but -15% Armor.',
+        effects: { parryDmgPct: 75, parryCdrPct: 25, dodgeCd: 25, parryDotCleanse: 1, dodgeDotCleanse: 1, armorPct: -15 }
+      }
+    },
+    {
+      prefix: 'cl_resonance_conduit',
+      deg: 225,
+      anchor: 'fr_spellblade_m',
+      attr: 'int',
+      l1: ['Harmonic Socket', '+12% Legendary Gem Resonance Gear Bonus & +10% Active Skill Damage.', { resonancePct: 12, skillDmgPct: 10 }],
+      l2: ['Faceted Echo', '+12% Legendary Gem Resonance Gear Bonus & +8% Skill CDR.', { resonancePct: 12, cdr: 8 }],
+      major: ['MAJOR: Resonance Amplifier', '+24% Legendary Gem Resonance Gear Bonus, +18% Active Skill Damage & +15% Aura Effect.', { resonancePct: 24, skillDmgPct: 18, auraEffPct: 15 }],
+      keystone: {
+        id: 'ks_harmonic_vessel',
+        name: 'KEYSTONE: Harmonic Vessel',
+        desc: '+45% Legendary Gem Resonance Gear Bonus & +25% Active Skill Damage, but -15% Attack Speed.',
+        effects: { resonancePct: 45, skillDmgPct: 25, haste: -15 }
+      }
+    },
+    {
+      prefix: 'cl_brink_sentinel',
+      deg: 135,
+      anchor: 'fr_bastion_m',
+      attr: 'str',
+      l1: ['Unbroken Pulse', '-12% Last Stand Cooldown & -8% Enemy DoT Damage Taken.', { lastStandCdPct: 12, dotTakenReducePct: 8 }],
+      l2: ['Warded Threshold', '+16% Energy Shield & +16% Faster ES Recharge Start.', { esPct: 16, esRechargeDelayPct: 16 }],
+      major: ['MAJOR: Brink-Bell Sentinel', '-22% Last Stand Cooldown, +22% ES Recharge Rate & -12% Enemy DoT Damage Taken.', { lastStandCdPct: 22, esRechargePct: 22, dotTakenReducePct: 12 }],
+      keystone: {
+        id: 'ks_indomitable_brink',
+        name: 'KEYSTONE: Indomitable Brink',
+        desc: '-40% Last Stand Cooldown, -20% Enemy DoT Damage Taken & +28% ES Recharge Rate, but -14% Move Speed.',
+        effects: { lastStandCdPct: 40, dotTakenReducePct: 20, esRechargePct: 28, move: -14 }
+      }
+    }
+  ];
+
+  modernMechanicBranches.forEach((br) => {
+    const id1 = `${br.prefix}_1`;
+    const id2 = `${br.prefix}_2`;
+    const idM = `${br.prefix}_m`;
+    const p1 = polar(br.deg - 3.2, 3210);
+    const p2 = polar(br.deg + 3.2, 3210);
+    const pM = polar(br.deg, 3320);
+    const pK = polar(br.deg, 3440);
+    add({ id: id1, name: br.l1[0], kind: 'lesser', attr: br.attr, x: p1.x, y: p1.y, desc: br.l1[1], effects: br.l1[2] });
+    add({ id: id2, name: br.l2[0], kind: 'lesser', attr: br.attr, x: p2.x, y: p2.y, desc: br.l2[1], effects: br.l2[2] });
+    add({ id: idM, name: br.major[0], kind: 'major', attr: br.attr, x: pM.x, y: pM.y, desc: br.major[1], effects: br.major[2] });
+    add({ id: br.keystone.id, name: br.keystone.name, kind: 'keystone', attr: br.attr, x: pK.x, y: pK.y, desc: br.keystone.desc, effects: br.keystone.effects });
+    link(br.anchor, id1);
+    link(br.anchor, id2);
+    link(id1, idM);
+    link(id2, idM);
+    link(idM, br.keystone.id);
+  });
+
   // Expand the entire web gently outward by 1.22x so inner & mid constellations have clean breathing room
   const EXPAND_SCALE = 1.22;
   for (let i = 0; i < nodes.length; i++) {
@@ -3800,9 +3905,9 @@ function buildWeb(): SkillWebData {
     nodes[i].y *= EXPAND_SCALE;
   }
 
-  // Deterministic overlap-resolution pass: separates crowded node pairs with generous 44px clearance
+  // Deterministic overlap-resolution pass: separates crowded node pairs with generous 50px clearance
   // so zero nodes overlap visually or interactively across the entire expanded Skill Web.
-  const minNodeDist = 44;
+  const minNodeDist = 50;
   const minDistSq = minNodeDist * minNodeDist;
   for (let pass = 0; pass < 75; pass++) {
     let movedAny = false;

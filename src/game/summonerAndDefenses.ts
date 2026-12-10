@@ -256,8 +256,8 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '🜂',
     vfxStyle: 'ember_ring',
     recommendedFor: 'Offensive · Fire/Burn',
-    desc: 'Reserves 46 Essence: +14% Total Damage, +22% Burn Damage & +12% Crit Damage. (Shares in Co-op)',
-    effects: { dmgPct: 14, burnPct: 22, critDmg: 12 }
+    desc: 'Reserves 46 Essence: +16% Elemental Damage, +22% Burn Damage & +12% Crit Damage. (Shares in Co-op)',
+    effects: { elem: 16, burnPct: 22, critDmg: 12 }
   },
   {
     id: 'aura_zealotry',
@@ -1589,7 +1589,7 @@ export const EXTRA_UNIQUES: any[] = [
     text: 'Slitted steel greathelm! +40% Armor, +28% Melee Damage & +12% Chaos Resistance.',
     mods: [
       ['armor', 45, 72],
-      ['dmgPct', 22, 34],
+      ['meleeDmgPct', 22, 34],
       ['resChaos', 10, 14]
     ]
   },
