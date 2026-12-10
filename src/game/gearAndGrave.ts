@@ -3393,6 +3393,15 @@ export function mountGearAndGrave(elements: {
     return mpClient.isZoneHost(currentZoneId());
   }
 
+  function isCoopSimulationLive(): boolean {
+    return Boolean(
+      mpClient.inRoom ||
+        mpClient.reconnecting ||
+        mpClient.playerCount > 1 ||
+        Object.keys(mpClient.remotePlayers).length > 0
+    );
+  }
+
   function hasLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {
     if (!SOLIDS.length) return true;
     const dist = Math.hypot(x2 - x1, y2 - y1);
@@ -4633,55 +4642,55 @@ export function mountGearAndGrave(elements: {
       if (e && has(e, 'poison') && boonRank('boon_venom_bloom') > 0) {
         clouds.push({ x: ev.x, y: ev.y, r: 58, t: 4.5, tick: 0, mult: 0.45 * boonRank('boon_venom_bloom') });
       }
-      if (ev.rarity === 3) {
-        hero.rareKills = (hero.rareKills || 0) + 1;
-        hero.shards = (hero.shards || 0) + ri(1, 2);
-        hero.craft.aug = (hero.craft.aug || 0) + 1;
-        say(ev.x, ev.y - 38, '+1 Augment & Shards', '#ffe066');
-      }
-    }
-    if (ev.boss && !S.cisternRaid) {
-      S.door = true;
-      S.done = true;
-      S.bossExit = { x: clamp(WW - 90, 80, WW - 60), y: curFloor };
-      hazards = [];
-      bossArenaObjs = [];
-      refillFlasks();
-      if (hero) {
-        if (S.penanceTrial && (hero.lives ?? 3) < (hero.maxLives ?? 3)) {
-          hero.lives = Math.min(hero.maxLives || 3, (hero.lives || 1) + 1);
-          spawnLvlPulse('#ffe066');
-          say(P.x, P.y - 64, `PENANCE FULFILLED! +1 LIFE RECLAIMED (${hero.lives}/${hero.maxLives})`, '#ffe066');
-        }
-        hero.bossKills = (hero.bossKills || 0) + 1;
-        hero.shards = (hero.shards || 0) + ri(2, 4);
-        hero.craft.aug = (hero.craft.aug || 0) + 1;
-        const dNow = S.depth || 1;
-        hero.deep = Math.max(hero.deep || 1, dNow);
-        if (dNow > (save.best || 0)) save.best = dNow;
-        save.storyAct = Math.max(save.storyAct || 1, storyActFromProgress(save.best || 1, !!save.overflowUnlocked));
-        if (S.region && REGIONS[S.region as RegionId]) {
-          hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
-          if (!hero.visitedRegions.includes(S.region)) hero.visitedRegions.push(S.region);
-          if (!S.trial && !S.secretBoss && !S.pinnacleBoss && !(S.endlessFloor > 0)) {
-            recordActCleared(S.region as RegionId);
+      if (hero.softcore && !S.trial) {
+        hero.softSpiteAccum = (hero.softSpiteAccum || 0) + (ev.boss ? 0.1 : 0.01);
+        if (hero.softSpiteAccum >= 1) {
+          const whole = Math.floor(hero.softSpiteAccum);
+          hero.softSpiteAccum -= whole;
+          save.spite = (save.spite || 0) + whole;
+          hero.softSpitePendingSync = (hero.softSpitePendingSync || 0) + whole;
+          if (hero.softSpitePendingSync >= 10) {
+            const batch = Math.floor(hero.softSpitePendingSync / 10) * 10;
+            hero.softSpitePendingSync -= batch;
+            if (mpClient.inRoom) mpClient.emitSpiteBatch(batch, save.spite);
+            if (P) say(P.x, P.y - 54, `+${batch} Softcore Spite Synced (Total: ${save.spite})`, '#c084fc');
           }
         }
-        if (Math.random() < 0.3) {
-          grantRandomEssenceSkillUnlock(clamp(ev.x, 70, WW - 110), curFloor);
-        }
-        const dropOriginX = clamp(ev.x, 70, WW - 110);
-        // Personal instanced boss loot for co-op guests so every party member gets boss rewards
-        for (let j = 0; j < 2; j++) {
-          dropOnFloor(makeItem(dNow, { boss: true, minRarity: 2 }), dropOriginX + (j - 0.5) * 26, curFloor, true, true);
-        }
-        if (Math.random() < 0.65) {
-          dropOnFloor(makeFlask(dNow, 2), dropOriginX + 34, curFloor, true, true);
-        }
-        persist();
-        queueDraft('Boss Cleared with Party · Draft Milestone Upgrade', 3);
       }
-      if (P) say(P.x, P.y - 44, 'Boss Defeated with Party! Personal Loot Dropped!', '#54d17a');
+    }
+
+    // Unified party floor drops arrive via server drop:spawned (no duplicate invisible per-player sets).
+    // Personal currencies, Legendary Gems, Trial Keys, Jewels, Orbs, Omens, Set Pieces & Unlocks roll fairly for every party member!
+    if (hero) {
+      if (ev.boss && !S.cisternRaid) {
+        S.door = true;
+        S.done = true;
+        S.bossExit = { x: clamp(WW - 90, 80, WW - 60), y: curFloor };
+        hazards = [];
+        bossArenaObjs = [];
+        clouds = [];
+        refillFlasks();
+      }
+      const dNow = ev.depth || S.depth || 1;
+      grantPersonalEnemyKillRewards({
+        x: ev.x,
+        y: ev.y,
+        h: e ? e.h : 26,
+        depth: dNow,
+        boss: !!ev.boss,
+        rarity: ev.rarity || 0,
+        isHost: false,
+        isMidBoss: !!ev.isMidBoss,
+        midBossName: ev.midBossName || (e && e.name) || 'Vanguard',
+        essenceBossId: ev.essenceBossId || e?.essenceBossDef?.id,
+        essenceReward: ev.essenceReward || e?.essenceBossDef?.rewardEssence || e?.essenceBossDef?.essenceReward,
+        secretBossId: ev.secretBossId || e?.secretBossId,
+        pinnacleBossId: ev.pinnacleBossId || e?.pinnacleBossId || S.pinnacleBoss?.id,
+        pinnacleTier: ev.pinnacleTier || e?.pinnacleTier || S.pinnacleTier,
+        reliquaryBossId: ev.reliquaryBossId || e?.reliquaryBossId || S.reliquaryArena?.bossId,
+        raidBossId: ev.raidBossId || e?.raidBossDef?.id || S.raidBoss?.id,
+        isEndlessWarden: !!ev.isEndlessWarden || !!e?.isEndlessWarden
+      });
     }
   }
 
@@ -4778,6 +4787,16 @@ export function mountGearAndGrave(elements: {
     } else if (msg.type === 'enemy:killed_broadcast' && msg.kill) {
       if (isNetEnemyGuest()) {
         applyRemoteEnemyKilled(msg.kill);
+      }
+    } else if (msg.type === 'enemy:spirit_break_broadcast') {
+      if (S && S.mode === 'run' && msg.zoneId === currentZoneId()) {
+        const target = foes.find((f) => !f.dead && f.netId === msg.enemyId);
+        if (target && target.spiritShield) {
+          target.spiritShield = false;
+          say(target.x, target.y - target.h - 14, 'SPIRIT BARRIER SHATTERED!', '#9bf2ea');
+          burstParticles(target.x, target.y - target.h / 2, 16, '#9bf2ea', 60, 180, { altCol: '#ffffff', size: 2.6 });
+          if (isNetEnemyHost()) emitZoneEnemiesSync(false, true);
+        }
       }
     } else if (msg.type === 'coop:revived') {
       if (msg.targetPlayerId === mpClient.localPlayerId && P && P.downed) {
@@ -4930,11 +4949,14 @@ export function mountGearAndGrave(elements: {
       const sent = msg.gave || { items: [], gold: 0 };
       const recv = msg.received || { items: [], gold: 0 };
       (sent.items || []).forEach((si: any) => {
-        const idx = hero.bag.findIndex((b: any) => b.id === si.id);
+        const idx = hero.bag.findIndex((b: any) =>
+          b.id && si.id ? b.id === si.id : b.name === si.name && b.base === si.base && (b.ilvl || 1) === (si.ilvl || 1)
+        );
         if (idx >= 0) hero.bag.splice(idx, 1);
       });
       hero.gold = Math.max(0, (hero.gold || 0) - Math.max(0, Number(sent.gold) || 0) + Math.max(0, Number(recv.gold) || 0));
       (recv.items || []).forEach((riItem: any) => {
+        if (!riItem.id) riItem.id = `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         delete riItem.gx;
         delete riItem.gy;
         placeOrDrop(riItem);
@@ -4942,7 +4964,7 @@ export function mountGearAndGrave(elements: {
       mpTradeDraftItems = [];
       mpTradeDraftGold = 0;
       sfx('loot');
-      persist();
+      persist(true);
       if (P) say(P.x, P.y - 42, 'Trade Complete!', '#54d17a');
       if (mpMenuOpen) openMultiplayerModal();
     } else if (msg.type === 'trade:cancelled') {
@@ -6076,19 +6098,19 @@ export function mountGearAndGrave(elements: {
     s.estEnemyAcc = calcEnemyAccuracy(estLvl, hero.prestige || 0);
     s.estEvadePct = Math.round(calcEvasionChanceFromRating(s.evasionRating, s.estEnemyAcc) * 100);
     s.estPhysDrPct = Math.round(calcArmorPhysDR(s.armor, estLvl, 12 + estLvl * 2.2, hero.prestige || 0) * 100);
-    // Priority #1 Balance Fix: Diminished & soft-capped Armor -> Damage conversion (prevents multi-source linear stacking & runaway thousands of %)
+    // Heavily nerfed & capped Armor -> Base Damage conversion (1% per 140 Armor, hard-capped at +40%)
     if (s.dmgPer12Armor > 0) {
-      const effArmorRate = s.dmgPer12Armor <= 1 ? s.dmgPer12Armor : Math.min(1.5, 1 + (s.dmgPer12Armor - 1) * 0.25);
-      const rawArmorDmg = (s.armor / 30) * effArmorRate;
-      const cappedArmorDmg = Math.round(((240 * rawArmorDmg) / (240 + rawArmorDmg)) * 10) / 10;
+      const effArmorRate = s.dmgPer12Armor <= 1 ? s.dmgPer12Armor : Math.min(1.15, 1 + (s.dmgPer12Armor - 1) * 0.12);
+      const rawArmorDmg = (s.armor / 140) * effArmorRate;
+      const cappedArmorDmg = Math.round(((40 * rawArmorDmg) / (40 + rawArmorDmg)) * 10) / 10;
       s.armorDmgPctApplied = cappedArmorDmg;
       s.dmgPct += cappedArmorDmg;
     }
     // Diminished & soft-capped Strength -> Elemental & Life -> Elemental conversions
     if (s.elemPer8Str > 0) {
-      const effStrRate = s.elemPer8Str <= 1 ? s.elemPer8Str : Math.min(1.5, 1 + (s.elemPer8Str - 1) * 0.25);
-      const rawStrElem = (s.str / 12) * effStrRate;
-      s.elem += Math.round(((160 * rawStrElem) / (160 + rawStrElem)) * 10) / 10;
+      const effStrRate = s.elemPer8Str <= 1 ? s.elemPer8Str : Math.min(1.25, 1 + (s.elemPer8Str - 1) * 0.18);
+      const rawStrElem = (s.str / 20) * effStrRate;
+      s.elem += Math.round(((90 * rawStrElem) / (90 + rawStrElem)) * 10) / 10;
     }
     if (s.elemPer18Life > 0) {
       const effLifeRate = s.elemPer18Life <= 1 ? s.elemPer18Life : Math.min(1.5, 1 + (s.elemPer18Life - 1) * 0.25);
@@ -6142,14 +6164,38 @@ export function mountGearAndGrave(elements: {
     s.thornsPct = Math.round((s.thornsPct || 0) * 0.75);
     s.evadeChance = 0;
     s.weapon = mainBase;
-    s.physDamage = phys * Math.max(0.2, 1 + s.dmgPct / 100) * Math.max(0.2, 1 + s.physDmgPct / 100);
-    let rawElem = elem * Math.max(0.2, 1 + s.dmgPct / 100) * Math.max(0.2, 1 + s.elem / 100);
+    // Lower all global/skill/phys/elem % increases and apply them ADDITIVELY off the true unbuffed base damage
+    const compressIncPct = (pct: number): number => {
+      if (!Number.isFinite(pct) || pct === 0) return 0;
+      if (pct < 0) return Math.max(-70, pct * 0.65);
+      const scaled = pct * 0.42;
+      if (scaled <= 160) return scaled;
+      const ex = scaled - 160;
+      return 160 + (160 * ex) / (160 + ex);
+    };
+    s.basePhysDamage = phys;
+    s.baseElemDamage = elem;
+    s.baseDamage = phys + elem;
+    const effGlobalPct = compressIncPct(s.dmgPct || 0);
+    const effPhysPct = compressIncPct(s.physDmgPct || 0);
+    const effElemPct = compressIncPct(s.elem || 0);
+    const effSkillPct = compressIncPct(s.skillDmgPct || 0);
+    s.effGlobalDmgPct = Math.round(effGlobalPct * 10) / 10;
+    s.effSkillDmgPct = Math.round(effSkillPct * 10) / 10;
+    s.baseAddPctPhys = effGlobalPct + effPhysPct;
+    s.baseAddPctElem = effGlobalPct + effElemPct;
     if (s.physToElem50) {
-      const conv = s.physDamage * 0.5;
-      s.physDamage -= conv;
-      rawElem += conv * Math.max(0.2, 1 + s.elem / 100);
+      const convBase = phys * 0.5;
+      const remPhysBase = phys - convBase;
+      const totElemBase = elem + convBase;
+      s.basePhysDamage = remPhysBase;
+      s.baseElemDamage = totElemBase;
+      s.physDamage = remPhysBase * Math.max(0.2, 1 + s.baseAddPctPhys / 100);
+      s.elemDamage = totElemBase * Math.max(0.2, 1 + s.baseAddPctElem / 100);
+    } else {
+      s.physDamage = phys * Math.max(0.2, 1 + s.baseAddPctPhys / 100);
+      s.elemDamage = elem * Math.max(0.2, 1 + s.baseAddPctElem / 100);
     }
-    s.elemDamage = rawElem;
     s.damage = s.physDamage + s.elemDamage;
     s.cd = cd / Math.max(0.35, 1 + s.haste / 100);
     const xCfg = main ? crossbowConfig(main) : null;
@@ -6260,7 +6306,7 @@ export function mountGearAndGrave(elements: {
       return true;
     }
     if (isPlayMode()) {
-      drops.push({ x: P ? P.x : 200, y: P ? P.y : curFloor, item: it });
+      dropOnFloor(it, P ? P.x : 200, P ? P.y : curFloor, true);
       return false;
     }
     save.stash.push(it);
@@ -6374,6 +6420,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function resetPlayer(x: number, y?: number) {
+    lastDeathCause = null;
     P = {
       x,
       y: y !== undefined ? y : curFloor,
@@ -6723,6 +6770,9 @@ export function mountGearAndGrave(elements: {
           broke++;
           say(f.x, f.y - f.h - 14, 'SPIRIT BARRIER SHATTERED!', '#9bf2ea');
           burstParticles(f.x, f.y - f.h / 2, 16, '#9bf2ea', 60, 180, { altCol: '#ffffff', size: 2.6 });
+          if (mpClient.inRoom && f.netId) {
+            mpClient.emitEnemySpiritBreak(currentZoneId(), f.netId);
+          }
         }
       });
       (S.spiritPuzzles || []).forEach((sp: any) => {
@@ -6759,6 +6809,7 @@ export function mountGearAndGrave(elements: {
     const idx = hero.bag.indexOf(it);
     if (idx < 0) return;
     hero.bag.splice(idx, 1);
+    if (!it.id) it.id = `it_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     delete it.gx;
     delete it.gy;
     const dx = clamp((P ? P.x : 200) + rnd(-16, 16), 24, WW - 24);
@@ -7551,12 +7602,25 @@ export function mountGearAndGrave(elements: {
       spawnCisternEnemy('drowned_acolyte', 690, 268, depth);
       if (partySize >= 2) spawnCisternEnemy('drowned_acolyte', 550, 224, depth);
     } else if (layout.stage === 2) {
-      // Stage II — Thalassar, The Gate Warden (WW=1200, Pull Line, 70% & 35% Echo Pillar transitions + Conduit Plate + Tether Healer)
+      // Stage II — Thalassar, The Gate Warden (WW=1920, Pull Line, 70% & 35% Echo Waves -> 10s Symbol Relics -> Dunk in Order at Depositories)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
           : cisternSeededShuffle([...CISTERN_SYMBOL_LIST], stageSeed + 19).slice(0, 3);
       cr.savedEchoSeq = seq;
+      cr.symbolRelics = [];
+      cr.depositories = (
+        layout.depositorySpots || [
+          { x: 540, y: curFloor },
+          { x: 960, y: curFloor },
+          { x: 1380, y: curFloor }
+        ]
+      ).map((sp, i) => ({
+        id: `dep_${i}`,
+        x: sp.x,
+        y: sp.y,
+        dunkedSym: null as CisternSymbolId | null
+      }));
       spawnStageBoss('reliquary_warden', 'STAGE II', 'cold', ['charge', 'slam', 'pillars', 'ring']);
     } else if (layout.stage === 3) {
       // Stage III — The Whispering Gallery (WW=1400, 4 statues: 3 from Stage II savedEchoSeq + 1 decoy)
@@ -7627,7 +7691,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function handleAuthoritativeRaidInteract(
-    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull',
+    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk',
     id: string,
     token: string,
     byPlayerId: string
@@ -7687,6 +7751,33 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
+    if (kind === 'sym_pickup' && cr.stage === 2) {
+      const list = cr.symbolRelics || [];
+      if (list.some((r: any) => !r.dunked && r.carriedBy === byPlayerId)) return;
+      const rel = list.find((r: any) => r.id === id && !r.dunked && !r.carriedBy);
+      if (!rel) return;
+      rel.carriedBy = byPlayerId;
+      mpClient.emitRaidInteractResult('sym_pickup', id, token, true, cr.pillarNextIdx || 0, byPlayerId);
+      applyRaidInteractResult('sym_pickup', id, true, cr.pillarNextIdx || 0, byPlayerId);
+      return;
+    }
+
+    if (kind === 'sym_dunk' && cr.stage === 2) {
+      const [relId, depId] = String(id || '').split('|');
+      const rel = (cr.symbolRelics || []).find((r: any) => r.id === relId && !r.dunked && r.carriedBy === byPlayerId);
+      const dep = (cr.depositories || []).find((d: any) => d.id === depId && !d.dunkedSym);
+      if (!rel || !dep) return;
+      if (rel.orderIdx === (cr.pillarNextIdx || 0)) {
+        const nextIdx = (cr.pillarNextIdx || 0) + 1;
+        mpClient.emitRaidInteractResult('sym_dunk', id, token, true, nextIdx, byPlayerId);
+        applyRaidInteractResult('sym_dunk', id, true, nextIdx, byPlayerId);
+      } else {
+        mpClient.emitRaidInteractResult('sym_dunk', id, token, false, cr.pillarNextIdx || 0, byPlayerId);
+        triggerRaidWipe('Wrong Symbol dunked into Depository — Order broken!');
+      }
+      return;
+    }
+
     if (kind === 'relic' && cr.coreRelic && !cr.coreRelic.carried && (cr.coreRelic.dropCd || 0) <= 0) {
       cr.coreRelic.carried = true;
       cr.coreRelic.carrierId = byPlayerId;
@@ -7717,7 +7808,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function applyRaidInteractResult(
-    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull',
+    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk',
     id: string,
     success: boolean,
     nextIdx: number,
@@ -7759,6 +7850,58 @@ export function mountGearAndGrave(elements: {
           say(st.x, st.y - 42, `WRONG WHISPER (${nextIdx}/3) — MIRROR SENTINEL!`, '#ff5d6c');
           if (mpClient.isPartyLeader()) {
             spawnCisternEnemy('mirror_husk', clamp(st.x + 56, 60, WW - 60), curFloor, 28);
+          }
+        }
+      }
+    } else if (kind === 'sym_drop' && success && cr.stage === 2) {
+      const parts = String(id || '').split('|');
+      if (parts.length >= 5) {
+        const [relId, sym, ordStr, rxStr, ryStr] = parts;
+        cr.symbolRelics = cr.symbolRelics || [];
+        if (!cr.symbolRelics.some((r: any) => r.id === relId)) {
+          cr.symbolRelics.push({
+            id: relId,
+            sym: sym as CisternSymbolId,
+            orderIdx: Number(ordStr) || 0,
+            x: Number(rxStr) || WW * 0.5,
+            y: Number(ryStr) || curFloor,
+            timer: 10.0,
+            maxTimer: 10.0,
+            carriedBy: null,
+            dunked: false
+          });
+          const sDef = CISTERN_SYMBOLS[sym as CisternSymbolId];
+          say(Number(rxStr) || WW * 0.5, (Number(ryStr) || curFloor) - 34, `${sDef?.name || 'SYMBOL'} DROPPED (10s) — GRAB [E]!`, sDef?.color || '#fde047');
+        }
+      }
+    } else if (kind === 'sym_pickup' && success && cr.stage === 2) {
+      const rel = (cr.symbolRelics || []).find((r: any) => r.id === id && !r.dunked);
+      if (rel) {
+        rel.carriedBy = byPlayerId;
+        const sDef = CISTERN_SYMBOLS[rel.sym as CisternSymbolId];
+        sfx('loot');
+        say(rel.x, rel.y - 32, `CARRYING ${sDef?.name || 'SYMBOL'} — DUNK IN ORDER [E]!`, sDef?.color || '#fde047');
+      }
+    } else if (kind === 'sym_dunk' && success && cr.stage === 2) {
+      const [relId, depId] = String(id || '').split('|');
+      const rel = (cr.symbolRelics || []).find((r: any) => r.id === relId);
+      const dep = (cr.depositories || []).find((d: any) => d.id === depId);
+      if (rel && dep) {
+        rel.dunked = true;
+        rel.carriedBy = null;
+        dep.dunkedSym = rel.sym;
+        cr.pillarNextIdx = nextIdx;
+        cr.lastPillarBreakAt = S.t;
+        sfx('parry');
+        fx.push({ ring: [dep.x, dep.y - 24, 62], c: '#54d17a', t: 0.38, maxT: 0.38 });
+        say(dep.x, dep.y - 44, `SYMBOL DUNKED (${nextIdx}/3)!`, '#54d17a');
+        if (nextIdx >= 3) {
+          cr.pillarsSpawned = false;
+          const boss = foes.find((f) => f.type === 'boss' && !f.dead);
+          if (boss) {
+            boss.raidImmune = false;
+            say(boss.x, boss.y - boss.h - 24, 'ALL 3 SYMBOLS DUNKED — IMMUNITY SHATTERED!', '#54d17a');
+            sfx('parry');
           }
         }
       }
@@ -7935,19 +8078,28 @@ export function mountGearAndGrave(elements: {
           st.wardenPhase = pending;
           st.pillarsSpawned = true;
           st.pillarWaveCount = (st.pillarWaveCount || 0) + 1;
-          // Wave 1 saves exact sequence for Stage 3; Wave 2 re-tests a fresh sequence (or keeps savedEchoSeq)
+          // Wave 1 saves exact sequence for Stage 3; Wave 2 re-tests a fresh sequence
           st.pillarSeq = pending === 2 ? st.savedEchoSeq : rollCisternSymbolSequence(3);
           st.pillarNextIdx = 0;
           st.pillarFlashT = pending === 2 ? 7.0 : 4.8;
+          st.symbolRelics = [];
+          st.depositories = (
+            layout?.depositorySpots || [
+              { x: WW * 0.28, y: curFloor },
+              { x: WW * 0.5, y: curFloor },
+              { x: WW * 0.72, y: curFloor }
+            ]
+          ).map((sp, i) => ({
+            id: `dep_${i}`,
+            x: sp.x,
+            y: sp.y,
+            dunkedSym: null as CisternSymbolId | null
+          }));
           boss.raidImmune = true;
-          boss.raidImmuneHint = st.duoActive
-            ? 'HOLD CONDUIT PLATE & SHATTER ECHO PILLARS IN ORDER!'
-            : 'SHATTER ECHO PILLARS IN FLASHED ORDER!';
+          boss.raidImmuneHint = 'SLAY ECHOES (ANY ORDER) → GRAB 10s SYMBOLS [E] → DUNK IN ORDER!';
           if (isHost) {
-            // Despawn any leftover pillars cleanly before spawning fresh wave
             foes = foes.filter((f) => !f.isEchoPillar);
             spawnRaidEchoPillars(st.pillarSeq, boss.max, layout?.pillarSpots, (st.stageSeed || 100) + pending * 17);
-            // Spawn glowing high-priority Tether Construct healer add!
             const healer = spawnCisternEnemy('echo_construct', clamp(WW * 0.5, 160, WW - 160), curFloor - 110, 29);
             if (healer) {
               healer.isTetherHealer = true;
@@ -7955,7 +8107,7 @@ export function mountGearAndGrave(elements: {
               healer.color = '#34d399';
             }
           }
-          say(boss.x, boss.y - boss.h - 24, 'ECHO PILLARS RISEN — BREAK IN FLASHED ORDER!', '#38bdf8');
+          say(boss.x, boss.y - boss.h - 24, 'ECHOES RISEN — SLAY ANY ORDER, GRAB 10s SYMBOLS & DUNK IN SEQUENCE!', '#38bdf8');
           sfx('boss_roar');
         } else if (isHeart && pending === 2) {
           // Heart P1 -> P2 Transition: clean despawn of old pillars, floodwater surge up 1 step, Still Water + Mirror Shield engage!
@@ -7986,17 +8138,17 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // === STAGE 2: THALASSAR, THE GATE WARDEN (70% & 35% Scripted Echo Pillar Transitions + Conduit Plate + Tether Healer) ===
+    // === STAGE 2: THALASSAR, THE GATE WARDEN (70% & 35% Echo Waves -> Drop 10s Symbol Relics -> Dunk in Revealed Order!) ===
     if (isWarden) {
       if (isCistern) {
         if (st.wardenPhase === 1 && hpPct <= 0.7 && st.phaseTransitionT <= 0) {
           st.phaseTransitionT = 1.5;
           st.phaseTransitionMax = 1.5;
-          st.phaseTransitionLabel = 'FLOODGATE SEAL SHIFT — ECHO PILLARS EMERGING!';
+          st.phaseTransitionLabel = 'FLOODGATE SEAL SHIFT — ECHO BEARERS EMERGING!';
           st.phaseTransitionPendingPhase = 2;
           boss.raidImmune = true;
           boss.phaseInvuln = 1.5;
-          say(boss.x, boss.y - boss.h - 22, 'FLOODGATE SHIFTING — PREPARE FOR ECHO PILLARS!', '#38bdf8');
+          say(boss.x, boss.y - boss.h - 22, 'FLOODGATE SHIFTING — WATCH THE SYMBOL ORDER!', '#38bdf8');
           sfx('boss_roar');
           return;
         }
@@ -8007,16 +8159,14 @@ export function mountGearAndGrave(elements: {
           st.phaseTransitionPendingPhase = 3;
           boss.raidImmune = true;
           boss.phaseInvuln = 1.5;
-          say(boss.x, boss.y - boss.h - 22, 'FINAL SEAL ENGAGED — HOLD CONDUIT & SHATTER PILLARS!', '#fbbf24');
+          say(boss.x, boss.y - boss.h - 22, 'FINAL SEAL ENGAGED — GRAB 10s SYMBOLS & DUNK IN ORDER!', '#fbbf24');
           sfx('boss_roar');
           return;
         }
-        // Sluice Conduit Plate check (live human players only!)
         if (layout?.conduitPlateX !== undefined) {
           const hold = isLiveHumanInRadius(layout.conduitPlateX, layout.conduitPlateY || curFloor, 68, true);
           st.conduitHeld = hold.count > 0;
         }
-        // Tether Construct Healer add heals Thalassar while alive!
         const healers = foes.filter((f) => f.isTetherHealer && !f.dead);
         if (healers.length > 0 && isHost) {
           boss.hp = Math.min(boss.max, boss.hp + boss.max * 0.015 * healers.length * dt);
@@ -8027,11 +8177,107 @@ export function mountGearAndGrave(elements: {
         st.pillarSeq = rollCisternSymbolSequence(3);
         st.pillarNextIdx = 0;
         st.pillarFlashT = 5.5;
+        st.symbolRelics = [];
+        st.depositories = [
+          { id: 'dep_0', x: clamp(WW * 0.28, 70, WW - 70), y: curFloor, dunkedSym: null },
+          { id: 'dep_1', x: clamp(WW * 0.5, 70, WW - 70), y: curFloor, dunkedSym: null },
+          { id: 'dep_2', x: clamp(WW * 0.72, 70, WW - 70), y: curFloor, dunkedSym: null }
+        ];
         boss.raidImmune = true;
-        boss.raidImmuneHint = 'SHATTER ECHO PILLARS IN FLASHED ORDER!';
+        boss.raidImmuneHint = 'SLAY ECHOES (ANY ORDER) → GRAB 10s SYMBOLS [E] → DUNK IN ORDER!';
         spawnRaidEchoPillars(st.pillarSeq, boss.max);
-        say(boss.x, boss.y - boss.h - 22, 'ECHO PILLARS RISEN — BREAK IN SYMBOL ORDER!', '#38bdf8');
+        say(boss.x, boss.y - boss.h - 22, 'ECHOES RISEN — GRAB 10s SYMBOLS & DUNK IN ORDER!', '#38bdf8');
         sfx('boss_roar');
+      }
+
+      // Tick dropped 10-second Symbol Relics + Player Pick Up / Dunk into Depositories!
+      if (Array.isArray(st.symbolRelics) && st.symbolRelics.length > 0) {
+        const localId = mpClient.localPlayerId || 'local';
+        let expiredRelic = false;
+        st.symbolRelics.forEach((rel: any) => {
+          if (rel.dunked) return;
+          if (rel.carriedBy) {
+            if (rel.carriedBy === localId && P) {
+              if (P.downed) {
+                rel.carriedBy = null;
+                rel.x = clamp(P.x, 50, WW - 50);
+                rel.y = curFloor;
+                rel.timer = 10.0;
+                say(P.x, P.y - 34, 'SYMBOL DROPPED (10s)!', '#fbbf24');
+              } else {
+                rel.x = P.x;
+                rel.y = P.y - 34;
+              }
+            } else {
+              const rp = mpClient.remotePlayers[rel.carriedBy];
+              if (rp && !rp.downed && rp.zoneId === currentZoneId()) {
+                rel.x = rp.x;
+                rel.y = rp.y - 34;
+              } else {
+                rel.carriedBy = null;
+                rel.y = curFloor;
+                rel.timer = 10.0;
+              }
+            }
+          } else {
+            rel.timer = Math.max(0, (rel.timer ?? 10.0) - dt);
+            if (rel.timer <= 0) expiredRelic = true;
+          }
+        });
+        if (expiredRelic && isHost) {
+          triggerRaidWipe('Dropped Symbol Relic expired (10s) — Seal detonates!');
+          return;
+        }
+        if (P && !P.downed && pressed.use) {
+          const carried = st.symbolRelics.find((r: any) => !r.dunked && r.carriedBy === localId);
+          if (carried) {
+            const nearDep = (st.depositories || []).find(
+              (dep: any) => !dep.dunkedSym && Math.hypot(P.x - dep.x, P.y - dep.y) < 58
+            );
+            if (nearDep) {
+              const pairId = `${carried.id}|${nearDep.id}`;
+              if (isCistern && mpClient.inRoom && !mpClient.isPartyLeader()) {
+                mpClient.emitRaidInteract('sym_dunk', pairId);
+              } else if (isCistern) {
+                handleAuthoritativeRaidInteract('sym_dunk', pairId, `dunk_${carried.id}_${Math.round(S.t * 100)}`, localId);
+              } else {
+                // Standalone Warden dunk
+                if (carried.orderIdx === (st.pillarNextIdx || 0)) {
+                  carried.dunked = true;
+                  carried.carriedBy = null;
+                  nearDep.dunkedSym = carried.sym;
+                  st.pillarNextIdx = (st.pillarNextIdx || 0) + 1;
+                  sfx('parry');
+                  fx.push({ ring: [nearDep.x, nearDep.y - 24, 62], c: '#54d17a', t: 0.38, maxT: 0.38 });
+                  say(nearDep.x, nearDep.y - 44, `SYMBOL DUNKED (${st.pillarNextIdx}/3)!`, '#54d17a');
+                  if (st.pillarNextIdx >= 3) {
+                    st.pillarsSpawned = false;
+                    boss.raidImmune = false;
+                    say(boss.x, boss.y - boss.h - 24, 'ALL 3 SYMBOLS DUNKED — IMMUNITY SHATTERED!', '#54d17a');
+                  }
+                } else {
+                  triggerRaidWipe('Wrong Symbol dunked into Depository — Order broken!');
+                }
+              }
+            }
+          } else {
+            const nearRel = st.symbolRelics.find(
+              (r: any) => !r.dunked && !r.carriedBy && Math.hypot(P.x - r.x, P.y - r.y) < 54
+            );
+            if (nearRel) {
+              if (isCistern && mpClient.inRoom && !mpClient.isPartyLeader()) {
+                mpClient.emitRaidInteract('sym_pickup', nearRel.id);
+              } else if (isCistern) {
+                handleAuthoritativeRaidInteract('sym_pickup', nearRel.id, `pick_${nearRel.id}_${Math.round(S.t * 100)}`, localId);
+              } else {
+                nearRel.carriedBy = localId;
+                const sDef = CISTERN_SYMBOLS[nearRel.sym as CisternSymbolId];
+                sfx('loot');
+                say(P.x, P.y - 36, `CARRYING ${sDef?.name || 'SYMBOL'} — DUNK IN ORDER [E]!`, sDef?.color || '#fde047');
+              }
+            }
+          }
+        }
       }
     }
 
@@ -8336,6 +8582,37 @@ export function mountGearAndGrave(elements: {
     const st = S.cisternRaid || S.reliquaryArena;
     if (!st) return;
     if (e.isEchoPillar) {
+      const isWardenEcho =
+        (S.cisternRaid && S.cisternRaid.stage === 2) || S.reliquaryArena?.bossId === 'reliquary_warden';
+      if (isWardenEcho) {
+        // Stage 2 Rework: Kill symbol-bearing Echoes in ANY order -> they drop a 10s Symbol Relic to grab & dunk in revealed order!
+        const safePos = S.cisternRaid
+          ? snapToCisternWalkableFloor(2, e.x, e.y)
+          : { x: clamp(e.x, 60, WW - 60), y: curFloor };
+        const relId = `srel_${e.symbolId}_${e.pillarOrder}_${st.pillarWaveCount || 1}`;
+        st.symbolRelics = st.symbolRelics || [];
+        if (!st.symbolRelics.some((r: any) => r.id === relId)) {
+          st.symbolRelics.push({
+            id: relId,
+            sym: e.symbolId as CisternSymbolId,
+            orderIdx: e.pillarOrder,
+            x: safePos.x,
+            y: safePos.y,
+            timer: 10.0,
+            maxTimer: 10.0,
+            carriedBy: null,
+            dunked: false
+          });
+          const sDef = CISTERN_SYMBOLS[e.symbolId as CisternSymbolId];
+          fx.push({ ring: [safePos.x, safePos.y - 16, 48], c: sDef?.color || '#fde047', t: 0.35, maxT: 0.35 });
+          say(safePos.x, safePos.y - 34, `${sDef?.name || 'SYMBOL'} DROPPED (10s) — GRAB [E] & DUNK IN ORDER!`, sDef?.color || '#fde047');
+          if (S.cisternRaid && mpClient.inRoom && mpClient.isPartyLeader()) {
+            const payload = `${relId}|${e.symbolId}|${e.pillarOrder}|${Math.round(safePos.x)}|${Math.round(safePos.y)}`;
+            mpClient.emitRaidInteractResult('sym_drop', payload, `sd_${relId}`, true, st.pillarNextIdx || 0, mpClient.localPlayerId || 'local');
+          }
+        }
+        return;
+      }
       if (e.pillarOrder === st.pillarNextIdx) {
         st.pillarNextIdx += 1;
         st.lastPillarBreakAt = S.t;
@@ -8702,7 +8979,7 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // 2. Stage 2 Sluice Conduit Plate (Duo Simultaneity)
+    // 2. Stage 2 Sluice Conduit Plate + Symbol Depositories & 10s Symbol Relics
     if (cr && cr.stage === 2 && layout?.conduitPlateX && (cr.pillarsSpawned || cr.wardenPhase >= 2)) {
       const cx = layout.conduitPlateX;
       const cy = layout.conduitPlateY || curFloor;
@@ -8715,6 +8992,65 @@ export function mountGearAndGrave(elements: {
       g.strokeRect(cx - 56, cy - 10, 112, 10);
       text(held ? 'CONDUIT HELD ✓' : 'HOLD CONDUIT PLATE', cx, cy - 16, held ? '#54d17a' : '#7dd3fc', 'center');
       g.restore();
+    }
+
+    if (Array.isArray(st.depositories) && st.depositories.length > 0 && (st.pillarsSpawned || (cr && cr.stage === 2))) {
+      const localId = mpClient.localPlayerId || 'local';
+      const localCarrying = Array.isArray(st.symbolRelics) && st.symbolRelics.some((r: any) => !r.dunked && r.carriedBy === localId);
+      st.depositories.forEach((dep: any, idx: number) => {
+        const filled = Boolean(dep.dunkedSym);
+        box(dep.x - 16, dep.y - 26, 32, 26, filled ? '#0f3a36' : '#132735');
+        box(dep.x - 20, dep.y - 30, 40, 5, filled ? '#54d17a' : localCarrying ? '#fbbf24' : '#38bdf8');
+        g.strokeStyle = filled ? '#54d17a' : localCarrying ? '#fbbf24' : '#38bdf8';
+        g.lineWidth = 1.5;
+        g.strokeRect(dep.x - 16, dep.y - 26, 32, 26);
+        if (filled) {
+          const sDef = CISTERN_SYMBOLS[dep.dunkedSym as CisternSymbolId];
+          drawCisternSymbolGlyph(g, dep.dunkedSym as CisternSymbolId, dep.x, dep.y - 46, 20, 0.5, false);
+          text(`${sDef?.name || 'SEALED'} ✓`, dep.x, dep.y - 62, '#54d17a', 'center');
+        } else {
+          text(
+            localCarrying ? `[${label('use')}] DUNK HERE` : `DEPOSITORY ${idx + 1}`,
+            dep.x,
+            dep.y - 38,
+            localCarrying ? '#fde047' : '#7dd3fc',
+            'center'
+          );
+        }
+      });
+    }
+
+    if (Array.isArray(st.symbolRelics) && st.symbolRelics.length > 0) {
+      st.symbolRelics.forEach((rel: any) => {
+        if (rel.dunked) return;
+        const sDef = CISTERN_SYMBOLS[rel.sym as CisternSymbolId];
+        const col = sDef?.color || '#fde047';
+        if (rel.carriedBy) {
+          drawCisternSymbolGlyph(g, rel.sym as CisternSymbolId, rel.x, rel.y - 12, 22, 0.8, false);
+          text(`CARRYING ${sDef?.name || 'SYMBOL'}`, rel.x, rel.y - 28, col, 'center');
+        } else {
+          const rem = Math.max(0, rel.timer ?? 10.0);
+          const pct = clamp(rem / (rel.maxTimer || 10.0), 0, 1);
+          const urgent = rem <= 3.5;
+          g.save();
+          const bGrad = g.createLinearGradient(0, rel.y - 130, 0, rel.y);
+          bGrad.addColorStop(0, 'rgba(255,255,255,0)');
+          bGrad.addColorStop(1, urgent ? 'rgba(239,68,68,0.42)' : 'rgba(250,204,21,0.34)');
+          g.fillStyle = bGrad;
+          g.fillRect(rel.x - 12, rel.y - 130, 24, 130);
+          g.restore();
+          drawCisternSymbolGlyph(g, rel.sym as CisternSymbolId, rel.x, rel.y - 20, 24, 0.75 + 0.25 * Math.sin(S.t * 9), false);
+          box(rel.x - 20, rel.y - 42, 40, 5, '#0f172a');
+          box(rel.x - 20, rel.y - 42, Math.round(40 * pct), 5, urgent ? '#ef4444' : '#fbbf24');
+          text(
+            `[${label('use')}] ${sDef?.name || 'SYMBOL'} (${rem.toFixed(1)}s)`,
+            rel.x,
+            rel.y - 48,
+            urgent ? '#fca5a5' : '#fde047',
+            'center'
+          );
+        }
+      });
     }
 
     // 3. Still Water & Dark Riptide zones (Stage 4 Twins / Stage 6 Heart P2)
@@ -8815,10 +9151,11 @@ export function mountGearAndGrave(elements: {
       if (f.isEchoPillar && !f.dead && f.symbolId) {
         const sym = CISTERN_SYMBOLS[f.symbolId as CisternSymbolId];
         if (sym) {
-          const isNext = f.pillarOrder === st.pillarNextIdx;
+          const isWardenEcho = (cr && cr.stage === 2) || ra?.bossId === 'reliquary_warden';
+          const isNext = isWardenEcho || f.pillarOrder === st.pillarNextIdx;
           const pulse = isNext ? 0.6 + 0.4 * Math.sin(S.t * 7) : 0;
           drawCisternSymbolGlyph(g, f.symbolId as CisternSymbolId, f.x, f.y - f.h - 24, isNext ? 24 : 18, pulse, !isNext);
-          text(sym.name, f.x, f.y - f.h - 40, isNext ? '#fde047' : sym.color, 'center');
+          text(isWardenEcho ? `${sym.name} (Drops Relic)` : sym.name, f.x, f.y - f.h - 40, isNext ? '#fde047' : sym.color, 'center');
         }
       }
       if (f.isTetherHealer && !f.dead && activeBoss) {
@@ -8964,7 +9301,12 @@ export function mountGearAndGrave(elements: {
       } else if (cr.phaseTransitionT > 0) {
         objText = cr.phaseTransitionLabel || 'PHASE TRANSITION...';
       } else if (cr.stage === 2 && cr.pillarsSpawned) {
-        objText = cr.duoActive ? 'HOLD CONDUIT / SHATTER PILLARS' : `Shatter Echo Pillars (${cr.pillarNextIdx}/3)`;
+        const activeFloorRelics = (cr.symbolRelics || []).filter((r: any) => !r.dunked && !r.carriedBy);
+        const minTimer = activeFloorRelics.length ? Math.min(...activeFloorRelics.map((r: any) => r.timer ?? 10)) : null;
+        objText =
+          minTimer !== null
+            ? `Dunk Symbols (${cr.pillarNextIdx || 0}/3) · Floor ${minTimer.toFixed(1)}s!`
+            : `Slay Echoes & Dunk Symbols (${cr.pillarNextIdx || 0}/3)`;
       } else if (cr.stage === 3 && !cr.stageClear) {
         objText = `Gallery (${cr.galleryNextIdx}/3) · Mistakes ${cr.galleryStageMistakes || 0}/3`;
       } else if (cr.stage === 4 && !cr.stageClear) {
@@ -11126,12 +11468,16 @@ export function mountGearAndGrave(elements: {
     }
     const noCd = sbFlags().noCooldowns;
     const trigMult = isTriggered && triggerOpts?.dmgMult ? triggerOpts.dmgMult : 1;
-    // Noticeable Skill Rank scaling: +14% MORE Skill Damage, +1.5% Skill Crit Chance, +2% Skill AoE per Rank above 1!
-    const skillRankDmgMult = 1 + (rk - 1) * 0.14;
+    // Lowered, Base-Additive Skill scaling: +6% Base Damage per Rank + compressed Skill % added directly off Base Damage in strike()!
+    const skillRankAddPct = (rk - 1) * 6 + (ST.effSkillDmgPct || 0);
     const skillRankAoeBonus = (rk - 1) * 2;
-    const skillRankCritBonus = (rk - 1) * 1.5;
-    const supWithRank = { ...sup, critChanceBonus: (sup.critChanceBonus || 0) + skillRankCritBonus };
-    const baseMultScale = skillRankDmgMult * (1 + ST.skillDmgPct / 100) * trigMult;
+    const skillRankCritBonus = (rk - 1) * 1.2;
+    const supWithRank: any = {
+      ...sup,
+      critChanceBonus: (sup.critChanceBonus || 0) + skillRankCritBonus,
+      skillAddPct: skillRankAddPct
+    };
+    const baseMultScale = trigMult;
     if (!isTriggered) {
       P.skillCds[idx] = noCd ? 0 : Math.max(1.5, (sk.cd * sup.cdMult) / Math.max(0.35, 1 + ST.cdr / 100));
     } else if (triggerOpts?.triggerLabel) {
@@ -11250,7 +11596,7 @@ export function mountGearAndGrave(elements: {
         const dashX = clamp(P.x + Math.cos(aimAng) * 46, 16, WW - 16);
         P.x = dashX;
         P.inv = Math.max(P.inv, 0.25);
-        const armorScale = 1 + Math.min(1.15, Math.sqrt(Math.max(0, ST.armor || 0)) * 0.022);
+        const armorScale = 1 + Math.min(0.22, Math.sqrt(Math.max(0, ST.armor || 0)) * 0.0035);
         fx.push({ ring: [P.x + Math.cos(aimAng) * 16, P.y - 10, rad], c: '#8fb4ff', t: 0.26, maxT: 0.26 });
         burstParticles(P.x + Math.cos(aimAng) * 20, P.y - 10, 26, '#8fb4ff', 70, 220, { altCol: '#ffffff', size: 3 });
         addShake(4.4, 0.2);
@@ -11260,7 +11606,7 @@ export function mountGearAndGrave(elements: {
               f.st.stun = { t: Math.max(f.st.stun?.t || 0, 1.3) };
               f.vx = (f.x >= P.x ? 1 : -1) * 160;
             }
-            strike(f, 1.35 * armorScale * multScale, true, false, sup);
+            strike(f, 1.0 * armorScale * multScale, true, false, sup);
           }
         });
       } else if (id === 'warcry') {
@@ -11718,12 +12064,12 @@ export function mountGearAndGrave(elements: {
         P.aegisT = 5.5;
         markStatsDirty();
         const rad = 74 * aoeScale;
-        const armorScale = 1 + Math.min(1.15, Math.sqrt(Math.max(0, ST.armor || 0)) * 0.022);
+        const armorScale = 1 + Math.min(0.22, Math.sqrt(Math.max(0, ST.armor || 0)) * 0.0035);
         fx.push({ ring: [P.x, P.y - 10, rad], c: '#ffe066', t: 0.34, maxT: 0.34 });
         burstParticles(P.x, P.y - 10, 20, '#ffe066', 60, 190, { altCol: '#8fb4ff', size: 3 });
         addShake(4.2, 0.18);
         if (!isEcho) say(P.x, P.y - 30, 'AEGIS BASTION!', '#ffe066');
-        blast(P.x, P.y - 10, rad, 1.55 * armorScale * multScale, '#ffe066', undefined, sup);
+        blast(P.x, P.y - 10, rad, 1.05 * armorScale * multScale, '#ffe066', undefined, sup);
       } else if (id === 'solar_beam') {
         const len = Math.round(240 * aoeScale);
         const ex = clamp(P.x + Math.cos(aimAng) * len, 12, WW - 12);
@@ -12323,11 +12669,11 @@ export function mountGearAndGrave(elements: {
         P.aegisT = Math.max(P.aegisT || 0, 2.5);
         ST = stats();
         const rad = Math.round(86 * aoeScale);
-        const armBonus = 1 + Math.min(1.15, Math.sqrt(Math.max(0, ST.armor || 0)) * 0.022);
+        const armBonus = 1 + Math.min(0.25, Math.sqrt(Math.max(0, ST.armor || 0)) * 0.004);
         fx.push({ ring: [P.x, P.y - 12, rad], c: '#ffe066', t: 0.34, maxT: 0.34 });
         burstParticles(P.x, P.y - 12, 28, '#ffe066', 80, 230, { altCol: '#ffffff', size: 3 });
         addShake(5.2, 0.2);
-        blast(P.x, P.y - 12, rad, 2.4 * armBonus * multScale, '#ffe066', undefined, sup);
+        blast(P.x, P.y - 12, rad, 1.25 * armBonus * multScale, '#ffe066', undefined, sup);
       } else if (id === 'shrapnel_barrage') {
         const count = 7 + extraProj;
         for (let pi = 0; pi < count; pi++) {
@@ -13231,18 +13577,47 @@ export function mountGearAndGrave(elements: {
 
   /* ---------- enemies & bosses ---------- */
   function hpScale(d: number) {
-    const al = areaLevel(d);
+    const depth = Math.max(1, d || 1);
+    const al = areaLevel(depth);
     const spike = ascendancySpikeMults(al);
-    const lateHpBoost = d > 15 ? 1 + Math.pow(d - 15, 1.18) * 0.055 : 1;
-    return (1.18 + (d - 1) * 0.96 + Math.pow(Math.max(0, d - 1), 1.72) * 0.68) * lateHpBoost * spike.hp;
+    const baseCurve = 1.24 + (depth - 1) * 1.18 + Math.pow(Math.max(0, depth - 1), 2.08) * 1.05;
+    // Smooth exponential late-game ramp (non-flat) pushing late-game bosses cleanly into the Billions of HP!
+    const lateExp = depth > 14 ? Math.pow(1.42, Math.min(34, depth - 14)) : 1;
+    const ultraExp = depth > 48 ? Math.pow(1.16, Math.min(40, depth - 48)) : 1;
+    return Math.min(5e11, baseCurve * lateExp * ultraExp * spike.hp);
   }
   function dmgScale(d: number) {
-    const al = areaLevel(d);
+    const depth = Math.max(1, d || 1);
+    const al = areaLevel(depth);
     const spike = ascendancySpikeMults(al);
-    const early = 1.14 + Math.min(17, Math.max(0, d - 1)) * 0.36 + Math.pow(Math.min(17, Math.max(0, d - 1)), 1.24) * 0.14;
-    const lateExtra = d > 18 ? Math.pow(d - 18, 0.88) * 0.42 : 0;
-    const dampSpike = 1 + (spike.dmg - 1) * 0.58;
+    const early = 1.18 + Math.min(17, Math.max(0, depth - 1)) * 0.42 + Math.pow(Math.min(17, Math.max(0, depth - 1)), 1.32) * 0.18;
+    const lateExtra = depth > 18 ? Math.pow(depth - 18, 1.08) * 0.65 : 0;
+    const dampSpike = 1 + (spike.dmg - 1) * 0.68;
     return (early + lateExtra) * dampSpike;
+  }
+  function computeEnemyDefenses(depth: number, isBoss: boolean, rarity: number, elem: ElementType) {
+    const d = Math.max(1, depth || 1);
+    const prog = Math.min(1, (d - 1) / 36);
+    const deepExtra = d > 36 ? Math.min(0.14, (d - 36) * 0.004) : 0;
+    const armorDr = clamp(
+      0.06 + prog * 0.42 + deepExtra + (isBoss ? 0.1 : rarity >= 3 ? 0.06 : rarity >= 2 ? 0.03 : 0),
+      0.05,
+      0.72
+    );
+    const elemRes = clamp(
+      0.05 + prog * 0.44 + deepExtra + (isBoss ? 0.1 : rarity >= 3 ? 0.06 : rarity >= 2 ? 0.03 : 0) + (elem !== 'phys' ? 0.05 : 0),
+      0.04,
+      0.75
+    );
+    return { armorDr, elemRes };
+  }
+  function expectedEnemyDpsForDepth(depth: number, isBoss: boolean, rarity: number, maxHp: number): number {
+    const d = Math.max(1, depth || 1);
+    // Expected player DPS scales smoothly with depth; enemies attenuate excess burst above expected DPS for their depth
+    const baseExpected = (42 + d * 28 + Math.pow(d, 2.2) * 14) * (d > 14 ? Math.pow(1.36, Math.min(34, d - 14)) : 1);
+    const targetKillSec = isBoss ? 22 : rarity >= 3 ? 5.2 : rarity >= 2 ? 2.6 : 1.35;
+    const hpDerivedDps = maxHp / targetKillSec;
+    return Math.max(18, Math.min(baseExpected * (isBoss ? 1.8 : 2.6), hpDerivedDps * 1.45));
   }
   function hasAffix(e: any, k: string) {
     return e && ((e.affixes && e.affixes.indexOf(k) >= 0) || e.res === k);
@@ -13358,8 +13733,9 @@ export function mountGearAndGrave(elements: {
     sy = clearPos.y;
 
     const mpPartyScale = 1 + Math.max(0, mpClient.playerCount - 1);
-    const hp = def.hp * hpScale(d) * rMeta.hpMult * modHpMult * mpPartyScale;
+    const hp = Math.min(1e14, def.hp * hpScale(d) * rMeta.hpMult * modHpMult * mpPartyScale);
     const dmg = def.dmg * dmgScale(d) * rMeta.dmgMult * modDmgMult;
+    const defs = computeEnemyDefenses(d, false, rarity, elem);
     const displayName = rarity === 3 ? `${pick(RARE_EPITHETS)} ${def.name}` : def.name;
     const spiritShield = !!(hero && hero.soulUnlocked && al >= 25 && rarity >= 2 && Math.random() < (rarity === 3 ? 0.32 : 0.16));
     const e: any = {
@@ -13373,6 +13749,8 @@ export function mountGearAndGrave(elements: {
       elem,
       elemRatio,
       armorBonus: def.armorBonus || 0,
+      enemyArmorDr: defs.armorDr,
+      enemyElemRes: defs.elemRes,
       kbResist: def.kbResist || 0,
       spdMult: modSpdMult,
       name: spiritShield ? `Spiritbound ${displayName}` : displayName,
@@ -13491,7 +13869,14 @@ export function mountGearAndGrave(elements: {
             ? 1.38 * efStats!.dmgMult
             : 1.25 * mMod.enemyDmgMult * astDmgMult;
     const mpPartyScale = 1 + Math.max(0, mpClient.playerCount - 1);
-    const hp = B.hp * hpScale(d) * trialHpMult * mpPartyScale;
+    // Smooth non-flat late-game boss curve pushing Endgame / Astrolabe / Spire / Pinnacle / Crest Hunt bosses into the Billions of HP!
+    const lateBossCurve =
+      d >= 20 || pb || isEndlessWarden || astS
+        ? Math.pow(1.22, Math.max(0, Math.min(24, d - 18))) *
+          (pb ? 3.2 * Math.pow(1.38, pTier - 1) : isEndlessWarden ? 1.8 * Math.pow(1.12, Math.min(30, (efStats?.floor || 1) / 3)) : astS ? 1.5 * Math.pow(1.28, Math.max(0, astS.tier - 1)) : 1.4)
+        : 1;
+    const hp = Math.min(5e14, B.hp * hpScale(d) * trialHpMult * lateBossCurve * mpPartyScale);
+    const bossDefs = computeEnemyDefenses(d + (pb ? pTier * 2 : 0), true, 3, (B.elem || 'phys') as ElementType);
     if (!S.trial && !pb && !hasU('hungry')) P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.15 * mMod.healMult);
     const bossRes = pb ? 'frenzied' : S.trial || sb || isEndlessWarden ? pick(['armored', 'warded', 'regen', 'frenzied']) : d >= 2 ? pick(['armored', 'warded', 'regen']) : null;
     const bossAffixes = pb ? ['frenzied', pb.elem === 'chaos' ? 'chaotic' : 'armored'] : bossRes ? [bossRes] : [];
@@ -13516,6 +13901,8 @@ export function mountGearAndGrave(elements: {
         isEndlessWarden,
         phase: 1,
         pinnacleDR: pb ? pScale!.innateDR : 0,
+        enemyArmorDr: bossDefs.armorDr,
+        enemyElemRes: bossDefs.elemRes,
         maxSingleHit: pb ? twinHp * pScale!.maxSingleHitPct : 0,
         dpsSoftCapPct: pb ? pScale!.dpsSoftCapPct : 0,
         dpsWinT: 0,
@@ -13777,7 +14164,7 @@ export function mountGearAndGrave(elements: {
       }
       return;
     }
-    let finalAmt = Math.min(1e12, amt);
+    let finalAmt = Math.min(1e15, amt);
     // Stage 2 Cistern Sluice Conduit Plate barrier in Duo+: holding the Conduit Plate drops Echo Pillar barrier
     if (
       !ohk &&
@@ -13799,14 +14186,14 @@ export function mountGearAndGrave(elements: {
     if (mpClient.inRoom && !fromNet && hero && hero.lvl > mpClient.minPlayerLvl && e.type !== 'dummy' && !ohk) {
       finalAmt *= computePartyDamageScale(hero.lvl, mpClient.minPlayerLvl, mpClient.playerCount);
     }
-    if (!ohk) {
+    if (!ohk && e.type !== 'dummy') {
       if (e.pinnacleDR && e.pinnacleDR > 0) {
         finalAmt *= 1 - e.pinnacleDR;
       }
       if (e.maxSingleHit && e.maxSingleHit > 0) {
         finalAmt = Math.min(finalAmt, e.maxSingleHit);
       }
-      // Raid-Only Adaptive Damage Attenuation (strictly inside The Cistern Reliquary; zero impact on normal content!)
+      // Raid-Only Adaptive Damage Attenuation for Cistern Raid Bosses; Universal Depth-Based Damage Attenuation for EVERY other enemy!
       if (S.cisternRaid && (e.reliquaryBossId || e.type === 'boss')) {
         const isMinionHit =
           typeof dmgSrcLabel === 'string' &&
@@ -13823,18 +14210,31 @@ export function mountGearAndGrave(elements: {
           isBossTarget: true
         });
         finalAmt = att.finalDmg;
-      } else if (e.pinnacleBossId || e.reliquaryBossId) {
-        // Pinnacle & Standalone Reliquary Adaptive DPS Ward scaled per tier so bursts don't skip scripted phases
-        if (!e.dpsWinT || S.t - e.dpsWinT >= 1.0) {
-          e.dpsWinT = S.t;
-          e.dpsWinDmg = 0;
+      } else {
+        // Universal Enemy Damage Attenuation scaled by Depth & Expected Damage for that Depth!
+        const isBossTgt = Boolean(e.type === 'boss' || e.pinnacleBossId || e.reliquaryBossId || e.raidBossDef);
+        const effDepth = Math.max(1, (S.depth || 1) + (e.pinnacleTier ? (e.pinnacleTier - 1) * 2 : 0));
+        const expectedDps = expectedEnemyDpsForDepth(effDepth, isBossTgt, e.rarity || 0, e.max || 100);
+        const softCap = isBossTgt && e.dpsSoftCapPct > 0 ? Math.min(expectedDps, e.max * e.dpsSoftCapPct) : expectedDps;
+        if (!e._attWinT || S.t - e._attWinT >= 1.0) {
+          e._attWinT = S.t;
+          e._attWinDmg = 0;
         }
-        const softCap = e.max * (e.dpsSoftCapPct || 0.09);
-        const room = Math.max(0, softCap - (e.dpsWinDmg || 0));
+        // Single-hit burst soft-compression relative to expected DPS
+        const hitCeiling = softCap * (isBossTgt ? 0.35 : 0.72);
+        if (finalAmt > hitCeiling) {
+          const hitExcess = finalAmt - hitCeiling;
+          const hitBand = hitCeiling * 0.65;
+          finalAmt = hitCeiling + (hitExcess * hitBand) / (hitExcess + hitBand);
+        }
+        // Rolling 1-second hyperbolic attenuation so sustained DPS never trivializes enemies or bosses
+        const room = Math.max(0, softCap - (e._attWinDmg || 0));
         if (finalAmt > room) {
-          finalAmt = room + (finalAmt - room) * 0.22;
+          const excess = finalAmt - room;
+          const softBand = Math.max(10, softCap * (isBossTgt ? 0.28 : 0.45));
+          finalAmt = room + (excess * softBand) / (excess + softBand);
         }
-        e.dpsWinDmg = (e.dpsWinDmg || 0) + finalAmt;
+        e._attWinDmg = (e._attWinDmg || 0) + finalAmt;
       }
     }
     if (!Number.isFinite(finalAmt) || finalAmt <= 0) return;
@@ -13933,26 +14333,103 @@ export function mountGearAndGrave(elements: {
     if (combatDepth >= MAX_COMBAT_DEPTH) return undefined;
     combatDepth++;
     try {
-    const supDmgMult = sup ? sup.dmgMult : 1;
-    const addedElemTotal = sup && !sup.physOnly ? (sup.addedFire + sup.addedCold + sup.addedLight + sup.addedChaos) : 0;
-    const baseHit = sup && sup.physOnly ? ST.physDamage : ST.physDamage + ST.elemDamage;
-    let d = baseHit * mult * supDmgMult * (1 + addedElemTotal) * rnd(0.9, 1.1);
-    if (!Number.isFinite(d) || d <= 0) return undefined;
+    const rawSupDmgMult = sup ? sup.dmgMult : 1;
+    const supDmgMult = rawSupDmgMult > 1.35 ? 1.35 + (0.75 * (rawSupDmgMult - 1.35)) / (0.75 + (rawSupDmgMult - 1.35)) : rawSupDmgMult;
+    const addedElemTotal = sup && !sup.physOnly ? sup.addedFire + sup.addedCold + sup.addedLight + sup.addedChaos : 0;
+    const trueBasePhys = ST.basePhysDamage || ST.physDamage || 5;
+    const trueBaseElem = ST.baseElemDamage || ST.elemDamage || 0;
+    const trueBase = sup && sup.physOnly ? trueBasePhys : Math.max(1, trueBasePhys + trueBaseElem);
+    const physFrac = sup && sup.physOnly ? 1 : clamp(trueBasePhys / Math.max(1, trueBasePhys + trueBaseElem), 0, 1);
+    const elemFrac = 1 - physFrac;
+    const baseHit = trueBase;
+    if (!Number.isFinite(trueBase) || trueBase <= 0) return undefined;
     P.shotCount = (P.shotCount || 0) + 1;
     const deadeyeCrit = ST.deadeye3rd && P.shotCount % 3 === 0;
     const effCritChance = ST.crit + (sup ? sup.critChanceBonus : 0) + ((e.brittleT || 0) > 0 ? 30 : 0);
     const usedRollCrit = P.open > 0;
     const crit = !hasU('dull') && !ST.noCrit && (Math.random() * 100 < effCritChance || usedRollCrit || deadeyeCrit);
-    // Roll-crit is a single-stack buff: consume on first crit strike so rapid multi-hits cannot abuse infinite crits!
     if (crit && usedRollCrit && !chained) P.open = 0;
 
-    if (hero.cls === 'melee' && isMelee(ST.weapon)) d *= 1.25;
-    if (isProj && ST.projPct) d *= 1 + ST.projPct / 100;
-    if (sup && sup.pinpoint && (sup.extraProj || 0) <= 0) d *= 1.45;
-    if (has(e, 'shock')) d *= 1.2;
-    if (has(e, 'wither')) d *= 1.18;
-    if ((e.sunderT || 0) > 0) d *= 1.28;
-    if ((e.markedT || 0) > 0) d *= 1.22;
+    // ALL % increases (global, skill, class, conditional, boons, gems) sum ADDITIVELY off the true BASE number!
+    let totalAddPct = physFrac * (ST.baseAddPctPhys || 0) + elemFrac * (ST.baseAddPctElem || 0);
+    const skillAddPct = (sup as any)?.skillAddPct || 0;
+    totalAddPct += skillAddPct;
+    if (hero.cls === 'melee' && isMelee(ST.weapon)) totalAddPct += 10;
+    if (isProj && ST.projPct) totalAddPct += ST.projPct * 0.42;
+    if (sup && sup.pinpoint && (sup.extraProj || 0) <= 0) totalAddPct += 18;
+
+    const dist = Math.abs(e.x - P.x);
+    if (ST.farPct) totalAddPct += ST.farPct * 0.42 * Math.min(1, dist / 240);
+    if (isProj && ST.pointBlank) {
+      const pbMod = dist <= 65 ? 22 : Math.max(-18, 22 - ((dist - 65) / 160) * 40);
+      totalAddPct += pbMod;
+    }
+    if (ST.airPct && !P.onGround) totalAddPct += ST.airPct * 0.42;
+    if (ST.wExec && e.hp < e.max * 0.4) totalAddPct += ST.wExec * 0.42;
+    if (ST.dmgVsPoisoned && has(e, 'poison')) totalAddPct += ST.dmgVsPoisoned * 0.42;
+    if (ST.dmgVsChilled && (has(e, 'chill') || has(e, 'freeze'))) totalAddPct += ST.dmgVsChilled * 0.42;
+
+    const convRk = boonRank('boon_elemental_conv');
+    if (convRk > 0) {
+      let stCnt = 0;
+      if (has(e, 'burn')) stCnt++;
+      if (has(e, 'chill') || has(e, 'freeze')) stCnt++;
+      if (has(e, 'poison')) stCnt++;
+      if (has(e, 'shock')) stCnt++;
+      if (has(e, 'wither')) stCnt++;
+      if (stCnt > 0) totalAddPct += stCnt * 5 * convRk;
+    }
+    const kinHex = boonRank('curse_kinetic_hex');
+    if (kinHex > 0 && (!P.onGround || Math.abs(P.vx || 0) > 18)) {
+      totalAddPct += 18 * kinHex;
+    }
+    const sbRk = boonRank('boon_spellblade');
+    let echoTrigger = false;
+    if (!chained && sbRk > 0 && P.echoCharges > 0) {
+      P.echoCharges--;
+      totalAddPct += 14 * sbRk;
+      echoTrigger = true;
+    }
+    const isLowLife40 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.4;
+    const isLowLife60 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.6;
+    if (hasU('last') && isLowLife40) totalAddPct += 18;
+    if (hasU('sky') && !P.onGround) totalAddPct += 14;
+    if (hasU('siege')) totalAddPct += Math.min(18, (dist / 350) * 18);
+
+    if (hasU('shatter') && !has(e, 'freeze') && Math.random() < 0.35) {
+      applyChillAndFreeze(e, 1, 1.5);
+    }
+    if (hasU('shatter') && has(e, 'freeze')) totalAddPct += 26;
+
+    const gFxHit = ST.gemStats && ST.gemStats.effects;
+    if (gFxHit) {
+      if (gFxHit.bossDmgPct > 0 && (e.type === 'boss' || e.pinnacleBossId || e.isMidBoss)) {
+        totalAddPct += gFxHit.bossDmgPct * 0.42;
+      }
+      if (gFxHit.procBerserkRage > 0 && isLowLife60) {
+        totalAddPct += gFxHit.procBerserkRage * 0.42;
+      }
+      if (gFxHit.procBloodSoaked > 0) {
+        const hpRatio = clamp(P.hp / Math.max(1, ST.maxLife), 0.35, 1);
+        totalAddPct += gFxHit.procBloodSoaked * 0.42 * hpRatio;
+      }
+      if (gFxHit.procChipStoned > 0 && (has(e, 'stun') || has(e, 'freeze'))) {
+        totalAddPct += Math.min(28, gFxHit.procChipStoned * 0.16);
+      }
+    }
+
+    // Apply single additive % increase directly off the unbuffed base damage!
+    let d = trueBase * Math.max(0.2, 1 + totalAddPct / 100) * mult * supDmgMult * (1 + addedElemTotal * 0.45) * rnd(0.92, 1.08);
+    if (!Number.isFinite(d) || d <= 0) return undefined;
+
+    // Separate enemy-side vulnerability debuffs (toned down) & explicit penalties
+    if (has(e, 'shock')) d *= 1.12;
+    if (has(e, 'wither')) d *= 1.12;
+    if ((e.sunderT || 0) > 0) d *= 1.15;
+    if ((e.markedT || 0) > 0) d *= 1.12;
+    const dreadVault = boonRank('curse_dread_vault');
+    if (dreadVault > 0 && P.onGround) d *= 0.78;
+    if (hasU('spine')) d *= 0.78;
     if (sup && sup.finisherConsume && !chained) {
       const cStates = (e.brittleT > 0 ? 1 : 0) + (e.sunderT > 0 ? 1 : 0) + (e.markedT > 0 ? 1 : 0) + (e.primedT > 0 ? 1 : 0);
       if (cStates > 0) {
@@ -13960,7 +14437,7 @@ export function mountGearAndGrave(elements: {
         e.sunderT = 0;
         e.markedT = 0;
         e.primedT = 0;
-        d *= Math.min(2.2, 1 + cStates * (0.4 + Math.min(0.4, (ST.finisherDmgPct || 0) / 100)));
+        d *= Math.min(1.65, 1 + cStates * (0.2 + Math.min(0.2, (ST.finisherDmgPct || 0) / 250)));
         say(e.x, e.y - e.h - 14, `FINISHER x${cStates}!`, '#ffe066');
       }
     }
@@ -13972,77 +14449,9 @@ export function mountGearAndGrave(elements: {
       if (has(e, 'shock')) ailCount++;
       if (has(e, 'wither')) ailCount++;
       if (ailCount > 0) {
-        d *= 1 + ailCount * 0.2;
+        d *= 1 + ailCount * 0.1;
         if (has(e, 'burn')) e.st.burn.t *= 0.65;
         if (has(e, 'poison')) e.st.poison.t *= 0.65;
-      }
-    }
-    const dist = Math.abs(e.x - P.x);
-    if (ST.farPct) d *= 1 + (ST.farPct / 100) * Math.min(1, dist / 240);
-    if (isProj && ST.pointBlank) {
-      const pbMod = dist <= 65 ? 0.45 : Math.max(-0.25, 0.45 - ((dist - 65) / 160) * 0.7);
-      d *= 1 + pbMod;
-    }
-    if (ST.airPct && !P.onGround) d *= 1 + ST.airPct / 100;
-    if (ST.wExec && e.hp < e.max * 0.4) d *= 1 + ST.wExec / 100;
-    if (ST.dmgVsPoisoned && has(e, 'poison')) d *= 1 + ST.dmgVsPoisoned / 100;
-    if (ST.dmgVsChilled && (has(e, 'chill') || has(e, 'freeze'))) d *= 1 + ST.dmgVsChilled / 100;
-    // Draft Synergy: Elemental Convergence multiplies damage per status on foe
-    const convRk = boonRank('boon_elemental_conv');
-    if (convRk > 0) {
-      let stCnt = 0;
-      if (has(e, 'burn')) stCnt++;
-      if (has(e, 'chill') || has(e, 'freeze')) stCnt++;
-      if (has(e, 'poison')) stCnt++;
-      if (has(e, 'shock')) stCnt++;
-      if (has(e, 'wither')) stCnt++;
-      if (stCnt > 0) d *= 1 + stCnt * 0.1 * convRk;
-    }
-    // Cursed Decree: Hex of Perpetual Motion (+45%/rk moving or airborne)
-    const kinHex = boonRank('curse_kinetic_hex');
-    if (kinHex > 0 && (!P.onGround || Math.abs(P.vx || 0) > 18)) {
-      d *= 1 + 0.45 * kinHex;
-    }
-    // Cursed Decree: Abyssal Acrobats (-25% grounded damage)
-    const dreadVault = boonRank('curse_dread_vault');
-    if (dreadVault > 0 && P.onGround) {
-      d *= 0.75;
-    }
-    // Draft Boon: Runeblade Resonance Echo charges
-    const sbRk = boonRank('boon_spellblade');
-    let echoTrigger = false;
-    if (!chained && sbRk > 0 && P.echoCharges > 0) {
-      P.echoCharges--;
-      d *= 1 + 0.3 * sbRk;
-      echoTrigger = true;
-    }
-    const isLowLife40 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.4;
-    const isLowLife60 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.6;
-    if (hasU('last') && isLowLife40) d *= 1.45;
-    if (hasU('sky') && !P.onGround) d *= 1.3;
-    if (hasU('spine')) d *= 0.75;
-    if (hasU('siege')) d *= 1 + Math.min(0.45, dist / 350);
-
-    if (hasU('shatter') && !has(e, 'freeze') && Math.random() < 0.35) {
-      applyChillAndFreeze(e, 1, 1.5);
-    }
-    if (hasU('shatter') && has(e, 'freeze')) d *= 1.75;
-
-    // Legendary Gem direct strike modifiers
-    const gFxHit = ST.gemStats && ST.gemStats.effects;
-    if (gFxHit) {
-      if (gFxHit.bossDmgPct > 0 && (e.type === 'boss' || e.pinnacleBossId || e.isMidBoss)) {
-        d *= 1 + gFxHit.bossDmgPct / 100;
-      }
-      if (gFxHit.procBerserkRage > 0 && isLowLife60) {
-        d *= 1 + gFxHit.procBerserkRage / 100;
-      }
-      if (gFxHit.procBloodSoaked > 0) {
-        const hpRatio = clamp(P.hp / Math.max(1, ST.maxLife), 0.35, 1);
-        d *= 1 + (gFxHit.procBloodSoaked / 100) * hpRatio;
-      }
-      if (gFxHit.procChipStoned > 0 && (has(e, 'stun') || has(e, 'freeze'))) {
-        d *= 1 + Math.min(0.65, gFxHit.procChipStoned / 260);
       }
     }
 
@@ -14055,18 +14464,37 @@ export function mountGearAndGrave(elements: {
       if (ST.overcritEnabled && effCritChance > 100) {
         if (Math.random() * 100 < effCritChance - 100) {
           critTier = 2;
-          overcritBonusPct = 40;
+          overcritBonusPct = 35;
           if (effCritChance > 200 && Math.random() * 100 < effCritChance - 200) {
             critTier = 3;
-            overcritBonusPct = 75;
+            overcritBonusPct = 65;
           }
         }
       }
-      const rawCBonus = ST.critDmg + (deadeyeCrit ? 35 : 0) + (sup ? sup.critDmgBonus : 0) + extraCritDmg + overcritBonusPct;
-      const cBonus = rawCBonus > 250 ? 250 + (200 * (rawCBonus - 250)) / (200 + (rawCBonus - 250)) : rawCBonus;
+      const rawCBonus = ST.critDmg + (deadeyeCrit ? 28 : 0) + (sup ? sup.critDmgBonus : 0) + extraCritDmg + overcritBonusPct;
+      const cBonus = rawCBonus > 220 ? 220 + (180 * (rawCBonus - 220)) / (180 + (rawCBonus - 220)) : rawCBonus;
       appliedCritMult = 1 + cBonus / 100;
       d *= appliedCritMult;
       if (critTier >= 2) checkAccountTriumphs({ overcritTier: critTier });
+    }
+
+    // Depth-based Enemy Armor & Elemental Resistances on EVERY non-dummy enemy (partially shredded by Sunder / Wither)
+    if (e.type !== 'dummy') {
+      if (e.enemyArmorDr === undefined || e.enemyElemRes === undefined) {
+        const fallbackDefs = computeEnemyDefenses(
+          S.depth || 1,
+          e.type === 'boss' || !!e.pinnacleBossId || !!e.reliquaryBossId,
+          e.rarity || 0,
+          (e.elem || 'phys') as ElementType
+        );
+        e.enemyArmorDr = fallbackDefs.armorDr;
+        e.enemyElemRes = fallbackDefs.elemRes;
+      }
+      const effArmorDr = clamp((e.enemyArmorDr || 0) * ((e.sunderT || 0) > 0 ? 0.72 : 1), 0, 0.75);
+      const effElemRes = clamp((e.enemyElemRes || 0) * (has(e, 'wither') ? 0.78 : 1), 0, 0.78);
+      const effElemShare = clamp(elemFrac + addedElemTotal * 0.25, 0, 1);
+      const effPhysShare = 1 - effElemShare;
+      d *= effPhysShare * (1 - effArmorDr) + effElemShare * (1 - effElemRes);
     }
     if (e.armorBonus > 0) d *= 1 - Math.min(0.55, e.armorBonus);
     if (hasAffix(e, 'armored') || hasEnemyMod(e, 'em_ironclad')) d = Math.max(d * 0.25, d - 9 * dmgScale(S.depth || 1) * 1.4);
@@ -14753,35 +15181,28 @@ export function mountGearAndGrave(elements: {
         xp: Math.round(xpGain),
         kills: S.kills,
         need: S.need,
-        door: !!(S.door || S.kills >= S.need || bossFlag)
+        door: !!(S.door || S.kills >= S.need || bossFlag),
+        depth: d,
+        isMidBoss: !!e.isMidBoss,
+        midBossName: e.isMidBoss ? String(e.name || 'Vanguard') : undefined,
+        essenceBossId: e.essenceBossDef?.id,
+        essenceReward: e.essenceBossDef ? (e.essenceBossDef.rewardEssence || e.essenceBossDef.essenceReward || 25) : undefined,
+        secretBossId: e.secretBossId,
+        pinnacleBossId: e.pinnacleBossId,
+        pinnacleTier: e.pinnacleTier || S.pinnacleTier,
+        reliquaryBossId: e.reliquaryBossId,
+        raidBossId: e.raidBossDef?.id,
+        isEndlessWarden: !!e.isEndlessWarden
       });
     }
 
-    // Campaign Essence Boss Kill -> Permanent +25 Base Essence (up to 100!) + Guaranteed Essence Skill Unlock!
+    // Shared party floor gear drops (spawned once by host and broadcast via drop:spawned so everyone sees the exact same floor items)
     if (e.essenceBossDef) {
-      const eb = e.essenceBossDef;
-      const essGain = eb.rewardEssence || eb.essenceReward || 25;
-      hero.essenceBossesDefeated = hero.essenceBossesDefeated || {};
-      if (!hero.essenceBossesDefeated[eb.id]) {
-        hero.essenceBossesDefeated[eb.id] = true;
-        hero.baseEssence = Math.min(100, (hero.baseEssence || 0) + essGain);
-        ST = stats();
-        spawnLvlPulse('#b99cff');
-        say(P.x, P.y - 68, `ESSENCE BOSS SLAIN! +${essGain} Permanent Base Essence (${hero.baseEssence}/100)`, '#b99cff');
-      }
-      grantRandomEssenceSkillUnlock(e.x, e.y, true);
       dropOnFloor(makeItem(d, { boss: true, minRarity: 3 }), e.x, e.y, true);
-      persist();
     }
-
-    // Mid-Act Vanguard Mini-Boss Kill (Stage 3 of each 5-stage Campaign Act): guaranteed Rare loot + Draft reward!
     if (e.isMidBoss) {
       dropOnFloor(makeItem(d, { boss: true, minRarity: 3 }), e.x - 12, e.y, true);
       dropOnFloor(makeItem(d, { minRarity: 2 }), e.x + 14, e.y, true);
-      queueDraft(`Mid-Act Vanguard Defeated (${e.name}) · Choose Upgrade`, 3);
-      spawnLvlPulse('#ffe066');
-      say(P.x, P.y - 64, `VANGUARD SLAIN! Rare Loot & Draft Unlocked!`, '#ffe066');
-      persist();
     }
 
     if (bossFlag) {
@@ -14847,12 +15268,10 @@ export function mountGearAndGrave(elements: {
       bossArenaObjs = [];
       clouds = [];
       refillFlasks();
-      hero.bossKills = (hero.bossKills || 0) + 1;
       const dropOriginX = clamp(e.x, 70, WW - 110);
       const efLootBonus = efStats ? Math.round((efStats.lootMult - 1) * 100) : 0;
       let count = 2 + (d > 2 ? 1 : 0) + (e.secretBossId ? 1 : 0);
       if (S.astrolabe && astS) {
-        // Controlled Map Tier boss drops: T1 nerfed (2 items), T5 classic (3 items), T10 peak (4 items, +1 max if juiced)
         const extraFromJuice = astS.quantPct >= 70 && Math.random() < 0.55 ? 1 : 0;
         count = Math.min(5, astS.bossDropCount + extraFromJuice);
       } else {
@@ -14869,8 +15288,136 @@ export function mountGearAndGrave(elements: {
         );
       }
       if (Math.random() < 0.7) dropOnFloor(makeFlask(d), dropOriginX + count * 22, curFloor);
+      if (e.pinnacleBossId && PINNACLE_BOSS_BY_ID[e.pinnacleBossId]) {
+        const pb = PINNACLE_BOSS_BY_ID[e.pinnacleBossId];
+        const pTier = Math.max(1, e.pinnacleTier || S.pinnacleTier || 1);
+        const pScale = pinnacleTierScaling(pTier);
+        if (Math.random() < pScale.uniqueChance) {
+          const pUniq = makeItem(d + Math.floor(pTier * 1.2), { rarity: 4, unique: pb.exclusiveUnique });
+          pUniq.pinnacleTier = pTier;
+          if (pUniq.mods && pScale.uniqueRollMult !== 1) {
+            pUniq.mods = pUniq.mods.map((m: any) => [m[0], Math.max(1, Math.round(m[1] * pScale.uniqueRollMult)), m[2], m[3], m[4]]);
+          }
+          if (pUniq.dmg) pUniq.dmg = Math.max(1, Math.round(pUniq.dmg * pScale.uniqueRollMult));
+          dropOnFloor(pUniq, dropOriginX, curFloor);
+          say(P.x, P.y - 110, `T${pTier} PINNACLE UNIQUE! ${pUniq.name} (${Math.round(pScale.uniqueRollMult * 100)}% Roll)`, '#ff9a47');
+        }
+      }
+      broadcastCoopProgress({ deep: Math.max(hero.deep || 1, d + 1), best: Math.max(save.best || 1, d), bossKilled: e.bossId || e.name });
+      foes.forEach((f) => {
+        f.dead = true;
+      });
+      shots = [];
+      S.door = true;
+      S.bossExit = { x: WW - 54, y: curFloor };
+      sfx('loot');
+    } else {
+      const astQtyMult = astS
+        ? Math.max(0.45, Math.min(1.55, astS.lootQuantMult * (1 + Math.max(-30, astS.quantPct) / 220)))
+        : 1;
+      const astRarMult = astS
+        ? Math.max(0.55, Math.min(1.55, astS.lootRarityMult * (1 + Math.max(-30, astS.rarityPct) / 220)))
+        : 1;
+      const mpRarityBoost = mpClient.inRoom ? 1 + (mpClient.combinedRarity || 0) / 100 : 1 + (ST.rarityPct || 0) / 100;
+      const lootBoost = (1 + mMod.rarityBonus / 100) * (efStats ? efStats.lootMult : 1) * astRarMult * mpRarityBoost;
+      if (rar === 3) {
+        if (Math.random() < Math.min(0.95, 0.72 * astQtyMult)) {
+          dropOnFloor(makeItem(d, { minRarity: 2, rarity: Math.random() < Math.min(0.032, 0.01 * Math.min(2.5, lootBoost)) ? 4 : 3 }), e.x, e.y);
+        } else {
+          dropOnFloor(makeFlask(d, 3), e.x, e.y);
+        }
+      } else {
+        const itemOdds = ([0.045, 0.13, 0.28][rar] || 0.045) * Math.min(1.65, astQtyMult);
+        if (Math.random() < itemOdds) dropOnFloor(makeItem(d, rar === 2 ? { minRarity: 1 } : undefined), e.x, e.y);
+        else if (Math.random() < 0.025) dropOnFloor(makeFlask(d), e.x, e.y);
+      }
+    }
+
+    grantPersonalEnemyKillRewards({
+      x: e.x,
+      y: e.y,
+      h: e.h || 26,
+      depth: d,
+      boss: bossFlag,
+      rarity: rar,
+      isHost: true,
+      isMidBoss: !!e.isMidBoss,
+      midBossName: e.name || 'Vanguard',
+      essenceBossId: e.essenceBossDef?.id,
+      essenceReward: e.essenceBossDef ? (e.essenceBossDef.rewardEssence || e.essenceBossDef.essenceReward || 25) : undefined,
+      secretBossId: e.secretBossId,
+      pinnacleBossId: e.pinnacleBossId,
+      pinnacleTier: e.pinnacleTier || S.pinnacleTier,
+      reliquaryBossId: e.reliquaryBossId,
+      raidBossId: e.raidBossDef?.id,
+      isEndlessWarden: !!e.isEndlessWarden
+    });
+  }
+
+  // Personal specialty, gem, crafting orb, omen, key, jewel, set piece & unlock rewards — runs identically for Host AND Co-op Guests!
+  function grantPersonalEnemyKillRewards(ctx: {
+    x: number;
+    y: number;
+    h: number;
+    depth: number;
+    boss: boolean;
+    rarity: number;
+    isHost: boolean;
+    isMidBoss?: boolean;
+    midBossName?: string;
+    essenceBossId?: string;
+    essenceReward?: number;
+    secretBossId?: string;
+    pinnacleBossId?: string;
+    pinnacleTier?: number;
+    reliquaryBossId?: string;
+    raidBossId?: string;
+    isEndlessWarden?: boolean;
+  }) {
+    if (!hero || !S) return;
+    const d = Math.max(1, ctx.depth || S.depth || 1);
+    const rar = ctx.rarity || 0;
+    const mMod = activeMapModStats();
+    const efStats = activeEndlessStats();
+    const astS = S.astStats || null;
+
+    if (ctx.essenceBossId) {
+      const essGain = ctx.essenceReward || 25;
+      hero.essenceBossesDefeated = hero.essenceBossesDefeated || {};
+      if (!hero.essenceBossesDefeated[ctx.essenceBossId]) {
+        hero.essenceBossesDefeated[ctx.essenceBossId] = true;
+        hero.baseEssence = Math.min(100, (hero.baseEssence || 0) + essGain);
+        ST = stats();
+        spawnLvlPulse('#b99cff');
+        if (P) say(P.x, P.y - 68, `ESSENCE BOSS SLAIN! +${essGain} Permanent Base Essence (${hero.baseEssence}/100)`, '#b99cff');
+      }
+      grantRandomEssenceSkillUnlock(ctx.x, ctx.y, true);
+      persist();
+    }
+
+    if (ctx.isMidBoss) {
+      queueDraft(`Mid-Act Vanguard Defeated (${ctx.midBossName || 'Vanguard'}) · Choose Upgrade`, 3);
+      spawnLvlPulse('#ffe066');
+      if (P) say(P.x, P.y - 64, `VANGUARD SLAIN! Rare Loot & Draft Unlocked!`, '#ffe066');
+      persist();
+    }
+
+    if (ctx.boss) {
+      if (S.cisternRaid) {
+        if (!ctx.isHost) {
+          hero.bossKills = (hero.bossKills || 0) + 1;
+          if (ST && ST.alwaysLowLife) checkAccountTriumphs({ bossKillWithAlwaysLowLife: true });
+          persist(true);
+        }
+        return;
+      }
+      hero.bossKills = (hero.bossKills || 0) + 1;
+      const dropOriginX = clamp(ctx.x, 70, WW - 110);
       const astCraftScale = astS ? astS.lootQuantMult : 1;
-      const craftMult = Math.max(0.55, (1 + mMod.craftBonus / 100 + Math.max(0, (astS?.quantPct || 0) / 180) + (astS?.mechanic === 'ash_gauntlet' ? 0.55 : 0)) * astCraftScale);
+      const craftMult = Math.max(
+        0.55,
+        (1 + mMod.craftBonus / 100 + Math.max(0, (astS?.quantPct || 0) / 180) + (astS?.mechanic === 'ash_gauntlet' ? 0.55 : 0)) * astCraftScale
+      );
       const alCur = areaLevel(d);
       if (S.astrolabe) {
         const curTier = astrolabeTier(S.astrolabe);
@@ -14878,22 +15425,19 @@ export function mountGearAndGrave(elements: {
         hero.bestMapTier = hero.bestMapTier || {};
         hero.bestMapTier[S.astrolabe.region] = Math.max(hero.bestMapTier[S.astrolabe.region] || 0, curTier);
         hero.maxMapTierCleared = Math.max(hero.maxMapTierCleared || 0, curTier);
-        // Clearing a Map Boss guarantees a Higher-Tier Astrolabe drop (up to Tier 10)!
         grantAstrolabeDrop(dropOriginX, curFloor, {
           tier: nextTier,
           region: Math.random() < 0.55 ? S.astrolabe.region : undefined,
           labelPrefix: nextTier > curTier ? `TIER UP! +T${nextTier}` : `MAX TIER! +T10`
         });
-        // Sustain roll for a same-tier Astrolabe
         if (Math.random() < 0.42) {
           grantAstrolabeDrop(dropOriginX + 26, curFloor - 14, { tier: curTier });
         }
       } else if (isEndgameUnlocked(hero) || alCur >= 80) {
-        // Campaign / non-Astrolabe Lv 80+ boss starts you at Tier 1 (rarely T2 if already deep into tiers)
         const starterTier = (hero.maxMapTierCleared || 0) >= 6 && Math.random() < 0.25 ? 2 : 1;
         grantAstrolabeDrop(dropOriginX, curFloor, { tier: starterTier });
       }
-      hero.shards = (hero.shards || 0) + Math.max(1, Math.round((ri(1, 3) + (e.secretBossId ? 2 : 0)) * craftMult));
+      hero.shards = (hero.shards || 0) + Math.max(1, Math.round((ri(1, 3) + (ctx.secretBossId ? 2 : 0)) * craftMult));
       hero.craft.awake = (hero.craft.awake || 0) + (Math.random() < mMod.craftBonus / 100 ? 2 : 1);
       if (Math.random() < 0.62 * craftMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
       if (alCur >= 18 && Math.random() < 0.22 * craftMult) {
@@ -14937,11 +15481,11 @@ export function mountGearAndGrave(elements: {
       }
       if (Math.random() < 0.30 * craftMult) hero.craft.reforge = (hero.craft.reforge || 0) + 1;
 
-      // Legendary Gem Drop (Bosses, Astrolabes & Pinnacle Titans!)
-      const gemDropChance = e.pinnacleBossId ? 0.95 : S.astrolabe ? 0.55 : e.secretBossId ? 0.65 : 0.35;
+      // Legendary Gem Drop (Bosses, Astrolabes & Pinnacle Titans — rolled fairly for every party member!)
+      const gemDropChance = ctx.pinnacleBossId ? 0.95 : S.astrolabe ? 0.55 : ctx.secretBossId ? 0.65 : 0.35;
       if (Math.random() < gemDropChance) {
         hero.gemBag = hero.gemBag || [];
-        const droppedGem = rollLegendaryGemDrop(d, true, !!e.pinnacleBossId, (ST.rarityPct || 0) / 400);
+        const droppedGem = rollLegendaryGemDrop(d, true, !!ctx.pinnacleBossId, (ST.rarityPct || 0) / 400);
         const gDef = LEGENDARY_GEMS_BY_ID[droppedGem.gemId];
         hero.gemBag.push(droppedGem);
         if (gDef) {
@@ -14957,24 +15501,24 @@ export function mountGearAndGrave(elements: {
       if (d > save.best) save.best = d;
       save.storyAct = Math.max(save.storyAct || 1, storyActFromProgress(save.best, !!save.overflowUnlocked));
       if (!S.trial && !S.secretBoss && !S.pinnacleBoss && !(S.endlessFloor > 0) && S.region && REGIONS[S.region as RegionId]) {
+        hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
+        if (!hero.visitedRegions.includes(S.region)) hero.visitedRegions.push(S.region);
         recordActCleared(S.region as RegionId);
       }
-      const isKeeperClear = (d >= 20 || S.region === 'ashen_citadel' || e.pinnacleBossId) && !S.trial;
+      const isKeeperClear = (d >= 20 || S.region === 'ashen_citadel' || !!ctx.pinnacleBossId) && !S.trial;
       let justUnlockedOverflow = false;
       if (isKeeperClear && !hero.campaignCleared) {
         hero.campaignCleared = true;
-        say(P.x, P.y - 84, 'THE CISTERN BREAKS · THE OVERFLOW BEGINS!', '#ffe066');
+        if (P) say(P.x, P.y - 84, 'THE CISTERN BREAKS · THE OVERFLOW BEGINS!', '#ffe066');
       }
       if (isKeeperClear && !save.overflowUnlocked) {
         save.overflowUnlocked = true;
         save.storyAct = 8;
         justUnlockedOverflow = true;
       }
-      broadcastCoopProgress({ deep: Math.max(hero.deep || 1, d + 1), best: Math.max(save.best || 1, d), bossKilled: e.bossId || e.name });
 
-      // Extremely rare Pinnacle Key Drops from Endgame Bosses (D18+), Juiced Maps & Endless Spire Wardens
-      if (!e.pinnacleBossId && !S.trial) {
-        const keyOdds = e.isEndlessWarden
+      if (!ctx.pinnacleBossId && !S.trial) {
+        const keyOdds = ctx.isEndlessWarden
           ? (efStats?.keyDropChance || 0.08) + mMod.keyDropBonus / 100
           : d >= 18 || isEndgameUnlocked(hero)
             ? 0.035 + mMod.keyDropBonus / 100
@@ -14984,10 +15528,9 @@ export function mountGearAndGrave(elements: {
         }
       }
 
-      // Post-Campaign Set Piece Drops + Multi-Tier Pinnacle Boss Exclusive Loot
-      if (e.pinnacleBossId && PINNACLE_BOSS_BY_ID[e.pinnacleBossId]) {
-        const pb = PINNACLE_BOSS_BY_ID[e.pinnacleBossId];
-        const pTier = Math.max(1, e.pinnacleTier || S.pinnacleTier || 1);
+      if (ctx.pinnacleBossId && PINNACLE_BOSS_BY_ID[ctx.pinnacleBossId]) {
+        const pb = PINNACLE_BOSS_BY_ID[ctx.pinnacleBossId];
+        const pTier = Math.max(1, ctx.pinnacleTier || S.pinnacleTier || 1);
         const pScale = pinnacleTierScaling(pTier);
         hero.pinnacleKills = hero.pinnacleKills || {};
         hero.pinnacleKills[pb.id] = (hero.pinnacleKills[pb.id] || 0) + 1;
@@ -14996,7 +15539,7 @@ export function mountGearAndGrave(elements: {
         save.pinnacleCleared[pb.id] = true;
         if (firstAccountPinnacleClear) {
           const unlockedRaceId = RACE_ORDER.find((rid) => RACES[rid].unlockPinnacleBossId === pb.id);
-          if (unlockedRaceId) {
+          if (unlockedRaceId && P) {
             say(P.x, P.y - 138, `BLOODLINE UNLOCKED! ${RACES[unlockedRaceId].name} Race Available!`, RACES[unlockedRaceId].color);
           }
         }
@@ -15004,127 +15547,102 @@ export function mountGearAndGrave(elements: {
         const curUnlockedTier = hero.pinnacleTiers[pb.id] || 1;
         if (pTier >= curUnlockedTier) {
           hero.pinnacleTiers[pb.id] = curUnlockedTier + 1;
-          say(P.x, P.y - 124, `${pb.name} TIER ${curUnlockedTier + 1} UNLOCKED!`, '#7fe0ff');
+          if (P) say(P.x, P.y - 124, `${pb.name} TIER ${curUnlockedTier + 1} UNLOCKED!`, '#7fe0ff');
         }
         hero.setBag = hero.setBag || [];
         hero.colorShards = hero.colorShards || [];
-
-        // Rare Set Piece drop (~6x rarer: 16% at T1 scaling up to 46% at T10, max 1 piece per kill)
         if (Math.random() < (pScale.setDropChance || 0.18)) {
           const favSet = Math.random() < 0.72 ? pick(pb.favoredSets) : undefined;
           const spItem = makeSetPiece(favSet, undefined, pb.areaLvl + (pTier - 1) * 4);
           hero.setBag.push(spItem);
-          say(P.x, P.y - 58, `RARE SET PIECE: ${spItem.name}`, ITEM_SETS[spItem.setId].color);
+          if (P) say(P.x, P.y - 58, `RARE SET PIECE: ${spItem.name}`, ITEM_SETS[spItem.setId].color);
         }
-        // Reliquary Seal Key drop chance from Pinnacle Bosses (45% + tier scaling)
         if (Math.random() < Math.min(0.85, 0.45 + pTier * 0.05)) {
           hero.reliquary = ensureReliquaryState(hero.reliquary);
           hero.reliquary.sealKeys += 1;
-          say(P.x, P.y - 138, '+1 Reliquary Seal Key!', '#38bdf8');
+          if (P) say(P.x, P.y - 138, '+1 Reliquary Seal Key!', '#38bdf8');
         }
         checkAccountTriumphs({ pinnacleTierKilled: pTier });
-
-        // Tier-scaled Base Colored Shards (1-15% roll range, color-locked stats)
         for (let bsi = 0; bsi < pScale.shardDrops; bsi++) {
           const sCol = Math.random() < 0.65 ? pick(pb.favoredColors) : undefined;
           const sh = rollColorShard(sCol, false);
           hero.colorShards.push(sh);
-          say(e.x + (bsi - 0.5) * 30, e.y - e.h - 24, `+ ${sh.name} (+${sh.val}${sh.statLabel})`, SHARD_COLORS[sh.color].color);
+          say(ctx.x + (bsi - 0.5) * 30, ctx.y - ctx.h - 24, `+ ${sh.name} (+${sh.val}${sh.statLabel})`, SHARD_COLORS[sh.color].color);
         }
-
-        // Prismatic Charged Shard (15-30% roll range!) scaling with Pinnacle Tier
         if (Math.random() < pScale.prismaticChance) {
           const pCol = Math.random() < 0.6 ? pick(pb.favoredColors) : undefined;
           const psh = rollColorShard(pCol, true);
           hero.colorShards.push(psh);
-          say(P.x, P.y - 94, `PRISMATIC DROP! ${psh.name} (+${psh.val}${psh.statLabel})`, '#ffe066');
+          if (P) say(P.x, P.y - 94, `PRISMATIC DROP! ${psh.name} (+${psh.val}${psh.statLabel})`, '#ffe066');
         }
-
-        // Pinnacle-Exclusive Unique Weapon (T1 low chance & weaker rolls -> T10+ up to 5% chance & massive rolls!)
-        if (Math.random() < pScale.uniqueChance) {
-          const pUniq = makeItem(d + Math.floor(pTier * 1.2), { rarity: 4, unique: pb.exclusiveUnique });
-          pUniq.pinnacleTier = pTier;
-          if (pUniq.mods && pScale.uniqueRollMult !== 1) {
-            pUniq.mods = pUniq.mods.map((m: any) => [m[0], Math.max(1, Math.round(m[1] * pScale.uniqueRollMult)), m[2], m[3], m[4]]);
-          }
-          if (pUniq.dmg) pUniq.dmg = Math.max(1, Math.round(pUniq.dmg * pScale.uniqueRollMult));
-          dropOnFloor(pUniq, dropOriginX, curFloor);
-          say(P.x, P.y - 110, `T${pTier} PINNACLE UNIQUE! ${pUniq.name} (${Math.round(pScale.uniqueRollMult * 100)}% Roll)`, '#ff9a47');
-        }
-
-        // Rare endgame crafting drops from Pinnacle clears (Exalted / Mythic Augments, Annulment, Fracturing Seal, Linker)
         if (Math.random() < 0.35 + pTier * 0.04) {
           hero.craft.augExalted = (hero.craft.augExalted || 0) + 1;
-          say(P.x, P.y - 76, '+1 Exalted Augment', '#ff9a47');
+          if (P) say(P.x, P.y - 76, '+1 Exalted Augment', '#ff9a47');
         }
         if (Math.random() < 0.06 + pTier * 0.025) {
           hero.craft.augMythic = (hero.craft.augMythic || 0) + 1;
-          say(P.x, P.y - 86, '+1 MYTHIC AUGMENT!', '#ffe066');
+          if (P) say(P.x, P.y - 86, '+1 MYTHIC AUGMENT!', '#ffe066');
         }
         if (Math.random() < 0.14 + pTier * 0.02) {
           hero.craft.annul = (hero.craft.annul || 0) + 1;
-          say(P.x, P.y - 68, '+1 Orb of Annulment', '#ff5d6c');
+          if (P) say(P.x, P.y - 68, '+1 Orb of Annulment', '#ff5d6c');
         }
         if (Math.random() < 0.04 + pTier * 0.018) {
           hero.craft.lock = (hero.craft.lock || 0) + 1;
-          say(P.x, P.y - 102, '+1 FRACTURING SEAL!', '#ffe066');
+          if (P) say(P.x, P.y - 102, '+1 FRACTURING SEAL!', '#ffe066');
         }
         if (Math.random() < 0.12 + pTier * 0.02) {
           hero.craft.linker = (hero.craft.linker || 0) + 1;
-          say(P.x, P.y - 46, '+1 Linker Prism', '#54d17a');
+          if (P) say(P.x, P.y - 46, '+1 Linker Prism', '#54d17a');
         }
         hero.craft.corrupt = (hero.craft.corrupt || 0) + 1;
-        say(P.x, P.y - 118, '+1 Orb of Corruption', '#ff3b5c');
+        if (P) say(P.x, P.y - 118, '+1 Orb of Corruption', '#ff3b5c');
         const pOmen = rollRandomOmenId();
         hero.omens = hero.omens || {};
         hero.omens[pOmen] = (hero.omens[pOmen] || 0) + 1;
-        say(P.x + 20, P.y - 130, `+1 ${CRAFTING_OMENS[pOmen].name}`, CRAFTING_OMENS[pOmen].color);
-      } else if (e.isEndlessWarden && efStats) {
-        // Rare Set Piece roll (14% base) + Colored Shard + Reliquary Seal Key chance on Endless Spire Warden Boss floors
+        if (P) say(P.x + 20, P.y - 130, `+1 ${CRAFTING_OMENS[pOmen].name}`, CRAFTING_OMENS[pOmen].color);
+      } else if (ctx.isEndlessWarden && efStats) {
         if (Math.random() < 0.14 + mMod.setDropBonus / 400) {
           hero.setBag = hero.setBag || [];
           const spItem = makeSetPiece(undefined, undefined, Math.max(100, 100 + (efStats.floor - 1) * 2));
           hero.setBag.push(spItem);
-          say(P.x, P.y - 62, `RARE Spire Set Drop: ${spItem.name}`, ITEM_SETS[spItem.setId].color);
+          if (P) say(P.x, P.y - 62, `RARE Spire Set Drop: ${spItem.name}`, ITEM_SETS[spItem.setId].color);
         }
         if (Math.random() < 0.35) {
           hero.reliquary = ensureReliquaryState(hero.reliquary);
           hero.reliquary.sealKeys += 1;
-          say(P.x, P.y - 90, '+1 Reliquary Seal Key!', '#38bdf8');
+          if (P) say(P.x, P.y - 90, '+1 Reliquary Seal Key!', '#38bdf8');
         }
         if (Math.random() < 0.45 + mMod.setDropBonus / 100) {
           hero.colorShards = hero.colorShards || [];
           const sh = rollColorShard(undefined, Math.random() < 0.08);
           hero.colorShards.push(sh);
-          say(P.x, P.y - 76, `+ ${sh.name} (+${sh.val}${sh.statLabel})`, SHARD_COLORS[sh.color].color);
+          if (P) say(P.x, P.y - 76, `+ ${sh.name} (+${sh.val}${sh.statLabel})`, SHARD_COLORS[sh.color].color);
         }
         hero.bestEndlessFloor = Math.max(hero.bestEndlessFloor || 0, efStats.floor);
         save.bestEndlessFloor = Math.max(save.bestEndlessFloor || 0, efStats.floor);
         checkAccountTriumphs({ spireFloor: efStats.floor });
-      } else if (isEndgameUnlocked(hero) && (d >= 20 || e.secretBossId) && Math.random() < 0.09 + mMod.setDropBonus / 400) {
+      } else if (isEndgameUnlocked(hero) && (d >= 20 || ctx.secretBossId) && Math.random() < 0.09 + mMod.setDropBonus / 400) {
         hero.setBag = hero.setBag || [];
         const spItem = makeSetPiece(undefined, undefined, Math.max(100, areaLevel(d)));
         hero.setBag.push(spItem);
-        say(P.x, P.y - 62, `RARE Set Piece: ${spItem.name}`, ITEM_SETS[spItem.setId].color);
+        if (P) say(P.x, P.y - 62, `RARE Set Piece: ${spItem.name}`, ITEM_SETS[spItem.setId].color);
       }
 
-      // Reliquary of Echoes Standalone Boss Victory Rewards (Exclusive Relic + Rare Set Roll + Legendary Gem + Triumphs)
-      if (e.reliquaryBossId && !S.cisternRaid && RELIQUARY_BOSS_BY_ID[e.reliquaryBossId]) {
-        const rb = RELIQUARY_BOSS_BY_ID[e.reliquaryBossId];
+      if (ctx.reliquaryBossId && !S.cisternRaid && RELIQUARY_BOSS_BY_ID[ctx.reliquaryBossId]) {
+        const rb = RELIQUARY_BOSS_BY_ID[ctx.reliquaryBossId];
         hero.reliquary = ensureReliquaryState(hero.reliquary);
         const { relicGranted } = recordReliquaryBossClear(hero.reliquary, rb.id);
         hero.gemBag = hero.gemBag || [];
         const rGem = rollLegendaryGemDrop(28 + rb.order, true, rb.order >= 4, 0.3);
         hero.gemBag.push(rGem);
-        say(P.x, P.y - 76, `RELIQUARY CLEARED: ${rb.name}!`, rb.color);
-        if (relicGranted) {
-          say(P.x, P.y - 96, `RELIQUARY RELIC: ${relicGranted.name}`, relicGranted.color);
-        }
+        if (P) say(P.x, P.y - 76, `RELIQUARY CLEARED: ${rb.name}!`, rb.color);
+        if (relicGranted && P) say(P.x, P.y - 96, `RELIQUARY RELIC: ${relicGranted.name}`, relicGranted.color);
         if (Math.random() < 0.38) {
           hero.setBag = hero.setBag || [];
           const rsp = makeSetPiece(undefined, undefined, 96 + rb.order * 2);
           hero.setBag.push(rsp);
-          say(P.x, P.y - 114, `RARE RELIQUARY SET: ${rsp.name}`, ITEM_SETS[rsp.setId]?.color || '#54d17a');
+          if (P) say(P.x, P.y - 114, `RARE RELIQUARY SET: ${rsp.name}`, ITEM_SETS[rsp.setId]?.color || '#54d17a');
         }
         checkAccountTriumphs({
           reliquaryClearedBossIds: hero.reliquary.clearedBossIds,
@@ -15135,7 +15653,6 @@ export function mountGearAndGrave(elements: {
         ST = stats();
         persist(true);
       }
-      // Oath of the Brink Triumph: slay any Boss while Covenant of the Brink (Always Low Life) is allocated
       if (ST && ST.alwaysLowLife) {
         checkAccountTriumphs({ bossKillWithAlwaysLowLife: true });
       }
@@ -15143,10 +15660,8 @@ export function mountGearAndGrave(elements: {
       hero.bonusMilestones = hero.bonusMilestones || {};
       hero.secretBosses = hero.secretBosses || {};
       hero.bonusPts = hero.bonusPts || 0;
-
-      // Secret Boss defeat awards its dedicated Bonus Skill Points (up to 25 total across all 13 Secret Bosses!)
-      if (e.secretBossId && SECRET_BOSS_BY_ID[e.secretBossId]) {
-        const sb = SECRET_BOSS_BY_ID[e.secretBossId];
+      if (ctx.secretBossId && SECRET_BOSS_BY_ID[ctx.secretBossId]) {
+        const sb = SECRET_BOSS_BY_ID[ctx.secretBossId];
         if (!hero.secretBosses[sb.id]) {
           hero.secretBosses[sb.id] = true;
           const addPts = Math.min(MAX_BONUS_PTS - hero.bonusPts, sb.bonusPts);
@@ -15154,7 +15669,7 @@ export function mountGearAndGrave(elements: {
             hero.bonusPts += addPts;
             hero.treePts = (hero.treePts || 0) + addPts;
             S.bonusAwarded = addPts;
-            say(P.x, P.y - 70, `SECRET BOSS SLAIN! +${addPts} Bonus Skill Pt(s) (${hero.bonusPts}/${MAX_BONUS_PTS})`, '#54d17a');
+            if (P) say(P.x, P.y - 70, `SECRET BOSS SLAIN! +${addPts} Bonus Skill Pt(s) (${hero.bonusPts}/${MAX_BONUS_PTS})`, '#54d17a');
           }
         }
       } else {
@@ -15164,29 +15679,33 @@ export function mountGearAndGrave(elements: {
           hero.bonusPts++;
           hero.treePts = (hero.treePts || 0) + 1;
           S.bonusAwarded = 1;
-          say(P.x, P.y - 68, `+1 Bonus Skill Point (${hero.bonusPts}/${MAX_BONUS_PTS})`, '#54d17a');
+          if (P) say(P.x, P.y - 68, `+1 Bonus Skill Point (${hero.bonusPts}/${MAX_BONUS_PTS})`, '#54d17a');
         }
       }
 
-      // Crest Hunt Boss Clear -> Unlock next +100 Prestige Cap, First-Clear Prestige Bonus & Crest Vault drop!
-      if (e.raidBossDef) {
-        const rb: RaidBossDef = e.raidBossDef;
+      const raidDef: RaidBossDef | undefined = (() => {
+        if (!ctx.raidBossId) return undefined;
+        if (S.raidBossDef && S.raidBossDef.id === ctx.raidBossId) return S.raidBossDef;
+        const m = /^raid_t(\d+)_/.exec(ctx.raidBossId);
+        const tier = m ? Math.max(1, parseInt(m[1], 10)) : 1;
+        return getRaidBossesForTier(tier).find((r) => r.id === ctx.raidBossId);
+      })();
+      if (raidDef) {
         hero.clearedRaidBosses = hero.clearedRaidBosses || {};
-        const firstClear = !hero.clearedRaidBosses[rb.id];
-        hero.clearedRaidBosses[rb.id] = true;
+        const firstClear = !hero.clearedRaidBosses[raidDef.id];
+        hero.clearedRaidBosses[raidDef.id] = true;
         hero.raidRelicBag = hero.raidRelicBag || [];
-        const relic = rollRaidRelic(rb);
+        const relic = rollRaidRelic(raidDef);
         hero.raidRelicBag.push(relic);
-        say(P.x, P.y - 88, `CREST HUNT CLEAR! +${relic.name}`, '#f59e0b');
+        if (P) say(P.x, P.y - 88, `CREST HUNT CLEAR! +${relic.name}`, '#f59e0b');
         if (firstClear) {
-          hero.prestige = (hero.prestige || 0) + rb.firstClearPrestigePts;
+          hero.prestige = (hero.prestige || 0) + raidDef.firstClearPrestigePts;
           spawnLvlPulse('#60a5fa');
-          say(P.x, P.y - 104, `FIRST CLEAR BONUS! +${rb.firstClearPrestigePts} Prestige Pts!`, '#60a5fa');
+          if (P) say(P.x, P.y - 104, `FIRST CLEAR BONUS! +${raidDef.firstClearPrestigePts} Prestige Pts!`, '#60a5fa');
         }
         ST = stats();
       }
 
-      // Extremely Rare Trial Key & Skill Web Jewel drops from Bosses!
       if (!S.trial) {
         const alBoss = areaLevel(d);
         const tkTier = alBoss >= 72 ? 4 : alBoss >= 50 ? 3 : alBoss >= 28 ? 2 : 1;
@@ -15195,8 +15714,8 @@ export function mountGearAndGrave(elements: {
           hero.trialKeys[tkId] = (hero.trialKeys[tkId] || 0) + 1;
           say(dropOriginX, curFloor - 76, `TRIAL KEY! +1 ${TRIAL_KEYS[tkId].name}`, TRIAL_KEYS[tkId].color);
         }
-        if (Math.random() < (e.pinnacleBossId ? 0.45 : e.raidBossDef ? 0.5 : 0.08) * craftMult) {
-          const forceRar = Math.random() < (e.pinnacleBossId ? 0.35 : 0.14) ? (4 as const) : undefined;
+        if (Math.random() < (ctx.pinnacleBossId ? 0.45 : raidDef ? 0.5 : 0.08) * craftMult) {
+          const forceRar = Math.random() < (ctx.pinnacleBossId ? 0.35 : 0.14) ? (4 as const) : undefined;
           const jw = makeSkillJewel(alBoss, forceRar);
           hero.jewelBag = hero.jewelBag || [];
           hero.jewelBag.push(jw);
@@ -15208,8 +15727,8 @@ export function mountGearAndGrave(elements: {
         if ((hero.lives ?? 3) < (hero.maxLives ?? 3)) {
           hero.lives = Math.min(hero.maxLives || 3, (hero.lives || 1) + 1);
           spawnLvlPulse('#ffe066');
-          say(P.x, P.y - 78, `PENANCE FULFILLED! +1 LIFE RECLAIMED (${hero.lives}/${hero.maxLives})`, '#ffe066');
-        } else {
+          if (P) say(P.x, P.y - 78, `PENANCE FULFILLED! +1 LIFE RECLAIMED (${hero.lives}/${hero.maxLives})`, '#ffe066');
+        } else if (P) {
           say(P.x, P.y - 78, 'PENANCE WARDEN VANQUISHED!', '#ffe066');
         }
         persist();
@@ -15221,69 +15740,59 @@ export function mountGearAndGrave(elements: {
           hero.trials = targetTrials;
           hero.ascPts = Math.max(0, totalAscEarned(hero) - spentAscPts(hero));
           S.trialUnlocked = targetTrials;
-          say(P.x, P.y - 82, `Ascendancy Rite ${targetTrials} Complete! (+1 Ascendancy Pt)`, '#ff9a47');
+          if (P) say(P.x, P.y - 82, `Ascendancy Rite ${targetTrials} Complete! (+1 Ascendancy Pt)`, '#ff9a47');
         }
-        // Trial 1 unlocks Spectral Form & Spirit Broker Maren in Hub!
         if (S.trial === 1 && !hero.soulUnlocked) {
           hero.soulUnlocked = true;
           hero.rescuedNpcs = hero.rescuedNpcs || {};
           hero.rescuedNpcs.spirit_broker = true;
           spawnLvlPulse('#9bf2ea');
-          say(P.x, P.y - 102, 'SPECTRAL FORM UNLOCKED [R]! Spirit Broker Maren joined Dry Harbor!', '#9bf2ea');
+          if (P) say(P.x, P.y - 102, 'SPECTRAL FORM UNLOCKED [R]! Spirit Broker Maren joined Dry Harbor!', '#9bf2ea');
         }
-        // Every Trial Clear drops a Spectral Relic!
         const sRelic = makeSoulRelic(areaLevel(d), undefined, Math.random() < 0.25 ? 4 : undefined);
         hero.soulRelicBag = hero.soulRelicBag || [];
         hero.soulRelicBag.push(sRelic);
-        say(P.x, P.y - 66, `+ Spectral Relic: ${sRelic.name}`, sRelic.rar === 4 ? '#ff9a47' : '#9bf2ea');
+        if (P) say(P.x, P.y - 66, `+ Spectral Relic: ${sRelic.name}`, sRelic.rar === 4 ? '#ff9a47' : '#9bf2ea');
       }
 
-      foes.forEach((f) => {
-        f.dead = true;
-      });
-      shots = [];
-      S.door = true;
-      S.bossExit = { x: WW - 54, y: curFloor };
-      sfx('loot');
-      say(P.x, P.y - 46, S.penanceTrial ? 'Penance Complete! Portal [E] or Recall [B] to Dry Harbor' : 'Boss Defeated! Collect drops · Bag [I] · Recall [B] · Portal [E]', '#54d17a');
+      if (P) {
+        say(
+          P.x,
+          P.y - 46,
+          S.penanceTrial
+            ? 'Penance Complete! Portal [E] or Recall [B] to Dry Harbor'
+            : 'Boss Defeated! Collect drops · Bag [I] · Recall [B] · Portal [E]',
+          '#54d17a'
+        );
+      }
       persist(true);
-      // Deferred Milestone Draft Reward (non-interrupting! Or Overflow Vow Ceremony after The Keeper)
       if (justUnlockedOverflow && !save.vow) {
         const tokVow = S.runToken;
         setTimeout(() => {
           if (!destroyed && S.mode === 'run' && S.runToken === tokVow && S.done && menu.hidden) openVowModal(true);
         }, 650);
       } else if (!S.penanceTrial) {
-        queueDraft(e.secretBossId ? `Secret Boss Vanquished · Claim a Decree` : `Boss Cleared · Draft Milestone Upgrade`, e.secretBossId ? 4 : 3);
+        queueDraft(ctx.secretBossId ? `Secret Boss Vanquished · Claim a Decree` : `Boss Cleared · Draft Milestone Upgrade`, ctx.secretBossId ? 4 : 3);
       }
     } else {
       const shardMult = (1 + (ST.shardLuck || 0) / 100) * (1 + mMod.craftBonus / 100) * (astS ? astS.lootQuantMult : 1);
-      const astQtyMult = astS
-        ? Math.max(0.45, Math.min(1.55, astS.lootQuantMult * (1 + Math.max(-30, astS.quantPct) / 220)))
-        : 1;
-      const astRarMult = astS
-        ? Math.max(0.55, Math.min(1.55, astS.lootRarityMult * (1 + Math.max(-30, astS.rarityPct) / 220)))
-        : 1;
-      const mpRarityBoost = mpClient.inRoom ? 1 + (mpClient.combinedRarity || 0) / 100 : 1 + (ST.rarityPct || 0) / 100;
-      const lootBoost = (1 + mMod.rarityBonus / 100) * (efStats ? efStats.lootMult : 1) * astRarMult * mpRarityBoost;
       const alMob = areaLevel(d);
       if (rar === 3) {
-        // Rare Trial Key & super-rare Jewel drop from Rare/Elite monsters
         const tkTier = alMob >= 72 ? 4 : alMob >= 50 ? 3 : alMob >= 28 ? 2 : 1;
         const tkId = TRIAL_KEY_FOR_TIER[tkTier];
         if (tkId && Math.random() < 0.035 * shardMult) {
           hero.trialKeys[tkId] = (hero.trialKeys[tkId] || 0) + 1;
-          say(e.x, e.y - 68, `TRIAL KEY! +1 ${TRIAL_KEYS[tkId].name}`, TRIAL_KEYS[tkId].color);
+          say(ctx.x, ctx.y - 68, `TRIAL KEY! +1 ${TRIAL_KEYS[tkId].name}`, TRIAL_KEYS[tkId].color);
         }
         if (Math.random() < 0.014 * shardMult) {
           const jw = makeSkillJewel(alMob, Math.random() < 0.025 ? 4 : undefined);
           hero.jewelBag = hero.jewelBag || [];
           hero.jewelBag.push(jw);
-          say(e.x, e.y - 78, `JEWEL DROP! ${jw.name}`, jw.rar === 4 ? '#ff9a47' : '#ffe066');
+          say(ctx.x, ctx.y - 78, `JEWEL DROP! ${jw.name}`, jw.rar === 4 ? '#ff9a47' : '#ffe066');
         }
         if ((isEndgameUnlocked(hero) || alMob >= 80) && Math.random() < (S.astrolabe ? 0.16 : 0.12)) {
           const curT = S.astrolabe ? astrolabeTier(S.astrolabe) : 1;
-          grantAstrolabeDrop(e.x, e.y, { tier: curT });
+          grantAstrolabeDrop(ctx.x, ctx.y, { tier: curT });
         }
         hero.rareKills = (hero.rareKills || 0) + 1;
         const sh = ri(1, 2);
@@ -15292,41 +15801,41 @@ export function mountGearAndGrave(elements: {
         if (Math.random() < 0.36 * shardMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
         if (alMob >= 20 && Math.random() < 0.08 * shardMult) {
           hero.craft.sovereign = (hero.craft.sovereign || 0) + 1;
-          say(e.x, e.y - 38, '+1 Gilded Sovereign Orb', '#facc15');
+          say(ctx.x, ctx.y - 38, '+1 Gilded Sovereign Orb', '#facc15');
         }
         if (alMob >= 24 && Math.random() < 0.08 * shardMult) {
           hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
-          say(e.x, e.y - 44, '+1 Cobalt Augment', '#7fa8ff');
+          say(ctx.x, ctx.y - 44, '+1 Cobalt Augment', '#7fa8ff');
         }
         if (alMob >= 56 && Math.random() < 0.025 * shardMult) {
           hero.craft.augExalted = (hero.craft.augExalted || 0) + 1;
-          say(e.x, e.y - 52, '+1 Exalted Augment!', '#ff9a47');
+          say(ctx.x, ctx.y - 52, '+1 Exalted Augment!', '#ff9a47');
         }
         if (alMob >= 90 && Math.random() < 0.005 * shardMult) {
           hero.craft.augMythic = (hero.craft.augMythic || 0) + 1;
-          say(e.x, e.y - 60, '+1 APEX AUGMENT!', '#ffe066');
+          say(ctx.x, ctx.y - 60, '+1 APEX AUGMENT!', '#ffe066');
         }
         if (alMob >= 50 && Math.random() < 0.016 * shardMult) {
           hero.craft.annul = (hero.craft.annul || 0) + 1;
-          say(e.x, e.y - 48, '+1 Orb of Annulment', '#ff5d6c');
+          say(ctx.x, ctx.y - 48, '+1 Orb of Annulment', '#ff5d6c');
         }
         if (alMob >= 80 && Math.random() < 0.004 * shardMult) {
           hero.craft.lock = (hero.craft.lock || 0) + 1;
-          say(e.x, e.y - 64, '+1 FRACTURING SEAL!', '#ffe066');
+          say(ctx.x, ctx.y - 64, '+1 FRACTURING SEAL!', '#ffe066');
         }
         if (alMob >= 40 && Math.random() < 0.018 * shardMult) {
           hero.craft.linker = (hero.craft.linker || 0) + 1;
-          say(e.x, e.y - 56, '+1 Linker Prism', '#54d17a');
+          say(ctx.x, ctx.y - 56, '+1 Linker Prism', '#54d17a');
         }
         if (alMob >= 8 && Math.random() < 0.028 * shardMult) {
           hero.craft.corrupt = (hero.craft.corrupt || 0) + 1;
-          say(e.x, e.y - 68, '+1 Orb of Corruption', '#ff3b5c');
+          say(ctx.x, ctx.y - 68, '+1 Orb of Corruption', '#ff3b5c');
         }
         if (Math.random() < 0.04 * shardMult) {
           const roid = rollRandomOmenId();
           hero.omens = hero.omens || {};
           hero.omens[roid] = (hero.omens[roid] || 0) + 1;
-          say(e.x, e.y - 76, `+1 ${CRAFTING_OMENS[roid].name}`, CRAFTING_OMENS[roid].color);
+          say(ctx.x, ctx.y - 76, `+1 ${CRAFTING_OMENS[roid].name}`, CRAFTING_OMENS[roid].color);
         }
         if (Math.random() < 0.22 * shardMult) hero.craft.reforge = (hero.craft.reforge || 0) + 1;
         if (Math.random() < 0.06 * shardMult) {
@@ -15334,59 +15843,48 @@ export function mountGearAndGrave(elements: {
           const rgem = rollLegendaryGemDrop(d, false, false, (ST.rarityPct || 0) / 400);
           const gDef = LEGENDARY_GEMS_BY_ID[rgem.gemId];
           hero.gemBag.push(rgem);
-          if (gDef) say(e.x, e.y - 86, `+Gem: ${gDef.name} (${formatGemStars(rgem)})`, gDef.color);
+          if (gDef) say(ctx.x, ctx.y - 86, `+Gem: ${gDef.name} (${formatGemStars(rgem)})`, gDef.color);
           persist(true);
         }
-        say(e.x, e.y - 34, `Rare Loot! +${sh} Shard${sh > 1 ? 's' : ''}`, '#ffe066');
-        if (Math.random() < Math.min(0.95, 0.72 * astQtyMult)) {
-          dropOnFloor(makeItem(d, { minRarity: 2, rarity: Math.random() < Math.min(0.032, 0.01 * Math.min(2.5, lootBoost)) ? 4 : 3 }), e.x, e.y);
-        } else {
-          dropOnFloor(makeFlask(d, 3), e.x, e.y);
-        }
+        say(ctx.x, ctx.y - 34, `Rare Loot! +${sh} Shard${sh > 1 ? 's' : ''}`, '#ffe066');
         if (Math.random() < 0.4) rune();
         if (Math.random() < 0.1) dropSkillTome(d);
         if (Math.random() < 0.16) dropSupportGem(d);
-        // Extremely rare Pinnacle Key drop from Lv 75+ Rare foes (boosted by Juiced Map Mods & Endless Spire)
         if ((alMob >= 75 || (efStats && efStats.floor >= 1)) && Math.random() < 0.012 + mMod.keyDropBonus / 250) {
-          dropPinnacleKey(e.x, e.y);
+          dropPinnacleKey(ctx.x, ctx.y);
         }
         if (isEndgameUnlocked(hero) && (mMod.setDropBonus > 0 || (efStats && efStats.floor >= 1) || S.astrolabe) && Math.random() < 0.012 + mMod.setDropBonus / 500) {
           hero.setBag = hero.setBag || [];
           const sp = makeSetPiece(undefined, undefined, Math.max(100, alMob));
           hero.setBag.push(sp);
-          say(P.x, P.y - 54, `RARE Set Piece: ${sp.name}`, ITEM_SETS[sp.setId].color);
+          if (P) say(P.x, P.y - 54, `RARE Set Piece: ${sp.name}`, ITEM_SETS[sp.setId].color);
         }
       } else {
         if (rar >= 1) {
           if (Math.random() < (rar === 2 ? 0.32 : 0.14) * shardMult) hero.shards = (hero.shards || 0) + 1;
           if (Math.random() < (rar === 2 ? 0.32 : 0.16) * shardMult) {
             hero.craft.awake = (hero.craft.awake || 0) + 1;
-            say(e.x, e.y - 28, '+1 Sprout Transmute Orb', '#54d17a');
+            say(ctx.x, ctx.y - 28, '+1 Sprout Transmute Orb', '#54d17a');
           }
           if (rar === 2 && Math.random() < 0.22 * shardMult) {
             hero.craft.regal = (hero.craft.regal || 0) + 1;
-            say(e.x, e.y - 32, '+1 Sapphire Ascension Orb', '#60a5fa');
+            say(ctx.x, ctx.y - 32, '+1 Sapphire Ascension Orb', '#60a5fa');
           }
           if (rar === 2 && Math.random() < 0.18 * shardMult) {
             hero.craft.aug = (hero.craft.aug || 0) + 1;
-            say(e.x, e.y - 36, '+1 Verdant Augment', '#86efac');
+            say(ctx.x, ctx.y - 36, '+1 Verdant Augment', '#86efac');
           }
           if (rar === 2 && alMob >= 30 && Math.random() < 0.06 * shardMult) {
             hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
-            say(e.x, e.y - 44, '+1 Cobalt Augment', '#7fa8ff');
+            say(ctx.x, ctx.y - 44, '+1 Cobalt Augment', '#7fa8ff');
           }
           if (rar === 2 && alMob >= 12 && Math.random() < 0.015 * shardMult) {
             hero.craft.corrupt = (hero.craft.corrupt || 0) + 1;
-            say(e.x, e.y - 50, '+1 Orb of Corruption', '#ff3b5c');
+            say(ctx.x, ctx.y - 50, '+1 Orb of Corruption', '#ff3b5c');
           }
-        }
-        // Toned-down raw loot spam so meaningful drops stand out cleanly (T1 nerfed, T10 classic-map peak)
-        const itemOdds = ([0.045, 0.13, 0.28][rar] || 0.045) * Math.min(1.65, astQtyMult);
-        if (Math.random() < itemOdds) dropOnFloor(makeItem(d, rar === 2 ? { minRarity: 1 } : undefined), e.x, e.y);
-        else if (Math.random() < 0.025) dropOnFloor(makeFlask(d), e.x, e.y);
-        else if (Math.random() < 0.025 * shardMult) {
+        } else if (Math.random() < 0.025 * shardMult) {
           hero.craft.awake = (hero.craft.awake || 0) + 1;
-          say(P.x, P.y - 36, '+1 Sprout Transmute Orb', '#54d17a');
+          if (P) say(P.x, P.y - 36, '+1 Sprout Transmute Orb', '#54d17a');
         }
         if (Math.random() < (rar === 2 ? 0.06 : 0.018)) rune();
         if (Math.random() < (rar === 2 ? 0.025 : 0.008)) dropSkillTome(d);
@@ -15428,7 +15926,7 @@ export function mountGearAndGrave(elements: {
       hero.bag.push(it);
       say(P.x, P.y - 36, '+ ' + it.name, ['#ddd', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][it.rar]);
     } else {
-      drops.push({ x: clamp(P.x + rnd(-12, 12), 20, WW - 20), y: P ? P.y : curFloor, item: it });
+      dropOnFloor(it, clamp(P.x + rnd(-12, 12), 20, WW - 20), P ? P.y : curFloor, true);
       say(P.x, P.y - 36, 'Bag full! Dropped ' + it.name, ['#ddd', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][it.rar]);
     }
   }
@@ -15569,6 +16067,98 @@ export function mountGearAndGrave(elements: {
       st.corrupt.dps = Math.max(st.corrupt.dps, dps);
       if (!wasActive) say(P.x, P.y - 32, 'CORRUPTED!', '#f43f5e');
     }
+  }
+
+  type DeathCauseInfo = {
+    killer: string;
+    detail: string;
+    elem: string;
+    dmg: number;
+    lastAttacker?: string;
+  };
+  let lastDeathCause: DeathCauseInfo | null = null;
+
+  function formatSrcKillerName(src: any): { killer: string; detail: string } {
+    if (!src) return { killer: 'Unknown Threat', detail: 'Combat Damage' };
+    if (typeof src === 'string') return { killer: src, detail: 'Hazard' };
+    const bossName = src.bossDef?.name;
+    const rawName = bossName || src.name || (src.kind && BOSSES[src.kind]?.name) || (src.type === 'boss' ? 'Boss' : 'Enemy');
+    const rarityTag =
+      src.type === 'boss' || src.pinnacleBossId || src.reliquaryBossId
+        ? 'Boss'
+        : (src.rarity || 0) >= 3
+          ? 'Unique'
+          : (src.rarity || 0) === 2
+            ? 'Rare'
+            : (src.rarity || 0) === 1
+              ? 'Magic'
+              : '';
+    const actText = src.act ? String(src.act).replace(/_/g, ' ') : '';
+    const detail = actText
+      ? `${rarityTag ? rarityTag + ' · ' : ''}${actText}`
+      : rarityTag
+        ? `${rarityTag} Enemy`
+        : 'Attack';
+    return { killer: String(rawName), detail };
+  }
+
+  function recordPlayerDamageSource(
+    src: any,
+    dmg: number,
+    elem: ElementType | string = 'phys',
+    detailOverride?: string,
+    isDot = false
+  ) {
+    const info = formatSrcKillerName(src);
+    const killer = info.killer;
+    const detail = detailOverride || info.detail;
+    const prevNonDot =
+      lastDeathCause && !lastDeathCause.detail.includes('DoT')
+        ? lastDeathCause.killer
+        : lastDeathCause?.lastAttacker;
+    const entry: DeathCauseInfo = {
+      killer,
+      detail,
+      elem: String(elem || 'phys'),
+      dmg: Math.max(1, Math.round(dmg || 0)),
+      lastAttacker: isDot ? prevNonDot : killer
+    };
+    lastDeathCause = entry;
+    if (P) {
+      P.lastHitBy = entry;
+    }
+  }
+
+  function renderDeathCauseHtml(): string {
+    const dc: DeathCauseInfo | null = lastDeathCause || (P && P.lastHitBy) || null;
+    if (!dc) return '';
+    const esc = (s: string) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const elemMeta = ELEM_META[dc.elem as ElementType];
+    const elemCol = elemMeta ? elemMeta.color : '#ff8a96';
+    const elemLbl = elemMeta ? elemMeta.name : dc.elem.toUpperCase();
+    const isDot = dc.detail.includes('DoT');
+    const fmtVal =
+      dc.dmg >= 1e9
+        ? `${(dc.dmg / 1e9).toFixed(2)}B`
+        : dc.dmg >= 1e6
+          ? `${(dc.dmg / 1e6).toFixed(2)}M`
+          : dc.dmg >= 1e4
+            ? `${(dc.dmg / 1e3).toFixed(1)}K`
+            : Math.round(dc.dmg).toLocaleString();
+    const dmgTxt = isDot ? `${fmtVal}/s` : `${fmtVal} dmg`;
+    const fromTxt =
+      isDot && dc.lastAttacker && dc.lastAttacker !== dc.killer
+        ? ` · inflicted by <b>${esc(dc.lastAttacker)}</b>`
+        : '';
+    return (
+      `<p style="background:rgba(255,93,108,0.12);border:1px solid rgba(255,93,108,0.38);border-radius:6px;padding:6px 10px;margin:6px 0">` +
+      `<b style="color:#ff5d6c">Killed by:</b> <b style="color:#fff">${esc(dc.killer)}</b> ` +
+      `<span style="color:#cbd5e1">(${esc(dc.detail)} · <span style="color:${elemCol}">${esc(elemLbl)}</span> · ${esc(dmgTxt)}${fromTxt})</span></p>`
+    );
   }
 
   function damagePlayer(v: number, src?: any, chill?: boolean, elemOverride?: ElementType, elemRatioOverride?: number) {
@@ -15773,6 +16363,7 @@ export function mountGearAndGrave(elements: {
       P.esRecharging = false;
     }
 
+    recordPlayerDamageSource(src, Math.max(remDmg, d), elem);
     P.hp -= remDmg;
     P.inv = S.pinnacleBoss ? 0.35 : 0.45;
     inflictAilments(Math.max(remDmg, d * 0.5));
@@ -15869,7 +16460,7 @@ export function mountGearAndGrave(elements: {
     if (hasU('mirror')) blast(P.x, P.y - 9, 60, 2.5, '#bdefff');
     if (ST.thornsPct > 0) blast(P.x, P.y - 9, 54, ST.thornsPct / 100, '#f2c14e');
     const bastRk = boonRank('boon_bastion_pulse');
-    if (bastRk > 0) blast(P.x, P.y - 9, 66, 0.9 * bastRk, '#7fa8ff');
+    if (bastRk > 0) blast(P.x, P.y - 9, 66, 0.45 * bastRk, '#7fa8ff');
   }
   function penanceCostForHero(h: any): number {
     const uses = Math.max(0, Math.min(2, h?.penanceUses || 0));
@@ -15921,11 +16512,13 @@ export function mountGearAndGrave(elements: {
       save.bestEndlessFloor = Math.max(save.bestEndlessFloor || 0, ef);
     }
     const locStr = ef > 0 ? `Abyssal Spire Floor ${ef} (Best: F${h.bestEndlessFloor || ef})` : `Depth ${d}`;
+    const deathCauseHtml = renderDeathCauseHtml();
     if (h.softcore) {
       S = { mode: 'dead' };
       persist();
       show(
         `<h1>${h.name} was Defeated in ${locStr}</h1>` +
+          deathCauseHtml +
           `<p><b style="color:#60a5fa">Softcore Hero · Infinite Lives (∞)</b> — No life lost and all carried gear stays intact!</p>` +
           `<p class="spite-tag">Softcore Spite Progress: <b>${save.spite || 0} Spite</b> (+${Math.round((h.softSpiteFrac || 0) * 100)}% toward next Spite · syncs every 10 Spite).</p>`,
         [
@@ -15968,6 +16561,7 @@ export function mountGearAndGrave(elements: {
       deathActs.push(['Character Select', title]);
       show(
         `<h1>${h.name} fell in ${locStr}</h1>` +
+          deathCauseHtml +
           `<p><b style="color:#ff5d6c">Life Lost (−1 Life)</b> · <b class="lives-pips">${'♥'.repeat(h.lives)}${'♡'.repeat(Math.max(0, h.maxLives - h.lives))}</b> (${h.lives}/${h.maxLives} remaining)${isLastLife ? ' · <b style="color:#ff3b5c;background:rgba(255,59,92,0.16);padding:2px 6px;border-radius:4px">LAST LIFE WARNING!</b>' : ''}</p>` +
           (wasReliquary ? `<p style="color:#38bdf8"><b>Reliquary Gate Sealed:</b> Failing a Reliquary boss re-locks the Reliquary of Echoes until you spend another Reliquary Seal Key.</p>` : '') +
           `<p class="spite-tag">No Spite harvested on partial life loss (Full Grave Value on 0 lives or Retire: <b>${fullVal} Spite</b> · Current Total: ${save.spite} Spite).</p>` +
@@ -15985,6 +16579,7 @@ export function mountGearAndGrave(elements: {
     persist();
     show(
       `<h1>${h.name} Claimed by the Grave</h1>` +
+        deathCauseHtml +
         `<p>Level ${h.lvl}, ${locStr} · Out of lives (0/${h.maxLives}). Carried gear is lost; the Shared Stash survives.</p>` +
         `<p class="spite-tag">Soul Value Harvested: <b>+${fullVal} Spite</b> (Total: ${save.spite} Spite)</p>`,
       [
@@ -16761,10 +17356,10 @@ export function mountGearAndGrave(elements: {
 
     const pb = { ...DEFAULT_PAD_BINDINGS, ...(settings.padBindings || {}) };
     const now: Record<string, boolean> = {
-      left: ax < -0.42 || b(14),
-      right: ax > 0.42 || b(15),
-      up: ay < -0.52 || b(12),
-      down: ay > 0.52 || b(13),
+      left: ax < -0.42,
+      right: ax > 0.42,
+      up: ay < -0.52,
+      down: ay > 0.52,
       dpadLeft: b(14),
       dpadRight: b(15),
       dpadUp: b(12),
@@ -16819,7 +17414,7 @@ export function mountGearAndGrave(elements: {
     // Menu navigation via compact Destiny 2-style analog cursor
     if (!menu.hidden) {
       // Ensure held gameplay keys owned by pad release cleanly when a menu is open
-      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'use', 'flask', 's1', 's2', 's3', 'recall', 'reload', 'bag'].forEach((k) => {
+      ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'parry', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'recall', 'reload', 'bag', 'spectral', 'map'].forEach((k) => {
         if (padPrev[k]) keys[k] = false;
       });
       const res = padCursor.update(lastFrameDt, menu, {
@@ -16855,7 +17450,7 @@ export function mountGearAndGrave(elements: {
       P.aimActive = true;
     }
 
-    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'parry', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'recall', 'reload', 'bag'].forEach((k) => {
+    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'parry', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'recall', 'reload', 'bag', 'spectral', 'map'].forEach((k) => {
       if (now[k] !== !!padPrev[k]) {
         keys[k] = now[k];
         if (now[k]) pressed[k] = true;
@@ -17468,12 +18063,20 @@ export function mountGearAndGrave(elements: {
     if (P.status && S.mode === 'run' && !S.done && !P.downed && !sbFlags().godMode) {
       const st = P.status;
       let dotTotal = 0;
+      let topDotVal = 0;
+      let topDotName = 'Status DoT';
+      let topDotElem: ElementType = 'chaos';
       const alDot = areaLevel(S.depth || 1);
       if (st.poison.t > 0) {
         st.poison.t = Math.max(0, st.poison.t - dt);
         const chaosMult = 1 - Math.min(75, ST.resChaos || 0) / 100;
         const pDmg = (st.poison.dps || 2) * Math.max(1, st.poison.stacks || 1) * 0.65 * chaosMult * dt;
         dotTotal += pDmg;
+        if (pDmg > topDotVal) {
+          topDotVal = pDmg;
+          topDotName = 'Poison';
+          topDotElem = 'chaos';
+        }
         if (Math.random() < dt * 7) {
           burstParticles(P.x + (Math.random() - 0.5) * 8, P.y - 12, 1, '#4ade80', 12, 34, { grav: -55, size: 2, life: 0.4 });
         }
@@ -17488,6 +18091,11 @@ export function mountGearAndGrave(elements: {
         const bPhysDr = calcArmorPhysDR(ST.armor, alDot, Math.max(4, st.bleed.dps || 4), hero.prestige || 0);
         const bDmg = (st.bleed.dps || 2) * movingBleed * (1 - bPhysDr) * dt;
         dotTotal += bDmg;
+        if (bDmg > topDotVal) {
+          topDotVal = bDmg;
+          topDotName = 'Bleed';
+          topDotElem = 'phys';
+        }
         if (Math.random() < dt * (movingBleed > 1 ? 10 : 6)) {
           burstParticles(P.x + (Math.random() - 0.5) * 8, P.y - 10, 1, '#b91c1c', 10, 35, { grav: 160, size: 2, life: 0.35 });
         }
@@ -17498,6 +18106,11 @@ export function mountGearAndGrave(elements: {
         const fireMult = 1 - Math.min(75, ST.resFire || 0) / 100;
         const fDmg = (st.burn.dps || 2) * fireMult * dt;
         dotTotal += fDmg;
+        if (fDmg > topDotVal) {
+          topDotVal = fDmg;
+          topDotName = 'Burn';
+          topDotElem = 'fire';
+        }
         if (Math.random() < dt * 9) {
           burstParticles(P.x + (Math.random() - 0.5) * 8, P.y - 14, 1, '#fb923c', 16, 44, { grav: -90, altCol: '#fde047', size: 2.2, life: 0.35 });
         }
@@ -17526,6 +18139,11 @@ export function mountGearAndGrave(elements: {
         const corrMult = 1 - Math.min(75, ((ST.resChaos || 0) + (ST.resVoid || 0)) * 0.5) / 100;
         const cDmg = (st.corrupt.dps || 2) * corrMult * dt;
         dotTotal += cDmg;
+        if (cDmg > topDotVal) {
+          topDotVal = cDmg;
+          topDotName = 'Corruption';
+          topDotElem = 'void';
+        }
         if (ST.maxES > 0 && !(ST.wickedWard && (P.esUninterruptedT || 0) > 0)) {
           P.esDelay = Math.max(P.esDelay || 0, 1.2);
           P.esRecharging = false;
@@ -17540,6 +18158,8 @@ export function mountGearAndGrave(elements: {
         if (P.spectral) {
           P.soulHp = Math.max(1, (P.soulHp || 1) - dotScaled);
         } else {
+          const effDps = dt > 0 ? dotScaled / dt : dotScaled;
+          recordPlayerDamageSource({ name: topDotName, act: 'Status DoT' }, effDps, topDotElem, 'Status DoT', true);
           P.hp -= dotScaled;
           if (P.hp <= 0) {
             if (mpClient.inRoom && mpClient.playerCount > 1) {
@@ -17756,7 +18376,7 @@ export function mountGearAndGrave(elements: {
         });
       }
       if (P.x < S.sandstormL || P.x > S.sandstormR) {
-        damagePlayer(18 * dmgScale(S.depth || 1), undefined, false, 'fire', 0.6);
+        damagePlayer(18 * dmgScale(S.depth || 1), { name: 'Closing Sandstorm', act: 'Trial Hazard' }, false, 'fire', 0.6);
       }
     }
 
@@ -18013,6 +18633,7 @@ export function mountGearAndGrave(elements: {
           S.floodTick = 0;
           if (!sbFlags().godMode) {
             const drownDmg = Math.max(5, Math.round(ST.maxLife * 0.085));
+            recordPlayerDamageSource({ name: 'Rising Floodwater', act: 'Drowning' }, drownDmg, 'cold', 'Environmental Hazard');
             P.hp -= drownDmg;
             sfx('hurt');
             say(P.x, P.y - 26, `-${drownDmg} DROWNING! CLIMB UP!`, '#38bdf8');
@@ -18799,7 +19420,7 @@ export function mountGearAndGrave(elements: {
         h.hit = true;
         const hy = h.y !== undefined ? h.y : curFloor;
         if (Math.abs(P.x - h.x) < 22 && Math.abs(P.y - hy) < 68) {
-          damagePlayer(h.dmg, h.src, h.chill, h.elem || 'light', h.elemRatio ?? 0.85);
+          damagePlayer(h.dmg, h.src || { name: h.name || 'Arena Hazard', act: h.act || 'Hazard' }, h.chill, h.elem || 'light', h.elemRatio ?? 0.85);
         }
       }
     });
@@ -18823,7 +19444,7 @@ export function mountGearAndGrave(elements: {
       S.env.forEach((ev: RoomEnvObject) => {
         if (ev.kind === 'lava_pool') {
           if (!P.spectral && P.x + P.w / 2 > ev.x + 2 && P.x - P.w / 2 < ev.x + ev.w - 2 && P.y >= ev.y) {
-            damagePlayer(envDmgBase * 1.15, undefined, false, 'fire', 0.95);
+            damagePlayer(envDmgBase * 1.15, { name: 'Lava Pool', act: 'Environmental Hazard' }, false, 'fire', 0.95);
             if (Math.random() < 0.35) burstParticles(P.x, P.y - 4, 3, '#ff7a3d', 30, 85, { grav: 120, altCol: '#ffe066', size: 2 });
           }
         } else if (ev.kind === 'frost_patch') {
@@ -18847,7 +19468,7 @@ export function mountGearAndGrave(elements: {
               P.vx = pushDir * 125;
             }
             if (P.inv <= 0) {
-              damagePlayer(envDmgBase * 0.72, undefined, false, ev.elem || 'chaos', 0.75);
+              damagePlayer(envDmgBase * 0.72, { name: 'Poison Thorns', act: 'Environmental Hazard' }, false, ev.elem || 'chaos', 0.75);
               burstParticles(P.x, P.y - 10, 5, '#8ee05a', 25, 75, { grav: 60, size: 2.2 });
             }
           }
@@ -18907,7 +19528,7 @@ export function mountGearAndGrave(elements: {
               }
             }
             if (hitPlayer) {
-              damagePlayer(envDmgBase * 1.15, undefined, ev.elem === 'cold', ev.elem || 'phys', ev.elem === 'phys' ? 0.2 : 0.8);
+              damagePlayer(envDmgBase * 1.15, { name: 'Falling Shard', act: 'Environmental Hazard' }, ev.elem === 'cold', ev.elem || 'phys', ev.elem === 'phys' ? 0.2 : 0.8);
               hitSolid = true;
             }
             if (hitSolid) {
@@ -18923,7 +19544,7 @@ export function mountGearAndGrave(elements: {
           if (ev.activeT > 0) {
             ev.activeT -= dt;
             if (!P.spectral && P.x + P.w / 2 > ev.x - 2 && P.x - P.w / 2 < ev.x + ev.w + 2 && P.y > ev.y - ev.h && P.y - P.h < ev.y) {
-              damagePlayer(envDmgBase * 1.25, undefined, false, 'fire', 0.95);
+              damagePlayer(envDmgBase * 1.25, { name: 'Magma Geyser', act: 'Environmental Hazard' }, false, 'fire', 0.95);
             }
           } else {
             ev.cd -= dt;
@@ -18948,7 +19569,8 @@ export function mountGearAndGrave(elements: {
                 t: 2.4,
                 col: ev.elem === 'fire' ? '#ff7a3d' : ev.elem === 'void' ? '#c98aff' : '#e6edf7',
                 elem: ev.elem || 'phys',
-                elemRatio: ev.elem === 'phys' ? 0.15 : 0.75
+                elemRatio: ev.elem === 'phys' ? 0.15 : 0.75,
+                src: { name: 'Dart Trap', act: 'Environmental Hazard' }
               });
               fx.push({ ring: [ev.x + (dDir > 0 ? ev.w : 0), ev.y + ev.h * 0.5, 8], c: '#ffe066', t: 0.14 });
             }
@@ -18964,7 +19586,7 @@ export function mountGearAndGrave(elements: {
               const pCol = ev.elem === 'chaos' ? '#e056fd' : '#ffe066';
               fx.push({ ring: [ev.x + ev.w / 2, ev.y + 6, 68], c: pCol, t: 0.28, maxT: 0.28 });
               if (!P.spectral && Math.hypot(P.x - (ev.x + ev.w / 2), P.y - 10 - (ev.y + 6)) < 68) {
-                damagePlayer(envDmgBase * 1.12, undefined, false, ev.elem || 'light', 0.9);
+                damagePlayer(envDmgBase * 1.12, { name: 'Shock Pylon', act: 'Environmental Hazard' }, false, ev.elem || 'light', 0.9);
               }
             }
           }
@@ -22256,27 +22878,36 @@ export function mountGearAndGrave(elements: {
     // Co-op Downed Banner with explicit Bleed Out button (cleanly integrates Raid Observer Mode so zero stacked banners collide!)
     if (P.downed && S.mode === 'run') {
       const isRaidObs = Boolean(S.cisternRaid);
-      const dw = isRaidObs ? 220 : 216;
+      const killerInfo: DeathCauseInfo | null = lastDeathCause || P.lastHitBy || null;
+      const killerStr = killerInfo ? `Downed by: ${killerInfo.killer} (${killerInfo.detail})` : '';
+      const dw = isRaidObs ? 236 : 228;
+      const dh = killerStr ? (isRaidObs ? 56 : 50) : 42;
       const dx = Math.round(W / 2 - dw / 2);
-      const dy = H - 48;
-      box(dx, dy, dw, 42, isRaidObs ? 'rgba(7, 24, 33, 0.94)' : 'rgba(18,10,16,0.92)');
+      const dy = H - (dh + 6);
+      box(dx, dy, dw, dh, isRaidObs ? 'rgba(7, 24, 33, 0.94)' : 'rgba(18,10,16,0.92)');
       g.strokeStyle = isRaidObs ? '#38bdf8' : '#ff5d6c';
       g.lineWidth = 1;
-      g.strokeRect(dx + 0.5, dy + 0.5, dw - 1, 41);
+      g.strokeRect(dx + 0.5, dy + 0.5, dw - 1, dh - 1);
       text(
         isRaidObs ? 'OBSERVER MODE · CALL SYMBOLS & ZONES' : 'DOWNED · AWAITING ALLY REVIVE [E]',
         W / 2,
-        dy + 11,
+        dy + 10,
         isRaidObs ? '#7dd3fc' : '#ff9aa4',
         'center'
       );
-      if (isRaidObs) {
+      if (killerStr) {
+        text(killerStr.slice(0, 44), W / 2, dy + 20, '#ffd166', 'center');
+      } else if (isRaidObs) {
         text('Awaiting ally revive [E] · 0 lives lost on Encounter Wipe', W / 2, dy + 20, '#94a3b8', 'center');
       }
-      box(W / 2 - 52, dy + 24, 104, 14, '#45121d');
+      if (isRaidObs && killerStr) {
+        text('Ally revive [E] · 0 lives lost on Wipe', W / 2, dy + 30, '#94a3b8', 'center');
+      }
+      const btnY = dy + dh - 17;
+      box(W / 2 - 52, btnY, 104, 14, '#45121d');
       g.strokeStyle = '#ff5d6c';
-      g.strokeRect(W / 2 - 51.5, dy + 24.5, 103, 13);
-      text('BLEED OUT [X]', W / 2, dy + 34, '#ffffff', 'center');
+      g.strokeRect(W / 2 - 51.5, btnY + 0.5, 103, 13);
+      text('BLEED OUT [X]', W / 2, btnY + 10, '#ffffff', 'center');
     }
 
     // ===== HUB (SPAWN) HUD vs DIVING (RUN) HUD =====
@@ -23335,7 +23966,7 @@ export function mountGearAndGrave(elements: {
       } else if (pressed.draft && menu.hidden && P && hero && hero.pendingDrafts && hero.pendingDrafts.length > 0) {
         claimNextPendingDraft();
       }
-      if ((menu.hidden || mpClient.inRoom) && isPlayMode()) {
+      if ((menu.hidden || isCoopSimulationLive()) && isPlayMode()) {
         if (shakeT > 0) {
           shakeT = Math.max(0, shakeT - dt);
           if (shakeT <= 0) shakeMag = 0;
@@ -34994,15 +35625,19 @@ export function mountGearAndGrave(elements: {
 
         const myList = el('div', 'cust-row');
         myList.style.marginTop = '6px';
-        (hero.bag || []).slice(0, 12).forEach((bagIt: any) => {
+        myList.style.maxHeight = '150px';
+        myList.style.overflowY = 'auto';
+        (hero.bag || []).forEach((bagIt: any, bIdx: number) => {
+          if (!bagIt.id) bagIt.id = `it_${Date.now().toString(36)}_${bIdx}_${Math.random().toString(36).slice(2, 5)}`;
           const offered = mpTradeDraftItems.some((x) => x.id === bagIt.id);
-          const ib = btn(`${offered ? '✓ ' : '+ '}${bagIt.name}`, () => {
+          const modCnt = Array.isArray(bagIt.mods) ? bagIt.mods.length : 0;
+          const ib = btn(`${offered ? '✓ ' : '+ '}${bagIt.name} (iLv ${bagIt.ilvl || 1}${modCnt ? ` · ${modCnt}m` : ''})`, () => {
             if (myLocked) return;
             if (offered) mpTradeDraftItems = mpTradeDraftItems.filter((x) => x.id !== bagIt.id);
             else if (mpTradeDraftItems.length < 6) mpTradeDraftItems.push(bagIt);
             mpClient.updateTradeOffer(tr.tradeId, { items: mpTradeDraftItems, gold: mpTradeDraftGold });
           });
-          if (offered) ib.className = 'active-opt';
+          ib.className = offered ? `active-opt r${bagIt.rar || 0}` : `r${bagIt.rar || 0}`;
           if (myLocked) ib.disabled = true;
           myList.appendChild(ib);
         });
@@ -35012,6 +35647,15 @@ export function mountGearAndGrave(elements: {
         mySum.className = 'dim';
         mySum.textContent = `Offering: ${myOffer.items.length} item(s) · ${myOffer.gold}g`;
         myCol.appendChild(mySum);
+        if (myOffer.items.length) {
+          myOffer.items.forEach((it: any) => {
+            const mline = document.createElement('small');
+            mline.className = `r${it.rar || 0}`;
+            mline.style.display = 'block';
+            mline.textContent = `✓ ${String(it.name || 'Item')} (iLv ${it.ilvl || 1} · ${Array.isArray(it.mods) ? it.mods.length : 0} mods)`;
+            myCol.appendChild(mline);
+          });
+        }
         tGrid.appendChild(myCol);
 
         // Partner Offer Column
@@ -35022,6 +35666,7 @@ export function mountGearAndGrave(elements: {
 
         const thGold = document.createElement('small');
         thGold.style.color = 'var(--gold)';
+        thGold.style.display = 'block';
         thGold.textContent = `Gold: ${theirOffer.gold || 0}g`;
         thCol.appendChild(thGold);
 
@@ -35034,7 +35679,9 @@ export function mountGearAndGrave(elements: {
           theirOffer.items.forEach((it: any) => {
             const line = document.createElement('small');
             line.className = `r${it.rar || 0}`;
-            line.textContent = `• ${String(it.name || 'Item')} (iLv ${it.ilvl || 1})`;
+            line.style.display = 'block';
+            const mCnt = Array.isArray(it.mods) ? it.mods.length : 0;
+            line.textContent = `• ${String(it.name || 'Item')} (iLv ${it.ilvl || 1}${mCnt ? ` · ${mCnt} mods` : ''})`;
             thCol.appendChild(line);
           });
         }

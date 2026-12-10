@@ -1445,6 +1445,17 @@ export class MultiplayerClient {
     });
   }
 
+  public emitEnemySpiritBreak(zoneId: string, enemyId: string): void {
+    if (!this.connected || !this.inRoom || !enemyId) return;
+    if (!this.hasRemotePeerInZone(zoneId)) return;
+    this.send({
+      type: 'enemy:spirit_break',
+      eventId: this.nextEventId(`sb_${enemyId}`),
+      zoneId,
+      enemyId
+    });
+  }
+
   public emitRevive(targetPlayerId: string): void {
     if (!this.connected || !this.inRoom || !targetPlayerId) return;
     this.send({
@@ -1592,7 +1603,7 @@ export class MultiplayerClient {
   }
 
   public emitRaidInteract(
-    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull',
+    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk',
     id: string,
     token?: string
   ): string {
@@ -1610,7 +1621,7 @@ export class MultiplayerClient {
   }
 
   public emitRaidInteractResult(
-    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull',
+    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk',
     id: string,
     token: string,
     success: boolean,

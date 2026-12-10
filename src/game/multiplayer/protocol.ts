@@ -219,6 +219,17 @@ export interface EnemyKilledPayload {
   kills: number;
   need: number;
   door: boolean;
+  depth?: number;
+  isMidBoss?: boolean;
+  midBossName?: string;
+  essenceBossId?: string;
+  essenceReward?: number;
+  secretBossId?: string;
+  pinnacleBossId?: string;
+  pinnacleTier?: number;
+  reliquaryBossId?: string;
+  raidBossId?: string;
+  isEndlessWarden?: boolean;
 }
 
 export interface NetMinionDelta {
@@ -359,6 +370,7 @@ export type ClientNetMessage =
   | { type: 'enemies:request'; zoneId: string }
   | { type: 'enemy:attack'; eventId: string; attack: EnemyAttackPayload }
   | { type: 'enemy:killed'; eventId: string; kill: EnemyKilledPayload }
+  | { type: 'enemy:spirit_break'; eventId: string; zoneId: string; enemyId: string }
   | { type: 'coop:revive'; eventId: string; targetPlayerId: string }
   | { type: 'coop:party_wipe'; eventId: string; zoneId: string }
   | { type: 'coop:progress'; eventId: string; progress: CoopProgressPayload }
@@ -394,14 +406,14 @@ export type ClientNetMessage =
   | {
       type: 'raid:interact';
       eventId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
       id: string;
       token: string;
     }
   | {
       type: 'raid:interact_result';
       eventId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
       id: string;
       token: string;
       success: boolean;
@@ -507,6 +519,7 @@ export type ServerNetMessage =
   | { type: 'enemies:request_broadcast'; requesterId: string; zoneId: string }
   | { type: 'enemy:attack_broadcast'; eventId: string; hostId: string; attack: EnemyAttackPayload }
   | { type: 'enemy:killed_broadcast'; eventId: string; hostId: string; kill: EnemyKilledPayload }
+  | { type: 'enemy:spirit_break_broadcast'; eventId: string; playerId: string; zoneId: string; enemyId: string }
   | { type: 'coop:revived'; eventId: string; targetPlayerId: string; reviverId: string; reviverName: string }
   | { type: 'coop:party_wipe_broadcast'; eventId: string; zoneId: string; triggeredBy: string }
   | { type: 'coop:progress_broadcast'; eventId: string; playerId: string; progress: CoopProgressPayload }
@@ -536,14 +549,14 @@ export type ServerNetMessage =
       type: 'raid:interact';
       eventId: string;
       playerId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
       id: string;
       token: string;
     }
   | {
       type: 'raid:interact_result';
       eventId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull';
+      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
       id: string;
       token: string;
       success: boolean;

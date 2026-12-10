@@ -53,8 +53,27 @@ function clampNum(v: unknown, min: number, max: number, fallback = 0): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function sanitizeModEntry(raw: any): Record<string, any> | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+function sanitizeModEntry(raw: any): any | null {
+  if (!raw) return null;
+  // Support Gear & Grave native tuple mods: [key, val, isSuf?, tier?, locked?, ilvl?]
+  if (Array.isArray(raw)) {
+    const keyRaw = typeof raw[0] === 'string' ? raw[0] : '';
+    if (!MOD_KEY_REGEX.test(keyRaw)) return null;
+    const valRaw = typeof raw[1] === 'number' ? raw[1] : NaN;
+    if (!Number.isFinite(valRaw) || valRaw < -100_000 || valRaw > 1_000_000) return null;
+    const cleanVal = Math.round(clampNum(valRaw, -10_000, 100_000, 0) * 1000) / 1000;
+    const out: any[] = [keyRaw, cleanVal];
+    if (raw.length > 2) out.push(raw[2] ? 1 : 0);
+    if (raw.length > 3) {
+      if (raw[3] === 'U' || raw[3] === 'C') out.push(raw[3]);
+      else if (typeof raw[3] === 'number' && Number.isFinite(raw[3])) out.push(Math.floor(clampNum(raw[3], 1, 15, 1)));
+      else out.push(1);
+    }
+    if (raw.length > 4) out.push(Boolean(raw[4]));
+    if (raw.length > 5) out.push(Math.floor(clampNum(raw[5], 1, 250, 1)));
+    return out;
+  }
+  if (typeof raw !== 'object') return null;
   const keyRaw = typeof raw.k === 'string' ? raw.k : typeof raw.key === 'string' ? raw.key : '';
   if (!MOD_KEY_REGEX.test(keyRaw)) return null;
   const valRaw = typeof raw.v === 'number' ? raw.v : typeof raw.val === 'number' ? raw.val : NaN;
@@ -67,17 +86,19 @@ function sanitizeModEntry(raw: any): Record<string, any> | null {
   else out.val = cleanVal;
   if (typeof raw.name === 'string') out.name = sanitizeText(raw.name, 48);
   if (typeof raw.label === 'string') out.label = sanitizeText(raw.label, 64);
-  if (raw.ilvl !== undefined) out.ilvl = Math.floor(clampNum(raw.ilvl, 1, 120, 1));
+  if (raw.ilvl !== undefined) out.ilvl = Math.floor(clampNum(raw.ilvl, 1, 250, 1));
   if (raw.locked !== undefined) out.locked = Boolean(raw.locked);
   if (raw.slot === 'p' || raw.slot === 's' || raw.slot === 'prefix' || raw.slot === 'suffix') out.slot = raw.slot;
-  if (raw.tier !== undefined) out.tier = Math.floor(clampNum(raw.tier, 1, 12, 1));
+  if (raw.tier !== undefined) {
+    out.tier = raw.tier === 'U' || raw.tier === 'C' ? raw.tier : Math.floor(clampNum(raw.tier, 1, 15, 1));
+  }
   return out;
 }
 
 /**
  * Strict server-side item validation shared by drop:spawn and trade:update.
- * Rejects forged bases, out-of-range rarities/ilvls/enhancements, >6 mods,
- * non-finite stat exploits, and prototype-polluting keys.
+ * Supports Gear & Grave tuple mods and preserves all legitimate item/unique/flask/gem/set properties
+ * while rejecting forged bases, out-of-range rarities/ilvls/enhancements, and non-finite stat exploits.
  */
 export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -86,35 +107,35 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   const name = sanitizeText(it.name, 80);
   if (!name) return null;
 
-  const isFlask = Boolean(it.isFlask || it.slot === 'flask');
+  const isFlask = Boolean(it.isFlask || it.slot === 'flask' || it.flaskKind);
   const isGem = Boolean(it.isGem || it.gemId);
   let base = typeof it.base === 'string' ? it.base.trim() : '';
   if (!base && isFlask && typeof it.flaskKind === 'string') base = it.flaskKind.trim();
   if (!base && isGem && typeof it.gemId === 'string') base = it.gemId.trim();
+  if (!base && typeof it.setId === 'string') base = it.setId.trim();
   if (!base || !BASE_ID_REGEX.test(base)) return null;
 
-  // Reject out-of-range rarity/ilvl/enhance exploits instead of blindly accepting tampered values
   if (it.rar !== undefined && (typeof it.rar !== 'number' || !Number.isFinite(it.rar) || it.rar < 0 || it.rar > 4)) {
     return null;
   }
   const rar = Math.floor(clampNum(it.rar, 0, 4, 0));
 
-  if (it.ilvl !== undefined && (typeof it.ilvl !== 'number' || !Number.isFinite(it.ilvl) || it.ilvl < 1 || it.ilvl > 120)) {
+  if (it.ilvl !== undefined && (typeof it.ilvl !== 'number' || !Number.isFinite(it.ilvl) || it.ilvl < 1 || it.ilvl > 250)) {
     return null;
   }
-  const ilvl = Math.floor(clampNum(it.ilvl, 1, 120, 1));
+  const ilvl = Math.floor(clampNum(it.ilvl, 1, 250, 1));
 
   if (
     it.enhance !== undefined &&
-    (typeof it.enhance !== 'number' || !Number.isFinite(it.enhance) || it.enhance < 0 || it.enhance > 10)
+    (typeof it.enhance !== 'number' || !Number.isFinite(it.enhance) || it.enhance < 0 || it.enhance > 15)
   ) {
     return null;
   }
-  const enhance = Math.floor(clampNum(it.enhance, 0, 10, 0));
+  const enhance = Math.floor(clampNum(it.enhance, 0, 15, 0));
 
-  let mods: Record<string, any>[] | undefined;
+  let mods: any[] | undefined;
   if (it.mods !== undefined) {
-    if (!Array.isArray(it.mods) || it.mods.length > 6) return null;
+    if (!Array.isArray(it.mods) || it.mods.length > 12) return null;
     mods = [];
     for (let i = 0; i < it.mods.length; i++) {
       const m = sanitizeModEntry(it.mods[i]);
@@ -127,11 +148,11 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (enhance > 0) out.enhance = enhance;
   if (mods) out.mods = mods;
 
-  if (typeof it.id === 'string') out.id = sanitizeText(it.id, 48);
+  if (typeof it.id === 'string') out.id = sanitizeText(it.id, 64);
   if (typeof it.slot === 'string' && BASE_ID_REGEX.test(it.slot)) out.slot = it.slot;
   if (typeof it.kind === 'string' && BASE_ID_REGEX.test(it.kind)) out.kind = it.kind;
   if (it.twoHand !== undefined) out.twoHand = Boolean(it.twoHand);
-  if (it.req !== undefined) out.req = Math.floor(clampNum(it.req, 1, 100, 1));
+  if (it.req !== undefined) out.req = Math.floor(clampNum(it.req, 1, 150, 1));
   if (it.dmg !== undefined) out.dmg = Math.round(clampNum(it.dmg, 0, 250_000, 0) * 100) / 100;
   if (it.minDmg !== undefined) out.minDmg = Math.round(clampNum(it.minDmg, 0, 250_000, 0));
   if (it.maxDmg !== undefined) out.maxDmg = Math.round(clampNum(it.maxDmg, 0, 250_000, 0));
@@ -145,7 +166,35 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (it.h !== undefined) out.h = Math.floor(clampNum(it.h, 1, 4, 1));
   if (it.uniq !== undefined) out.uniq = Boolean(it.uniq);
   if (typeof it.uniqId === 'string' && BASE_ID_REGEX.test(it.uniqId)) out.uniqId = it.uniqId;
-  if (typeof it.uniqDesc === 'string') out.uniqDesc = sanitizeText(it.uniqDesc, 220);
+  if (typeof it.uniqDesc === 'string') out.uniqDesc = sanitizeText(it.uniqDesc, 260);
+  // Native Gear & Grave Unique & Gear fields
+  if (typeof it.u === 'string' && BASE_ID_REGEX.test(it.u)) out.u = it.u;
+  if (typeof it.utext === 'string') out.utext = sanitizeText(it.utext, 260);
+  if (it.uqDmg !== undefined) out.uqDmg = Math.round(clampNum(it.uqDmg, 0, 500_000, 0) * 100) / 100;
+  if (it.uqDef !== undefined) out.uqDef = Math.round(clampNum(it.uqDef, 0, 500_000, 0));
+  if (it.uqEv !== undefined) out.uqEv = Math.round(clampNum(it.uqEv, 0, 500_000, 0));
+  if (it.uqEs !== undefined) out.uqEs = Math.round(clampNum(it.uqEs, 0, 500_000, 0));
+  if (it.flasks !== undefined) out.flasks = Math.floor(clampNum(it.flasks, 0, 6, 1));
+  if (it.sock !== undefined) out.sock = Math.floor(clampNum(it.sock, 0, 6, 0));
+  if (it.rainMat !== undefined) out.rainMat = Boolean(it.rainMat);
+  if (it.pinnacleTier !== undefined) out.pinnacleTier = Math.floor(clampNum(it.pinnacleTier, 0, 20, 0));
+  if (typeof it.affix === 'string') out.affix = sanitizeText(it.affix, 64);
+  if (typeof it.flavor === 'string') out.flavor = sanitizeText(it.flavor, 180);
+  if (it.corruptImplicit) {
+    const cleanCI = sanitizeModEntry(it.corruptImplicit);
+    if (cleanCI) out.corruptImplicit = cleanCI;
+  }
+  if (it.stats && typeof it.stats === 'object' && !Array.isArray(it.stats)) {
+    const cleanStats: Record<string, number> = {};
+    const statKeys = Object.keys(it.stats).slice(0, 16);
+    for (let si = 0; si < statKeys.length; si++) {
+      const sk = statKeys[si];
+      if (!MOD_KEY_REGEX.test(sk)) continue;
+      const sv = Number(it.stats[sk]);
+      if (Number.isFinite(sv)) cleanStats[sk] = Math.round(clampNum(sv, -10_000, 100_000, 0) * 1000) / 1000;
+    }
+    if (Object.keys(cleanStats).length > 0) out.stats = cleanStats;
+  }
   if (it.corrupted !== undefined) out.corrupted = Boolean(it.corrupted);
   if (it.sockets !== undefined) out.sockets = Math.floor(clampNum(it.sockets, 0, 6, 0));
   if (Array.isArray(it.runes)) {
@@ -154,7 +203,7 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
       .map((r: any) => (typeof r === 'string' && BASE_ID_REGEX.test(r) ? r : null))
       .filter((r: any) => r !== null);
   }
-  if (it.implicit && typeof it.implicit === 'object') {
+  if (it.implicit) {
     const cleanImp = sanitizeModEntry(it.implicit);
     if (cleanImp) out.implicit = cleanImp;
   }
@@ -1000,7 +1049,7 @@ export class AuthoritativePartyHub {
     if (msg.type === 'combat:hit') {
       const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('hit', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
-      const dmg = Math.max(1, Math.round(clampNum(msg.dmg, 0, 1_000_000_000, 0)));
+      const dmg = Math.max(1, Math.round(clampNum(msg.dmg, 0, 1e14, 0)));
       const enemyId = sanitizeText(msg.enemyId, 40);
       if (!enemyId || !msg.dmg || msg.dmg <= 0) return;
       const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
@@ -1042,8 +1091,8 @@ export class AuthoritativePartyHub {
         vy: Math.round(clampNum(e?.vy, -1000, 1000, 0)),
         w: Math.round(clampNum(e?.w, 8, 120, 16)),
         h: Math.round(clampNum(e?.h, 8, 140, 20)),
-        hp: Math.round(clampNum(e?.hp, 0, 1e12, 1)),
-        max: Math.round(clampNum(e?.max, 1, 1e12, 1)),
+        hp: Math.round(clampNum(e?.hp, 0, 1e15, 1)),
+        max: Math.round(clampNum(e?.max, 1, 1e15, 1)),
         face: (e?.face === -1 ? -1 : 1) as -1 | 1,
         col: sanitizeText(e?.col, 24) || undefined,
         elem: sanitizeText(e?.elem, 20) || undefined,
@@ -1143,12 +1192,12 @@ export class AuthoritativePartyHub {
               anyField = true;
             }
             if (d.hp !== undefined) {
-              clean.hp = Math.round(clampNum(d.hp, 0, 1e12, 0));
+              clean.hp = Math.round(clampNum(d.hp, 0, 1e15, 0));
               if (cached) cached.hp = clean.hp;
               anyField = true;
             }
             if (d.max !== undefined) {
-              clean.max = Math.round(clampNum(d.max, 1, 1e12, 1));
+              clean.max = Math.round(clampNum(d.max, 1, 1e15, 1));
               if (cached) cached.max = clean.max;
               anyField = true;
             }
@@ -1309,11 +1358,41 @@ export class AuthoritativePartyHub {
             xp: Math.floor(clampNum(kl.xp, 0, 50_000_000, 0)),
             kills: Math.floor(clampNum(kl.kills, 0, 9999, 0)),
             need: Math.floor(clampNum(kl.need, 1, 9999, 1)),
-            door: Boolean(kl.door)
+            door: Boolean(kl.door),
+            depth: kl.depth !== undefined ? Math.floor(clampNum(kl.depth, 1, 500, 1)) : undefined,
+            isMidBoss: kl.isMidBoss ? true : undefined,
+            midBossName: sanitizeText(kl.midBossName, 48) || undefined,
+            essenceBossId: sanitizeText(kl.essenceBossId, 48) || undefined,
+            essenceReward: kl.essenceReward !== undefined ? Math.floor(clampNum(kl.essenceReward, 0, 500, 0)) : undefined,
+            secretBossId: sanitizeText(kl.secretBossId, 48) || undefined,
+            pinnacleBossId: sanitizeText(kl.pinnacleBossId, 48) || undefined,
+            pinnacleTier: kl.pinnacleTier !== undefined ? Math.floor(clampNum(kl.pinnacleTier, 0, 20, 0)) : undefined,
+            reliquaryBossId: sanitizeText(kl.reliquaryBossId, 48) || undefined,
+            raidBossId: sanitizeText(kl.raidBossId, 48) || undefined,
+            isEndlessWarden: kl.isEndlessWarden ? true : undefined
           }
         },
         sender.playerId
       );
+      return;
+    }
+
+    if (msg.type === 'enemy:spirit_break') {
+      const eid = sanitizeText(msg.enemyId, 40);
+      if (!eid) return;
+      const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('sb', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const cache = this.zoneEnemiesByRoom.get(roomId)?.get(targetZone);
+      const cached = cache?.enemies.get(eid);
+      if (cached) cached.spiritShield = undefined;
+      this.broadcastZone(roomId, targetZone, {
+        type: 'enemy:spirit_break_broadcast',
+        eventId: evId,
+        playerId: sender.playerId,
+        zoneId: targetZone,
+        enemyId: eid
+      });
       return;
     }
 
@@ -1712,10 +1791,13 @@ export class AuthoritativePartyHub {
         msg.kind === 'relic' ||
         msg.kind === 'pedestal' ||
         msg.kind === 'gate' ||
-        msg.kind === 'pull'
+        msg.kind === 'pull' ||
+        msg.kind === 'sym_drop' ||
+        msg.kind === 'sym_pickup' ||
+        msg.kind === 'sym_dunk'
           ? msg.kind
           : 'brazier';
-      const id = sanitizeText(msg.id, 36);
+      const id = sanitizeText(msg.id, 48);
       const leaderPeer = this.socketsByRoom.get(roomId)?.get(room.leaderId);
       const out: ServerNetMessage = {
         type: 'raid:interact',
@@ -1744,7 +1826,10 @@ export class AuthoritativePartyHub {
         msg.kind === 'relic' ||
         msg.kind === 'pedestal' ||
         msg.kind === 'gate' ||
-        msg.kind === 'pull'
+        msg.kind === 'pull' ||
+        msg.kind === 'sym_drop' ||
+        msg.kind === 'sym_pickup' ||
+        msg.kind === 'sym_dunk'
           ? msg.kind
           : 'brazier';
       this.broadcast(
@@ -1753,7 +1838,7 @@ export class AuthoritativePartyHub {
           type: 'raid:interact_result',
           eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('rr', sender.playerId),
           kind,
-          id: sanitizeText(msg.id, 36),
+          id: sanitizeText(msg.id, 48),
           token,
           success: Boolean(msg.success),
           nextIdx: Math.floor(clampNum(msg.nextIdx, 0, 10, 0)),

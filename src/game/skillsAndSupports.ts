@@ -271,8 +271,8 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     weaponReq: 'shield',
     tags: ['melee', 'aoe', 'phys', 'stun'],
     color: '#8fb4ff',
-    desc: 'Charge and slam your shield for 135% dmg + 1.4% per Armor, stunning non-bosses for 1.3s.',
-    synergyNote: 'Turns high Armor into direct burst damage. Works alongside any 1H main-hand.'
+    desc: 'Charge and slam your shield for 100% dmg + modest Armor bonus (max +22%), stunning non-bosses for 1.3s.',
+    synergyNote: 'Reliable shield opener with stun utility and modest Armor scaling.'
   },
   warcry: {
     id: 'warcry',
@@ -586,8 +586,8 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     weaponReq: 'shield',
     tags: ['melee', 'aoe', 'phys', 'buff', 'stun'],
     color: '#60a5fa',
-    desc: 'Unleash a shockwave scaling with Armor (210% + 2% per Armor) and fortify yourself with +35% DR for 4s.',
-    synergyNote: 'Ultimate shield skill for tanky juggernauts pushing high Astrolabes and Pinnacles.'
+    desc: 'Unleash a shockwave (105% + modest Armor bonus, max +22%) and fortify yourself with +35% DR for 4s.',
+    synergyNote: 'Defensive fortify shockwave for shield juggernauts.'
   },
   solar_beam: {
     id: 'solar_beam',
@@ -954,8 +954,8 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     weaponReq: 'melee',
     tags: ['melee', 'aoe', 'phys', 'buff'],
     color: '#ffe066',
-    desc: 'Brace briefly (+35% DR for 2.5s), then unleash a golden shockwave (240% + Armor scaling) that crushes surrounding foes.',
-    synergyNote: 'Defensive juggernaut nuke. Scales cleanly with heavy plate Armor.'
+    desc: 'Brace briefly (+35% DR for 2.5s), then unleash a golden shockwave (125% + modest Armor bonus, max +25%) that staggers surrounding foes.',
+    synergyNote: 'Defensive counterstrike shockwave with heavy DR utility and restrained Armor scaling.'
   },
   // --- RANGER (4) ---
   shrapnel_barrage: {

@@ -227,7 +227,7 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
       },
       {
         pieces: 8,
-        label: '+30% Max Life · +15% All Elem Res · +10% Chaos Res · +1% Dmg per 12 Armor',
+        label: '+30% Max Life · +15% All Elem Res · +10% Chaos Res · Diminished +1% Base Dmg per 140 Armor (max +40%)',
         effects: { maxLifePct: 30, resAll: 15, resChaos: 10, dmgPer12Armor: 1 }
       }
     ]
@@ -339,7 +339,7 @@ export const ITEM_SETS: Record<SetId, ItemSetDef> = {
       { pieces: 2, label: '+55 Armor · +22% Increased Armor', effects: { armor: 55, armorPct: 22 } },
       { pieces: 4, label: '+30% Two-Handed Damage · +18% Melee Damage · +8% DR', effects: { twoHandDmgPct: 30, meleeDmgPct: 18, dmgReduce: 8 } },
       { pieces: 6, label: '+35% Physical Damage · +16% Attack Speed · Freeze Immune', effects: { physDmgPct: 35, haste: 16, freezeImmune: 1 } },
-      { pieces: 8, label: '+1% Total Dmg per 12 Armor · +12% DR · +15% Chaos Res · +45% Crit Dmg', effects: { dmgPer12Armor: 1, dmgReduce: 12, resChaos: 15, critDmg: 45 } }
+      { pieces: 8, label: 'Diminished +1% Base Dmg per 140 Armor (max +40%) · +12% DR · +15% Chaos Res · +45% Crit Dmg', effects: { dmgPer12Armor: 1, dmgReduce: 12, resChaos: 15, critDmg: 45 } }
     ]
   }
 };

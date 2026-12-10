@@ -79,6 +79,7 @@ export interface CisternStageLayout {
   brazierSpots?: { x: number; y: number }[];
   statueSpots?: { x: number; y: number }[];
   pillarSpots?: { x: number; y: number }[];
+  depositorySpots?: { x: number; y: number }[];
   spanPlats?: CisternSpanDef[];
   huskSpots?: { x: number; y: number }[];
   platforms: CisternPlatformDef[];
@@ -156,44 +157,53 @@ export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLa
     code: 'II',
     name: 'Stage II — Thalassar, The Gate Warden',
     shortName: 'Thalassar, The Gate Warden',
-    subtitle: 'Iron Floodgate Arena · Conduit Plate & Echo Pillars',
+    subtitle: 'Grand Floodgate Chamber · Symbol Relics & Depositories',
     kind: 'boss',
-    ww: 1200,
-    wh: 380,
-    floorY: 336,
+    ww: 1920,
+    wh: 440,
+    floorY: 392,
     hasFloorChasm: false,
-    killPlaneY: 420,
+    killPlaneY: 475,
     spawnX: 110,
-    spawnY: 336,
-    pullLineX: 330,
-    bossSpawnX: 870,
-    bossSpawnY: 336,
+    spawnY: 392,
+    pullLineX: 340,
+    bossSpawnX: 1420,
+    bossSpawnY: 392,
     leashMinX: 54,
-    leashMaxX: 1146,
-    gateX: 1130,
-    gateY: 336,
-    conduitPlateX: 600,
-    conduitPlateY: 336,
+    leashMaxX: 1866,
+    gateX: 1848,
+    gateY: 392,
+    conduitPlateX: 960,
+    conduitPlateY: 392,
     pillarSpots: [
-      { x: 240, y: 268 },
-      { x: 600, y: 230 },
-      { x: 960, y: 268 }
+      { x: 360, y: 296 },
+      { x: 960, y: 244 },
+      { x: 1560, y: 296 }
+    ],
+    depositorySpots: [
+      { x: 540, y: 392 },
+      { x: 960, y: 392 },
+      { x: 1380, y: 392 }
     ],
     platforms: [
-      // Two wide side risers + central high pillar dais
-      { x: 165, y: 268, w: 155, h: 10, tier: 'mid' },
-      { x: 520, y: 230, w: 160, h: 10, tier: 'high' },
-      { x: 880, y: 268, w: 155, h: 10, tier: 'mid' },
-      { x: 375, y: 294, w: 96, h: 10, tier: 'low' },
-      { x: 728, y: 294, w: 96, h: 10, tier: 'low' }
+      // Three spacious elevated dais decks + connecting low/mid stepping ledges across the 1920px chamber
+      { x: 250, y: 296, w: 220, h: 10, tier: 'mid' },
+      { x: 840, y: 244, w: 240, h: 10, tier: 'high' },
+      { x: 1450, y: 296, w: 220, h: 10, tier: 'mid' },
+      { x: 115, y: 344, w: 120, h: 10, tier: 'low' },
+      { x: 540, y: 332, w: 140, h: 10, tier: 'low' },
+      { x: 675, y: 282, w: 130, h: 10, tier: 'mid' },
+      { x: 1115, y: 282, w: 130, h: 10, tier: 'mid' },
+      { x: 1240, y: 332, w: 140, h: 10, tier: 'low' },
+      { x: 1685, y: 344, w: 120, h: 10, tier: 'low' }
     ],
     solids: [
-      { x: 0, y: 0, w: 28, h: 380, kind: 'wall' },
-      { x: 1172, y: 0, w: 28, h: 380, kind: 'wall' }
+      { x: 0, y: 0, w: 28, h: 440, kind: 'wall' },
+      { x: 1892, y: 0, w: 28, h: 440, kind: 'wall' }
     ],
-    softEnrageSec: 210,
-    hardEnrageSec: 300,
-    cameraZoom: 0.94,
+    softEnrageSec: 220,
+    hardEnrageSec: 320,
+    cameraZoom: 0.9,
     palette: {
       bgTop: '#050c12',
       bgMid: '#0b202b',
@@ -210,7 +220,7 @@ export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLa
       waterCrest: '#67e8f9'
     },
     wipeFlavor: 'Iron yields only to unbroken order.',
-    coachingTip: 'Hold the Sluice Conduit Plate (or shatter pillars in flashed order) and remember the 3-symbol sequence for Stage III!'
+    coachingTip: 'Slay symbol-bearing Echoes in any order, grab their dropped Symbol Relics [E] within 10s, and dunk them [E] into Depositories in the exact revealed sequence!'
   },
 
   3: {
