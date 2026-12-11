@@ -1096,11 +1096,6 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
   greaves_es: { slot: 'greaves', name: 'Astral Silk Cuisses', req: 14, def: 0, evasion: 0, es: 11, defenseClass: 'es', sock: 2 },
   greaves_hybrid: { slot: 'greaves', name: 'Vanguard Brigandine Greaves', req: 22, def: 3, evasion: 14, es: 6, defenseClass: 'ar_ev', sock: 2 },
 
-  // === DEDICATED GREAVES VARIANTS (EVASION / ENERGY SHIELD / HYBRID) ===
-  greaves_ev: { slot: 'greaves', name: 'Shadow-Mesh Greaves', req: 12, def: 1, evasion: 22, es: 0, defenseClass: 'ev', sock: 2 },
-  greaves_es: { slot: 'greaves', name: 'Astral Silk Cuisses', req: 14, def: 0, evasion: 0, es: 11, defenseClass: 'es', sock: 2 },
-  greaves_hybrid: { slot: 'greaves', name: 'Vanguard Brigandine Greaves', req: 22, def: 3, evasion: 14, es: 6, defenseClass: 'ar_ev', sock: 2 },
-
   // === THIEF WEAPONS: DAGGERS, SCIMITARS & CROSSBOWS (+ VARIANTS) ===
   dagger: {
     slot: 'main',

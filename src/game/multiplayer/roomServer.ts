@@ -2056,6 +2056,7 @@ export class AuthoritativePartyHub {
     if (msg.type === 'raid:zone_update') {
       if (sender.playerId !== room.leaderId) return;
       const stillWaterX = Math.round(clampNum(msg.stillWaterX, 0, 24000, 400));
+      const stillWaterY = typeof msg.stillWaterY === 'number' ? Math.round(clampNum(msg.stillWaterY, 0, 1600, 504)) : undefined;
       const riptides = Array.isArray(msg.riptides)
         ? msg.riptides.slice(0, 10).map((x) => Math.round(clampNum(x, 0, 24000, 0)))
         : [];
@@ -2063,6 +2064,9 @@ export class AuthoritativePartyHub {
       const instab = Math.round(clampNum(msg.instab, 0, 100, 0));
       const segmentId = msg.segmentId ? sanitizeText(msg.segmentId, 32) : undefined;
       const arenaPhase = typeof msg.arenaPhase === 'number' ? Math.floor(clampNum(msg.arenaPhase, 1, 5, 1)) : undefined;
+      const twinsState = msg.twinsState === 'A' || msg.twinsState === 'B' || msg.twinsState === 'C' ? msg.twinsState : undefined;
+      const mirrorShield = typeof msg.mirrorShield === 'boolean' ? msg.mirrorShield : undefined;
+      const stillWaterHeld = typeof msg.stillWaterHeld === 'boolean' ? msg.stillWaterHeld : undefined;
       const pillarSeq = Array.isArray(msg.pillarSeq)
         ? msg.pillarSeq.slice(0, 5).map((s) => sanitizeText(s, 16)).filter(Boolean)
         : undefined;
@@ -2096,11 +2100,15 @@ export class AuthoritativePartyHub {
             this.enqueueTo(p, {
               type: 'raid:zone_update',
               stillWaterX,
+              stillWaterY,
               riptides,
               waterY,
               instab,
               segmentId,
               arenaPhase,
+              twinsState,
+              mirrorShield,
+              stillWaterHeld,
               pillarSeq,
               symbolRelics,
               conduitSlammed,
@@ -2110,6 +2118,46 @@ export class AuthoritativePartyHub {
           }
         });
       }
+      return;
+    }
+
+    if (msg.type === 'raid:whisper') {
+      if (sender.playerId !== room.leaderId) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rwh', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const text = sanitizeText(msg.text, 140);
+      if (!text) return;
+      const durationSec = Math.round(clampNum(msg.durationSec, 1.5, 10, 5) * 10) / 10;
+      const whisperId = msg.whisperId ? sanitizeText(msg.whisperId, 48) : undefined;
+      this.broadcast(
+        roomId,
+        { type: 'raid:whisper', eventId: evId, text, durationSec, whisperId, replace: Boolean(msg.replace) },
+        sender.playerId
+      );
+      return;
+    }
+
+    if (msg.type === 'raid:twins_state') {
+      if (sender.playerId !== room.leaderId) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rtw', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const state = msg.state === 'B' || msg.state === 'C' ? msg.state : 'A';
+      const transitionT = Math.round(clampNum(msg.transitionT, 0, 5, 1.6) * 10) / 10;
+      const stillWaterX = Math.round(clampNum(msg.stillWaterX, 0, 24000, 1020));
+      const stillWaterY = Math.round(clampNum(msg.stillWaterY, 0, 1600, 504));
+      this.broadcast(
+        roomId,
+        {
+          type: 'raid:twins_state',
+          eventId: evId,
+          state,
+          transitionT,
+          stillWaterX,
+          stillWaterY,
+          irisOpen: Boolean(msg.irisOpen)
+        },
+        sender.playerId
+      );
       return;
     }
 

@@ -33,6 +33,10 @@ export interface UniqueJewelDef {
   color: string;
   desc: string;
   directMods: [string, number, string][];
+  /** Drop weight when rolling a Unique jewel (lower = rarer chase jewel). */
+  weight: number;
+  /** Minimum item level required to organically drop this Unique jewel. */
+  minIlvl: number;
 }
 
 export interface SkillJewelItem {
@@ -57,7 +61,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['allStat', 8, ' All Attributes'],
       ['skillDmgPct', 16, '% Active Skill Damage']
-    ]
+    ],
+    weight: 8,
+    minIlvl: 82
   },
   abyssal_transform: {
     id: 'abyssal_transform',
@@ -68,7 +74,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['resChaos', 8, '% Chaos Resistance'],
       ['elem', 20, '% Elemental Damage']
-    ]
+    ],
+    weight: 10,
+    minIlvl: 78
   },
   sovereign_double: {
     id: 'sovereign_double',
@@ -76,7 +84,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     radius: 'small',
     color: '#ffe066',
     desc: 'Every allocated non-Keystone node inside Small Radius has its stat effects DOUBLED (+100%)!',
-    directMods: [['dmgPct', 15, '% Total Damage']]
+    directMods: [['dmgPct', 15, '% Total Damage']],
+    weight: 9,
+    minIlvl: 80
   },
   militant_sanctum: {
     id: 'militant_sanctum',
@@ -87,7 +97,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['maxES', 45, ' Flat Energy Shield'],
       ['minionDmgPct', 20, '% Minion Damage']
-    ]
+    ],
+    weight: 30,
+    minIlvl: 52
   },
   seven_rains_prism: {
     id: 'seven_rains_prism',
@@ -98,7 +110,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['resAll', 8, '% All Elemental Res'],
       ['elem', 15, '% Elemental Damage']
-    ]
+    ],
+    weight: 22,
+    minIlvl: 62
   },
   phantom_stride: {
     id: 'phantom_stride',
@@ -109,7 +123,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['evasion', 160, ' Evasion Rating'],
       ['haste', 10, '% Attack Speed']
-    ]
+    ],
+    weight: 32,
+    minIlvl: 52
   },
   essence_font: {
     id: 'essence_font',
@@ -120,7 +136,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['essenceFlat', 20, ' Max Essence'],
       ['maxMinions', 1, ' Max Minion']
-    ]
+    ],
+    weight: 28,
+    minIlvl: 55
   },
   blood_oath: {
     id: 'blood_oath',
@@ -131,7 +149,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['maxLifePct', 12, '% Max Life'],
       ['physDmgPct', 22, '% Physical Damage']
-    ]
+    ],
+    weight: 26,
+    minIlvl: 58
   },
   iron_bastion: {
     id: 'iron_bastion',
@@ -142,7 +162,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['armor', 55, ' Armor'],
       ['armorPct', 20, '% Increased Armor']
-    ]
+    ],
+    weight: 32,
+    minIlvl: 52
   },
   storm_prism: {
     id: 'storm_prism',
@@ -153,7 +175,9 @@ export const UNIQUE_JEWELS: Record<UniqueJewelEffectId, UniqueJewelDef> = {
     directMods: [
       ['flatBaseCrit', 0.45, '% Base Weapon Crit'],
       ['critDmg', 28, '% Crit Damage']
-    ]
+    ],
+    weight: 12,
+    minIlvl: 74
   }
 };
 
@@ -193,20 +217,43 @@ function ri(a: number, b: number) {
   return Math.floor(Math.random() * (b - a + 1)) + a;
 }
 
-export function makeSkillJewel(ilvl = 35, forceRar?: 0 | 1 | 2 | 3 | 4, forceUnique?: UniqueJewelEffectId): SkillJewelItem {
+export function makeSkillJewel(
+  ilvl = 35,
+  forceRar?: 0 | 1 | 2 | 3 | 4,
+  forceUnique?: UniqueJewelEffectId,
+  opts?: { allowUnique?: boolean; uniqueChance?: number }
+): SkillJewelItem {
   let rar: 0 | 1 | 2 | 3 | 4 = forceRar !== undefined ? forceRar : 2;
+  const allowUnique = opts?.allowUnique !== false;
+  const uqChance = opts?.uniqueChance !== undefined ? opts.uniqueChance : ilvl >= 75 ? 0.009 : ilvl >= 52 ? 0.0045 : 0;
   if (forceUnique) rar = 4;
   else if (forceRar === undefined) {
     const r = Math.random();
-    if (r < 0.03) rar = 4;
-    else if (r < 0.48) rar = 3;
-    else if (r < 0.84) rar = 2;
+    if (allowUnique && uqChance > 0 && r < uqChance) rar = 4;
+    else if (r < 0.46) rar = 3;
+    else if (r < 0.83) rar = 2;
     else if (r < 0.95) rar = 1;
     else rar = 0;
   }
 
   if (rar === 4) {
-    const uid = forceUnique || UNIQUE_JEWEL_IDS[ri(0, UNIQUE_JEWEL_IDS.length - 1)];
+    let uid: UniqueJewelEffectId;
+    if (forceUnique) {
+      uid = forceUnique;
+    } else {
+      const eligible = UNIQUE_JEWEL_IDS.filter((id) => ilvl >= (UNIQUE_JEWELS[id].minIlvl || 50));
+      const pool = eligible.length ? eligible : UNIQUE_JEWEL_IDS;
+      const totalW = pool.reduce((s, id) => s + (UNIQUE_JEWELS[id].weight || 10), 0);
+      let roll = Math.random() * totalW;
+      uid = pool[pool.length - 1];
+      for (let i = 0; i < pool.length; i++) {
+        roll -= UNIQUE_JEWELS[pool[i]].weight || 10;
+        if (roll <= 0) {
+          uid = pool[i];
+          break;
+        }
+      }
+    }
     const def = UNIQUE_JEWELS[uid];
     return {
       id: 'jw_' + Math.random().toString(36).slice(2, 10),

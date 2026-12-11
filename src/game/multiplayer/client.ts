@@ -1715,8 +1715,12 @@ export class MultiplayerClient {
     waterY: number,
     instab: number,
     extra?: {
+      stillWaterY?: number;
       segmentId?: string;
       arenaPhase?: number;
+      twinsState?: 'A' | 'B' | 'C';
+      mirrorShield?: boolean;
+      stillWaterHeld?: boolean;
       pillarSeq?: string[];
       symbolRelics?: {
         id: string;
@@ -1741,10 +1745,42 @@ export class MultiplayerClient {
     this.send({
       type: 'raid:zone_update',
       stillWaterX: Math.round(stillWaterX),
+      stillWaterY: extra?.stillWaterY !== undefined ? Math.round(extra.stillWaterY) : undefined,
       riptides: riptides.map((x) => Math.round(x)),
       waterY: Math.round(waterY),
       instab: Math.round(instab),
       ...(extra || {})
+    });
+  }
+
+  public emitRaidWhisper(text: string, durationSec = 5, whisperId?: string, replace = false): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader() || !text) return;
+    this.send({
+      type: 'raid:whisper',
+      eventId: this.nextEventId('rwh'),
+      text: text.slice(0, 140),
+      durationSec,
+      whisperId: whisperId ? whisperId.slice(0, 48) : undefined,
+      replace
+    });
+  }
+
+  public emitRaidTwinsState(
+    state: 'A' | 'B' | 'C',
+    transitionT: number,
+    stillWaterX: number,
+    stillWaterY: number,
+    irisOpen: boolean
+  ): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({
+      type: 'raid:twins_state',
+      eventId: this.nextEventId('rtw'),
+      state,
+      transitionT: Math.round(transitionT * 10) / 10,
+      stillWaterX: Math.round(stillWaterX),
+      stillWaterY: Math.round(stillWaterY),
+      irisOpen
     });
   }
 

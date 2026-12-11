@@ -679,8 +679,24 @@ DRAFT_BOONS.forEach((b) => {
   DRAFT_BY_ID[b.id] = b;
 });
 
-export function rollDraftChoices(owned: Record<string, number>, count = 3, heroLvl = 1): DraftBoonDef[] {
+export const DRAFT_SKIP_BANISH_COUNT = 3;
+
+export function draftSkipWeightMult(skips: number): number {
+  const n = Math.max(0, Math.floor(skips || 0));
+  if (n <= 0) return 1;
+  if (n === 1) return 0.45;
+  if (n === 2) return 0.15;
+  return 0;
+}
+
+export function rollDraftChoices(
+  owned: Record<string, number>,
+  count = 3,
+  heroLvl = 1,
+  draftSkips?: Record<string, number>
+): DraftBoonDef[] {
   const lvl = Math.max(1, heroLvl || 1);
+  const skipsMap = draftSkips || {};
   const ownedTags = new Set<SynergyTag>();
   Object.keys(owned || {}).forEach((id) => {
     if (owned[id] > 0 && DRAFT_BY_ID[id]) {
@@ -692,21 +708,29 @@ export function rollDraftChoices(owned: Record<string, number>, count = 3, heroL
   const normals = DRAFT_BOONS.filter((b) => !b.corrupted && unlocked(b));
   const cursed = DRAFT_BOONS.filter((b) => b.corrupted && unlocked(b));
 
-  const pickWeighted = (pool: DraftBoonDef[], skip: Set<string>): DraftBoonDef | null => {
+  const pickWeighted = (pool: DraftBoonDef[], skip: Set<string>, allowBanished = false): DraftBoonDef | null => {
     const avail = pool.filter((b) => !skip.has(b.id));
     if (!avail.length) return null;
     let total = 0;
     const weights = avail.map((b) => {
+      const skipMult = draftSkipWeightMult(skipsMap[b.id] || 0);
+      if (skipMult <= 0 && !allowBanished) return 0;
       let w = 10;
       if ((owned[b.id] || 0) > 0) w += 6; // modest bias toward building ranks
       if (b.tags.some((t) => ownedTags.has(t))) w += 5; // favor synergy pairings
-      total += w;
-      return w;
+      const finalW = skipMult <= 0 ? 0.5 : w * skipMult;
+      total += finalW;
+      return finalW;
     });
+    if (total <= 0) return null;
     let r = Math.random() * total;
     for (let i = 0; i < avail.length; i++) {
+      if (weights[i] <= 0) continue;
       r -= weights[i];
       if (r <= 0) return avail[i];
+    }
+    for (let i = avail.length - 1; i >= 0; i--) {
+      if (weights[i] > 0) return avail[i];
     }
     return avail[avail.length - 1];
   };
@@ -717,21 +741,28 @@ export function rollDraftChoices(owned: Record<string, number>, count = 3, heroL
   const normalSlots = wantCurse ? count - 1 : count;
 
   for (let i = 0; i < normalSlots; i++) {
-    const p = pickWeighted(normals, used);
+    const p = pickWeighted(normals, used, false);
     if (p) {
       out.push(p);
       used.add(p.id);
     }
   }
   if (wantCurse) {
-    const c = pickWeighted(cursed, used);
+    const c = pickWeighted(cursed, used, false);
     if (c) {
       out.push(c);
       used.add(c.id);
     }
   }
   while (out.length < count) {
-    const fallback = pickWeighted(DRAFT_BOONS.filter((b) => (owned[b.id] || 0) < b.maxRank), used);
+    const nonBanished = pickWeighted(DRAFT_BOONS.filter((b) => (owned[b.id] || 0) < b.maxRank), used, false);
+    if (nonBanished) {
+      out.push(nonBanished);
+      used.add(nonBanished.id);
+      continue;
+    }
+    // Only fall back to banished boons if the entire remaining pool is exhausted
+    const fallback = pickWeighted(DRAFT_BOONS.filter((b) => (owned[b.id] || 0) < b.maxRank), used, true);
     if (!fallback) break;
     out.push(fallback);
     used.add(fallback.id);

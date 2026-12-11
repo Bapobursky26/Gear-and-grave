@@ -18,13 +18,47 @@ export const drawPinnacleBossPreview = drawPinnacleBossPreviewArt;
 
 function rarColors(it: any, fallbackBase = '#5d6685', fallbackTrim = '#f2c14e'): { base: string; trim: string; glow: string } {
   if (!it) return { base: fallbackBase, trim: fallbackTrim, glow: fallbackTrim };
-  if (it.u === 'glass') return { base: '#b82a44', trim: '#ffe066', glow: '#ff708c' };
-  if (it.u === 'last') return { base: '#d9a432', trim: '#ffffff', glow: '#ffe866' };
-  if (it.u === 'cinder') return { base: '#c44a21', trim: '#ffe066', glow: '#ff9a47' };
-  if (it.u === 'sunreaver') return { base: '#e05a26', trim: '#ffe866', glow: '#ffb347' };
-  if (it.u === 'eclipsefeather') return { base: '#38bdf8', trim: '#c084fc', glow: '#7fe0ff' };
-  if (it.u === 'unmaking') return { base: '#581c87', trim: '#e056fd', glow: '#7fe0ff' };
-  if (it.u === 'tempusfang') return { base: '#eab308', trim: '#7fe0ff', glow: '#fef08a' };
+  // Exotic & Unique bespoke palettes matching inventory pixelItemIcons.ts!
+  if (it.u === 'yamato') return { base: '#94a3b8', trim: '#f2c14e', glow: '#7fe0ff' };
+  if (it.u === 'glass') return { base: '#9e2438', trim: '#ff9aa8', glow: '#ffe066' };
+  if (it.u === 'lensplate') return { base: '#2d4c7a', trim: '#7fe0ff', glow: '#d9a8ff' };
+  if (it.u === 'last') return { base: '#b83244', trim: '#ffe066', glow: '#ffffff' };
+  if (it.u === 'prism_chorus_crown') return { base: '#f2c14e', trim: '#7fe0ff', glow: '#f0abfc' };
+  if (it.u === 'saltmask') return { base: '#e8eef6', trim: '#9be0ff', glow: '#7fe0ff' };
+  if (it.u === 'cinder') return { base: '#7d2820', trim: '#ffe066', glow: '#ff7a3d' };
+  if (it.u === 'tallowboots') return { base: '#e6be7a', trim: '#ff7a3d', glow: '#ffe066' };
+  if (it.u === 'rustgreaves') return { base: '#7a442d', trim: '#ffe066', glow: '#ff9a47' };
+  if (it.u === 'sky') return { base: '#6ec4eb', trim: '#eef0f7', glow: '#7fe0ff' };
+  if (it.u === 'inkgrips') return { base: '#1f1b33', trim: '#c98aff', glow: '#e056fd' };
+  if (it.u === 'viper') return { base: '#54d17a', trim: '#3a415c', glow: '#d9ff8f' };
+  if (it.u === 'shatter') return { base: '#38bdf8', trim: '#7fa8ff', glow: '#ffffff' };
+  if (it.u === 'wave') return { base: '#38bdf8', trim: '#f2c14e', glow: '#e0f2fe' };
+  if (it.u === 'tomb') return { base: '#4f5670', trim: '#9aa3bf', glow: '#7fe0ff' };
+  if (it.u === 'world') return { base: '#5c3d2e', trim: '#f2c14e', glow: '#ff7a3d' };
+  if (it.u === 'lensblade') return { base: '#7fe0ff', trim: '#ffe066', glow: '#ffffff' };
+  if (it.u === 'cisterncleaver') return { base: '#9be0ff', trim: '#ff9a47', glow: '#ffffff' };
+  if (it.u === 'harborneedle') return { base: '#f8fafc', trim: '#ffe066', glow: '#7fe0ff' };
+  if (it.u === 'abyssal_sovereign_blade') return { base: '#0ea5e9', trim: '#f2c14e', glow: '#e0f2fe' };
+  if (it.u === 'split') return { base: '#c48a54', trim: '#ffe066', glow: '#54d17a' };
+  if (it.u === 'plague') return { base: '#4f8f5b', trim: '#8ee05a', glow: '#d9ff8f' };
+  if (it.u === 'siege') return { base: '#59627d', trim: '#f2c14e', glow: '#ff9a47' };
+  if (it.u === 'wickbow') return { base: '#ff7a3d', trim: '#ffe066', glow: '#ff5d6c' };
+  if (it.u === 'spark') return { base: '#7c5c3e', trim: '#ffe066', glow: '#7fe0ff' };
+  if (it.u === 'pyre') return { base: '#5e3328', trim: '#ffe066', glow: '#ff7a3d' };
+  if (it.u === 'spine') return { base: '#3c4570', trim: '#7fe0ff', glow: '#d9a8ff' };
+  if (it.u === 'archivequill') return { base: '#4c1d95', trim: '#ffe066', glow: '#e056fd' };
+  if (it.u === 'sunreaver') return { base: '#ff5e1a', trim: '#f2c14e', glow: '#fff6a8' };
+  if (it.u === 'eclipsefeather') return { base: '#7fe0ff', trim: '#c084fc', glow: '#ffe066' };
+  if (it.u === 'unmaking') return { base: '#3c2654', trim: '#7fe0ff', glow: '#e056fd' };
+  if (it.u === 'tempusfang') return { base: '#ffe066', trim: '#7fe0ff', glow: '#ffffff' };
+  if (it.u === 'floodgate_breacher_gunblade') return { base: '#38bdf8', trim: '#f2c14e', glow: '#7dd3fc' };
+  if (it.u === 'u_pistolblade_duelist') return { base: '#f8fafc', trim: '#f2c14e', glow: '#7fe0ff' };
+  if (it.u === 'u_rifleblade_rail') return { base: '#7fe0ff', trim: '#e056fd', glow: '#ffe066' };
+  if (it.u === 'u_shotgunblade_1h') return { base: '#ff7a3d', trim: '#f2c14e', glow: '#fef08a' };
+  if (it.u === 'u_gunblade_salvo') return { base: '#fb7185', trim: '#ffe066', glow: '#ff9a47' };
+  if (it.u === 'u_gunblade_stormbreaker') return { base: '#a5f3fc', trim: '#f2c14e', glow: '#e0f2fe' };
+  if (it.u === 'u_gunblade_hellfire') return { base: '#ff5924', trim: '#fbbf24', glow: '#fef08a' };
+  if (it.rar === 5) return { base: '#7fe0ff', trim: '#f2c14e', glow: '#e0f7ff' };
   if (it.rar === 4) return { base: '#d46a28', trim: '#ffe066', glow: '#ffb35c' };
   if (it.rar === 3) return { base: '#b89632', trim: '#fff2b0', glow: '#ffe57a' };
   if (it.rar === 2) return { base: '#3d63b8', trim: '#7fe0ff', glow: '#8cb8ff' };
@@ -51,7 +85,7 @@ function getHelmArchetype(helm: any): 'greathelm' | 'hood' | 'circlet' | 'crown'
   const b = String(helm.base || '');
   if (b === 'ev_hood') return 'hood';
   if (b === 'es_circlet') return 'circlet';
-  if (b === 'hy_ar_es_helm' || helm.u === 'last') return 'crown';
+  if (b === 'hy_ar_es_helm' || helm.u === 'last' || helm.u === 'prism_chorus_crown') return 'crown';
   if (b === 'hy_ev_es_helm' || helm.u === 'saltmask') return 'mask';
   return 'greathelm';
 }
@@ -628,7 +662,7 @@ function buildHeroBodySprite(
   const beltBase = String(blt?.base || '');
 
   const key = [
-    'hero_v3',
+    'hero_v4',
     raceId,
     cls,
     app.skin,
@@ -640,9 +674,13 @@ function buildHeroBodySprite(
     app.backStyle || 'cloak',
     app.trimColor || '',
     armArch,
+    String(arm?.base || ''),
+    String(arm?.u || ''),
     armC.base,
     armC.trim,
     helmArch,
+    String(helm?.base || ''),
+    String(helm?.u || ''),
     helmC.base,
     grvC.base,
     btsC.base,
@@ -682,15 +720,37 @@ function buildHeroBodySprite(
     pc.px(cx + 6 + legA, 48 + dy, trimR.light); // boot spur/buckle
     pc.hline(cx + 1 + legA, 51 + dy, 7, btsR.deep);
 
-    // 3. Torso / Armor Archetype Silhouette (Dramatically distinct per armor class!)
+    // 3. Torso / Armor Archetype Silhouette (Matches equipped item base & unique identity!)
     const torsoY = 23 + dy + bob + statureDy;
-    if (armArch === 'es') {
+    const armU = String(arm?.u || '');
+    if (armU === 'lensplate') {
+      // Prismatic Lensplate: faceted sapphire cuirass + refracting crystal pauldrons + rainbow chest prism
+      pc.shadedPoly([[cx - 8, torsoY], [cx + 8, torsoY], [cx + 6, torsoY + 14], [cx - 6, torsoY + 14]], armR);
+      pc.shadedPoly([[cx - 11, torsoY - 1], [cx - 6, torsoY + 1], [cx - 7, torsoY + 5], [cx - 11, torsoY + 3]], makeRamp('#7fe0ff'));
+      pc.shadedPoly([[cx + 11, torsoY - 1], [cx + 6, torsoY + 1], [cx + 7, torsoY + 5], [cx + 11, torsoY + 3]], makeRamp('#d9a8ff'));
+      pc.shadedPoly([[cx, torsoY + 2], [cx + 4, torsoY + 6], [cx, torsoY + 10], [cx - 4, torsoY + 6]], makeRamp('#7fe0ff'));
+      pc.sparkle(cx, torsoY + 6, '#ffffff', '#d9a8ff');
+    } else if (armU === 'glass') {
+      // Glass Oath: faceted crimson crystal chestplate + spiky glass shoulder mantle
+      pc.shadedPoly([[cx - 8, torsoY], [cx + 8, torsoY], [cx + 5, torsoY + 14], [cx - 5, torsoY + 14]], armR);
+      pc.shadedPoly([[cx - 11, torsoY - 2], [cx - 6, torsoY + 3], [cx - 9, torsoY + 5]], makeRamp('#ff9aa8'));
+      pc.shadedPoly([[cx + 11, torsoY - 2], [cx + 6, torsoY + 3], [cx + 9, torsoY + 5]], makeRamp('#ff9aa8'));
+      pc.line(cx - 4, torsoY + 2, cx + 4, torsoY + 11, '#ffe066', 1);
+      pc.sparkle(cx, torsoY + 5, '#ffffff', '#ffe066');
+    } else if (armArch === 'es') {
       // Flowing Arcane Vestment Robe skirt + high collar + glowing rune chest sigil
       pc.shadedPoly([[cx - 6, torsoY], [cx + 6, torsoY], [cx + 9, 46 + dy], [cx - 9, 46 + dy]], armR);
       pc.shadedRect(cx - 2, torsoY + 1, 4, 21, trimR);
-      pc.shadedPoly([[cx - 8, torsoY - 2], [cx - 4, torsoY + 3], [cx + 4, torsoY + 3], [cx + 8, torsoY - 2]], armR);
+      pc.shadedPoly([[cx - 9, torsoY - 3], [cx - 4, torsoY + 3], [cx + 4, torsoY + 3], [cx + 9, torsoY - 3]], armR);
       pc.sparkle(cx, torsoY + 6, '#ffffff', '#7fe0ff');
-    } else if (armArch === 'ev' || armArch === 'ev_es') {
+    } else if (armArch === 'ev_es') {
+      // Occult Shroud / Duskweave Mantle (high hooded mantle + layered silk coat tails + rune sash)
+      pc.shadedPoly([[cx - 8, torsoY], [cx + 8, torsoY], [cx + 6, torsoY + 14], [cx - 6, torsoY + 14]], armR);
+      pc.shadedPoly([[cx - 9, torsoY - 1], [cx + 9, torsoY - 1], [cx + 7, torsoY + 5], [cx - 7, torsoY + 5]], trimR);
+      pc.shadedPoly([[cx - 7, torsoY + 13], [cx - 10, 45 + dy], [cx - 2, 44 + dy], [cx - 1, torsoY + 13]], armR);
+      pc.shadedPoly([[cx + 1, torsoY + 13], [cx + 9, 45 + dy], [cx + 6, torsoY + 13]], armR);
+      pc.sparkle(cx, torsoY + 7, '#ffffff', '#c98aff');
+    } else if (armArch === 'ev') {
       // Sleek Evasion Ranger/Thief Jerkin, cross-bandolier & split coat tails
       pc.shadedPoly([[cx - 7, torsoY], [cx + 7, torsoY], [cx + 6, torsoY + 14], [cx - 6, torsoY + 14]], armR);
       pc.shadedPoly([[cx - 7, torsoY + 12], [cx - 9, 44 + dy], [cx - 3, 42 + dy], [cx - 2, torsoY + 13]], armR);
@@ -698,20 +758,26 @@ function buildHeroBodySprite(
       // Diagonal leather/gold bandolier strap
       pc.line(cx - 5, torsoY + 1, cx + 5, torsoY + 12, '#c48a54', 2);
       pc.px(cx, torsoY + 6, trimR.glint);
-    } else {
-      // Heavy Forged Plate / Brigandine / Saintplate Cuirass with sculpted pauldrons & tassets!
+    } else if (armArch === 'ar_ev') {
+      // Brigandine / Scale Duelist Coat: asymmetric steel pauldron + armored scales + sash
       pc.shadedPoly([[cx - 8, torsoY], [cx + 8, torsoY], [cx + 6, torsoY + 14], [cx - 6, torsoY + 14]], armR);
-      // Chest ridge & trim breastplate crest
+      pc.shadedEllipse(cx - 8, torsoY + 2, 5, 4, trimR);
+      pc.hline(cx - 5, torsoY + 4, 10, trimR.light);
+      pc.hline(cx - 5, torsoY + 8, 10, trimR.mid);
+      pc.shadedPoly([[cx + 2, torsoY + 12], [cx + 8, 43 + dy], [cx + 3, 43 + dy], [cx, torsoY + 13]], trimR);
+    } else {
+      // Heavy Forged Plate / Saintplate Cuirass with sculpted pauldrons & tassets!
+      pc.shadedPoly([[cx - 8, torsoY], [cx + 8, torsoY], [cx + 6, torsoY + 14], [cx - 6, torsoY + 14]], armR);
       pc.shadedRect(cx - 4, torsoY + 2, 8, 6, makeRamp(armC.base));
       pc.vline(cx, torsoY + 2, 10, trimR.light);
       pc.hline(cx - 6, torsoY + 1, 12, trimR.glint);
-      // Horned/Layered Terraria Pauldrons!
+      // Horned/Layered Pauldrons
       pc.shadedEllipse(cx - 8, torsoY + 2, 5, 4, armR);
       pc.shadedEllipse(cx + 8, torsoY + 2, 5, 4, armR);
       pc.px(cx - 10, torsoY, trimR.glint);
       pc.px(cx + 10, torsoY, trimR.glint);
       if (armArch === 'ar_es') {
-        // Templar tabard emblem
+        // Templar saintplate tabard emblem
         pc.shadedRect(cx - 3, torsoY + 12, 6, 9, makeRamp('#273a78'));
         pc.px(cx, torsoY + 15, '#7fe0ff');
       }
@@ -828,7 +894,35 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawSta
     const barrel = makeRamp(it?.u === 'floodgate_breacher_gunblade' ? '#0e7490' : it?.u === 'u_rifleblade_rail' ? '#312e81' : '#334155');
     const cy = 16;
 
-    if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
+    if (it?.u === 'yamato' || base === 'katana') {
+      // EXOTIC YAMATO / KATANA: Sleek long curved blade, indigo-obsidian spine, gilded oval tsuba & blue/white diamond-braided tsuka!
+      const isY = it?.u === 'yamato';
+      const tsuka = makeRamp(isY ? '#38bdf8' : '#1e3a8a');
+      // Braided tsuka hilt
+      for (let i = 0; i < 8; i++) {
+        pc.px(4 + i, cy + 1, i % 2 === 0 ? tsuka.light : '#f8fafc');
+        pc.px(4 + i, cy, i % 2 === 0 ? '#f8fafc' : tsuka.dark);
+      }
+      pc.px(3, cy, trim.glint); // kashira cap
+      // Ornate gilded oval tsuba guard
+      pc.shadedRect(12, cy - 4, 2, 9, trim);
+      pc.px(13, cy, '#ffffff');
+      // Gently sweeping curved single-edged blade (mune spine + gleaming razor ha edge)
+      for (let i = 0; i < 28; i++) {
+        const bx = 14 + i;
+        const curveY = Math.round(cy - (i * i) / 210);
+        pc.px(bx, curveY - 1, isY ? '#334155' : blade.dark);
+        pc.px(bx, curveY, blade.light);
+        pc.px(bx, curveY + 1, isY ? '#e0f7ff' : '#ffffff');
+        if (isY && i % 4 === 2) pc.px(bx, curveY + 2, '#7fe0ff');
+      }
+      // Razor tip glint & dimensional star spark
+      pc.px(42, cy - 4, '#ffffff');
+      if (isY) {
+        pc.sparkle(38, cy - 3, '#ffffff', '#7fe0ff');
+        pc.sparkle(25, cy - 1, '#e0f7ff', '#38bdf8');
+      }
+    } else if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
       const isPistol = base === 'pistolblade';
       const isShotgun = base === 'shotgunblade';
       const coreCol = gunForm ? '#fef08a' : glow.light;
@@ -877,13 +971,13 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawSta
       pc.vline(23, 5, 22, '#e2e8f0');
       pc.hline(14, cy, 24, trim.glint);
       pc.shadedPoly([[34, cy - 3], [41, cy], [34, cy + 3]], glow);
-      if (base.includes('repeater')) {
+      if (base.includes('repeater') || it?.u === 'clockwork_barrage' || it?.u === 'skycleaver_ballista') {
         pc.shadedRect(14, cy - 6, 8, 5, trim);
       }
     } else if (base.includes('bow')) {
       // Ornate Recurve / Heavy Bow with flexing limbs & animated pulled string + nocked glowing arrow!
       const flex = bowDrawStage; // 0 = rest, 1..3 = drawn back
-      const limbRamp = base === 'heavybow' ? blade : wood;
+      const limbRamp = base === 'heavybow' || it?.u ? blade : wood;
       const tipX = 16 - flex;
       const midFlexX = 25 - Math.round(flex * 0.5);
       const strPullX = 16 - flex * 3;
@@ -902,19 +996,21 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawSta
         ],
         limbRamp
       );
+      pc.px(tipX + 1, 5 + flex, trim.glint);
+      pc.px(tipX + 1, 27 - flex, trim.glint);
       // Flexing bowstring vertex pulled toward draw hand
       pc.line(tipX, 4 + flex, strPullX, cy, '#eef4ff', 1);
       pc.line(strPullX, cy, tipX, 28 - flex, '#eef4ff', 1);
       // Nocked arrow shaft & glowing arrowhead
       pc.hline(arrowTailX, cy, arrowHeadX - arrowTailX + 4, trim.light);
       pc.shadedPoly([[arrowHeadX, cy - 3], [arrowHeadX + 8, cy], [arrowHeadX, cy + 3]], glow);
-      if (flex >= 2) {
+      if (flex >= 2 || it?.u) {
         pc.sparkle(arrowHeadX + 4, cy, '#ffffff', glow.light);
       }
     } else if (base.startsWith('sceptre_') || base === 'staff' || base === 'wand') {
       // Runic Staff / Wand / Summoner Sceptre with glowing floating crystal head!
       const len = base === 'wand' ? 22 : 30;
-      pc.shadedRect(6, cy - 1, len - 6, 3, base.includes('bone') ? makeRamp('#d9d2c0') : wood);
+      pc.shadedRect(6, cy - 1, len - 6, 3, base.includes('bone') ? makeRamp('#d9d2c0') : it?.u ? blade : wood);
       pc.shadedRect(len - 4, cy - 3, 4, 7, trim);
       pc.shadedPoly([[len + 4, cy - 7], [len + 11, cy], [len + 4, cy + 7], [len - 2, cy]], glow);
       pc.sparkle(len + 4, cy - 1, '#ffffff', glow.light);
@@ -924,35 +1020,59 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawSta
       pc.shadedRect(26, cy - 9, 13, 18, blade);
       pc.shadedRect(30, cy - 9, 4, 18, trim);
       pc.circle(32, cy, 3, glow.light);
+      if (it?.u === 'world') pc.sparkle(32, cy, '#ffffff', '#ff7a3d');
     } else if (base === 'scimitar' || base === 'cutlass') {
       // Sweeping Curved Pirate/Thief Scimitar
       pc.shadedRect(5, cy - 1, 7, 3, wood);
       pc.shadedRect(11, cy - 5, 3, 10, trim);
       pc.shadedPoly([[14, cy - 2], [26, cy - 5], [38, cy - 9], [40, cy - 4], [28, cy + 2], [14, cy + 2]], blade);
       pc.line(16, cy - 2, 38, cy - 7, '#ffffff', 1);
-    } else if (base === 'dagger' || base === 'stiletto' || base === 'kris' || base === 'kukri') {
-      // Venom-Gleaming Assassin Dagger / Wavy Kris
+    } else if (base === 'dagger' || base === 'stiletto' || base === 'kris' || base === 'kukri' || it?.u === 'harborneedle') {
+      // Venom-Gleaming Assassin Dagger / Wavy Kris / Needle
       pc.shadedRect(6, cy - 1, 6, 3, wood);
       pc.shadedRect(11, cy - 4, 2, 8, trim);
-      if (base === 'kris') {
+      if (base === 'kris' || it?.u === 'nightshade_kris') {
         pc.shadedPoly([[13, cy - 2], [19, cy - 4], [24, cy - 1], [31, cy - 4], [35, cy], [30, cy + 3], [23, cy + 1], [13, cy + 2]], glow);
+      } else if (base === 'kukri' || it?.u === 'gravecarver_kukri') {
+        pc.shadedPoly([[13, cy - 2], [24, cy - 5], [35, cy - 2], [32, cy + 3], [22, cy + 1], [13, cy + 2]], blade);
       } else {
         pc.shadedPoly([[13, cy - 2], [28, cy - 3], [35, cy], [28, cy + 2], [13, cy + 2]], blade);
       }
       pc.line(15, cy - 1, 32, cy - 1, '#ffffff', 1);
     } else {
-      // Terraria Beam-Blade / Sapphirun-inspired Glowing Greatsword / Longsword / Sword!
+      // Glowing Greatsword / Longsword / Sword matching unique silhouette & serrations!
       const isGreat = base === 'greatsword';
-      const blLen = isGreat ? 41 : base === 'shortsword' ? 31 : 37;
+      const isSerrated =
+        it?.u === 'viper' ||
+        it?.u === 'shatter' ||
+        it?.u === 'tomb' ||
+        it?.u === 'sunreaver' ||
+        it?.u === 'cisterncleaver' ||
+        it?.u === 'abyssal_sovereign_blade' ||
+        (it?.rar || 0) >= 3;
+      const blLen = isGreat ? 42 : base === 'shortsword' ? 31 : 37;
       const bw = isGreat ? 5 : 3;
       pc.circle(5, cy, 2.5, trim.light);
       pc.shadedRect(7, cy - 1, 7, 3, wood);
       pc.shadedPoly([[12, cy - 7], [16, cy - 4], [16, cy + 4], [12, cy + 7], [14, cy]], trim);
       pc.shadedPoly([[16, cy - bw], [blLen - 5, cy - bw], [blLen, cy], [blLen - 5, cy + bw], [16, cy + bw]], blade);
+      if (isSerrated) {
+        for (let sx = 20; sx < blLen - 8; sx += 5) {
+          pc.px(sx, cy - bw - 1, glow.glint);
+          if (isGreat) pc.px(sx + 2, cy + bw + 1, blade.dark);
+        }
+      }
       // Glowing energy fuller down blade center!
       pc.hline(17, cy, blLen - 20, glow.glint);
       pc.hline(17, cy - 1, blLen - 22, '#ffffff');
       pc.sparkle(blLen - 7, cy, '#ffffff', glow.light);
+      if (it?.u === 'lensblade') {
+        // Prismatic rainbow core gems down the blade!
+        pc.px(21, cy, '#ff5d6c');
+        pc.px(25, cy, '#ffe066');
+        pc.px(29, cy, '#54d17a');
+        pc.px(33, cy, '#c084fc');
+      }
     }
 
     pc.applyPixelBevel(0.18);
@@ -1254,6 +1374,7 @@ export function drawDetailedHero(
     let aim = typeof P.aimAngle === 'number' ? P.aimAngle : f > 0 ? -0.15 : Math.PI + 0.15;
     let thrustShiftX = 0;
     let thrustShiftY = 0;
+    const isYamato = gear.main?.u === 'yamato';
     if ((P.swing || 0) > 0) {
       const swingDur = Math.max(0.06, P.comboSwingDur || 0.18);
       if (isGunForm) {
@@ -1266,24 +1387,55 @@ export function drawDetailedHero(
         aim -= 0.14 * rel * f;
       } else {
         const swProg = 1 - Math.min(1, P.swing / swingDur);
+        // Smooth ease-out curve for crisp, readable weapon follow-through
+        const ease = 1 - Math.pow(1 - swProg, 2.4);
         const cStep = P.comboCurStep || 0;
         if (cStep === 1) {
-          // Step 2: Backhand / Lunge thrust motion
-          if (wepBase.includes('sword') || wepBase === 'pistolblade' || wepBase === 'rifleblade' || wepBase === 'shotgunblade' || wepBase === 'dagger' || wepBase === 'stiletto' || wepBase === 'kris' || wepBase === 'kukri') {
+          // Step 2: Unmistakable reverse rising slash OR forward lunging pierce!
+          if (wepBase === 'dagger' || wepBase === 'stiletto' || wepBase === 'kris' || wepBase === 'kukri' || gear.main?.u === 'harborneedle') {
             const jab = Math.sin(swProg * Math.PI);
-            thrustShiftX = Math.cos(aim) * jab * 6.5;
-            thrustShiftY = Math.sin(aim) * jab * 6.5;
-            aim += (-0.25 + swProg * 0.5) * f;
+            thrustShiftX = Math.cos(aim) * jab * 9.5;
+            thrustShiftY = Math.sin(aim) * jab * 9.5;
+            aim += (-0.18 + ease * 0.36) * f;
           } else {
-            aim += (1.15 - swProg * 2.3) * f;
+            // Sweeping upward backhand crescent with forward shoulder shift!
+            const lunge = Math.sin(swProg * Math.PI);
+            thrustShiftX = Math.cos(aim) * lunge * 5.2;
+            thrustShiftY = Math.sin(aim) * lunge * 4.2 - lunge * 1.5;
+            aim += (1.55 - ease * 3.05) * f;
           }
         } else if (cStep === 2) {
-          // Step 3: Heavy overhead finisher slam!
-          aim += (-1.75 + swProg * 2.85) * f;
+          // Step 3: Choreographed Heavy Overhead Finisher Slam (brief windup -> explosive cleave!)
+          const windup = swProg < 0.22 ? swProg / 0.22 : 1;
+          const slam = swProg < 0.22 ? 0 : (swProg - 0.22) / 0.78;
+          const slamEase = 1 - Math.pow(1 - slam, 3);
+          thrustShiftX = Math.cos(aim) * (slamEase * 6.5 - (1 - slam) * 2.5);
+          thrustShiftY = Math.sin(aim) * slamEase * 4.5 - (1 - slamEase) * 3.8 * windup;
+          aim += (-2.25 + slamEase * 3.55) * f;
         } else {
-          aim += (-1.2 + swProg * 2.4) * f;
+          // Step 1: Wide Forehand Horizontal/Diagonal Slash
+          const stepLunge = Math.sin(swProg * Math.PI) * 3.2;
+          thrustShiftX = Math.cos(aim) * stepLunge;
+          thrustShiftY = Math.sin(aim) * stepLunge;
+          aim += (-1.45 + ease * 2.85) * f;
         }
       }
+    } else if (isYamato) {
+      // Idle Yamato scabbard-ready iaijutsu stance at hip with subtle astral shimmer
+      g.save();
+      g.strokeStyle = '#1e1b4b';
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(x - f * 8, y - 7);
+      g.lineTo(x + f * 5, y - 10);
+      g.stroke();
+      g.strokeStyle = 'rgba(127, 224, 255, 0.75)';
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x - f * 7, y - 7.5);
+      g.lineTo(x + f * 5, y - 10.5);
+      g.stroke();
+      g.restore();
     }
     const flipWep = Math.cos(aim) < 0;
     const rotWep = flipWep ? Math.atan2(Math.sin(aim), -Math.cos(aim)) : aim;
@@ -1292,12 +1444,23 @@ export function drawDetailedHero(
       wepSpr,
       x + f * 3 + thrustShiftX,
       y - 12 + thrustShiftY,
-      0.5,
+      isYamato ? 0.54 : 0.5,
       flipWep,
       0.22,
       0.5,
       flipWep ? -rotWep : rotWep
     );
+    if (isYamato) {
+      // Subtle pearlescent astral aura around Yamato wielder
+      const yp = 0.35 + 0.25 * Math.sin(t * 7.5);
+      g.save();
+      g.strokeStyle = `rgba(127, 224, 255, ${yp.toFixed(2)})`;
+      g.lineWidth = 1.1;
+      g.beginPath();
+      g.arc(x + f * 3 + thrustShiftX, y - 12 + thrustShiftY, 10 + Math.sin(t * 5) * 1.5, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
     // Animated nocked draw-hand glint & string glow while drawing a Bow!
     if (isRealBow && bowStage > 0) {
       const pullBack = bowStage * 1.4;

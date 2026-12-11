@@ -62,6 +62,53 @@ function drawPixelSword(
   pc.circle(2, 21, 1.3, gd.light);
 }
 
+function drawPixelKatana(
+  pc: PixelCanvas,
+  bladeCol: string,
+  edgeCol: string,
+  tsubaCol: string,
+  wrapCol: string,
+  isYamato = false
+) {
+  const bl = makeRamp(bladeCol);
+  const ed = makeRamp(edgeCol);
+  const ts = makeRamp(tsubaCol);
+  const wr = makeRamp(wrapCol);
+  // Sleek curved katana blade sweeping from bottom-left (9,15) to razor tip (21,2)
+  const curve: [number, number][] = [
+    [9, 15], [10, 14], [11, 13], [12, 12], [13, 11], [14, 10],
+    [15, 9], [16, 8], [17, 7], [18, 5], [19, 4], [20, 3], [21, 2]
+  ];
+  for (let i = 0; i < curve.length; i++) {
+    const [x, y] = curve[i];
+    pc.px(x, y, bl.dark); // dark mune spine
+    pc.px(x + 1, y, bl.light);
+    pc.px(x + 1, y + 1, ed.glint); // gleaming hamon cutting edge
+    if (isYamato && i % 3 === 1) pc.px(x + 2, y + 1, '#7fe0ff');
+  }
+  // Razor kissaki tip glint
+  pc.px(21, 2, '#ffffff');
+  pc.px(22, 2, '#e0f7ff');
+  if (isYamato) {
+    // Dark indigo-lacquered saya (scabbard) accent parallel below blade + dimensional spark
+    pc.line(11, 18, 19, 10, '#1e1b4b', 1);
+    pc.line(12, 18, 19, 11, '#312e81', 1);
+    pc.px(15, 14, '#f2c14e'); // gilded sageo cord knot
+    pc.sparkle(20, 4, '#ffffff', '#7fe0ff');
+  }
+  // Ornate oval Tsuba (handguard)
+  pc.line(7, 13, 11, 17, ts.light, 2);
+  pc.px(9, 15, ts.glint);
+  // Diamond-braided Tsuka hilt (traditional white/blue wrap for Yamato)
+  for (let i = 0; i < 6; i++) {
+    const gx = 8 - i;
+    const gy = 16 + i;
+    pc.px(gx, gy, i % 2 === 0 ? wr.light : '#f8fafc');
+    pc.px(gx - 1, gy, wr.dark);
+  }
+  pc.px(2, 21, ts.glint); // kashira pommel cap
+}
+
 function drawPixelDagger(pc: PixelCanvas, bladeCol: string, guardCol: string, gemCol: string, wavy = false, curved = false) {
   const bl = makeRamp(bladeCol);
   const gd = makeRamp(guardCol);
@@ -539,7 +586,8 @@ export function getPixelBaseSVGs(): Record<string, string> {
     ammo_pouch: makePixelIcon((pc) => drawPixelAmmo(pc, '#5c3a21', '#eab308', '#fef08a')),
     ammo_incendiary: makePixelIcon((pc) => drawPixelAmmo(pc, '#4c1d1d', '#f59e0b', '#ff5d6c')),
     ammo_void: makePixelIcon((pc) => drawPixelAmmo(pc, '#241b3d', '#94a3b8', '#c084fc')),
-    belt_gunbreaker: makePixelIcon((pc) => drawPixelBelt(pc, '#523420', '#f59e0b', '#ffe066'))
+    belt_gunbreaker: makePixelIcon((pc) => drawPixelBelt(pc, '#523420', '#f59e0b', '#ffe066')),
+    katana: makePixelIcon((pc) => drawPixelKatana(pc, '#94a3b8', '#e0f2fe', '#f2c14e', '#1e3a8a', false))
   };
   return _baseCache;
 }
@@ -625,7 +673,9 @@ export function getPixelUniqueSVGs(): Record<string, string> {
     abyssal_sovereign_blade: makePixelIcon((pc) => drawPixelSword(pc, '#0ea5e9', '#e0f2fe', '#f2c14e', '#0c2d48', true, true)),
     prism_chorus_crown: makePixelIcon((pc) => drawPixelHelm(pc, '#f2c14e', '#7fe0ff', '#f0abfc', 'crown')),
     refraction_aegis: makePixelIcon((pc) => drawPixelShield(pc, '#67e8f9', '#c084fc', '#ffffff')),
-    heart_of_the_cistern_amulet: makePixelIcon((pc) => drawPixelAmulet(pc, '#fbbf24', '#38bdf8'))
+    heart_of_the_cistern_amulet: makePixelIcon((pc) => drawPixelAmulet(pc, '#fbbf24', '#38bdf8')),
+    // Secret Mythic Exotic Katana: YAMATO
+    yamato: makePixelIcon((pc) => drawPixelKatana(pc, '#64748b', '#e0f7ff', '#f2c14e', '#38bdf8', true))
   };
   return _uniqueCache;
 }
@@ -860,14 +910,16 @@ export function drawGroundDropPixelIcon(
   t: number
 ) {
   const rar = item?.rar || 0;
-  const rc = ['#cbd5e1', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][rar] || '#cbd5e1';
+  const rc = ['#cbd5e1', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47', '#7fe0ff'][rar] || '#cbd5e1';
   const base = String(item?.base || 'ring');
   const uId = String(item?.u || '');
   const fKind = base === 'flask' ? String(item?.flaskKind || 'life') : '';
   const key = `drop_px_${base}_${uId}_${fKind}_${rar}`;
 
   const spr = getCachedSprite(key, 24, 24, (pc) => {
-    if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
+    if (uId === 'yamato' || base === 'katana') {
+      drawPixelKatana(pc, uId === 'yamato' ? '#64748b' : rc, '#e0f7ff', '#f2c14e', '#38bdf8', uId === 'yamato');
+    } else if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
       if (uId === 'floodgate_breacher_gunblade') drawPixelGunblade(pc, '#38bdf8', '#0f293a', '#f2c14e', '#7dd3fc', 'shotgun');
       else if (uId === 'u_pistolblade_duelist') drawPixelGunblade(pc, '#f8fafc', '#94a3b8', '#f2c14e', '#7fe0ff', 'pistol');
       else if (uId === 'u_rifleblade_rail') drawPixelGunblade(pc, '#7fe0ff', '#1e293b', '#e056fd', '#ffe066', 'rifle');

@@ -545,9 +545,9 @@ const STAGE_4_CAUSEWAY: CisternSegmentDef = {
 const STAGE_4_ARENA: CisternSegmentDef = {
   id: 'seg_arena',
   name: 'Stage IV — Vespera & Nyx, The Twin Refractions',
-  subtitle: '6,600px Mirror Basin · West Still Water · East Boss Shield · Side Reflection Wing',
+  subtitle: 'The Mirror Basin',
   isBossSegment: true,
-  ww: 6600,
+  ww: 8500,
   wh: 560,
   floorY: 504,
   hasFloorChasm: false,
@@ -558,41 +558,55 @@ const STAGE_4_ARENA: CisternSegmentDef = {
   bossSpawnX: 5420,
   bossSpawnY: 504,
   leashMinX: 54,
-  leashMaxX: 6546,
+  leashMaxX: 6480,
   gateX: 6420,
   gateY: 504,
   wingPortalX: 3300,
   wingPortalY: 368,
+  geysers: [
+    // Side Reflection Wing geysers (x > 6680)
+    { x: 7220, y: 498, h: 175, period: 3.0, phase: 0.4 },
+    { x: 7600, y: 498, h: 175, period: 2.8, phase: 1.7 }
+  ],
   platforms: [
-    // West Still Water Sanctuary + elevated mirror decks (safe when Cycle C floor sinks!)
+    // Main Mirror Basin (x = 0..6560) — elevated decks & catwalks (safe when State C floor floods)
     { x: 240, y: 422, w: 280, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 640, y: 368, w: 540, h: 12, tier: 'mid', safeFromFlood: true, label: 'WEST STILL-WATER TERRACE' },
+    { x: 600, y: 368, w: 540, h: 12, tier: 'mid', safeFromFlood: true },
+    { x: 840, y: 312, w: 240, h: 12, tier: 'mid', safeFromFlood: true },
     { x: 1320, y: 396, w: 300, h: 12, tier: 'low', safeFromFlood: true },
     { x: 1760, y: 344, w: 340, h: 12, tier: 'mid', safeFromFlood: true },
     { x: 2240, y: 304, w: 340, h: 12, tier: 'high', safeFromFlood: true },
     { x: 2720, y: 356, w: 320, h: 12, tier: 'mid', safeFromFlood: true },
-    // Center Conduit / Side Reflection Wing Portal Dais
-    { x: 3100, y: 368, w: 400, h: 12, tier: 'mid', safeFromFlood: true, label: 'SIDE WING PORTAL DAIS' },
+    // Center Stone Iris Dais
+    { x: 3100, y: 368, w: 400, h: 12, tier: 'mid', safeFromFlood: true },
     { x: 3620, y: 356, w: 320, h: 12, tier: 'mid', safeFromFlood: true },
     { x: 4060, y: 304, w: 340, h: 12, tier: 'high', safeFromFlood: true },
     { x: 4540, y: 344, w: 340, h: 12, tier: 'mid', safeFromFlood: true },
     { x: 5020, y: 396, w: 300, h: 12, tier: 'low', safeFromFlood: true },
-    // East Boss Terrace
-    { x: 5400, y: 368, w: 560, h: 12, tier: 'mid', safeFromFlood: true, label: 'EAST REFRACTION DAIS' },
+    // East Refraction Terrace
+    { x: 5400, y: 368, w: 560, h: 12, tier: 'mid', safeFromFlood: true },
     { x: 6080, y: 422, w: 280, h: 12, tier: 'low', safeFromFlood: true },
-    // High Cycle-C escape mirror catwalks
-    { x: 1080, y: 254, w: 420, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 2940, y: 238, w: 720, h: 12, tier: 'high', safeFromFlood: true, label: 'HIGH MIRROR SPAN' },
-    { x: 5100, y: 254, w: 420, h: 12, tier: 'high', safeFromFlood: true }
+    // High State-C mirror catwalks
+    { x: 1020, y: 254, w: 500, h: 12, tier: 'high', safeFromFlood: true },
+    { x: 2940, y: 238, w: 720, h: 12, tier: 'high', safeFromFlood: true },
+    { x: 5100, y: 254, w: 420, h: 12, tier: 'high', safeFromFlood: true },
+    // Enclosed Side Reflection Wing (x = 6680..8500) — opened via Stone Iris in State B
+    { x: 6960, y: 416, w: 240, h: 12, tier: 'low', safeFromFlood: true },
+    { x: 7320, y: 356, w: 260, h: 12, tier: 'mid', safeFromFlood: true },
+    { x: 7680, y: 416, w: 240, h: 12, tier: 'low', safeFromFlood: true }
   ],
-  solids: buildWalls(6600, 560),
+  solids: [
+    ...buildWalls(8500, 560),
+    // Full-height carved cistern wall separating Main Basin (0..6560) from Side Reflection Wing (6680..8500)
+    { x: 6560, y: 0, w: 120, h: 560, kind: 'wall' }
+  ],
   cameraZoom: 0.74
 };
 
 const STAGE_4_WING: CisternSegmentDef = {
   id: 'seg_wing',
   name: 'Stage IV-B — Side Reflection Wing',
-  subtitle: 'Traverse the Mirror Wing & Slam the Refraction Conduit [E] to Shatter the Twins’ Shield!',
+  subtitle: 'The Second Glass',
   isSideWing: true,
   returnSegmentId: 'seg_arena',
   ww: 4000,
@@ -608,7 +622,7 @@ const STAGE_4_WING: CisternSegmentDef = {
   conduitY: 312,
   gateX: 3780,
   gateY: 426,
-  portalLabel: 'RETURN TO MIRROR BASIN [E]',
+  portalLabel: '[E]',
   geysers: [
     { x: 1120, y: 420, h: 180, period: 2.9, phase: 0.3 },
     { x: 2040, y: 420, h: 180, period: 2.7, phase: 1.5 },
@@ -616,7 +630,7 @@ const STAGE_4_WING: CisternSegmentDef = {
   ],
   platforms: [
     ...buildApproachPlatforms(3600, 426, 2),
-    { x: 3200, y: 312, w: 440, h: 12, tier: 'high', safeFromFlood: true, label: 'REFRACTION CONDUIT ALTAR' }
+    { x: 3200, y: 312, w: 440, h: 12, tier: 'high', safeFromFlood: true }
   ],
   solids: buildWalls(4000, 480),
   cameraZoom: 0.78
@@ -833,7 +847,7 @@ export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLa
       waterCrest: '#e879f9'
     },
     wipeFlavor: 'Unstilled water breaks the mirror inward.',
-    coachingTip: 'Still Water spawns West (-70% holder damage) while the Twins shield East! In Cycle B enter the Side Reflection Wing to slam the Conduit; in Cycle C climb the high mirror catwalks!'
+    coachingTip: 'Hold active Still Water (25% holder damage) while a partner breaks the Twins East and kills Refraction Tethers: State A West Basin, State B through the Stone Iris into the Side Wing, State C on the West High Catwalk.'
   },
 
   5: {
@@ -1404,29 +1418,82 @@ export function drawCisternStageBackdrop(
       g.stroke();
       g.globalAlpha = 1;
     }
+
+    // Pass B: Stage-specific monumental far-parallax silhouettes
+    if (layout.stage === 1 && ((i % 2) + 2) % 2 === 1) {
+      // Colossal drowned cathedral statue silhouette holding a pouring urn
+      const sx = Math.round(ax + archSpan * 0.5 + 10);
+      const sy = Math.round(H * 0.34 - camY * 0.12);
+      g.fillStyle = 'rgba(4, 14, 22, 0.52)';
+      g.beginPath();
+      g.arc(sx, sy - 26, 13, 0, Math.PI * 2); // bowed hood
+      g.fill();
+      g.fillRect(sx - 20, sy - 14, 40, H - sy + 20); // draped torso/robe
+      g.fillStyle = 'rgba(125, 211, 252, 0.14)';
+      g.fillRect(sx - 2, sy + 12, 4, H - sy); // falling tear-stream from urn
+    } else if (layout.stage === 3) {
+      // Soaring endless nave with carved whispering stone faces between arches
+      const fx = Math.round(ax + archSpan * 0.5 + 12);
+      const fy2 = Math.round(132 - camY * 0.14);
+      g.fillStyle = 'rgba(9, 18, 28, 0.62)';
+      g.beginPath();
+      g.ellipse(fx, fy2, 16, 26, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(167, 139, 250, 0.18)';
+      g.fillRect(fx - 7, fy2 - 6, 4, 2);
+      g.fillRect(fx + 3, fy2 - 6, 4, 2);
+      g.fillRect(fx - 4, fy2 + 8, 8, 3); // open whispering mouth
+    } else if (layout.stage === 5) {
+      // Swaying hanging iron cages suspended from distant broken aqueduct arches over the void
+      const cx2 = Math.round(ax + archSpan * 0.5 + 12);
+      const sway = Math.sin(t * 1.15 + i * 1.7) * 5;
+      const chainLen = 68 + (((i * 29) % 44) + 44) % 44;
+      g.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(cx2, 0);
+      g.lineTo(cx2 + sway, chainLen);
+      g.stroke();
+      g.strokeStyle = 'rgba(100, 116, 139, 0.34)';
+      g.strokeRect(Math.round(cx2 + sway - 9), chainLen, 18, 26);
+      g.beginPath();
+      g.moveTo(cx2 + sway - 3, chainLen);
+      g.lineTo(cx2 + sway - 3, chainLen + 26);
+      g.moveTo(cx2 + sway + 3, chainLen);
+      g.lineTo(cx2 + sway + 3, chainLen + 26);
+      g.stroke();
+    }
   }
 
   if (layout.stage === 6) {
     const hx = W * 0.5 - (cam - layout.ww * 0.35) * 0.08;
     const hy = H * 0.4;
-    const glowR = 78 + Math.sin(t * 2.4) * 10;
+    const glowR = 92 + Math.sin(t * 2.4) * 12;
     const rg = g.createRadialGradient(hx, hy, 8, hx, hy, glowR);
-    rg.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
-    rg.addColorStop(0.5, 'rgba(56, 189, 248, 0.14)');
+    rg.addColorStop(0, 'rgba(251, 191, 36, 0.3)');
+    rg.addColorStop(0.5, 'rgba(56, 189, 248, 0.16)');
     rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
     g.fillStyle = rg;
     g.beginPath();
     g.arc(hx, hy, glowR, 0, Math.PI * 2);
     g.fill();
+    // Vast ribbed bone-and-salt cathedral dome overhead in parallax
+    g.strokeStyle = 'rgba(226, 232, 240, 0.12)';
+    g.lineWidth = 5;
+    for (let rib = 0; rib < 4; rib++) {
+      g.beginPath();
+      g.arc(hx, H * 0.88, 135 + rib * 48, Math.PI * 1.06, Math.PI * 1.94, false);
+      g.stroke();
+    }
   } else if (layout.stage === 3) {
-    g.fillStyle = 'rgba(2, 8, 14, 0.52)';
-    g.fillRect(0, 0, W, 24);
+    g.fillStyle = 'rgba(2, 8, 14, 0.58)';
+    g.fillRect(0, 0, W, 28);
   } else if (layout.stage === 5) {
-    const voidG = g.createLinearGradient(0, H * 0.54, 0, H);
+    const voidG = g.createLinearGradient(0, H * 0.52, 0, H);
     voidG.addColorStop(0, 'rgba(0,0,0,0)');
-    voidG.addColorStop(1, 'rgba(0,0,0,0.94)');
+    voidG.addColorStop(1, 'rgba(0,0,0,0.96)');
     g.fillStyle = voidG;
-    g.fillRect(0, Math.floor(H * 0.54), W, Math.ceil(H * 0.46));
+    g.fillRect(0, Math.floor(H * 0.52), W, Math.ceil(H * 0.48));
   }
 
   g.fillStyle = pal.glyphGlow;
@@ -1488,24 +1555,64 @@ export function drawCisternStageArchitecture(
       }
     }
   } else if (layout.stage === 2 && layout.isBossSegment) {
-    // Giant Floodgate Doors at center + Outer Side Sluice Channels (open in Phase 2+)
-    const doorX = ww * 0.5 - 150;
+    // Giant Iron Floodgate God-Mask + Heavy Anchor Chains + Outer Side Sluice Channels
+    const doorX = ww * 0.5 - 165;
     g.fillStyle = '#08151d';
-    g.fillRect(doorX, 64, 300, fy - 64);
+    g.fillRect(doorX, 52, 330, fy - 52);
     g.strokeStyle = pal.bronze;
     g.lineWidth = 4;
-    g.strokeRect(doorX, 64, 300, fy - 64);
+    g.strokeRect(doorX, 52, 330, fy - 52);
+    // Colossal Iron Floodgate God-Mask embossed on the sluice door
+    const gmx = ww * 0.5;
+    const gmy = 166;
+    g.fillStyle = '#132530';
+    g.beginPath();
+    g.moveTo(gmx - 68, gmy - 54);
+    g.lineTo(gmx + 68, gmy - 54);
+    g.lineTo(gmx + 52, gmy + 58);
+    g.lineTo(gmx, gmy + 78);
+    g.lineTo(gmx - 52, gmy + 58);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = pal.bronzeBright + 'aa';
+    g.lineWidth = 2.5;
+    g.stroke();
+    // Glowing slotted god-mask eyes
+    const eyeGlow = arenaPhase >= 2 ? '#fbbf24' : '#38bdf8';
+    g.fillStyle = eyeGlow;
+    g.fillRect(gmx - 38, gmy - 14, 24, 6);
+    g.fillRect(gmx + 14, gmy - 14, 24, 6);
+    // Rotating bronze lock-wheel crown
     g.strokeStyle = pal.bronzeBright + '88';
     g.lineWidth = 3;
     g.beginPath();
-    g.arc(ww * 0.5, 174, 44, 0, Math.PI * 2);
+    g.arc(gmx, gmy + 26, 26, 0, Math.PI * 2);
     g.stroke();
     for (let s = 0; s < 6; s++) {
-      const a = (s * Math.PI) / 3 + t * (arenaPhase >= 2 ? 0.6 : 0.14);
+      const a = (s * Math.PI) / 3 + t * (arenaPhase >= 2 ? 0.65 : 0.14);
       g.beginPath();
-      g.moveTo(ww * 0.5, 174);
-      g.lineTo(ww * 0.5 + Math.cos(a) * 44, 174 + Math.sin(a) * 44);
+      g.moveTo(gmx, gmy + 26);
+      g.lineTo(gmx + Math.cos(a) * 26, gmy + 26 + Math.sin(a) * 26);
       g.stroke();
+    }
+    // Heavy vertical anchor chains flanking the floodgate
+    for (const cxChain of [doorX - 38, doorX + 368]) {
+      g.strokeStyle = pal.bronze + '99';
+      g.lineWidth = 4;
+      g.setLineDash([7, 5]);
+      g.beginPath();
+      g.moveTo(cxChain, 14);
+      g.lineTo(cxChain, fy);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    // Carved stone deposit alcoves set directly into the masonry behind depositories
+    for (const dep of cr?.depositories || []) {
+      g.fillStyle = '#09161e';
+      g.fillRect(Math.round(dep.x - 24), Math.round(dep.y - 68), 48, 68);
+      g.strokeStyle = pal.bronze;
+      g.lineWidth = 2;
+      g.strokeRect(Math.round(dep.x - 24), Math.round(dep.y - 68), 48, 68);
     }
     // Phase 2+ open side sluice waterfalls on outer thirds!
     if (arenaPhase >= 2) {
@@ -1524,33 +1631,34 @@ export function drawCisternStageArchitecture(
     g.fillRect(0, 30, ww, 2);
     for (const sp of layout.statueSpots || []) {
       const cone = g.createLinearGradient(sp.x, 32, sp.x, fy);
-      cone.addColorStop(0, 'rgba(167, 139, 250, 0.2)');
-      cone.addColorStop(1, 'rgba(56, 189, 248, 0.03)');
+      cone.addColorStop(0, 'rgba(167, 139, 250, 0.24)');
+      cone.addColorStop(1, 'rgba(56, 189, 248, 0.04)');
       g.fillStyle = cone;
       g.beginPath();
-      g.moveTo(sp.x - 20, 32);
-      g.lineTo(sp.x + 20, 32);
-      g.lineTo(sp.x + 70, fy);
-      g.lineTo(sp.x - 70, fy);
+      g.moveTo(sp.x - 22, 32);
+      g.lineTo(sp.x + 22, 32);
+      g.lineTo(sp.x + 76, fy);
+      g.lineTo(sp.x - 76, fy);
       g.closePath();
       g.fill();
     }
   } else if (layout.stage === 4) {
     for (let mx = 480; mx < ww - 300; mx += 920) {
-      g.fillStyle = 'rgba(148, 197, 232, 0.09)';
-      g.fillRect(mx - 40, 70, 80, fy - 70);
-      g.strokeStyle = 'rgba(192, 132, 252, 0.35)';
-      g.lineWidth = 2;
-      g.strokeRect(mx - 40, 70, 80, fy - 70);
-      g.strokeStyle = 'rgba(255,255,255,0.12)';
+      // Monumental arched silver mirror monoliths
+      g.fillStyle = 'rgba(148, 197, 232, 0.11)';
+      g.fillRect(mx - 44, 62, 88, fy - 62);
+      g.strokeStyle = 'rgba(192, 132, 252, 0.42)';
+      g.lineWidth = 2.5;
+      g.strokeRect(mx - 44, 62, 88, fy - 62);
+      g.strokeStyle = 'rgba(255,255,255,0.16)';
       g.beginPath();
-      g.moveTo(mx - 28, 120);
-      g.lineTo(mx + 26, 86);
-      g.moveTo(mx - 24, 210);
-      g.lineTo(mx + 30, 174);
+      g.moveTo(mx - 30, 120);
+      g.lineTo(mx + 28, 84);
+      g.moveTo(mx - 26, 210);
+      g.lineTo(mx + 32, 174);
       g.stroke();
     }
-    // Stage 4 Mirror Basin: Zone Divider Markers (West Still Water vs East Boss Sanctum)
+    // Stage 4 Mirror Basin: Zone Divider Markers & Sunken Mirror Floor Basins
     if (layout.isBossSegment) {
       g.fillStyle = 'rgba(56, 189, 248, 0.08)';
       g.fillRect(40, fy - 120, 1960, 120);
@@ -1566,16 +1674,24 @@ export function drawCisternStageArchitecture(
     }
   } else if (layout.stage === 6 && layout.isBossSegment) {
     const cx = ww * 0.5;
-    g.strokeStyle = 'rgba(240, 196, 92, 0.28)';
-    g.lineWidth = 4;
-    g.beginPath();
-    g.arc(cx, fy - 160, 240, Math.PI, 0, false);
-    g.stroke();
-    g.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.arc(cx, fy - 160, 310, Math.PI, 0, false);
-    g.stroke();
+    const hPhase = cr?.heartPhase || 1;
+    const closingAmt = cr?.coreRelic?.carried ? 0.55 + Math.sin(t * 2.2) * 0.08 : hPhase >= 3 ? 0.28 : 0;
+    // Vast ribbed bone-and-salt cathedral dome enclosing the Heart!
+    for (let rib = 0; rib < 7; rib++) {
+      const rRad = 180 + rib * 58 - closingAmt * 42;
+      g.strokeStyle = rib % 2 === 0 ? 'rgba(226, 232, 240, 0.24)' : 'rgba(240, 196, 92, 0.26)';
+      g.lineWidth = rib % 2 === 0 ? 5 : 3;
+      g.beginPath();
+      g.arc(cx, fy - 150, Math.max(90, rRad), Math.PI * (0.98 + closingAmt * 0.14), Math.PI * (2.02 - closingAmt * 0.14), false);
+      g.stroke();
+    }
+    // Salt-encrusted cathedral buttress pillars flanking the central Heart
+    for (let px = 600; px < ww - 400; px += 960) {
+      g.fillStyle = 'rgba(226, 232, 240, 0.09)';
+      g.fillRect(px - 18, 22, 36, fy - 22);
+      g.fillStyle = 'rgba(251, 191, 36, 0.16)';
+      g.fillRect(px - 20, fy - 42, 40, 42);
+    }
   }
 
   // Solid boundary walls
@@ -1605,9 +1721,15 @@ export function drawCisternStageArchitecture(
     g.fillRect(leftW, 390, rightX - leftW, 70);
   } else {
     drawCisternMasonryBlock(g, 0, fy, ww, wh - fy + 80, pal);
-    const sheenAlpha = layout.stage === 4 ? 0.36 : 0.18;
-    g.fillStyle = layout.stage === 4 ? `rgba(192, 132, 252, ${sheenAlpha})` : `rgba(125, 211, 252, ${sheenAlpha})`;
-    g.fillRect(32, fy, ww - 64, 3);
+    // Shallow reflective floor water plane (Stages 1, 3, 4, 6) with subtle animated mirror shimmer!
+    const isMirrorStage = layout.stage === 4;
+    const sheenAlpha = isMirrorStage ? 0.42 : layout.stage === 1 || layout.stage === 3 ? 0.28 : 0.18;
+    g.fillStyle = isMirrorStage ? `rgba(192, 132, 252, ${sheenAlpha})` : `rgba(125, 211, 252, ${sheenAlpha})`;
+    g.fillRect(32, fy, ww - 64, isMirrorStage ? 5 : 4);
+    g.fillStyle = isMirrorStage ? 'rgba(224, 242, 254, 0.28)' : 'rgba(186, 230, 253, 0.16)';
+    for (let rx = 64 + Math.round((t * 22) % 90); rx < ww - 90; rx += 90) {
+      g.fillRect(rx, fy + 1, 26, 1);
+    }
   }
 
   // Brine Geysers (periodic hazardous vertical steam jets!)
@@ -1672,20 +1794,51 @@ export function drawCisternStageArchitecture(
     }
 
     const shakeX = spanInfo && spanInfo.state === 'cracking' ? Math.round(Math.sin(t * 48) * 2.5) : 0;
+    const isTwinsStateCSafe =
+      layout.stage === 4 &&
+      layout.isBossSegment &&
+      cr?.twinsArenaState === 'C' &&
+      Boolean(p.safeFromFlood) &&
+      px < 6560;
+    const safePulse = isTwinsStateCSafe ? 0.52 + 0.32 * Math.sin(t * 3.1 + px * 0.008) : 0;
+
+    if (isTwinsStateCSafe) {
+      g.save();
+      const sg = g.createLinearGradient(0, py - 14, 0, py + 4);
+      sg.addColorStop(0, 'rgba(103, 232, 249, 0)');
+      sg.addColorStop(1, `rgba(103, 232, 249, ${(0.24 * safePulse).toFixed(3)})`);
+      g.fillStyle = sg;
+      g.fillRect(px - 4, py - 14, pw + 8, 16);
+      g.restore();
+    }
+
     g.fillStyle = spanInfo && spanInfo.state === 'cracking' ? '#451a1f' : p.moveAxis ? '#1d3748' : pal.stoneMid;
     g.fillRect(px + shakeX, py, pw, ph);
-    g.fillStyle = spanInfo && spanInfo.state === 'cracking' ? '#f87171' : p.moveAxis ? '#fbbf24' : pal.stoneLight;
+    g.fillStyle =
+      spanInfo && spanInfo.state === 'cracking'
+        ? '#f87171'
+        : isTwinsStateCSafe
+          ? `rgba(165, 243, 252, ${(0.72 + 0.25 * safePulse).toFixed(3)})`
+          : p.moveAxis
+            ? '#fbbf24'
+            : pal.stoneLight;
     g.fillRect(px + shakeX, py, pw, 3);
-    g.strokeStyle = spanInfo && spanInfo.state === 'cracking' ? '#fca5a5' : pal.bronze;
+    g.strokeStyle =
+      spanInfo && spanInfo.state === 'cracking'
+        ? '#fca5a5'
+        : isTwinsStateCSafe
+          ? '#67e8f9'
+          : pal.bronze;
     g.lineWidth = 1;
     g.strokeRect(px + shakeX + 0.5, py + 0.5, pw - 1, ph - 1);
 
-    g.fillStyle = spanInfo && spanInfo.state === 'cracking' ? '#fef08a' : pal.glyphGlow + 'aa';
+    g.fillStyle = spanInfo && spanInfo.state === 'cracking' ? '#fef08a' : isTwinsStateCSafe ? '#a5f3fc' : pal.glyphGlow + 'aa';
     for (let rx = px + 14; rx < px + pw - 12; rx += 28) {
       g.fillRect(rx + shakeX, py + 4, 4, 2);
     }
 
-    if (p.label) {
+    // Practice-hints-only platform labels (strictly hidden in live raid play!)
+    if (p.label && cr?.practice && cr?.practiceHints) {
       g.save();
       g.font = 'bold 8px monospace';
       g.textAlign = 'center';
@@ -1693,6 +1846,13 @@ export function drawCisternStageArchitecture(
       g.fillText(p.label, px + pw * 0.5, py - 5);
       g.restore();
     }
+  }
+
+  // Stage 4 Masonry Divider Wall between Main Mirror Basin (0..6560) and Side Reflection Wing (6680..8500)
+  if (layout.stage === 4 && layout.isBossSegment && ww > 7000) {
+    drawCisternMasonryBlock(g, 6560, 0, 120, wh + 40, pal);
+    g.fillStyle = 'rgba(192, 132, 252, 0.14)';
+    g.fillRect(6680, 0, ww - 6680, fy);
   }
 }
 
@@ -1735,7 +1895,8 @@ export function drawCisternWipeBeatOverlay(
   W: number,
   H: number,
   wipe: CisternWipeBeatState,
-  maxLives: number
+  maxLives: number,
+  showPracticeHints = false
 ): void {
   const t = wipe.t;
   const dur = wipe.duration || 3.2;
@@ -1855,11 +2016,11 @@ export function drawCisternWipeBeatOverlay(
   g.fillStyle = '#cbd5e1';
   g.fillText(`“${wipe.flavor}”`, W / 2, cy + 146);
 
-  if (wipe.wipesThisRun >= 2 || wipe.isDisconnectHalt) {
+  if (showPracticeHints && wipe.coachingTip && !wipe.isDisconnectHalt) {
     g.font = 'bold 8px monospace';
     g.fillStyle = '#38bdf8';
     const tip = wipe.coachingTip.length > 68 ? wipe.coachingTip.slice(0, 66) + '…' : wipe.coachingTip;
-    g.fillText(`TIP: ${tip}`, W / 2, cy + 160);
+    g.fillText(`PRACTICE HINT: ${tip}`, W / 2, cy + 160);
   }
 
   const prog = Math.min(1, t / dur);

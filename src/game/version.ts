@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.5.0';
+export const APP_VERSION = '2.6.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,24 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.6.0',
+    date: '2026-12-11',
+    title: 'Exotic Katana YAMATO, Choreographed Melee Combos, Draft Skip Weighting, Gunblade Recoil Cap & Cistern Raid Architecture/Heart Overhaul',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Secret Exotic Katana — YAMATO (Rarity 5 Exotic): Adaptive-scaling mythic katana (Lv 1 → Lv 100(P)) with custom pixel-art blade/icon, spatial unsheathe SFX, Judgment Cut (Hits 1–2) & Judgment Cut End (Hit 3) dimensional fracture slashes, a hidden post-Cistern questline ("The Severed Horizon" at Torvald Ironjaw), and instant Sandbox access in both the Sandbox banner and Uniques & Exotics Grid.',
+        'Draft Skip Weighting & Scribe Lyra Reset: Skipping a Draft lowers the roll weight of all offered boons (100% → 45% → 15% → Banished at 3 skips), with a free "Reset Skipped Draft Odds" service on Scribe Lyra in Dry Harbor.',
+        'Cistern Raid Monumental Silhouettes & Heart of the Cistern 3-Form Beats: Added towering cathedral statues, iron floodgate god-mask, whispering stone relief nave, mirror monoliths, hanging cages over the void, and a closing ribbed bone-and-salt Heart dome, plus recoverable Stage I Gate mistakes and scripted multi-second Heart phase transformation beats.'
+      ],
+      changed: [
+        'Choreographed Melee Combos, Held Models & Skill VFX: Upgraded 3-step melee combos with forehand/reverse-crescent/overhead animations, aligned held weapon and armor sprites to match inventory pixel icons, and sharpened slash crescents, feathered broadhead arrows, lightning arcs, and shockwave rings.',
+        'Gunblade Self-Knockback Cap & Rarer Chase Unique Jewels: Capped single-cast and rolling Gunblade recoil so rapid shots and skills never fling you uncontrollably backward, and tightened Unique Skill Web Jewel drop rates and chase-jewel weights so top-end jewels feel genuinely rare.'
+      ]
+    }
+  },
   {
     version: '2.5.0',
     date: '2026-12-11',

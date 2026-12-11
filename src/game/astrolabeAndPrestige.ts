@@ -1626,7 +1626,8 @@ export function scoreItemPower(it: any): number {
   if (it.def) score += it.def * 3.0;
   if (it.armor) score += it.armor * 2.2;
   if (it.heal) score += it.heal * 0.6;
-  if (it.rar === 4) score += 120;
+  if (it.rar >= 5) score += 260;
+  else if (it.rar === 4) score += 120;
   const mods: any[] = Array.isArray(it.mods) ? it.mods : [...(it.pre || []), ...(it.suf || [])];
   mods.forEach((m) => {
     const k = m[0];
@@ -1676,7 +1677,8 @@ export function evaluateLootFilter(
   hero: any
 ): { show: boolean; highlight: boolean; reason: string } {
   if (!cfg || !cfg.enabled) return { show: true, highlight: it.rar >= 4, reason: 'Filter Off' };
-  if (cfg.alwaysShowUniques && it.rar === 4) return { show: true, highlight: true, reason: 'Unique' };
+  if (it.rar >= 5) return { show: true, highlight: true, reason: 'Exotic' };
+  if (cfg.alwaysShowUniques && it.rar >= 4) return { show: true, highlight: true, reason: 'Unique' };
   const isUpg = cfg.alwaysShowUpgrades && isItemUpgradeForHero(it, hero);
   if (isUpg) return { show: true, highlight: true, reason: 'Upgrade' };
   const cat = itemCategoryForBase(it.base, slotKeyForItem(it));

@@ -508,16 +508,37 @@ export type ClientNetMessage =
   | {
       type: 'raid:zone_update';
       stillWaterX: number;
+      stillWaterY?: number;
       riptides: number[];
       waterY: number;
       instab: number;
       segmentId?: string;
       arenaPhase?: number;
+      twinsState?: 'A' | 'B' | 'C';
+      mirrorShield?: boolean;
+      stillWaterHeld?: boolean;
       pillarSeq?: string[];
       symbolRelics?: NetRaidSymbolRelic[];
       conduitSlammed?: boolean;
       sideKeyFound?: boolean;
       dunkedCount?: number;
+    }
+  | {
+      type: 'raid:whisper';
+      eventId: string;
+      text: string;
+      durationSec?: number;
+      whisperId?: string;
+      replace?: boolean;
+    }
+  | {
+      type: 'raid:twins_state';
+      eventId: string;
+      state: 'A' | 'B' | 'C';
+      transitionT: number;
+      stillWaterX: number;
+      stillWaterY: number;
+      irisOpen: boolean;
     }
   | { type: 'raid:pull'; eventId: string; stage: number; countdown: number }
   | {
@@ -686,16 +707,37 @@ export type ServerNetMessage =
   | {
       type: 'raid:zone_update';
       stillWaterX: number;
+      stillWaterY?: number;
       riptides: number[];
       waterY: number;
       instab: number;
       segmentId?: string;
       arenaPhase?: number;
+      twinsState?: 'A' | 'B' | 'C';
+      mirrorShield?: boolean;
+      stillWaterHeld?: boolean;
       pillarSeq?: string[];
       symbolRelics?: NetRaidSymbolRelic[];
       conduitSlammed?: boolean;
       sideKeyFound?: boolean;
       dunkedCount?: number;
+    }
+  | {
+      type: 'raid:whisper';
+      eventId: string;
+      text: string;
+      durationSec?: number;
+      whisperId?: string;
+      replace?: boolean;
+    }
+  | {
+      type: 'raid:twins_state';
+      eventId: string;
+      state: 'A' | 'B' | 'C';
+      transitionT: number;
+      stillWaterX: number;
+      stillWaterY: number;
+      irisOpen: boolean;
     }
   | { type: 'raid:pull'; eventId: string; stage: number; countdown: number }
   | {

@@ -1,0 +1,613 @@
+Game suggestions 
+
+Make it to where you can skip the draft choices if you don’t like any of the ones you get and when you skip it the ones that got skipped have a lower chance of spawning/rolling. If you skip them enough times the chance will go to zero. Make one of the merchant in the hub able to make the drafts you skipped be able to be obtained again. Like resetting their drop chance.  
+
+Make the melee combos more choreographed and visually obvious. Make the melee swipe vfx and arrows better. Make the held item models reflect the inventory models rather than only changing a color, same with armor. 
+
+Make all the skills vfxs be better, more unique. Something eye catching. 
+
+Make there be a cap for how much gunblade’s own skills can knock them back. Too much knockback makes the class feel bad. 
+
+Make some of the legendary jewels harder to get. 
+
+Also make the mechanics in the raid better. Less obvious. Something that someone would have to learn and figure out, make them more nuanced and have to be learned by visual, audio, and environmental cues etc. like a well timed message in the bottom left with something ominous that lasts for like 5 seconds before disappearing. Or a glowing symbol on some backdrop. Idk man, just something. And make the players USE the arena. Make it interactive, changing, adapting, something to make the raid better. Also make the resonance trace thingy that makes you backtrack different. Not so obvious. Play a sound cue and have like a purple pulse emit every so often from the correct direction. Like one pulse every 5-10 seconds. Don’t just tell the player exactly what is going on how to do things. Let the player figure things out. Also the bosses are pretty easy. For the final boss especially make some cutscenes where it changes forms or does something that could give a clue for the next/current mechanic. Make the environment more themed and unique to the raid rather than just platforms everywhere and it being boring and basic. 1. Kill the tutorial voice
+Remove / bury
+* Long coaching tips that spell the whole mechanic
+* Objective text like “light braziers in order” / “hold Still Water west”
+* Constant UI arrows to the next interact
+Replace with
+* Ominous bottom-left lines (one at a time, ~5s, then fade) Examples:
+    * “The water keeps count.”
+    * “Iron remembers the order of names.”
+    * “Only still glass will take a wound.”
+* Environment tells the rule once; failure teaches the rest
+* First wipe can add one extra line of flavor, not a guide
+Players should feel smart for noticing, not graded for reading.
+
+2. Vow-like environment (deep stone crypt, not ledges)
+Art direction for the whole Cistern
+* Massive carved stone, brine-stained reliefs, drowned script on walls
+* Columns that disappear into darkness above
+* Shallow reflective water on floors (not just a rising hazard bar)
+* Bronze seals, chain sluices, bone-inlaid channels
+* Background parallax silhouettes: giant drowned statues, ribcage arches, distant floodgates
+* Sparse practical lights (brazier glow, glyph seams) so important things pop
+Per stage signature props (must be unique silhouettes)
+Stage	Signature
+Gate	Cathedral sluice face, water climbing carved steps
+Warden	Iron floodgate god-mask, chains, deposit alcoves in walls
+Gallery	Endless statue nave, whispering faces in the stone
+Twins	Mirror basins set into floor, inverted reflections in water
+Span	Broken aqueduct over black void, hanging cages
+Heart	Crystalline core under a dome of ribs / salt growth
+Rule: If a screenshot looks like “platforms in a box,” it’s wrong. It should look like a place.
+
+3. Mechanics learned by cue, not text
+Layer cues (stack 2–3, never all UI)
+Channel	Example
+Visual	Glyph on far wall lights in sequence; correct brazier gets a breathing rim only
+Audio	Low choir tone when order is right; dissonant scrape when wrong
+Environment	Water climbs faster after a mistake; chains tighten before a slam
+Flavor line	“The third name was a lie.” after a decoy wipe
+Nuanced, not obscure
+* Fair: repeated, consistent language (same glyph language all raid)
+* Not fair: one-frame flash, pure RNG, or lying audio
+Example — Gate order
+* Wall relief pulses three shapes slowly once when the room awakens
+* Braziers do nothing special until you stand close — then the matching one hums
+* No “next: crescent” label
+* Wrong light → water surges + wipe line: “The cistern swallows haste without rhythm.”
+Example — Resonance trace (backtrack)
+* No objective marker, no path line
+* Every 5–10s: short purple pulse from the correct direction + muffled directional audio
+* Stronger / closer pulse as you orient correctly
+* Optional: dust or glyph motes drift that way for 1s
+* Player feels guided by the room, not the HUD
+
+4. Arena must be used and changed
+Every boss stage needs at least two spatial states.
+Warden
+* State A: closed chamber, echoes in alcoves
+* State B: side channels open, deposit mouths in the walls (you must carry into architecture)
+* State C: center floor cracks, fight shifts to outer ring
+Twins
+* State A: east mirror active, west basin still
+* State B: side wing mirror becomes the only valid still-glass (door of stone irises open)
+* State C: floor reflections invert; safe standing spots are the ones that don’t match the twin’s pose
+Heart
+* P1: outer colonnade, pillars are part of the architecture
+* P2: water claims the nave; only rib-islands remain
+* P3: core splits; pedestal is a long, exposed walk under a closing dome
+Interactables should feel like furniture of the crypt (mouths in walls, basin floors, sealed ribs), not floating markers.
+
+5. Final boss: form change as the teacher
+Short scripted beats (1.5–3s), not long unskippable cinematics.
+P1 → P2
+* Heart cracks; brine floods the nave from the walls
+* Camera dip + one line: “What will not drown must stand still.”
+* Clue: still-glass basins light under the waterline
+P2 → P3
+* Heart pulls inward, then shatters into three orbiting shards
+* Shards hum in a rhythm; pedestal seals glow in the same rhythm once
+* Clue: kill window is about timing together, not just DPS
+On failed core sync
+* Shards snap back with a reverse shatter
+* Line: “Divided, it remembers itself.”
+No tutorial panel — the transformation is the hint.
+
+6. Difficulty without sponge
+* Immune until the architectural step is done (deposit, still-glass, shared shatter)
+* Holder jobs suppress personal damage hard
+* Arena shifts force movement every cycle
+* Soft enrage on long stalls
+* Final boss cycles enough times that clean clear lands in the 8–12 min band
+Brute force should feel like the room is rejecting you (shields, water, closing dome), not like a damage race you can win by stats alone.
+
+7. Implementation priorities (in order)
+1. Strip explicit coaching from live play; keep wipe flavor lines only
+2. Bottom-left ominous messenger (queue, 5s, one at a time)
+3. Backdrop density per stage (reliefs, columns, water plane, unique props)
+4. Resonance = directional purple pulse + sound only
+5. Twins / Heart arena state changes mid-fight
+6. Heart form-change beats with one clue line each
+7. Tune attenuation / immunities so skipped mechanics don’t work
+
+Design mantra for this raid
+The crypt already knows the rules. It does not explain them. It only reacts when you get them wrong — and shows you what mattered if you look.
+
+Dude. I think you’re closer to having something genuinely special than you realize. But after looking through the actual Gear & Grave project, I think there’s a bigger opportunity here than simply making the Cistern harder or prettier.
+I would redesign the Cistern Reliquary around the idea that the entire raid is one enormous machine that players gradually learn to understand.
+Not six rooms with six mechanics. One ancient, interconnected structure. Every encounter teaches something about the place, and later encounters take that knowledge and twist it.
+That’s what I think makes Vow of the Disciple and Deep Stone Crypt so memorable. They aren’t just difficult boss fights. They’re experiences with their own visual language, atmosphere, music, environmental storytelling, and mechanics that become increasingly intuitive as you learn them.
+Here’s what I’d change.
+1. First, what your existing raid is missing
+Your project already has a surprising amount of infrastructure:
+* Six main stages and a final loot encounter.
+* Five recurring Cistern symbols.
+* Echo Pillars and symbol relics.
+* The Whispering Gallery’s memory puzzle.
+* The Twins’ Still Water and Riptide mechanics.
+* A separate Reflection Wing.
+* Three interconnected collapsing spans.
+* The Heart’s three orbiting cores and relic-sealing mechanic.
+* Dynamic arena phases and custom architecture.
+That’s a good foundation.
+However, I see five fundamental problems with the current implementation.
+Problem	What I’d change
+Too much instruction	Replace objective text with environmental language.
+Mechanics are isolated	Make mechanics carry consequences into other encounters.
+Arenas are mostly platforms	Make architecture physically participate in encounters.
+Bosses rely too much on damage and immunity	Give bosses behaviors that players must understand and manipulate.
+The final boss is mechanically predictable	Make each transformation introduce a new interpretation of previously learned mechanics.
+One particularly important thing: the current Stage III HUD actually preserves the entire Stage II symbol sequence for players. That removes the need to remember, investigate, or interpret the environment.
+I’d remove that.
+The raid should trust the players.
+2. Establish a visual language for the entire raid
+This is probably the most important change.
+I want the Cistern to have recognizable visual rules.
+Not just five symbols floating above objects.
+The environment itself should communicate information.
+The five symbols
+Keep your existing symbols:
+* Tide Crescent
+* Sunken Chalice
+* Watcher Eye
+* Toll Bell
+* Drowned Crown
+But give each one an actual visual behavior.
+For example:
+Symbol	Environmental behavior
+Crescent	Water moves toward it.
+Chalice	Water gathers beneath it.
+Eye	Statues and mechanisms orient toward it.
+Bell	Nearby structures vibrate or resonate.
+Crown	Other symbols respond to it.
+These behaviors should remain consistent throughout the raid.
+A Crescent carved into a wall should behave like a Crescent carved into a floor.
+This creates something incredibly valuable: players can recognize a mechanic without needing to be told what the mechanic is.
+Make the architecture tell stories
+Drowned Gate
+A monumental sluice cathedral. Water-stained inscriptions, chained doors and enormous submerged statues.
+Gate Warden
+A mechanical burial chamber. The boss is literally connected to the architecture.
+Whispering Gallery
+An enormous nave with statues that appear to change their expressions when players aren’t looking.
+Twin Refractions
+Reflective floors, enormous mirrors and submerged chambers. The reflections are not always accurate.
+Collapsing Span
+A gigantic broken aqueduct with suspended cages, counterweights and distant structures.
+Heart of the Cistern
+A vast ribbed chamber surrounding a suspended crystalline organism.
+The important part is that each location needs its own silhouette.
+I don’t want six variations of a rectangular room with different colored lighting.
+3. Completely change how players learn mechanics
+This is where I’d take the most inspiration from Vow.
+I would introduce three layers of communication.
+Layer 1: Environmental
+The room communicates something before the encounter even begins.
+Examples:
+* A particular glyph illuminates on a distant wall.
+* A statue’s head turns toward an object.
+* Water drains from one particular channel.
+* A set of chains tightens.
+* A reflection moves independently of its source.
+Layer 2: Audio
+The environment reinforces what the player sees.
+Examples:
+* A low metallic hum when approaching the correct object.
+* A distant bell that sounds different depending on the active symbol.
+* A reversed choir note when something is incorrect.
+* Water dripping in a recognizable rhythmic pattern.
+* A mechanical groan before the arena changes.
+Layer 3: Narrative messages
+These should be exceptionally rare.
+I’d implement a dedicated bottom-left message system.
+Example in-game presentation
+Environmental hint
+THE CISTERN
+The water keeps count.
+Message fades after 5 seconds.
+THE GALLERY
+Not every face remembers you.
+Message fades after 5 seconds.
+THE HEART
+Three voices cannot become one.
+Message fades after 5 seconds.
+Implementation rules:
+* One message at a time.
+* Approximately five seconds on screen.
+* Smooth fade-in and fade-out.
+* No objective arrows.
+* No instructions disguised as flavor text.
+* Messages triggered by meaningful events, not constantly.
+* Messages should never reveal the exact solution.
+I’d also give the room a memory.
+If a player repeatedly makes the same mistake, the environment should react differently.
+For instance, after repeatedly activating incorrect statues, the statues might begin turning their heads toward the player.
+The room is responding to them.
+That’s much more interesting than a red failure notification.
+4. Rework every encounter
+This is where I would make the biggest mechanical changes.
+Stage I — The Drowned Gate
+Current mechanic: Memorize three symbols and activate braziers in order.
+I’d remove the symbol sequence flash entirely.
+Instead:
+* The chamber awakens.
+* Three enormous carvings illuminate briefly on the far wall.
+* The water begins moving through channels in the floor.
+* Each brazier has a corresponding symbol carved into its base.
+* The player must interpret the wall and activate the corresponding braziers.
+But here’s the improvement.
+The water itself becomes the puzzle.
+Each brazier changes the water flow.
+Activating the wrong brazier doesn’t immediately wipe the group. Instead:
+* A channel closes.
+* Water begins accumulating in another section.
+* The next brazier becomes harder to reach.
+* The room’s ambient sound changes.
+Players can recover from one mistake, but multiple mistakes become increasingly dangerous.
+The final activation should cause the entire sluice face to rotate open.
+Make it feel like they operated an ancient machine, not completed a three-button combination.
+Stage II — Thalassar, The Gate Warden
+This encounter needs significantly more personality.
+Right now, its Echo Pillars and symbol relics are good ideas, but I’d make the Warden itself the center of the mechanic.
+New mechanic: The Warden remembers
+The Warden has three chains attached to its body.
+During combat:
+* One chain retracts.
+* A corresponding symbol illuminates somewhere on the Warden’s armor.
+* A mechanical sound echoes from one of the chamber’s alcoves.
+* The player must identify the corresponding Echo Pillar.
+Destroying the wrong pillar causes the Warden to pull the chain, changing the arena.
+Destroying the correct pillar causes a portion of its armor to detach.
+Make the arena interactive
+Three arena states:
+State	What happens
+Sealed	Central arena with active chains and limited space.
+Breached	Side channels open, flooding portions of the floor.
+Collapse	Central floor breaks, forcing combat around the outer structure.
+Here’s an additional mechanic I’d introduce:
+The Warden can use the environment against players.
+If a player hides behind a pillar, the Warden might grab the chain attached to that pillar and pull it down.
+If players stand together, it uses a sweeping attack that becomes significantly more dangerous.
+Players must learn its behavior rather than simply stand still and DPS.
+Stage III — The Whispering Gallery
+This is an encounter I think could become one of the most memorable in the entire raid.
+Your existing concept of statues whispering symbols is excellent.
+But I’d make the statues deceptive in a fair way.
+New mechanic: The statues are not all speaking
+Each statue has a different sound.
+Some whisper. Some repeat. Some remain silent.
+Players must identify the three genuine voices.
+Here’s the twist:
+The statues change positions and expressions when the room transitions.
+The same symbol might appear on multiple statues, but only one is the genuine source.
+Clues:
+* Genuine statues cast reflections in the shallow water.
+* False statues have slightly delayed audio.
+* A real statue’s eyes briefly illuminate when its whisper occurs.
+* The surrounding walls have matching carvings.
+Players must combine what they learned in Stage II with what they’re observing now.
+I’d also add a moment where the entire gallery goes silent.
+All statues turn toward the group.
+Then one statue whispers from somewhere behind them.
+That’s the sort of moment people remember.
+Stage IV — Vespera & Nyx, The Twin Refractions
+This fight needs to become much more than standing in Still Water while attacking the shielded twin.
+New mechanic: The reflection is the real arena
+The Twins share a reflection across two enormous mirror basins.
+The actual boss and its reflection don’t always behave identically.
+For example:
+* Vespera raises her left arm.
+* Her reflection raises its right arm.
+* Nyx attacks the location where the reflection was standing.
+* Players discover that the reflection reveals the next attack rather than the boss itself.
+Three arena states
+State A — First Reflection
+One mirror basin is active. The second is dormant. Players begin recognizing the relationship between the Twins and their reflections.
+State B — Reversal
+The arena rotates its mirror structures. The previously safe basin becomes dangerous, and the players must reposition.
+State C — Inversion
+Water covers the arena. Reflections become inverted. Safe locations can only be identified by observing the relationship between the Twins and the floor.
+I’d also make the Twins interact with each other.
+When one becomes vulnerable, the other actively tries to interrupt the vulnerability window.
+Players need to manipulate positioning to separate them.
+This would make the encounter feel like fighting two intelligent entities rather than two health bars.
+Stage V — The Collapsing Span
+I actually think this stage deserves more attention.
+It’s currently a traversal interlude. I’d make it a full environmental puzzle.
+New mechanic: The Span is alive
+The aqueduct contains counterweights, suspended cages, water channels, and ancient mechanical locks.
+Players must manipulate the structure to advance.
+Examples:
+* A cage can be lowered to create a temporary bridge.
+* A counterweight can shift an entire section of the aqueduct.
+* Water can be redirected to activate a mechanism.
+* Certain platforms only remain stable when weight is distributed across them.
+And bring back the Mirror Husks.
+Instead of simply punishing players for staring too long, have their behavior depend on player positioning.
+If a player turns away, the Husk moves.
+If a player looks at it, it freezes.
+But here’s where it gets interesting:
+Some Husks are actually holding pieces of the structure together.
+Killing them carelessly can cause a nearby section to collapse.
+Now players must decide which threats to eliminate and which ones to leave alone.
+5. The final boss needs to be an EVENT
+This is where I’d spend the most development time.
+The Heart of the Cistern should be something players talk about after completing the raid.
+Not because it has an enormous health pool.
+Because the encounter is unforgettable.
+I’d give it three distinct forms, each with a different personality and mechanical identity.
+Phase I — The Bound Heart
+The Heart is suspended in the middle of the chamber.
+It’s connected to four enormous architectural structures.
+Instead of simply breaking Echo Pillars, players must discover that the Heart is using the structures to stabilize itself.
+During the fight:
+* One structure begins glowing.
+* A low-frequency sound travels across the chamber.
+* The corresponding structure begins pulling toward the Heart.
+* Players must interrupt the connection.
+The important change:
+The Heart should actively respond to the players.
+If players repeatedly attack from one location, it begins targeting that section of the arena.
+If players cluster, it produces a localized gravitational pull.
+If players ignore the architecture, the room gradually becomes more dangerous.
+First transformation
+When its health reaches the transition point:
+* The Heart stops moving.
+* All sound cuts out.
+* Its surface fractures.
+* The camera briefly pulls back.
+* Water begins entering through cracks in the walls.
+* The Heart sinks into the flooded chamber.
+Bottom-left message:
+What will not drown must stand still.
+No explanation.
+Just the hint.
+Phase II — The Drowned Heart
+This phase should completely change the arena.
+The floor floods.
+Only certain elevated structures remain accessible.
+Still Water basins appear beneath the waterline, but they aren’t immediately obvious.
+New mechanic: The Heart follows movement
+The Heart begins tracking the players’ movement patterns.
+If players constantly move in one direction, it anticipates them.
+If they remain stationary, it begins targeting their position.
+The solution involves coordinating movement and using the architecture to redirect its attacks.
+I’d also introduce a mechanic where the Heart’s attacks can damage its own exposed structures.
+Players should be able to manipulate its attacks into breaking parts of the arena.
+That’s a much more satisfying way to create vulnerability than simply waiting for an immunity shield to disappear.
+Second transformation
+The Heart suddenly contracts.
+Everything gets pulled toward its center.
+Then it explodes into three enormous orbiting cores.
+Each core emits a different sound.
+The camera briefly shows three corresponding structures around the arena illuminating in sequence.
+Bottom-left message:
+Three voices cannot become one.
+Players now have to discover that the three cores are connected.
+Phase III — The Shattered Heart
+This is where I’d completely redesign the existing core mechanic.
+Currently, the implementation uses three wide-orbit cores, a synchronization timer, and a Core Relic that must be carried to a sealing pedestal.
+Keep those elements, but make them considerably more interesting.
+New mechanic: The cores are connected to the arena
+Each core has an associated structure.
+Destroying one core causes its structure to collapse.
+This changes the arena’s geometry.
+For example:
+* First core destroyed: one section of the arena collapses.
+* Second core destroyed: water begins draining into the exposed section.
+* Third core destroyed: the entire structure begins closing around the Heart.
+The order of destruction should matter to the encounter’s difficulty, but not require a randomly generated solution.
+Here’s the interesting part:
+The cores shouldn’t just need to die within a time limit. They should need to be synchronized through environmental interactions.
+For example, the cores periodically emit a three-note sequence.
+Players can use the corresponding structures to interrupt or redirect those signals.
+If the team destroys the cores without understanding the signals, the remaining cores become more aggressive.
+If the team learns the rhythm, they can create a much larger damage window.
+The final relic should also have a more interesting delivery sequence.
+Instead of simply running it to a pedestal, players must carry it through a changing arena while other players stabilize the route.
+When it reaches the pedestal:
+* The dome begins closing.
+* The Heart attempts to reform.
+* The architecture starts pulling inward.
+* The relic begins resonating.
+* The team gets one final opportunity to seal it.
+Then the Heart is finally destroyed.
+No enormous victory notification immediately.
+Let the silence sit for a moment.
+Then let the entire Cistern react.
+6. Make resonance tracking feel like an actual discovery
+I strongly agree with your purple pulse idea.
+The current navigation system has explicit text such as:
+* Find Resonant Gate Here.
+* Backtrack West.
+* Follow Echo Resonance.
+* Resonant Gate Manifested.
+I’d remove all of that.
+Here’s how I’d implement it.
+The Resonance Trace system
+* Every 5–10 seconds, emit a short purple pulse from the direction of the correct room.
+* Play a muffled, directional sound.
+* Add a brief distortion to the screen edges.
+* Nearby glyphs briefly illuminate in the direction of the signal.
+* The pulse becomes stronger as the player moves closer.
+* If the player moves in the wrong direction, the sound becomes more muffled.
+Crucially, don’t make it a constant navigation beam.
+It should feel like something the player is sensing.
+I’d also introduce a little inconsistency in the intensity, not the actual direction.
+The pulse might be faint when a player is far away and noticeably stronger when they’re approaching.
+Never deliberately give false directions.
+One more thing: If players reach the correct room, don’t immediately highlight the gate.
+Instead, have a specific wall carving begin emitting the same purple pulse.
+Players need to investigate the room itself.
+7. Boss difficulty: stop relying on health
+Your project already has raid-specific damage attenuation and per-frame damage safety limits.
+I wouldn’t solve the boss difficulty problem by increasing HP multipliers.
+That risks making encounters longer without making them better.
+I’d introduce four additional difficulty systems.
+System	Purpose
+Adaptive aggression	Bosses react to repeated player behavior.
+Arena pressure	Safe areas change during encounters.
+Mechanic dependency	Damage opportunities require successful environmental interactions.
+Escalation	Repeated failed cycles introduce additional threats.
+Example: Adaptive aggression
+A boss should recognize repeated strategies.
+If everyone stands together, use an attack that punishes grouping.
+If everyone spreads out, use attacks that isolate players.
+If players remain near the edges, attack the edges.
+But don’t make the boss randomly counter everything.
+Its behavior should be telegraphed.
+Players should be able to recognize what caused the response.
+Add optional mastery mechanics
+This is something I think is missing entirely.
+Every encounter should have an additional mechanic that isn’t required to complete it.
+For example:
+* Warden: Prevent all three chains from reaching full tension.
+* Gallery: Find the one statue that never whispers.
+* Twins: Defeat both within the same reflection cycle.
+* Span: Cross without collapsing a supporting counterweight.
+* Heart: Complete the final synchronization without losing a single arena structure.
+These could reward unique cosmetics, titles, ornaments, or special raid loot.
+They give experienced groups something to master after the normal encounter becomes comfortable.
+8. Something else I’d add: raid-wide continuity
+This is probably my biggest additional recommendation.
+Make actions in earlier encounters influence later encounters.
+Not necessarily in a complicated branching-story sense.
+Small, persistent environmental consequences.
+For example:
+Earlier action	Later consequence
+Preserve a particular Warden chain	A shortcut remains accessible in the Gallery.
+Destroy an optional statue	A hidden mechanism becomes visible in the Twins’ arena.
+Preserve a counterweight	A secondary route remains intact during the Span.
+Discover an additional symbol	A secret interaction becomes available during the Heart encounter.
+This makes the raid feel interconnected.
+It also gives exploration a purpose beyond collecting loot.
+I’d introduce one particularly interesting secret:
+A sixth symbol.
+It doesn’t appear in the regular symbol sequence.
+Players find it through environmental clues scattered across multiple stages.
+Its meaning is never explicitly explained.
+Discovering it unlocks a hidden interaction in the final encounter.
+That could become the foundation of an exotic quest or secret raid triumph.
+9. Implementation priorities for your actual project
+I wouldn’t try to implement everything simultaneously. Your existing codebase already has quite a bit of encounter infrastructure, so I’d build on it rather than replace it.
+Here’s the order I’d use.
+Development roadmap
+* Remove explicit raid instruction
+    * Remove objective strips during encounters.
+    * Remove persistent symbol recall HUD.
+    * Remove explicit interaction labels where discovery is intended.
+    * Preserve essential accessibility and emergency warnings.
+* Build the environmental messaging system
+    * Bottom-left message queue.
+    * Five-second display.
+    * Fade animations.
+    * Encounter-specific triggers.
+    * Multiplayer synchronization.
+* Improve resonance navigation
+    * Directional purple pulses.
+    * Audio cues.
+    * Proximity-based intensity.
+    * Remove navigation text.
+* Rebuild encounter architecture
+    * Unique backdrops.
+    * More detailed masonry and environmental props.
+    * Water reflections.
+    * Moving architectural components.
+    * Distinct visual identity per stage.
+* Rework the Warden and Twins
+    * Interactive arena states.
+    * More interesting boss behaviors.
+    * Environmental mechanic dependencies.
+* Rebuild the final encounter
+    * Three distinct forms.
+    * Short transformation cinematics.
+    * Environmental storytelling.
+    * More nuanced core synchronization.
+    * Final sealing sequence.
+* Difficulty and mastery
+    * Adaptive aggression.
+    * Optional challenges.
+    * Better encounter escalation.
+    * Secret interactions and rewards.
+10. A few things I absolutely would not overlook
+These are important if you want the raid to feel professionally designed rather than just more complicated.
+Accessibility without destroying discovery.
+Audio cues need visual equivalents. Directional sound shouldn’t be the only way to locate something. Players with reduced audio or color perception should still be able to understand the mechanics.
+Multiplayer synchronization.
+Your project has an authoritative multiplayer architecture. Environmental states, messages, boss transformations, and resonance pulses need to remain synchronized for every player. Don’t let each client independently decide what a boss is communicating.
+Wipe recovery.
+A failed mechanic shouldn’t always mean an immediate wipe. Some mistakes should create recoverable disadvantages. The best encounters make players think, “We can still save this.”
+Pacing.
+Not every encounter should be mechanically exhausting. Let the Gallery be eerie, let the Span be exploratory, let the Warden be aggressive, and let the Heart be overwhelming.
+The raid needs breathing room.
+Cinematics should teach.
+Don’t use cinematics simply to show off a boss. Show something that players can interpret and use during the next phase. Keep them short, skippable on subsequent clears where appropriate, and synchronized across the group.
+My overall vision
+I want players to finish this raid and remember specific moments.
+* The first time the water moves in response to a brazier.
+* The moment they realize the statues are whispering from somewhere other than where they’re standing.
+* The first time the Twins’ reflections move independently.
+* The moment an entire section of the aqueduct collapses beneath them.
+* The Heart splitting into three pieces while the entire room changes around them.
+And most importantly, I want players to discuss mechanics with each other.
+“Wait, did you see what happened when the third bell rang?”
+“Hold on, that statue wasn’t facing us before.”
+“Don’t kill that thing yet. Look at the reflection.”
+That’s the experience I’d aim for.
+One final design principle I’d add to yours:
+The player should never feel like they’re following instructions. They should feel like they’re uncovering something that was there long before they arrived.
+Your original mantra is excellent. I’d keep it.
+The Cistern already knows the rules. It doesn’t explain them. It only reacts when you get them wrong—and shows you what mattered if you look.
+I would make that the defining identity of Gear & Grave’s raid design. The “one machine, not six disconnected rooms” framing is the right north star. Where it gets dangerous is scope — if you try to ship all of it at once, you’ll stall. Here’s how I’d treat what you pasted.
+
+Keep (this is the special part)
+1. One visual language for the whole raid Symbols with consistent behaviors (water / gaze / resonance / etc.) across every stage. That’s how discovery compounds.
+2. Discovery over instruction Strip objective strips, symbol-recall HUD, and “go west” text. Bottom-left ominous lines only. Environment + audio teach.
+3. Architecture as mechanic Deposit mouths, basins, chains, spans — not floating markers on flat platforms.
+4. Resonance as a sense Purple directional pulse + sound every 5–10s, intensity by proximity. No nav beam, no labels.
+5. Heart transformations as the tutorial Short form-change beats that show the next rule. One line, no explanation.
+6. Mantra The Cistern already knows the rules… — keep that as the design law for every feature pass.
+
+Cut (or the raid never ships)
+Idea	Verdict
+Full adaptive “boss reads your strategy” AI	Cut — expensive and easy to feel unfair
+Cross-stage persistent consequences (save chain → Gallery shortcut)	Cut — needs save + multiplayer state design
+Span as full multi-puzzle meta-game	Slim it — one strong traversal puzzle, not four systems
+Optional mastery challenges on every boss	Add after normal clear feels good
+“Reflections reveal next attack” as full combat AI	One readable version first; don’t simulate independent twin minds day one
+Ship language + density + discovery + 2–3 deep encounters. Layer mastery and secrets later.
+
+What I’d actually build next (order)
+Pass A — Trust the player (1–2 days of focused work)
+* Remove live coaching tips / objective strips / Stage III symbol-recall HUD
+* Add bottom-left message queue (5s, one at a time, event-triggered)
+* Resonance = pulse + directional audio only
+Pass B — Place, not platforms (art/tech)
+* Per-stage silhouette kit: Gate sluice face, Warden god-mask + alcoves, Gallery nave, Twin basins, Span void + cages, Heart rib dome
+* Shallow floor water + parallax backdrops
+* Interactables look built-in (wall mouths, floor basins)
+Pass C — Two flagship encounters
+* Twins: hold vs kill separation, arena states A/B/C, no solo brute force
+* Heart: three forms, short transform beats, environmental vulnerability, real sealing walk
+Pass D — Difficulty without sponge
+* Immune until architectural step succeeds
+* Holder damage suppression
+* Soft enrage
+* Existing attenuation stays; don’t “fix” with HP alone
+Pass E (later)
+* Raid-wide continuity, sixth symbol, mastery challenges, deeper Span puzzle
+
+One principle to add
+Recoverable failure before wipe. One wrong brazier closes a channel; three wrong is death. One wrong statue curses; three awakens the gallery. Players should sometimes think “we can still save this.”
+
+Bottom line
+You’re not missing a random feature list — you’re missing restraint and sequence. The doc you pasted is a great design bible. For production, treat it as:
+* Must feel like one machine (symbol language + no tutorial voice + architecture)
+* Must have two unforgettable fights (Twins + Heart)
+* Everything else is expansion
+
+
+
+I want to make a secret unique katana, the Yamato. I want it to be super rare that it’s basically a myth that it exists. Tie it to a very hard quest after the raid. I want it to have some of the COOLEST vfx and model. Make it feel like absolute authority and power to use it. It can be its own rarity, exotic. Also make it appear in the sandbox testing. Make it able to scale once you get it. Like being able to adapt its prestige ilvl. Etc. everything about it. So at lvl 1 it’s decent and it scales and grows with the player. 
