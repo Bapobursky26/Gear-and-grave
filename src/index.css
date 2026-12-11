@@ -4329,3 +4329,793 @@ canvas#c {
   border-color: #7fe0ff !important;
   color: #d8f6ff !important;
 }
+
+/* =========================================================================
+   v2.5.0 — Universal Categorized Picker Modal, 4-Col Support Shop, Primary Attack Card & Essence Pool Bar
+   ========================================================================= */
+
+.universal-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  background: rgba(5, 8, 16, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2.5vw, 24px);
+}
+
+.universal-picker-modal {
+  width: min(960px, 100%);
+  max-height: min(680px, calc(100dvh - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(12px, 1.8vw, 18px);
+  background: linear-gradient(180deg, #171d2f 0%, #101422 100%);
+  border: 2px solid #526491;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #eef0f7;
+  overflow: hidden;
+}
+
+.universal-picker-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #2e3959;
+  padding-bottom: 8px;
+}
+
+.universal-picker-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.universal-picker-title {
+  margin: 0;
+  font-size: clamp(15px, 1.3vw, 19px);
+  color: #f2c14e;
+  letter-spacing: 0.02em;
+}
+
+.universal-picker-sub {
+  font-size: 12px;
+  color: #a7b4d4;
+}
+
+.universal-picker-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.universal-picker-head-acts button {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #1d253b;
+  color: #eef0f7;
+  border: 1.5px solid #495a85;
+  cursor: pointer;
+}
+
+.universal-picker-head-acts button:hover,
+.universal-picker-head-acts button:focus-visible {
+  border-color: #f2c14e;
+  background: #283350;
+  outline: none;
+}
+
+.universal-picker-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.universal-picker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+
+button.universal-picker-tab {
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #141928;
+  color: #b4bfd9;
+  border: 1.5px solid #354166;
+  cursor: pointer;
+  transition: border-color 0.1s ease, background 0.1s ease, color 0.1s ease;
+}
+
+button.universal-picker-tab:hover,
+button.universal-picker-tab:focus-visible {
+  border-color: #7fe0ff;
+  color: #ffffff;
+  outline: none;
+}
+
+button.universal-picker-tab.active {
+  background: #283352;
+  border-color: #f2c14e;
+  color: #ffe699;
+}
+
+.universal-picker-search {
+  flex: 0 1 220px;
+  min-width: 150px;
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  background: #0d111d;
+  color: #eef0f7;
+  border: 1.5px solid #3c4a70;
+}
+
+.universal-picker-search:focus {
+  border-color: #7fe0ff;
+  outline: none;
+}
+
+.universal-picker-grid {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 2px 4px 4px 2px;
+  align-content: start;
+}
+
+.universal-picker-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 820px) {
+  .universal-picker-grid,
+  .universal-picker-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 500px) {
+  .universal-picker-grid,
+  .universal-picker-grid.cols-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+button.universal-picker-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 68px;
+  padding: 9px 10px;
+  text-align: left;
+  background: #14192a;
+  color: #eef0f7;
+  border: 1.5px solid #364266;
+  border-left: 4px solid var(--tile-col, #526491);
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.1s ease, background 0.1s ease;
+}
+
+button.universal-picker-tile:hover:not(:disabled),
+button.universal-picker-tile:focus-visible:not(:disabled),
+button.universal-picker-tile.pad-focused:not(:disabled) {
+  border-color: #f2c14e;
+  background: #202842;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+button.universal-picker-tile.selected {
+  border-color: #54d17a;
+  background: rgba(84, 209, 122, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(84, 209, 122, 0.45);
+}
+
+button.universal-picker-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.universal-picker-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.universal-picker-tile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.universal-picker-tile-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffe066;
+}
+
+.universal-picker-tile-sub {
+  font-size: 11px;
+  color: #9aa7c7;
+  line-height: 1.3;
+}
+
+.universal-picker-tile-desc {
+  font-size: 11px;
+  color: #d7def0;
+  line-height: 1.35;
+}
+
+.universal-picker-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #2b3452;
+  font-size: 11px;
+  color: #9aa7c7;
+}
+
+/* Trigger button replacing native <select> controls */
+button.picker-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px !important;
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 700;
+  background: #141928;
+  color: #eef2ff;
+  border: 1.5px solid #465378;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+}
+
+button.picker-trigger-btn:hover:not(:disabled),
+button.picker-trigger-btn:focus-visible:not(:disabled) {
+  border-color: var(--gold);
+  background: #1d253b;
+}
+
+button.picker-trigger-btn:disabled {
+  opacity: 0.45;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+button.picker-trigger-btn .picker-caret {
+  opacity: 0.72;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* 4-Column Support Shop Grid */
+.support-shop-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 1080px) {
+  .support-shop-grid-4 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .support-shop-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .support-shop-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.support-shop-grid-4 .item {
+  margin: 0 !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 10px;
+}
+
+.support-shop-grid-4 .item button {
+  width: 100%;
+  margin: 4px 0 0 !important;
+  min-height: 32px !important;
+  padding: 5px 8px !important;
+  font-size: 11.5px !important;
+}
+
+/* Primary / Basic Attack Support Socket Card */
+.primary-attack-card {
+  margin: 6px 0 12px !important;
+  padding: 11px 14px !important;
+  background: linear-gradient(135deg, #1b2238 0%, #14192a 100%) !important;
+  border: 2px solid #54699e !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Essence Pool Meter & Category Tabs */
+.essence-pool-bar-wrap {
+  background: #121726;
+  border: 1.5px solid #414f78;
+  padding: 9px 12px;
+  margin: 6px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.essence-pool-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.essence-pool-track {
+  width: 100%;
+  height: 10px;
+  background: #0a0d17;
+  border: 1px solid #2b3656;
+  overflow: hidden;
+  display: flex;
+}
+
+.essence-pool-used {
+  height: 100%;
+  background: linear-gradient(90deg, #a855f7 0%, #6366f1 100%);
+  transition: width 160ms ease;
+}
+
+.essence-pool-free {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8 0%, #7fe0ff 100%);
+  opacity: 0.45;
+  transition: width 160ms ease;
+}
+
+.essence-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 12px;
+}
+
+.essence-tabs-row button {
+  margin: 0 !important;
+}
+
+
+/* =========================================================================
+   v2.5.0 — Universal Categorized Picker Modal, 4-Col Support Shop, Primary Attack Card & Essence Pool Bar
+   ========================================================================= */
+
+.universal-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  background: rgba(5, 8, 16, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2.5vw, 24px);
+}
+
+.universal-picker-modal {
+  width: min(960px, 100%);
+  max-height: min(680px, calc(100dvh - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(12px, 1.8vw, 18px);
+  background: linear-gradient(180deg, #171d2f 0%, #101422 100%);
+  border: 2px solid #526491;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #eef0f7;
+  overflow: hidden;
+}
+
+.universal-picker-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #2e3959;
+  padding-bottom: 8px;
+}
+
+.universal-picker-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.universal-picker-title {
+  margin: 0;
+  font-size: clamp(15px, 1.3vw, 19px);
+  color: #f2c14e;
+  letter-spacing: 0.02em;
+}
+
+.universal-picker-sub {
+  font-size: 12px;
+  color: #a7b4d4;
+}
+
+.universal-picker-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.universal-picker-head-acts button {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #1d253b;
+  color: #eef0f7;
+  border: 1.5px solid #495a85;
+  cursor: pointer;
+}
+
+.universal-picker-head-acts button:hover,
+.universal-picker-head-acts button:focus-visible {
+  border-color: #f2c14e;
+  background: #283350;
+  outline: none;
+}
+
+.universal-picker-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.universal-picker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+
+button.universal-picker-tab {
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #141928;
+  color: #b4bfd9;
+  border: 1.5px solid #354166;
+  cursor: pointer;
+  transition: border-color 0.1s ease, background 0.1s ease, color 0.1s ease;
+}
+
+button.universal-picker-tab:hover,
+button.universal-picker-tab:focus-visible {
+  border-color: #7fe0ff;
+  color: #ffffff;
+  outline: none;
+}
+
+button.universal-picker-tab.active {
+  background: #283352;
+  border-color: #f2c14e;
+  color: #ffe699;
+}
+
+.universal-picker-search {
+  flex: 0 1 220px;
+  min-width: 150px;
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  background: #0d111d;
+  color: #eef0f7;
+  border: 1.5px solid #3c4a70;
+}
+
+.universal-picker-search:focus {
+  border-color: #7fe0ff;
+  outline: none;
+}
+
+.universal-picker-grid {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 2px 4px 4px 2px;
+  align-content: start;
+}
+
+.universal-picker-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 820px) {
+  .universal-picker-grid,
+  .universal-picker-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 500px) {
+  .universal-picker-grid,
+  .universal-picker-grid.cols-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+button.universal-picker-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 68px;
+  padding: 9px 10px;
+  text-align: left;
+  background: #14192a;
+  color: #eef0f7;
+  border: 1.5px solid #364266;
+  border-left: 4px solid var(--tile-col, #526491);
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.1s ease, background 0.1s ease;
+}
+
+button.universal-picker-tile:hover:not(:disabled),
+button.universal-picker-tile:focus-visible:not(:disabled),
+button.universal-picker-tile.pad-focused:not(:disabled) {
+  border-color: #f2c14e;
+  background: #202842;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+button.universal-picker-tile.selected {
+  border-color: #54d17a;
+  background: rgba(84, 209, 122, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(84, 209, 122, 0.45);
+}
+
+button.universal-picker-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.universal-picker-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.universal-picker-tile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.universal-picker-tile-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffe066;
+}
+
+.universal-picker-tile-sub {
+  font-size: 11px;
+  color: #9aa7c7;
+  line-height: 1.3;
+}
+
+.universal-picker-tile-desc {
+  font-size: 11px;
+  color: #d7def0;
+  line-height: 1.35;
+}
+
+.universal-picker-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #2b3452;
+  font-size: 11px;
+  color: #9aa7c7;
+}
+
+/* Trigger button replacing native <select> controls */
+button.picker-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px !important;
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 700;
+  background: #141928;
+  color: #eef2ff;
+  border: 1.5px solid #465378;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+}
+
+button.picker-trigger-btn:hover:not(:disabled),
+button.picker-trigger-btn:focus-visible:not(:disabled) {
+  border-color: var(--gold);
+  background: #1d253b;
+}
+
+button.picker-trigger-btn:disabled {
+  opacity: 0.45;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+button.picker-trigger-btn .picker-caret {
+  opacity: 0.72;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* 4-Column Support Shop Grid */
+.support-shop-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 1080px) {
+  .support-shop-grid-4 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .support-shop-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .support-shop-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.support-shop-grid-4 .item {
+  margin: 0 !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 10px;
+}
+
+.support-shop-grid-4 .item button {
+  width: 100%;
+  margin: 4px 0 0 !important;
+  min-height: 32px !important;
+  padding: 5px 8px !important;
+  font-size: 11.5px !important;
+}
+
+/* Primary / Basic Attack Support Socket Card */
+.primary-attack-card {
+  margin: 6px 0 12px !important;
+  padding: 11px 14px !important;
+  background: linear-gradient(135deg, #1b2238 0%, #14192a 100%) !important;
+  border: 2px solid #54699e !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Essence Pool Meter & Category Tabs */
+.essence-pool-bar-wrap {
+  background: #121726;
+  border: 1.5px solid #414f78;
+  padding: 9px 12px;
+  margin: 6px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.essence-pool-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.essence-pool-track {
+  width: 100%;
+  height: 10px;
+  background: #0a0d17;
+  border: 1px solid #2b3656;
+  overflow: hidden;
+  display: flex;
+}
+
+.essence-pool-used {
+  height: 100%;
+  background: linear-gradient(90deg, #a855f7 0%, #6366f1 100%);
+  transition: width 160ms ease;
+}
+
+.essence-pool-free {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8 0%, #7fe0ff 100%);
+  opacity: 0.45;
+  transition: width 160ms ease;
+}
+
+.essence-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 12px;
+}
+
+.essence-tabs-row button {
+  margin: 0 !important;
+}
+

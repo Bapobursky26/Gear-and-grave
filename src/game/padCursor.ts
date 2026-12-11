@@ -47,6 +47,8 @@ const INTERACTIVE_SELECTOR = [
   'textarea:not([disabled])',
   '[role="button"]',
   '.game-nav-tab',
+  '.universal-picker-tab',
+  '.universal-picker-tile',
   '.slot',
   '.bag-item',
   '.inv-item',
@@ -266,10 +268,15 @@ export class ControllerMenuCursor {
       return this.updateSelectMode(safeDt, inp);
     }
 
-    // Cancel (B / ○) closes active drag, blurs focused input, or requests menu close
+    // Cancel (B / ○) closes active drag, universal picker, blurs focused input, or requests menu close
     if (inp.bPressed) {
       if (this.dragging) {
         this.cancelDrag();
+        return { closeRequested: false, overlayConsumedStart: false };
+      }
+      const pickerClose = document.querySelector('.universal-picker-modal .universal-picker-close') as HTMLButtonElement | null;
+      if (pickerClose) {
+        pickerClose.click();
         return { closeRequested: false, overlayConsumedStart: false };
       }
       const active = document.activeElement as HTMLElement | null;
@@ -280,9 +287,14 @@ export class ControllerMenuCursor {
       return { closeRequested: true, overlayConsumedStart: false };
     }
 
-    // LB / RB (L1 / R1) cycles top navigation tabs (.game-nav-tab)
+    // LB / RB (L1 / R1) cycles universal picker tabs if open, otherwise top navigation tabs (.game-nav-tab)
     if (inp.lbPressed || inp.rbPressed) {
-      this.cycleNavTab(menuEl, inp.rbPressed ? 1 : -1);
+      const pickerModal = document.querySelector('.universal-picker-modal') as HTMLElement | null;
+      if (pickerModal) {
+        this.cycleUniversalPickerTab(pickerModal, inp.rbPressed ? 1 : -1);
+      } else {
+        this.cycleNavTab(menuEl, inp.rbPressed ? 1 : -1);
+      }
     }
 
     // D-pad snaps cursor cleanly toward nearest interactive element
@@ -1038,6 +1050,7 @@ export class ControllerMenuCursor {
 
   private findTopVisiblePopup(): HTMLElement | null {
     const popupSelectors = [
+      '.universal-picker-modal',
       '#item-popover',
       '#web-node-popover',
       '.spite-popover',
@@ -1127,11 +1140,21 @@ export class ControllerMenuCursor {
     tabs[nextIdx].click();
   }
 
+  private cycleUniversalPickerTab(modalEl: HTMLElement, dir: number): void {
+    const tabs = Array.from(modalEl.querySelectorAll('.universal-picker-tab')) as HTMLButtonElement[];
+    if (tabs.length < 2) return;
+    let curIdx = tabs.findIndex((t) => t.classList.contains('active'));
+    if (curIdx < 0) curIdx = 0;
+    const nextIdx = (curIdx + dir + tabs.length) % tabs.length;
+    tabs[nextIdx].click();
+  }
+
   private snapInDirection(menuEl: HTMLElement, dx: number, dy: number): void {
     const topPopup = this.findTopVisiblePopup();
     const popupScroller = this.findScrollablePopup(topPopup);
-    // Search interactive controls inside active popup first (if cursor is inside it), else whole menu + visible popups
-    const searchRoot: ParentNode = topPopup && this.hoveredEl && topPopup.contains(this.hoveredEl) ? topPopup : menuEl;
+    // Search interactive controls inside universal picker or active popup first
+    const forcePopupScope = !!(topPopup && topPopup.classList.contains('universal-picker-modal'));
+    const searchRoot: ParentNode = topPopup && (forcePopupScope || (this.hoveredEl && topPopup.contains(this.hoveredEl))) ? topPopup : menuEl;
     const candidates = Array.from(searchRoot.querySelectorAll(INTERACTIVE_SELECTOR)) as Element[];
     if (topPopup && searchRoot === menuEl && !menuEl.contains(topPopup)) {
       candidates.push(...Array.from(topPopup.querySelectorAll(INTERACTIVE_SELECTOR)));

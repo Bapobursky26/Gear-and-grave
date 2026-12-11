@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.5.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,31 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.5.0',
+    date: '2026-12-11',
+    title: 'Ascendancy Apex Overhaul, Primary Attack Supports, Universal Cross-Platform Picker, Gunblade Expansion & Co-op/Rendering Fixes',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        '18 Unique Ascendancy Apex Mechanics: Every subclass across all 6 classes now possesses an exclusive game-changing Apex mechanic — Titan Warcry Shockwave Stun, Juggernaut Unyielding Counter-Quake, Battlemaster Blade Tempest, Deadeye Ricochet Marks, Pathfinder Alchemical Catalyst, Windwarden Zephyr Tailwind, Chronomancer Temporal Echo, Pyromancer Living Inferno, Voidcaller Singularity Collapse, Necrolord Soul Harvest, Archon Sacred Resonance, Plaguebringer Pandemic Burst, Shadowstalker Shadow Clone Ambush, Nightblade Crimson Hemorrhage, Trickster Mirror Blink, Gunbreaker Detonation Shells, Spellslinger Mystic Cartridge, and Railgunner Gauss Overpenetration.',
+        'Basic / Primary Attack Support Sockets: Socket up to 6 Support Gems directly into your Primary Attack on the Skill Bench (with dynamic weapon tag matching and Gleaner Linker Prism expansion) to add Extra Projectiles, Chain, Pierce, AoE, Elemental Damage, and Ailments to basic weapon swings and shots.',
+        'Gunblade Expansion: Added 4 new Gunblade skills, 4 new Gunblade & Ammo uniques, dedicated Gunblade Skill Web nodes, 4 Gunblade Draft Boons, and bespoke pixel ground-drop icons for all Gunblade & Ammo bases.',
+        'Universal Cross-Platform Categorized Picker Modal: Replaced every native <select> dropdown in the game with a keyboard-, mouse-, and Xbox/controller-friendly categorized grid modal with instant search, LB/RB tab switching, and Clear/Unsocket buttons.',
+        'Greaves Forge Tab & Bases: Added Shadow-Mesh Greaves, Astral Silk Cuisses, and Vanguard Brigandine Greaves alongside Torvald Ironjaw\'s new dedicated Greaves tab, plus boots-exclusive flat Move Speed and Jump Height stats.'
+      ],
+      changed: [
+        '4-Column Support Gem Shop & Tabbed Essence/Aura Bench: Rebuilt both Support Gem shops into compact 4-column grids and redesigned the Essence/Aura modal with an Essence Pool reservation bar, clean category tabs, and 5-slot Aura Support pickers.',
+        'Combat Combos, Bow Draw Animation & Cleaner VFX: Added 3-step weapon combo cadences with distinct animations, smooth Bow string pull-back visuals, crisp non-blocking Cast-On triggers without popup spam, and slightly eased Cistern Raid boss attenuation paired with player-level/stat-aware enemy damage scaling.'
+      ],
+      fixed: [
+        'Full-Screen Grey Render & Sprite Fallback Fix: Guarded canvas filter transforms and isolated dynamic offscreen canvas blits so sprites never disappear or turn the screen grey.',
+        'Ground Drop Icons for Gunblades & Ammo: Fixed ground loot rendering falling back to generic icons for Gunblade weapons and Ammo off-hands.',
+        'Co-op Late-Join Map Seed & Raid 1-HP Sync Fix: Synchronized room generation seeds when party members join an active dungeon mid-run, and ensured raid enemies cleanly die at 0 HP on non-host clients.'
+      ]
+    }
+  },
   {
     version: '2.4.0',
     date: '2026-12-10',

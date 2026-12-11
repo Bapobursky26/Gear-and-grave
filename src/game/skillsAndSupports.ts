@@ -1531,6 +1531,62 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     color: '#ef4444',
     desc: 'Channel every chamber into a devastating high-caliber Rail-Cannon blast (420% dmg, piercing all foes, +120% MORE if Chambered + 18% Cull)!',
     synergyNote: 'Gunblade Finisher: build full Chamber then pull the trigger for massive boss chunking!'
+  },
+  bayonet_flurry: {
+    id: 'bayonet_flurry',
+    name: 'Bayonet Blitz',
+    tier: 1,
+    req: 4,
+    cost: 5,
+    cd: 3.4,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'melee', 'strike', 'phys', 'crit'],
+    color: '#93c5fd',
+    desc: 'Dash forward with 4 rapid precision bayonet thrusts (115% dmg × 4). Every critical thrust loads +0.8 Chamber!',
+    synergyNote: 'Fast melee Gunblade opener that builds full Chamber in a single combo!'
+  },
+  ricochet_burst: {
+    id: 'ricochet_burst',
+    name: 'Shrapnel Ricochet',
+    tier: 2,
+    req: 12,
+    cost: 12,
+    cd: 4.4,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'projectile', 'light', 'chain', 'crit'],
+    color: '#fde047',
+    desc: 'Fire 3 electrified slugs (140% dmg each) that chain across up to 4 foes, Shock targets, and charge +2 Chamber!',
+    synergyNote: 'Ranged Gunblade pack-clear skill scaling with Chain, Projectile, and Lightning!'
+  },
+  powder_mortar: {
+    id: 'powder_mortar',
+    name: 'Aether Siege Mortar',
+    tier: 3,
+    req: 36,
+    cost: 30,
+    cd: 6.8,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'aoe', 'fire', 'projectile', 'elem'],
+    color: '#ff7a3d',
+    desc: 'Lob an explosive aether-powder shell that blasts a wide radius for 310% Fire AoE, leaves burning shrapnel, and locks Full Chamber!',
+    synergyNote: 'Massive AoE bombardment + instant Gun Form reload for Shotgunblade & Rifleblade builds.'
+  },
+  aether_gunblade_barrage: {
+    id: 'aether_gunblade_barrage',
+    name: 'Sovereign Gunbreaker Finale',
+    tier: 4,
+    req: 54,
+    cost: 40,
+    cd: 8.4,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'melee', 'projectile', 'aoe', 'fire', 'light', 'crit'],
+    color: '#f59e0b',
+    desc: 'Surge forward in a twin cross-slash (220% × 2), lock Gun Form, and unleash a 9-round storm of piercing explosive tracers (145% × 9)!',
+    synergyNote: 'Tier-4 Apex Gunblade mastery uniting melee lunge slashes with full-screen Gun Form firepower!'
   }
 };
 
@@ -2781,12 +2837,24 @@ export function unlockedSupportSocketsForLevel(lvl: number, isSandbox = false, b
   return Math.min(MAX_SUPPORT_SOCKETS, base + Math.max(0, Math.floor(bonusSockets || 0)));
 }
 
-export function isSupportCompatible(skillId: string, supportId: string): boolean {
-  const sk = SKILLS_DATA[skillId];
+export function basicAttackTags(weaponBase?: string | null): SkillTag[] {
+  const b = String(weaponBase || '').toLowerCase();
+  if (b === 'pistolblade' || b === 'rifleblade' || b === 'shotgunblade') {
+    return ['melee', 'aoe', 'projectile', 'elem', 'gunblade', 'strike', 'crit'];
+  }
+  if (b.includes('bow')) return ['bow', 'projectile', 'phys', 'crit'];
+  if (b.startsWith('sceptre_')) return ['spell', 'projectile', 'minion', 'elem'];
+  if (b === 'wand' || b === 'staff') return ['spell', 'projectile', 'elem', 'crit'];
+  return ['melee', 'aoe', 'strike', 'phys', 'crit'];
+}
+
+export function isSupportCompatible(skillId: string, supportId: string, customTags?: SkillTag[]): boolean {
   const sup = SUPPORT_GEMS[supportId];
-  if (!sk || !sup) return false;
+  if (!sup) return false;
   if (sup.tags.includes('any')) return true;
-  return sup.tags.some((t) => t !== 'any' && sk.tags.includes(t));
+  const tags = customTags || SKILLS_DATA[skillId]?.tags;
+  if (!tags || !tags.length) return false;
+  return sup.tags.some((t) => t !== 'any' && tags.includes(t));
 }
 
 export interface AggregatedSupportMods {
@@ -2838,7 +2906,8 @@ export function softCapSupportMoreMult(rawMult: number): number {
 export function aggregateSupports(
   skillId: string,
   linkedIds: (string | null | undefined)[],
-  ownedRanks: Record<string, number>
+  ownedRanks: Record<string, number>,
+  customTags?: SkillTag[]
 ): AggregatedSupportMods {
   const out: AggregatedSupportMods = {
     dmgMult: 1,
@@ -2880,7 +2949,7 @@ export function aggregateSupports(
 
   const seen = new Set<string>();
   (linkedIds || []).forEach((supId) => {
-    if (!supId || seen.has(supId) || !isSupportCompatible(skillId, supId)) return;
+    if (!supId || seen.has(supId) || !isSupportCompatible(skillId, supId, customTags)) return;
     const def = SUPPORT_GEMS[supId];
     if (!def) return;
     seen.add(supId);

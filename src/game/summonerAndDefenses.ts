@@ -1091,6 +1091,16 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
   hy_ev_es_gloves: { slot: 'gloves', name: 'Phantom Mitts', req: 10, def: 0, evasion: 11, es: 5, defenseClass: 'ev_es', sock: 2 },
   hy_ev_es_boots: { slot: 'boots', name: 'Veilstep Boots', req: 10, def: 0, evasion: 12, es: 5, defenseClass: 'ev_es', sock: 2 },
 
+  // === DEDICATED GREAVES VARIANTS (EVASION / ENERGY SHIELD / HYBRID) ===
+  greaves_ev: { slot: 'greaves', name: 'Shadow-Mesh Greaves', req: 12, def: 1, evasion: 22, es: 0, defenseClass: 'ev', sock: 2 },
+  greaves_es: { slot: 'greaves', name: 'Astral Silk Cuisses', req: 14, def: 0, evasion: 0, es: 11, defenseClass: 'es', sock: 2 },
+  greaves_hybrid: { slot: 'greaves', name: 'Vanguard Brigandine Greaves', req: 22, def: 3, evasion: 14, es: 6, defenseClass: 'ar_ev', sock: 2 },
+
+  // === DEDICATED GREAVES VARIANTS (EVASION / ENERGY SHIELD / HYBRID) ===
+  greaves_ev: { slot: 'greaves', name: 'Shadow-Mesh Greaves', req: 12, def: 1, evasion: 22, es: 0, defenseClass: 'ev', sock: 2 },
+  greaves_es: { slot: 'greaves', name: 'Astral Silk Cuisses', req: 14, def: 0, evasion: 0, es: 11, defenseClass: 'es', sock: 2 },
+  greaves_hybrid: { slot: 'greaves', name: 'Vanguard Brigandine Greaves', req: 22, def: 3, evasion: 14, es: 6, defenseClass: 'ar_ev', sock: 2 },
+
   // === THIEF WEAPONS: DAGGERS, SCIMITARS & CROSSBOWS (+ VARIANTS) ===
   dagger: {
     slot: 'main',
@@ -2284,6 +2294,62 @@ export const EXTRA_UNIQUES: any[] = [
       ['projPct', 22, 34],
       ['haste', 14, 22],
       ['doubleHitChance', 10, 16]
+    ]
+  },
+  {
+    base: 'pistolblade',
+    req: 32,
+    dmg: [215, 290],
+    name: 'Valkyrie Twin-Trigger',
+    u: 'u_gunblade_salvo',
+    text: 'Gun-Form fires dual incendiary magnum rounds that explode in Ember Novas! +115% Weapon Damage, +40% Chamber Gain Speed, +24% Attack Speed & +22% Double-Hit Chance.',
+    mods: [
+      ['wPct', 92, 130],
+      ['chamberGainPct', 32, 48],
+      ['wHaste', 20, 30],
+      ['doubleHitChance', 16, 24]
+    ]
+  },
+  {
+    base: 'rifleblade',
+    req: 50,
+    dmg: [365, 485],
+    name: 'Stormbreaker Arc-Lance',
+    u: 'u_gunblade_stormbreaker',
+    text: 'Gun-Form Rail-Beams unleash Chain Lightning across 4 nearby foes and strip enemy resistances! +140% Weapon Damage, +55% Crit Damage & +4 Pierce.',
+    mods: [
+      ['wPct', 118, 160],
+      ['wElemPct', 55, 85],
+      ['wCritDmg', 45, 70],
+      ['bonusPierce', 3, 5]
+    ]
+  },
+  {
+    base: 'shotgunblade',
+    req: 58,
+    dmg: [450, 595],
+    oneHandedOverride: true,
+    name: 'Hellfire Furnace-Cannon',
+    u: 'u_gunblade_hellfire',
+    text: 'ONE-HANDED SHOTGUNBLADE! Blasts 10 incandescent slag pellets that detonate in molten craters + deep Burn! +155% Weapon Damage, +45% AoE & +50% Chamber Gain.',
+    mods: [
+      ['wPct', 130, 178],
+      ['aoePct', 34, 52],
+      ['chamberGainPct', 40, 60],
+      ['wCritDmg', 52, 78]
+    ]
+  },
+  {
+    base: 'ammo_incendiary',
+    req: 24,
+    name: 'Volcanic Drum Magazine',
+    u: 'u_ammo_shrapnel_drum',
+    text: 'Gun-Form & Chamber blasts detonate in fiery shrapnel craters (85% Fire AoE) and ignite targets! +35% Chamber Gain Speed, +32% Fire/Elem Damage & +18% Attack Speed.',
+    mods: [
+      ['chamberGainPct', 28, 42],
+      ['elem', 24, 38],
+      ['burnPct', 30, 48],
+      ['haste', 14, 22]
     ]
   },
   // === 5 CISTERN RAID-EXCLUSIVE CHASE UNIQUES (DROP ONLY FROM CISTERN RAID BOSSES & VAULT) ===

@@ -616,6 +616,10 @@ export function getPixelUniqueSVGs(): Record<string, string> {
     u_rifleblade_rail: makePixelIcon((pc) => drawPixelGunblade(pc, '#7fe0ff', '#1e293b', '#e056fd', '#ffe066', 'rifle')),
     u_shotgunblade_1h: makePixelIcon((pc) => drawPixelGunblade(pc, '#ff7a3d', '#292524', '#f2c14e', '#fef08a', 'shotgun')),
     u_ammo_infinity: makePixelIcon((pc) => drawPixelAmmo(pc, '#1e1b4b', '#fbbf24', '#38bdf8')),
+    u_gunblade_salvo: makePixelIcon((pc) => drawPixelGunblade(pc, '#fb7185', '#1f2937', '#ffe066', '#ff9a47', 'pistol')),
+    u_gunblade_stormbreaker: makePixelIcon((pc) => drawPixelGunblade(pc, '#a5f3fc', '#1e3a8a', '#f2c14e', '#e0f2fe', 'rifle')),
+    u_gunblade_hellfire: makePixelIcon((pc) => drawPixelGunblade(pc, '#ff5924', '#292524', '#fbbf24', '#fef08a', 'shotgun')),
+    u_ammo_shrapnel_drum: makePixelIcon((pc) => drawPixelAmmo(pc, '#3f1d1d', '#f59e0b', '#ff9a47')),
     // 5 Cistern Raid-Exclusive Chase Uniques
     floodgate_breacher_gunblade: makePixelIcon((pc) => drawPixelGunblade(pc, '#38bdf8', '#0f293a', '#f2c14e', '#7dd3fc', 'shotgun')),
     abyssal_sovereign_blade: makePixelIcon((pc) => drawPixelSword(pc, '#0ea5e9', '#e0f2fe', '#f2c14e', '#0c2d48', true, true)),
@@ -858,11 +862,29 @@ export function drawGroundDropPixelIcon(
   const rar = item?.rar || 0;
   const rc = ['#cbd5e1', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][rar] || '#cbd5e1';
   const base = String(item?.base || 'ring');
+  const uId = String(item?.u || '');
   const fKind = base === 'flask' ? String(item?.flaskKind || 'life') : '';
-  const key = `drop_px_${base}_${fKind}_${rar}`;
+  const key = `drop_px_${base}_${uId}_${fKind}_${rar}`;
 
   const spr = getCachedSprite(key, 24, 24, (pc) => {
-    if (base.includes('crossbow')) drawPixelCrossbow(pc, '#7d4f2f', rc, '#ffe066', base.includes('repeater'));
+    if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
+      if (uId === 'floodgate_breacher_gunblade') drawPixelGunblade(pc, '#38bdf8', '#0f293a', '#f2c14e', '#7dd3fc', 'shotgun');
+      else if (uId === 'u_pistolblade_duelist') drawPixelGunblade(pc, '#f8fafc', '#94a3b8', '#f2c14e', '#7fe0ff', 'pistol');
+      else if (uId === 'u_rifleblade_rail') drawPixelGunblade(pc, '#7fe0ff', '#1e293b', '#e056fd', '#ffe066', 'rifle');
+      else if (uId === 'u_shotgunblade_1h') drawPixelGunblade(pc, '#ff7a3d', '#292524', '#f2c14e', '#fef08a', 'shotgun');
+      else if (uId === 'u_gunblade_salvo') drawPixelGunblade(pc, '#fb7185', '#1f2937', '#ffe066', '#ff9a47', 'pistol');
+      else if (uId === 'u_gunblade_stormbreaker') drawPixelGunblade(pc, '#a5f3fc', '#1e3a8a', '#f2c14e', '#e0f2fe', 'rifle');
+      else if (uId === 'u_gunblade_hellfire') drawPixelGunblade(pc, '#ff5924', '#292524', '#fbbf24', '#fef08a', 'shotgun');
+      else if (base === 'pistolblade') drawPixelGunblade(pc, rc, '#475569', '#f59e0b', '#ffe066', 'pistol');
+      else if (base === 'rifleblade') drawPixelGunblade(pc, rc, '#334155', '#d97706', '#38bdf8', 'rifle');
+      else drawPixelGunblade(pc, rc, '#3f3f46', '#f59e0b', '#ff7a3d', 'shotgun');
+    } else if (base.startsWith('ammo_')) {
+      if (uId === 'u_ammo_infinity') drawPixelAmmo(pc, '#1e1b4b', '#fbbf24', '#38bdf8');
+      else if (uId === 'u_ammo_shrapnel_drum') drawPixelAmmo(pc, '#3f1d1d', '#f59e0b', '#ff9a47');
+      else if (base === 'ammo_incendiary') drawPixelAmmo(pc, '#4c1d1d', '#f59e0b', '#ff5d6c');
+      else if (base === 'ammo_void') drawPixelAmmo(pc, '#241b3d', '#94a3b8', '#c084fc');
+      else drawPixelAmmo(pc, '#5c3a21', '#eab308', rc);
+    } else if (base.includes('crossbow')) drawPixelCrossbow(pc, '#7d4f2f', rc, '#ffe066', base.includes('repeater'));
     else if (base.includes('bow')) drawPixelBow(pc, '#9e6b3d', rc, '#ffe066', base === 'heavybow');
     else if (base.includes('dagger') || base.includes('kris') || base.includes('kukri') || base.includes('stiletto') || base.includes('scimitar') || base.includes('cutlass'))
       drawPixelDagger(pc, rc, '#f2c14e', '#ffffff', base === 'kris', base === 'scimitar' || base === 'cutlass' || base === 'kukri');

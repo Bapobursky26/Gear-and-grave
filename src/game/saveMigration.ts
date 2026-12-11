@@ -231,6 +231,20 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
         });
       }
     }
+  },
+  {
+    from: '1.8.0',
+    to: '2.0.0',
+    description: 'Initialize Primary/Basic Attack support gem sockets for v2.5.0',
+    apply: (sv: any) => {
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (!Array.isArray(c.basicSupports)) c.basicSupports = [null, null, null, null, null, null];
+          if (typeof c.basicBonusSockets !== 'number' || !Number.isFinite(c.basicBonusSockets)) c.basicBonusSockets = 0;
+        });
+      }
+    }
   }
 ];
 

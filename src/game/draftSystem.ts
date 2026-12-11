@@ -629,6 +629,48 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     summary: (r) => `+${0.5 * r}% Base Weapon Crit, +${32 * r}% Crit Damage & +${28 * r}% Increased Evasion.`,
     penalty: 'CURSE: -35% Armor & -18% Max Life per rank.',
     statPerRank: { flatBaseCrit: 0.5, critDmg: 32, evasionPct: 28, armorPct: -35, maxLifePct: -18 }
+  },
+  {
+    id: 'boon_gb_chamber',
+    name: 'Cylinder Overdrive',
+    minLvl: 3,
+    maxRank: 5,
+    tags: ['momentum', 'crit'],
+    color: '#f59e0b',
+    summary: (r) => `+${22 * r}% Chamber Gain Speed & +${8 * r}% Attack Speed. Reaching Full Chamber emits a fiery blast (${85 * r}% dmg).`,
+    statPerRank: { chamberGainPct: 22, haste: 8, crit: 6 }
+  },
+  {
+    id: 'boon_gb_bayonet',
+    name: 'Bayonet Ballistics',
+    minLvl: 6,
+    maxRank: 5,
+    tags: ['crit', 'elemental'],
+    color: '#fb923c',
+    summary: (r) => `+${12 * r}% Melee & Projectile Damage, +${8 * r}% Armor & Elem Pen. Gun-Form blasts empower your next Blade combo hit by +${35 * r}%.`,
+    statPerRank: { meleeDmgPct: 12, projPct: 12, armorPen: 8, elemPen: 8 }
+  },
+  {
+    id: 'boon_gb_ricochet',
+    name: 'Hollow-Point Shrapnel',
+    minLvl: 10,
+    maxRank: 4,
+    tags: ['crit', 'kill'],
+    color: '#fde047',
+    summary: (r) => `+${r} Pierce, +${16 * r}% Crit Damage & +${10 * r}% AoE Radius. Crits spray hot shrapnel blasts.`,
+    statPerRank: { bonusPierce: 1, critDmg: 16, aoePct: 10 }
+  },
+  {
+    id: 'curse_gb_overheat',
+    name: 'Cursed Chamber Overheat',
+    corrupted: true,
+    minLvl: 26,
+    maxRank: 2,
+    tags: ['cursed', 'crit'],
+    color: '#ef4444',
+    summary: (r) => `+${45 * r}% Chamber Gain Speed, +${42 * r}% Skill & Total Damage & +${28 * r}% Crit Damage.`,
+    penalty: 'CURSE: -14% All Resistances & -15% Max Life per rank.',
+    statPerRank: { chamberGainPct: 45, skillDmgPct: 42, dmgPct: 24, critDmg: 28, resAll: -14, maxLifePct: -15 }
   }
 ];
 

@@ -325,6 +325,7 @@ export interface RoomStateSnapshot {
   name: string;
   isPublic: boolean;
   seed: number;
+  zoneSeeds?: Record<string, number>;
   leaderId: string;
   zoneId: string;
   areaLvl: number;
@@ -348,6 +349,7 @@ export type ClientNetMessage =
       isPublic: boolean;
       zoneId: string;
       areaLvl: number;
+      zoneSeeds?: Record<string, number>;
       protocolVersion?: string;
       appVersion?: string;
       player: Omit<PlayerPresence, 'role' | 'updatedAt'>;
@@ -436,6 +438,7 @@ export type ClientNetMessage =
       removed?: string[];
     }
   | { type: 'enemies:request'; zoneId: string }
+  | { type: 'zone:seed_set'; zoneId: string; seed: number }
   | { type: 'enemy:attack'; eventId: string; attack: EnemyAttackPayload }
   | { type: 'enemy:killed'; eventId: string; kill: EnemyKilledPayload }
   | { type: 'enemy:spirit_break'; eventId: string; zoneId: string; enemyId: string }
@@ -619,6 +622,7 @@ export type ServerNetMessage =
       serverAt?: number;
     }
   | { type: 'enemies:request_broadcast'; requesterId: string; zoneId: string }
+  | { type: 'zone:seed_sync'; zoneSeeds: Record<string, number> }
   | { type: 'enemy:attack_broadcast'; eventId: string; hostId: string; attack: EnemyAttackPayload }
   | { type: 'enemy:killed_broadcast'; eventId: string; hostId: string; kill: EnemyKilledPayload }
   | { type: 'enemy:spirit_break_broadcast'; eventId: string; playerId: string; zoneId: string; enemyId: string }

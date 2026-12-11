@@ -801,7 +801,7 @@ function buildHeroBodySprite(
  * Generates crisp Beam-Blade / Sapphirun-inspired held pixel weapons (36x36)
  * oriented along +X so they rotate smoothly to aimAngle + swing arc!
  */
-function buildHeldWeaponSprite(it: any, cls: string, gunForm = false): HTMLCanvasElement {
+function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawStage = 0): HTMLCanvasElement {
   const base = String(
     it?.base ||
       (cls === 'ranger'
@@ -817,7 +817,8 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false): HTMLCanva
                 : 'sword')
   );
   const col = rarColors(it, '#9aa8cc', '#f2c14e');
-  const key = `hwep_${base}_${it?.u || ''}_${gunForm ? 'gun' : 'bld'}_${col.base}_${col.trim}`;
+  const drawTag = base.includes('bow') && !base.includes('crossbow') ? `_d${bowDrawStage}` : '';
+  const key = `hwep_${base}_${it?.u || ''}_${gunForm ? 'gun' : 'bld'}${drawTag}_${col.base}_${col.trim}`;
 
   return getCachedSprite(key, 44, 32, (pc) => {
     const blade = makeRamp(col.base);
@@ -880,11 +881,36 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false): HTMLCanva
         pc.shadedRect(14, cy - 6, 8, 5, trim);
       }
     } else if (base.includes('bow')) {
-      // Ornate Recurve / Heavy Bow with drawn glowing arrow
-      pc.shadedPoly([[16, 3], [26, 9], [29, cy], [26, 23], [16, 29], [20, 22], [23, cy], [20, 10]], base === 'heavybow' ? blade : wood);
-      pc.vline(16, 4, 24, '#eef4ff');
-      pc.hline(12, cy, 24, trim.light);
-      pc.shadedPoly([[33, cy - 3], [41, cy], [33, cy + 3]], glow);
+      // Ornate Recurve / Heavy Bow with flexing limbs & animated pulled string + nocked glowing arrow!
+      const flex = bowDrawStage; // 0 = rest, 1..3 = drawn back
+      const limbRamp = base === 'heavybow' ? blade : wood;
+      const tipX = 16 - flex;
+      const midFlexX = 25 - Math.round(flex * 0.5);
+      const strPullX = 16 - flex * 3;
+      const arrowTailX = 12 - flex * 3;
+      const arrowHeadX = 33 - flex * 2;
+      pc.shadedPoly(
+        [
+          [tipX, 3 + flex],
+          [midFlexX, 9],
+          [29, cy],
+          [midFlexX, 23],
+          [tipX, 29 - flex],
+          [20, 22],
+          [23, cy],
+          [20, 10]
+        ],
+        limbRamp
+      );
+      // Flexing bowstring vertex pulled toward draw hand
+      pc.line(tipX, 4 + flex, strPullX, cy, '#eef4ff', 1);
+      pc.line(strPullX, cy, tipX, 28 - flex, '#eef4ff', 1);
+      // Nocked arrow shaft & glowing arrowhead
+      pc.hline(arrowTailX, cy, arrowHeadX - arrowTailX + 4, trim.light);
+      pc.shadedPoly([[arrowHeadX, cy - 3], [arrowHeadX + 8, cy], [arrowHeadX, cy + 3]], glow);
+      if (flex >= 2) {
+        pc.sparkle(arrowHeadX + 4, cy, '#ffffff', glow.light);
+      }
     } else if (base.startsWith('sceptre_') || base === 'staff' || base === 'wand') {
       // Runic Staff / Wand / Summoner Sceptre with glowing floating crystal head!
       const len = base === 'wand' ? 22 : 30;
@@ -1218,18 +1244,45 @@ export function drawDetailedHero(
       }
     }
 
-    // Main-Hand Pixel Weapon oriented smoothly to aimAngle + melee swing arc (or Gunblade Gun Form!)
+    // Main-Hand Pixel Weapon oriented smoothly to aimAngle + multi-step combo swing arc / Bow Draw / Gun Form!
     const isGunForm = P.gunbladeMode === 'gun';
-    const wepSpr = buildHeldWeaponSprite(gear.main, hero.cls || 'melee', isGunForm);
+    const wepBase = String(gear.main?.base || '');
+    const isRealBow = wepBase.includes('bow') && !wepBase.includes('crossbow');
+    const bowRatio = isRealBow && (P.bowDrawT || 0) > 0 && (P.bowDrawMax || 0) > 0 ? Math.max(0, Math.min(1, P.bowDrawT / P.bowDrawMax)) : 0;
+    const bowStage = isRealBow ? (bowRatio > 0.66 ? 3 : bowRatio > 0.32 ? 2 : bowRatio > 0.04 ? 1 : 0) : 0;
+    const wepSpr = buildHeldWeaponSprite(gear.main, hero.cls || 'melee', isGunForm, bowStage);
     let aim = typeof P.aimAngle === 'number' ? P.aimAngle : f > 0 ? -0.15 : Math.PI + 0.15;
+    let thrustShiftX = 0;
+    let thrustShiftY = 0;
     if ((P.swing || 0) > 0) {
+      const swingDur = Math.max(0.06, P.comboSwingDur || 0.18);
       if (isGunForm) {
         // Crisp muzzle kickback recoil when firing gun form!
-        const rec = Math.min(1, P.swing / 0.14);
+        const rec = Math.min(1, P.swing / swingDur);
         aim -= 0.34 * rec * f;
+      } else if (isRealBow) {
+        // Subtle crisp bow release recoil upward after loosing the arrow
+        const rel = Math.min(1, P.swing / swingDur);
+        aim -= 0.14 * rel * f;
       } else {
-        const swProg = 1 - Math.min(1, P.swing / 0.18);
-        aim += (-1.2 + swProg * 2.4) * f;
+        const swProg = 1 - Math.min(1, P.swing / swingDur);
+        const cStep = P.comboCurStep || 0;
+        if (cStep === 1) {
+          // Step 2: Backhand / Lunge thrust motion
+          if (wepBase.includes('sword') || wepBase === 'pistolblade' || wepBase === 'rifleblade' || wepBase === 'shotgunblade' || wepBase === 'dagger' || wepBase === 'stiletto' || wepBase === 'kris' || wepBase === 'kukri') {
+            const jab = Math.sin(swProg * Math.PI);
+            thrustShiftX = Math.cos(aim) * jab * 6.5;
+            thrustShiftY = Math.sin(aim) * jab * 6.5;
+            aim += (-0.25 + swProg * 0.5) * f;
+          } else {
+            aim += (1.15 - swProg * 2.3) * f;
+          }
+        } else if (cStep === 2) {
+          // Step 3: Heavy overhead finisher slam!
+          aim += (-1.75 + swProg * 2.85) * f;
+        } else {
+          aim += (-1.2 + swProg * 2.4) * f;
+        }
       }
     }
     const flipWep = Math.cos(aim) < 0;
@@ -1237,14 +1290,24 @@ export function drawDetailedHero(
     blitSprite(
       g,
       wepSpr,
-      x + f * 3,
-      y - 12,
+      x + f * 3 + thrustShiftX,
+      y - 12 + thrustShiftY,
       0.5,
       flipWep,
       0.22,
       0.5,
       flipWep ? -rotWep : rotWep
     );
+    // Animated nocked draw-hand glint & string glow while drawing a Bow!
+    if (isRealBow && bowStage > 0) {
+      const pullBack = bowStage * 1.4;
+      const ax = x + f * 3 + Math.cos(aim) * (7 - pullBack);
+      const ay = y - 12 + Math.sin(aim) * (7 - pullBack);
+      g.save();
+      g.fillStyle = bowStage >= 2 ? '#fde047' : '#eef4ff';
+      g.fillRect(Math.round(ax - 1), Math.round(ay - 1), 2, 2);
+      g.restore();
+    }
     // Chambered Gun-Form glowing spark halo at muzzle
     if (isGunForm && (gear.main?.base === 'pistolblade' || gear.main?.base === 'rifleblade' || gear.main?.base === 'shotgunblade')) {
       const mDist = gear.main.base === 'pistolblade' ? 14 : 18;

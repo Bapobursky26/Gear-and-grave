@@ -691,11 +691,22 @@ export class AuthoritativePartyHub {
       const code = this.generateRoomCode();
       const safeName = sanitizeText(msg.roomName, 36) || `${sanitizeText(msg.player?.name, 20) || 'Gleaner'}'s Party`;
       const hostName = sanitizeText(msg.player?.name, 24) || 'Gleaner';
+      const cleanZoneSeeds: Record<string, number> = {};
+      if (msg.zoneSeeds && typeof msg.zoneSeeds === 'object') {
+        Object.keys(msg.zoneSeeds)
+          .slice(0, 128)
+          .forEach((zk) => {
+            const cz = sanitizeText(zk, 64);
+            const zv = Number(msg.zoneSeeds?.[zk]);
+            if (cz && Number.isFinite(zv) && zv > 0) cleanZoneSeeds[cz] = Math.floor(zv);
+          });
+      }
       const room: InternalRoomState = {
         roomId: code,
         name: safeName,
         isPublic: Boolean(msg.isPublic),
         seed: crypto.randomInt(1, 1_000_000_000),
+        zoneSeeds: cleanZoneSeeds,
         leaderId: peer.id,
         zoneId: sanitizeText(msg.zoneId, 64) || 'hub',
         areaLvl: Math.floor(clampNum(msg.areaLvl, 1, 120, 1)),
@@ -746,6 +757,21 @@ export class AuthoritativePartyHub {
     if (!room) return;
     const sender = room.players[peer.id];
     if (!sender) return;
+
+    if (msg.type === 'zone:seed_set') {
+      if (sender.playerId !== room.leaderId) return;
+      const cz = sanitizeText(msg.zoneId, 64);
+      const zv = Math.floor(clampNum(msg.seed, 1, 2_000_000_000, 1));
+      if (!cz) return;
+      room.zoneSeeds = room.zoneSeeds || {};
+      if (Object.keys(room.zoneSeeds).length > 160) {
+        const firstK = Object.keys(room.zoneSeeds)[0];
+        if (firstK) delete room.zoneSeeds[firstK];
+      }
+      room.zoneSeeds[cz] = zv;
+      this.broadcast(roomId, { type: 'zone:seed_sync', zoneSeeds: { [cz]: zv } }, sender.playerId);
+      return;
+    }
 
     if (msg.type === 'player:move') {
       const prevLvl = sender.lvl;

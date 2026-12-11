@@ -552,7 +552,7 @@ export class PixelCanvas {
 /* ============================================================================
    LRU OFFSCREEN SPRITE CACHE & HIGH-DENSITY BLITTER
    ============================================================================ */
-const MAX_CACHE = 900;
+const MAX_CACHE = 2400;
 const SPRITE_CACHE = new Map<string, HTMLCanvasElement>();
 
 export function getCachedSprite(
@@ -562,19 +562,21 @@ export function getCachedSprite(
   drawFn: (pc: PixelCanvas) => void
 ): HTMLCanvasElement {
   const hit = SPRITE_CACHE.get(key);
-  if (hit) return hit;
+  if (hit && hit.width > 0 && hit.height > 0) return hit;
   if (SPRITE_CACHE.size >= MAX_CACHE) {
-    // Evict oldest 180 entries cleanly
+    // Evict oldest 300 entries cleanly
     let count = 0;
     for (const k of SPRITE_CACHE.keys()) {
       SPRITE_CACHE.delete(k);
-      if (++count >= 180) break;
+      if (++count >= 300) break;
     }
   }
   const pc = new PixelCanvas(w, h);
   drawFn(pc);
   const cv = pc.toCanvas();
-  SPRITE_CACHE.set(key, cv);
+  if (cv.width > 0 && cv.height > 0) {
+    SPRITE_CACHE.set(key, cv);
+  }
   return cv;
 }
 
@@ -589,21 +591,29 @@ export function blitSprite(
   anchorY = 1.0,
   rotRad = 0
 ) {
+  if (!sprite || sprite.width <= 0 || sprite.height <= 0) return;
   const dw = sprite.width * scale;
   const dh = sprite.height * scale;
   const prevSmooth = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = false;
   if (!flipX && rotRad === 0) {
-    const dx = Math.round((x - dw * anchorX) * 2) / 2;
-    const dy = Math.round((y - dh * anchorY) * 2) / 2;
-    g.drawImage(sprite, dx, dy, dw, dh);
+    try {
+      const dx = Math.round((x - dw * anchorX) * 2) / 2;
+      const dy = Math.round((y - dh * anchorY) * 2) / 2;
+      g.drawImage(sprite, dx, dy, dw, dh);
+    } finally {
+      g.imageSmoothingEnabled = prevSmooth;
+    }
   } else {
     g.save();
-    g.translate(Math.round(x * 2) / 2, Math.round(y * 2) / 2);
-    if (rotRad !== 0) g.rotate(rotRad);
-    if (flipX) g.scale(-1, 1);
-    g.drawImage(sprite, -dw * anchorX, -dh * anchorY, dw, dh);
-    g.restore();
+    try {
+      g.translate(Math.round(x * 2) / 2, Math.round(y * 2) / 2);
+      if (rotRad !== 0) g.rotate(rotRad);
+      if (flipX) g.scale(-1, 1);
+      g.drawImage(sprite, -dw * anchorX, -dh * anchorY, dw, dh);
+    } finally {
+      g.restore();
+      g.imageSmoothingEnabled = prevSmooth;
+    }
   }
-  g.imageSmoothingEnabled = prevSmooth;
 }

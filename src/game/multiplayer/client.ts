@@ -522,7 +522,8 @@ export class MultiplayerClient {
     isPublic: boolean,
     zoneId: string,
     areaLvl: number,
-    localPlayer: Omit<PlayerPresence, 'role' | 'updatedAt'>
+    localPlayer: Omit<PlayerPresence, 'role' | 'updatedAt'>,
+    zoneSeeds?: Record<string, number>
   ): void {
     this.manualDisconnect = false;
     this.clearReconnectTimer();
@@ -538,11 +539,23 @@ export class MultiplayerClient {
         isPublic,
         zoneId,
         areaLvl,
+        zoneSeeds,
         protocolVersion: COOP_PROTOCOL_VERSION,
         appVersion: APP_VERSION,
         player: localPlayer
       });
     });
+  }
+
+  public emitZoneSeed(zoneId: string, seed: number): void {
+    if (!zoneId || !Number.isFinite(seed)) return;
+    const cleanSeed = Math.max(1, Math.floor(seed));
+    if (this.snapshot) {
+      this.snapshot.zoneSeeds = this.snapshot.zoneSeeds || {};
+      this.snapshot.zoneSeeds[zoneId] = cleanSeed;
+    }
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    this.send({ type: 'zone:seed_set', zoneId, seed: cleanSeed });
   }
 
   public joinRoom(roomCode: string, localPlayer: Omit<PlayerPresence, 'role' | 'updatedAt'>): void {
@@ -2087,6 +2100,10 @@ export class MultiplayerClient {
           }
           this.lastEnemyRecvSeq = msg.seq;
         }
+      }
+    } else if (msg.type === 'zone:seed_sync') {
+      if (this.snapshot && msg.zoneSeeds) {
+        this.snapshot.zoneSeeds = { ...(this.snapshot.zoneSeeds || {}), ...msg.zoneSeeds };
       }
     } else if (msg.type === 'coop:revived') {
       const rp = this.remotePlayers[msg.targetPlayerId];

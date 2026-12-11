@@ -1061,9 +1061,9 @@ export function getDynamicVaultChallenge(
    ============================================================================ */
 
 export const RAID_BOSS_TARGET_DPS: Record<string, number> = {
-  reliquary_warden: 205_000,
-  reliquary_twins: 245_000,
-  reliquary_heart: 320_000
+  reliquary_warden: 265_000,
+  reliquary_twins: 315_000,
+  reliquary_heart: 420_000
 };
 
 /** Monumental Raid Boss HP pools tuned to feel challenging without brickwalling endgame builds */
@@ -1159,12 +1159,12 @@ export class RaidAttenuationTracker {
     const effParty = Math.max(1, Math.min(4, Math.round(partySize || 1)));
     const targetDps = soloTarget * (1 + (effParty - 1) * 0.7);
 
-    // Balanced raid-only attenuation curve (0.56 exponent, 0.25 / 0.30 floors — stronger than pre-2.3, gentler than 2.3)
-    const floor = isMinion ? 0.30 : 0.25;
+    // Balanced raid-only attenuation curve (0.48 exponent, 0.32 / 0.38 floors — gentle compression while preserving encounter pacing)
+    const floor = isMinion ? 0.38 : 0.32;
     let scale = 1.0;
     if (recentDps > targetDps) {
       const over = recentDps / targetDps;
-      scale = Math.max(floor, 1 / Math.pow(over, 0.56));
+      scale = Math.max(floor, 1 / Math.pow(over, 0.48));
     }
 
     let finalDmg = rawDmg * scale;

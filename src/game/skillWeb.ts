@@ -45,7 +45,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_jug_1', name: 'Unstoppable Hull', desc: '+18% Max Life, +25 Armor, +6% Damage Reduction', effects: { maxLifePct: 18, armor: 25, dmgReduce: 6 } },
       { id: 'asc_jug_2', name: 'Spiked Retaliation', req: 'asc_jug_1', desc: 'Being hit unleashes a 140% weapon blast & +15% Armor per Chest/Helm', effects: { thornsPct: 140, helmChestArmorPct: 20 } },
       { id: 'asc_jug_3', name: 'Iron Recovery', req: 'asc_jug_1', desc: 'Regenerate 2.5% Max Life/sec & +30% Flask Healing', effects: { regenPct: 2.5, flaskPct: 30 } },
-      { id: 'asc_jug_4', name: 'APEX: Living Fortress', req: 'asc_jug_2', desc: 'Gain diminished +1% Base Damage per 140 Armor (hard-capped +40%) & immune to Freeze', effects: { dmgPer12Armor: 1, freezeImmune: 1 } }
+      { id: 'asc_jug_4', name: 'APEX: Unbreakable Bastion', req: 'asc_jug_2', desc: 'UNIQUE: While grounded, project an Iron Fortress Dome (-25% Damage Taken, Stun/Knockback Immunity) pulsing every 2s for 180% + 120% Thorns AoE & healing 4% Life, plus +1% Base Damage per 140 Armor (cap +40%).', effects: { dmgPer12Armor: 1, freezeImmune: 1, ascJuggFortress: 1 } }
     ]
   },
   berserker: {
@@ -57,7 +57,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_ber_1', name: 'Carnage', desc: '+20% Melee Damage & +12% Attack Speed', effects: { meleeDmgPct: 20, haste: 12 } },
       { id: 'asc_ber_2', name: 'Blood Frenzy', req: 'asc_ber_1', desc: 'Hits grant stacking +6% Attack Speed (up to +54% for 4s)', effects: { frenzyOnHit: 1 } },
       { id: 'asc_ber_3', name: 'Sanguine Thirst', req: 'asc_ber_1', desc: '+3% Life Leech & +10 Life on Kill', effects: { leech: 3, onKill: 10 } },
-      { id: 'asc_ber_4', name: 'APEX: Aspect of Slaughter', req: 'asc_ber_2', desc: '+40% Total Damage & +45% Crit Damage, +10% Damage Taken', effects: { dmgPct: 40, critDmg: 45, dmgReduce: -10 } }
+      { id: 'asc_ber_4', name: 'APEX: Bloodlust Rampage', req: 'asc_ber_2', desc: 'UNIQUE: Hits & kills build Bloodrage (up to 10 stacks: +5% Total Dmg & +4% Attack Speed each). At 10 stacks, ignite in Crimson Rampage unleashing Blood-Slash Waves (85% AoE) on every swing! +40% Dmg & +45% Crit Dmg.', effects: { dmgPct: 40, critDmg: 45, dmgReduce: -10, ascBerserkFrenzy: 1 } }
     ]
   },
   battlemaster: {
@@ -69,7 +69,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_bat_1', name: 'Weapon Virtuoso', desc: '+15% Physical Damage, +35% Increased Crit Chance, +12% Skill CDR', effects: { physDmgPct: 15, crit: 35, cdr: 12 } },
       { id: 'asc_bat_2', name: 'Commanding Tempo', req: 'asc_bat_1', desc: 'Casting an Active Skill heals 10% Max Life & grants +20% Haste for 3s', effects: { skillHealPct: 10, skillHasteBuff: 1 } },
       { id: 'asc_bat_3', name: 'Dual & Heavy Mastery', req: 'asc_bat_1', desc: '+20% 1H Sword Speed & +25% 2H Weapon Damage', effects: { oneHandSwordSpd: 20, twoHandDmgPct: 25 } },
-      { id: 'asc_bat_4', name: 'APEX: Master of Arms', req: 'asc_bat_2', desc: '20% chance for attacks to strike twice & +30% Crit Damage', effects: { doubleHitChance: 20, critDmg: 30 } }
+      { id: 'asc_bat_4', name: 'APEX: Grandmaster Tempo', req: 'asc_bat_2', desc: 'UNIQUE: Every 4th hit or Skill summons a Spectral Weapon Echo repeating the strike for 110% guaranteed Crit! Crits trim -0.35s off Active Skill Cooldowns. +20% Double-Hit & +30% Crit Dmg.', effects: { doubleHitChance: 20, critDmg: 30, ascBattleEcho: 1 } }
     ]
   },
   deadeye: {
@@ -81,7 +81,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_dea_1', name: 'Endless Munitions', desc: '+18% Projectile Damage, +10% Attack Speed, +20% Reload Speed, +1 Pierce', effects: { projPct: 18, haste: 10, reloadSpeed: 20, bonusPierce: 1 } },
       { id: 'asc_dea_2', name: 'Far Shot', req: 'asc_dea_1', desc: 'Projectiles deal up to +45% Damage at long range', effects: { farPct: 45 } },
       { id: 'asc_dea_3', name: 'Rupturing Arrows', req: 'asc_dea_1', desc: '+45% Increased Bow Crit Chance & +40% Crit Damage', effects: { bowCrit: 45, critDmg: 40 } },
-      { id: 'asc_dea_4', name: 'APEX: Twinwind Volley', req: 'asc_dea_2', desc: 'Every 3rd attack is a guaranteed Crit & fires an extra spread arrow', effects: { deadeye3rd: 1 } }
+      { id: 'asc_dea_4', name: 'APEX: Marked Execution', req: 'asc_dea_2', desc: 'UNIQUE: Hits lock a Sniper Crosshair Mark onto foes—projectiles gently home/ricochet toward Marked prey! Every 3rd shot fires a Precision Rail-Arrow (+160% Crit Dmg, infinite pierce) & guaranteed Crit.', effects: { deadeye3rd: 1, ascDeadeyeLock: 1 } }
     ]
   },
   pathfinder: {
@@ -93,7 +93,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_pat_1', name: 'Nature\'s Boon', desc: '+30% Flask Healing, +40% Flask Fill Gained, +8% Move Speed', effects: { flaskPct: 30, flaskFillPct: 40, move: 8 } },
       { id: 'asc_pat_2', name: 'Master Toxicist', req: 'asc_pat_1', desc: '+45% Poison Damage & Poisoned foes take +25% Hit Damage', effects: { poisonPct: 45, dmgVsPoisoned: 25 } },
       { id: 'asc_pat_3', name: 'Alchemical Overdrive', req: 'asc_pat_1', desc: 'Drinking a Flask grants +35% Total Damage & +15% Speed for 5s', effects: { flaskOverdrive: 1 } },
-      { id: 'asc_pat_4', name: 'APEX: Blight Spreader', req: 'asc_pat_2', desc: 'Poison spreads to nearby foes on death & +20% Poison Chance', effects: { spreadPoison: 1, poisonChance: 20 } }
+      { id: 'asc_pat_4', name: 'APEX: Master Apothecary', req: 'asc_pat_2', desc: 'UNIQUE: Flasks regenerate +2 charges/sec even vs bosses! Every 4th attack or Flask drink lobs an Alchemical Blight Flask creating a caustic pool (125% Chaos/s + Sunder) & spreading Poison on death.', effects: { spreadPoison: 1, poisonChance: 20, ascPathfinderAlch: 1 } }
     ]
   },
   shadowstalker: {
@@ -105,7 +105,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_sha_1', name: 'Ghost Step', desc: '+12% Move Speed, +25% Dodge Recovery, 15% Evade Chance', effects: { move: 12, dodgeCd: 25, evadeChance: 15 } },
       { id: 'asc_sha_2', name: 'Shadow Dance', req: 'asc_sha_1', desc: 'Dodging (8s CD) grants guaranteed Crits for 1.4s & +30% Haste for 3s', effects: { shadowDance: 1 } },
       { id: 'asc_sha_3', name: 'Skyborn Assassin', req: 'asc_sha_1', desc: '+35% Airborne Damage & +55% Increased Crit Chance', effects: { airPct: 35, crit: 55 } },
-      { id: 'asc_sha_4', name: 'APEX: Mirage Strike', req: 'asc_sha_2', desc: 'Dodging (8s CD) releases a 120% Shadow Blast & +50% Crit Damage', effects: { dodgeBlast: 1, critDmg: 50 } }
+      { id: 'asc_sha_4', name: 'APEX: Living Shadow', req: 'asc_sha_2', desc: 'UNIQUE: Dodging leaves behind a Living Shadow Clone for 5s that mimics your attacks & active skills at 60% power with guaranteed Crits! Also triggers Shadow Blast (120% AoE) & +50% Crit Dmg.', effects: { dodgeBlast: 1, critDmg: 50, ascShadowPhantom: 1 } }
     ]
   },
   elementalist: {
@@ -117,7 +117,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_ele_1', name: 'Shaper of Storms & Flame', desc: '+25% Elemental Damage & +15% Rune Proc Chance', effects: { elem: 25, proc: 15 } },
       { id: 'asc_ele_2', name: 'Pyre Detonation', req: 'asc_ele_1', desc: '+40% Burn Damage & Crits on Burning foes explode for 120% Fire', effects: { burnPct: 40, burnCritBoom: 1 } },
       { id: 'asc_ele_3', name: 'Shattering Winter', req: 'asc_ele_1', desc: '+25% Chill Chance & +35% Damage to Chilled/Frozen foes', effects: { chillBonus: 25, dmgVsChilled: 35 } },
-      { id: 'asc_ele_4', name: 'APEX: Convergence', req: 'asc_ele_2', desc: '+30% Spell AoE Radius & +35% Elemental Damage', effects: { aoePct: 30, elem: 35 } }
+      { id: 'asc_ele_4', name: 'APEX: Triune Resonance', req: 'asc_ele_2', desc: 'UNIQUE: Every hit chains Elemental Equilibrium (Burn + Chill + Shock simultaneously); targets with all 3 ailments detonate in a Tri-Elemental Convergence Star (240% Elem AoE, 1.8s CD). +30% AoE & +35% Elem Dmg.', effects: { aoePct: 30, elem: 35, ascElemTriune: 1 } }
     ]
   },
   stormweaver: {
@@ -129,7 +129,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_sto_1', name: 'Tempest Surge', desc: '+15% Attack Speed, +15% Skill CDR, +25% Chain Damage', effects: { haste: 15, cdr: 15, chainPct: 25 } },
       { id: 'asc_sto_2', name: 'Overload Cascade', req: 'asc_sto_1', desc: '35% chance on hit to unleash free Chain Lightning', effects: { overloadProc: 35 } },
       { id: 'asc_sto_3', name: 'Arcane Velocity', req: 'asc_sto_1', desc: '+25% Wand & Staff Damage & +35% Increased Crit Chance', effects: { magicWepDmgPct: 25, crit: 35 } },
-      { id: 'asc_sto_4', name: 'APEX: Archmage Conduit', req: 'asc_sto_2', desc: 'Active Skills deal +45% Damage & cooldown 20% faster', effects: { skillDmgPct: 45, cdr: 20 } }
+      { id: 'asc_sto_4', name: 'APEX: Arcane Storm Pylons', req: 'asc_sto_2', desc: 'UNIQUE: Active Skill casts deploy an Arcane Storm Pylon (max 2 for 7s) that zaps nearby foes every 0.65s with Chain Lightning (105% Elem + Shock)! +45% Skill Dmg & +20% CDR.', effects: { skillDmgPct: 45, cdr: 20, ascStormPylons: 1 } }
     ]
   },
   bloodmage: {
@@ -141,7 +141,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_blo_1', name: 'Crimson Vessel', desc: '+20% Max Life, +2.5% Life Leech, +12% Elemental Damage', effects: { maxLifePct: 20, leech: 2.5, elem: 12 } },
       { id: 'asc_blo_2', name: 'Vitality Conduit', req: 'asc_blo_1', desc: '+1% Elemental Damage per 18 Max Life', effects: { elemPer18Life: 1 } },
       { id: 'asc_blo_3', name: 'Rune Bloodbinding', req: 'asc_blo_1', desc: '+12% Elemental Damage & +5% Proc per Socketed Rune', effects: { elemPerRune: 12, procPerRune: 5 } },
-      { id: 'asc_blo_4', name: 'APEX: Sanguine Feast', req: 'asc_blo_2', desc: 'Burn & Poison also Leech Life & +35% Crit Damage', effects: { dotLeech: 1, critDmg: 35 } }
+      { id: 'asc_blo_4', name: 'APEX: Crimson Orb Harvest', req: 'asc_blo_2', desc: 'UNIQUE: Crits & kills condense up to 5 orbiting Sanguine Blood Orbs (+8% Elem/Crit Dmg each); Orbs unleash Blood Lances every 1.4s & shield you with a Crimson Burst when struck! DoTs also Leech Life.', effects: { dotLeech: 1, critDmg: 35, ascBloodOrbs: 1 } }
     ]
   },
   necrolord: {
@@ -153,7 +153,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_nec_1', name: 'Bone Legion', desc: '+1 Max Minion, +28% Minion Damage & +25 Max Essence', effects: { maxMinions: 1, minionDmgPct: 28, essenceFlat: 25 } },
       { id: 'asc_nec_2', name: 'Frenzied Horde', req: 'asc_nec_1', desc: '+30% Minion Attack Speed & +18% Minion Crit Chance', effects: { minionSpdPct: 30, minionCrit: 18 } },
       { id: 'asc_nec_3', name: 'Siphoning Tether', req: 'asc_nec_1', desc: '+22% Max Energy Shield, +20% ES Recharge & +25% Minion Crit', effects: { esPct: 22, esRechargePct: 20, minionCrit: 25 } },
-      { id: 'asc_nec_4', name: 'APEX: Sovereign of the Hollow', req: 'asc_nec_2', desc: '+2 Max Minions, +55% Minion Damage & +20% Aura Effect', effects: { maxMinions: 2, minionDmgPct: 55, auraEffPct: 20 } }
+      { id: 'asc_nec_4', name: 'APEX: Sovereign Bone Reaper', req: 'asc_nec_2', desc: 'UNIQUE: Raises a Permanent Void Bone-Reaper Sovereign (doesn’t count toward cap) that cleaves packs with Chaos Scythe arcs (220% Minion Dmg) & restores ES on crit! +2 Max Minions, +55% Minion Dmg & +20% Aura Effect.', effects: { maxMinions: 2, minionDmgPct: 55, auraEffPct: 20, ascNecroReaper: 1 } }
     ]
   },
   cistern_binder: {
@@ -165,7 +165,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_cis_1', name: 'Radiant Conduit', desc: '+30% Aura Effect, +40 Max Essence & +80 Flat Energy Shield', effects: { auraEffPct: 30, essenceFlat: 40, maxES: 80 } },
       { id: 'asc_cis_2', name: 'Aegis Ward', req: 'asc_cis_1', desc: '+35% Max Energy Shield, +40% ES Recharge & +12% All Elem Res', effects: { esPct: 35, esRechargePct: 40, resAll: 12 } },
       { id: 'asc_cis_3', name: 'Gilded Constructs', req: 'asc_cis_1', desc: '+24% Minion Attack Speed, +36% Minion Damage & +10% Chaos Res', effects: { minionSpdPct: 24, minionDmgPct: 36, resChaos: 10 } },
-      { id: 'asc_cis_4', name: 'APEX: Living Cistern', req: 'asc_cis_2', desc: '+45% Aura Effect, +1 Max Minion & +200 Flat Energy Shield', effects: { auraEffPct: 45, maxMinions: 1, maxES: 200 } }
+      { id: 'asc_cis_4', name: 'APEX: Radiant Sanctuary', req: 'asc_cis_2', desc: 'UNIQUE: Project a shimmering Cistern Halo that pulses every 2.5s restoring 8% Max ES & scorching nearby foes for 155% Elem Dmg, plus Auras empower minions by +35% MORE! +45% Aura Effect, +1 Minion, +200 ES.', effects: { auraEffPct: 45, maxMinions: 1, maxES: 200, ascCisternHalo: 1 } }
     ]
   },
   wraithcaller: {
@@ -177,7 +177,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_wra_1', name: 'Veil Walker', desc: '+28% Spectral Form Duration, +220 Evasion & +25% Minion Damage', effects: { soulDurPct: 28, evasion: 220, minionDmgPct: 25 } },
       { id: 'asc_wra_2', name: 'Phantom Volley', req: 'asc_wra_1', desc: '+35% Active Skill Damage, +18% Skill CDR & +15% Chaos Res', effects: { skillDmgPct: 35, cdr: 18, resChaos: 15 } },
       { id: 'asc_wra_3', name: 'Spectral Choir', req: 'asc_wra_1', desc: '+1 Max Minion, +30% Minion Crit & +35% Crit Damage', effects: { maxMinions: 1, minionCrit: 30, critDmg: 35 } },
-      { id: 'asc_wra_4', name: 'APEX: Lord of the Quiet', req: 'asc_wra_2', desc: '+45% Minion & Skill Damage, -35% Spectral Lockout & +25% ES', effects: { minionDmgPct: 45, skillDmgPct: 45, soulLockoutRed: 35, esPct: 25 } }
+      { id: 'asc_wra_4', name: 'APEX: Undying Phantom Veil', req: 'asc_wra_2', desc: 'UNIQUE: Shifting into/out of Spectral Form summons 3 Phantom Revenants (6s) & every 2.2s your Veil fires piercing Chaos Soul Lances (145% Minion/Skill Dmg)! +45% Minion & Skill Dmg, -35% Lockout, +25% ES.', effects: { minionDmgPct: 45, skillDmgPct: 45, soulLockoutRed: 35, esPct: 25, ascWraithVeil: 1 } }
     ]
   },
   nightblade: {
@@ -189,7 +189,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_nig_1', name: 'Lethal Precision', desc: '+0.6% Base Weapon Crit, +30% Crit Damage & +140 Flat Evasion', effects: { flatBaseCrit: 0.6, critDmg: 30, evasion: 140 } },
       { id: 'asc_nig_2', name: 'Venomous Ambush', req: 'asc_nig_1', desc: '+30% Poison Chance, +45% Poison Damage & +20% Damage vs Poisoned foes', effects: { poisonChance: 30, poisonPct: 45, dmgVsPoisoned: 20 } },
       { id: 'asc_nig_3', name: 'Veil Reflexes', req: 'asc_nig_1', desc: '+35% Increased Evasion, +22% Dodge Recovery & +10% Move Speed', effects: { evasionPct: 35, dodgeCd: 22, move: 10 } },
-      { id: 'asc_nig_4', name: 'APEX: Throat-Cutter', req: 'asc_nig_2', desc: '+22% Double-Hit Chance, +55% Crit Damage & +20% Active Skill Damage', effects: { doubleHitChance: 22, critDmg: 55, skillDmgPct: 20 } }
+      { id: 'asc_nig_4', name: 'APEX: Nightblade Execution', req: 'asc_nig_2', desc: 'UNIQUE: Crits brand foes with Death-Mark—popping after 2.4s (or on kill) for 35% of all damage accumulated while marked as a Chaos Ambush Burst & trimming Dodge/Skill CDs! +22% Double-Hit, +55% Crit Dmg.', effects: { doubleHitChance: 22, critDmg: 55, skillDmgPct: 20, ascNightbladeMark: 1 } }
     ]
   },
   corsair: {
@@ -201,7 +201,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_cor_1', name: 'Harbor Footwork', desc: '+18% Melee Damage, +14% Attack Speed & +180 Flat Evasion', effects: { meleeDmgPct: 18, haste: 14, evasion: 180 } },
       { id: 'asc_cor_2', name: 'Plunderer’s Luck', req: 'asc_cor_1', desc: '+45% Gold Find, +25% Magic Find & +14% Move Speed', effects: { goldPct: 45, rarityPct: 25, move: 14 } },
       { id: 'asc_cor_3', name: 'Riposte Stance', req: 'asc_cor_1', desc: '+38% Increased Evasion, +15% All Elemental Res & +15% Skill CDR', effects: { evasionPct: 38, resAll: 15, cdr: 15 } },
-      { id: 'asc_cor_4', name: 'APEX: Captain of the Squall', req: 'asc_cor_2', desc: '+32% Total Damage, +18% Attack Speed & +3% Life Leech', effects: { dmgPct: 32, haste: 18, leech: 3 } }
+      { id: 'asc_cor_4', name: 'APEX: Phantom Broadside', req: 'asc_cor_2', desc: 'UNIQUE: Every 5th melee swing or Dodge unleashes a Ghost-Ship Cannon Broadside (4 explosive cannonballs, 150% AoE each) & grants Plunder Tempo (+3% Attack Speed & +5% Gold/stack up to 10 stacks)! +32% Dmg, +18% Haste, +3% Leech.', effects: { dmgPct: 32, haste: 18, leech: 3, ascCorsairBroadside: 1 } }
     ]
   },
   arbalest: {
@@ -213,7 +213,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_arb_1', name: 'Siege Quarrels', desc: '+22% Projectile Damage, +2 Bolt Pierce, +12% Attack Speed & +30% Reload Speed', effects: { projPct: 22, bonusPierce: 2, haste: 12, reloadSpeed: 30 } },
       { id: 'asc_arb_2', name: 'Clockwork Tension', req: 'asc_arb_1', desc: '+45% Crit Chance, +40% Crit Damage, +25% Reload Speed & +15% Skill CDR', effects: { crit: 45, critDmg: 40, reloadSpeed: 25, cdr: 15 } },
       { id: 'asc_arb_3', name: 'Vantage Point', req: 'asc_arb_1', desc: '+40% Far-Shot Damage, +20% Airborne Damage & +160 Flat Evasion', effects: { farPct: 40, airPct: 20, evasion: 160 } },
-      { id: 'asc_arb_4', name: 'APEX: Rail-Bolt Sovereign', req: 'asc_arb_2', desc: '+35% Projectile & Skill Damage, +35% Reload Speed, +0.8% Base Crit & +20% AoE', effects: { projPct: 35, skillDmgPct: 35, reloadSpeed: 35, flatBaseCrit: 0.8, aoePct: 20 } }
+      { id: 'asc_arb_4', name: 'APEX: Clockwork Ballista', req: 'asc_arb_2', desc: 'UNIQUE: Deploys an autonomous Clockwork Siege Ballista beside you that tracks targets and fires piercing bolts (95% Weapon Dmg) sharing your Projectile & Crit mods! +35% Proj & Skill Dmg, +35% Reload, +0.8% Base Crit.', effects: { projPct: 35, skillDmgPct: 35, reloadSpeed: 35, flatBaseCrit: 0.8, aoePct: 20, ascArbalestTurret: 1 } }
     ]
   },
   powderwright: {
@@ -225,7 +225,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_pow_1', name: 'Quick-Draw Cylinder', desc: '+35% Chamber Gain Speed, +14% Attack Speed & +18% Gunblade Damage', effects: { chamberGainPct: 35, haste: 14, dmgPct: 18 } },
       { id: 'asc_pow_2', name: 'Aether Detonation', req: 'asc_pow_1', desc: '+28% Elemental Damage, +24% AoE Radius & +16% Skill CDR', effects: { elem: 28, aoePct: 24, cdr: 16 } },
       { id: 'asc_pow_3', name: 'Hair-Trigger Recoil', req: 'asc_pow_1', desc: '+12% Move Speed, +24% Dodge Recovery & +30% Crit Chance', effects: { move: 12, dodgeCd: 24, crit: 30 } },
-      { id: 'asc_pow_4', name: 'APEX: Perpetual Salvo', req: 'asc_pow_2', desc: '+50% Chamber Gain Speed, +40% Gunblast & Skill Damage & +18% Double-Hit Chance', effects: { chamberGainPct: 50, skillDmgPct: 40, dmgPct: 22, doubleHitChance: 18 } }
+      { id: 'asc_pow_4', name: 'APEX: Chain-Fire Cylinder', req: 'asc_pow_2', desc: 'UNIQUE: Reaching Full Chamber triggers Chain-Fire Overdrive (3.5s)—attacks launch homing Powder Tracers (135% Fire-Phys AoE) without consuming your final blast for 2 extra shots! +50% Chamber Gain, +40% Skill Dmg.', effects: { chamberGainPct: 50, skillDmgPct: 40, dmgPct: 22, doubleHitChance: 18, ascPowderChain: 1 } }
     ]
   },
   vanguard_breaker: {
@@ -237,7 +237,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_van_1', name: 'Trench Breacher', desc: '+22% Melee & Projectile Damage, +25 Armor & +14% Max Life', effects: { meleeDmgPct: 22, projPct: 22, armor: 25, maxLifePct: 14 } },
       { id: 'asc_van_2', name: 'Dragonsbreath Choke', req: 'asc_van_1', desc: '+34% AoE Radius, +16% Armor Penetration & +25% Chamber Gain Speed', effects: { aoePct: 34, armorPen: 16, chamberGainPct: 25 } },
       { id: 'asc_van_3', name: 'Brass Bulwark', req: 'asc_van_1', desc: '+3% Life Leech, +10% All Elem Res & +8% Damage Reduction', effects: { leech: 3, resAll: 10, dmgReduce: 8 } },
-      { id: 'asc_van_4', name: 'APEX: Floodgate Siege', req: 'asc_van_2', desc: '+38% Total Damage, +45% Crit Damage & +25% Chamber Gain Speed', effects: { dmgPct: 38, critDmg: 45, chamberGainPct: 25 } }
+      { id: 'asc_van_4', name: 'APEX: Trench Siege Bunker', req: 'asc_van_2', desc: 'UNIQUE: Gun-Form blasts raise a Brass Shockwave Barrier (+22% Damage Reduction & +30% AoE/Melee Dmg for 4s) and fire a point-blank Grapeshot Breacher Cone that Sunders armor & heals 5% Life! +38% Dmg, +45% Crit Dmg.', effects: { dmgPct: 38, critDmg: 45, chamberGainPct: 25, ascVanguardSiege: 1 } }
     ]
   },
   rail_sovereign: {
@@ -249,7 +249,7 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_rai_1', name: 'Rifled Bayonet', desc: '+0.6% Base Weapon Crit, +25% Projectile Damage & +2 Pierce', effects: { flatBaseCrit: 0.6, projPct: 25, bonusPierce: 2 } },
       { id: 'asc_rai_2', name: 'Capacitor Coil', req: 'asc_rai_1', desc: '+30% Chamber Gain Speed, +45% Crit Damage & +15% Elem Pen', effects: { chamberGainPct: 30, critDmg: 45, elemPen: 15 } },
       { id: 'asc_rai_3', name: 'Ballistic Telemetry', req: 'asc_rai_1', desc: '+35% Far-Shot Damage, +35% Crit Chance & +20% Reload Speed', effects: { farPct: 35, crit: 35, reloadSpeed: 20 } },
-      { id: 'asc_rai_4', name: 'APEX: Starbreaker Discharge', req: 'asc_rai_2', desc: 'Unlocks OVERCRIT, +35% Total Damage, +40% Crit Damage & +25% Chamber Gain', effects: { overcritEnabled: 1, dmgPct: 35, critDmg: 40, chamberGainPct: 25 } }
+      { id: 'asc_rai_4', name: 'APEX: Orbital Rail Calibration', req: 'asc_rai_2', desc: 'UNIQUE: Piercing & Gun-Form hits charge Rail Resonance (1–5); at 5 stacks call down a screen-spanning Hyper-Velocity Orbital Rail Strike (460% guaranteed Overcrit)! Unlocks OVERCRIT, +35% Dmg, +40% Crit Dmg.', effects: { overcritEnabled: 1, dmgPct: 35, critDmg: 40, chamberGainPct: 25, ascRailHyper: 1 } }
     ]
   }
 };
@@ -924,6 +924,30 @@ function buildWeb(): SkillWebData {
       lesserB: { name: 'Recoil Harness', desc: '+14% Reload Speed, +12% Dodge Recovery, +18 Max Life', effects: { reloadSpeed: 14, dodgeCd: 12, maxLife: 18 } },
       major: { name: 'Dragonsbreath Salvo', desc: '+28% AoE Radius, +30% Crit Damage, +28% Chamber Gain Speed, +10% Double-Hit', effects: { aoePct: 28, critDmg: 30, chamberGainPct: 28, doubleHitChance: 10 } }
     },
+    {
+      id: 'cl_gb_bayonet',
+      anchor: 'start_gunblade',
+      secondAnchor: 'hub_str_dex',
+      deg: 72,
+      rBase: 305,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Bayonet Flourish', desc: '+12% Melee Damage, +5% Attack Speed, +10% Chamber Gain', effects: { meleeDmgPct: 12, haste: 5, chamberGainPct: 10 } },
+      lesserB: { name: 'Recoil Stride', desc: '+6% Move Speed, +14% Dodge Recovery, +12% Projectile Damage', effects: { move: 6, dodgeCd: 14, projPct: 12 } },
+      major: { name: 'Bayonet Skirmisher', desc: '+24% Melee & Projectile Damage, +14% Attack Speed, +22% Chamber Gain Speed', effects: { meleeDmgPct: 24, projPct: 24, haste: 14, chamberGainPct: 22 } }
+    },
+    {
+      id: 'cl_gb_aether_cartridge',
+      anchor: 'ring_4_4',
+      deg: 66,
+      rBase: 1005,
+      spreadDeg: 4,
+      attr: 'hybrid',
+      lesserA: { name: 'Ionized Powder', desc: '+18% Elemental Damage, +18% Chamber Gain Speed', effects: { elem: 18, chamberGainPct: 18 } },
+      lesserB: { name: 'Arcane Primer', desc: '+22% Active Skill Damage, +10% Skill CDR', effects: { skillDmgPct: 22, cdr: 10 } },
+      lesserC: { name: 'Shatter Rounds', desc: '+25% Crit Damage, +15% Armor & Elem Penetration', effects: { critDmg: 25, armorPen: 15, elemPen: 15 } },
+      major: { name: 'Aether Cartridge Mastery', desc: '+36% Gunblade & Skill Damage, +30% Chamber Gain, +22% Elemental Damage, +18% Armor & Elem Pen', effects: { dmgPct: 20, skillDmgPct: 36, chamberGainPct: 30, elem: 22, armorPen: 18, elemPen: 18 } }
+    },
 
     // Additional Inner-Ring Sector Clusters (rBase = 288)
     {
@@ -1516,6 +1540,16 @@ function buildWeb(): SkillWebData {
       anchors: ['sp_strint_1', 'sp_int_1', 'ring_1_1'],
       desc: 'Gain +1% Elemental Damage per 8 Strength, +20 Max Life, but -10% Attack Speed.',
       effects: { elemPer8Str: 1, maxLife: 20, haste: -10 }
+    },
+    {
+      id: 'ks_gunblade_duelist',
+      name: 'KEYSTONE: Trigger Tempo',
+      deg: 62,
+      r: 510,
+      attr: 'hybrid',
+      anchors: ['cl_gb_chamber_m', 'cl_gb_bayonet_m'],
+      desc: '+45% Chamber Gain Speed, +24% Gunblade & Skill Damage, +15% Attack Speed, and Chamber hits fire faster, but -12% Armor.',
+      effects: { chamberGainPct: 45, dmgPct: 16, skillDmgPct: 24, haste: 15, armorPct: -12 }
     },
     {
       id: 'ks_nimble_flux',

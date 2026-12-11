@@ -394,8 +394,27 @@ export class WebGLAntiAliasPass {
       this.uSharpenLoc = gl.getUniformLocation(prog, 'uSharpen');
       this.uQualityLoc = gl.getUniformLocation(prog, 'uQuality');
       this.ready = true;
+
+      if (!this.glCanvas.dataset.ctxHooksAttached) {
+        this.glCanvas.dataset.ctxHooksAttached = '1';
+        this.glCanvas.addEventListener('webglcontextlost', (ev) => {
+          ev.preventDefault();
+          this.ready = false;
+          this.enabled = false;
+          this.glCanvas.style.display = 'none';
+        });
+        this.glCanvas.addEventListener('webglcontextrestored', () => {
+          this.initWebGL();
+          if (this.ready && this.activeSpec.tier !== 'off' && this.activeSpec.fxaaStrength > 0) {
+            this.enabled = true;
+            this.glCanvas.style.display = 'block';
+          }
+        });
+      }
     } catch {
       this.ready = false;
+      this.enabled = false;
+      this.glCanvas.style.display = 'none';
     }
   }
 
@@ -417,7 +436,7 @@ export class WebGLAntiAliasPass {
 
   configure(spec: AntiAliasSpec, width: number, height: number): boolean {
     this.activeSpec = spec;
-    if (!this.ready || spec.tier === 'off' || spec.fxaaStrength <= 0) {
+    if (!this.ready || spec.tier === 'off' || spec.fxaaStrength <= 0 || (this.gl && this.gl.isContextLost())) {
       this.enabled = false;
       this.glCanvas.style.display = 'none';
       return false;
@@ -438,46 +457,56 @@ export class WebGLAntiAliasPass {
   present(sourceCanvas: HTMLCanvasElement): void {
     if (!this.enabled || !this.ready || !this.gl || !this.program || !this.tex) return;
     const gl = this.gl;
-    if (gl.isContextLost()) return;
+    if (gl.isContextLost()) {
+      this.enabled = false;
+      this.ready = false;
+      this.glCanvas.style.display = 'none';
+      return;
+    }
 
     const w = sourceCanvas.width;
     const h = sourceCanvas.height;
     if (w <= 0 || h <= 0) return;
 
-    const cssL = sourceCanvas.offsetLeft;
-    const cssT = sourceCanvas.offsetTop;
-    const cssW = sourceCanvas.clientWidth;
-    const cssH = sourceCanvas.clientHeight;
-    if (cssW > 0 && cssH > 0) {
-      const boxKey = `${cssL},${cssT},${cssW},${cssH}`;
-      if (boxKey !== this.lastBoxKey) {
-        this.lastBoxKey = boxKey;
-        this.glCanvas.style.left = `${cssL}px`;
-        this.glCanvas.style.top = `${cssT}px`;
-        this.glCanvas.style.width = `${cssW}px`;
-        this.glCanvas.style.height = `${cssH}px`;
+    try {
+      const cssL = sourceCanvas.offsetLeft;
+      const cssT = sourceCanvas.offsetTop;
+      const cssW = sourceCanvas.clientWidth;
+      const cssH = sourceCanvas.clientHeight;
+      if (cssW > 0 && cssH > 0) {
+        const boxKey = `${cssL},${cssT},${cssW},${cssH}`;
+        if (boxKey !== this.lastBoxKey) {
+          this.lastBoxKey = boxKey;
+          this.glCanvas.style.left = `${cssL}px`;
+          this.glCanvas.style.top = `${cssT}px`;
+          this.glCanvas.style.width = `${cssW}px`;
+          this.glCanvas.style.height = `${cssH}px`;
+        }
       }
+
+      if (this.glCanvas.width !== w || this.glCanvas.height !== h) {
+        this.glCanvas.width = w;
+        this.glCanvas.height = h;
+      }
+
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(this.program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
+
+      gl.uniform1i(this.uTexLoc, 0);
+      gl.uniform2f(this.uTexelLoc, 1 / w, 1 / h);
+      gl.uniform1f(this.uStrengthLoc, this.activeSpec.fxaaStrength);
+      gl.uniform1f(this.uSubpixelLoc, this.activeSpec.subpixel);
+      gl.uniform1f(this.uSharpenLoc, this.activeSpec.sharpen);
+      gl.uniform1f(this.uQualityLoc, this.activeSpec.samples);
+
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    } catch {
+      this.enabled = false;
+      this.glCanvas.style.display = 'none';
     }
-
-    if (this.glCanvas.width !== w || this.glCanvas.height !== h) {
-      this.glCanvas.width = w;
-      this.glCanvas.height = h;
-    }
-
-    gl.viewport(0, 0, w, h);
-    gl.useProgram(this.program);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
-
-    gl.uniform1i(this.uTexLoc, 0);
-    gl.uniform2f(this.uTexelLoc, 1 / w, 1 / h);
-    gl.uniform1f(this.uStrengthLoc, this.activeSpec.fxaaStrength);
-    gl.uniform1f(this.uSubpixelLoc, this.activeSpec.subpixel);
-    gl.uniform1f(this.uSharpenLoc, this.activeSpec.sharpen);
-    gl.uniform1f(this.uQualityLoc, this.activeSpec.samples);
-
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 
   destroy(): void {
