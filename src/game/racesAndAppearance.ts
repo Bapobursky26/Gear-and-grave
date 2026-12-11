@@ -96,14 +96,27 @@ export interface RaceDef {
     esPct?: number;
     movePct?: number;
     hastePct?: number;
+    dmgPct?: number;
     skillDmgPct?: number;
     meleeDmgPct?: number;
     bowDmgPct?: number;
+    projPct?: number;
     elemDmgPct?: number;
     poisonPct?: number;
     minionDmgPct?: number;
+    minionSpdPct?: number;
+    minionCrit?: number;
     critPct?: number;
     critDmg?: number;
+    doubleHitChance?: number;
+    aoePct?: number;
+    armorPen?: number;
+    elemPen?: number;
+    leech?: number;
+    auraEffPct?: number;
+    reloadSpeed?: number;
+    chamberGainPct?: number;
+    brandPowerPct?: number;
     cdr?: number;
     parryDmgPct?: number;
     dodgeCdrPct?: number;
@@ -142,90 +155,90 @@ export const RACES: Record<RaceId, RaceDef> = {
   human: {
     id: 'human',
     name: 'Human',
-    title: 'Adaptable Wayfarer',
-    lore: 'Relentless frontier seekers who master any craft quickly and claim extra bounty from the depths.',
+    title: 'Adaptable Tactician',
+    lore: 'Relentless frontier seekers who master Weapon Brands rapidly and adapt any weapon style to lethal effect.',
     color: '#f2c14e',
-    benefits: ['+1 Starting Skill Web Point', '+12% Experience Gain', '+15% Gold Find'],
-    drawbacks: ['No innate elemental resistance bonus', '-5% Elemental Damage scaling'],
+    benefits: ['+1 Starting Skill Web Point', '+14% Weapon Brand Power', '+12% All Damage', '+15% XP & Gold Find'],
+    drawbacks: ['-10% All Elemental Resistances', '-8% Maximum Life'],
     defaultSkin: '#f1c7a0',
     defaultHair: '#d99e38',
     defaultEye: '#26344d',
     defaultCloak: '#3b8c86',
     defaultDetail: 'none',
     traits: { ears: 'normal', horns: 'none', stature: 'normal', eyeGlow: false },
-    mods: { startPts: 1, xpPct: 12, goldPct: 15, elemDmgPct: -5 }
+    mods: { startPts: 1, brandPowerPct: 14, dmgPct: 12, xpPct: 15, goldPct: 15, resAll: -10, lifePct: -8 }
   },
   ashborn: {
     id: 'ashborn',
     name: 'Ashborn',
     title: 'Ember-Horned Scion',
-    lore: 'Forged in volcanic rifts, their obsidian horns crackle with heat and amplify elemental strikes.',
+    lore: 'Forged in volcanic rifts, their obsidian horns sear through elemental wards with sprawling blast waves.',
     color: '#ff7a3d',
-    benefits: ['+25% Fire Resistance', '+18% Elemental Damage', '+10% Critical Damage'],
-    drawbacks: ['-15% Cold Resistance', '-8% Maximum Life'],
+    benefits: ['+20% Elemental Damage', '+14% Elemental Penetration', '+16% Area of Effect', '+20% Fire Resistance'],
+    drawbacks: ['-15% Cold Resistance', '-10% Evasion Rating'],
     defaultSkin: '#c96f5d',
     defaultHair: '#2b181d',
     defaultEye: '#ffe066',
     defaultCloak: '#9e322b',
     defaultDetail: 'none',
     traits: { ears: 'pointed', horns: 'curved', stature: 'normal', eyeGlow: true, auraColor: '#ff7a3d' },
-    mods: { resFire: 25, elemDmgPct: 18, critDmg: 10, resCold: -15, lifePct: -8 }
+    mods: { elemDmgPct: 20, elemPen: 14, aoePct: 16, resFire: 20, resCold: -15, evasionPct: -10 }
   },
   sylvan: {
     id: 'sylvan',
     name: 'Sylvan',
     title: 'Canopy Windrunner',
-    lore: 'Swift forest-born archers and duelists with keen sight and effortless agility across cliffs.',
+    lore: 'Swift forest-born marksmen whose effortless reflexes accelerate bows, crossbows, and gunblade chambers alike.',
     color: '#54d17a',
-    benefits: ['+12% Move Speed', '+14% Bow & Ranged Damage', '+14% Dodge Cooldown Recovery', '+8% Critical Chance'],
-    drawbacks: ['-12% Maximum Life', '-15% Armor'],
+    benefits: ['+16% Projectile & Bow Damage', '+18% Evasion Rating', '+14% Reload & Chamber Speed', '+10% Move Speed'],
+    drawbacks: ['-10% Maximum Life', '-14% Armor'],
     defaultSkin: '#f5d9bf',
     defaultHair: '#d8e8b0',
     defaultEye: '#54d17a',
     defaultCloak: '#2d6e47',
     defaultDetail: 'circlet',
     traits: { ears: 'pointed', horns: 'none', stature: 'lithe', eyeGlow: true },
-    mods: { movePct: 12, bowDmgPct: 14, dodgeCdrPct: 14, critPct: 8, lifePct: -12, armorPct: -15 }
+    mods: { projPct: 16, bowDmgPct: 8, evasionPct: 18, reloadSpeed: 14, chamberGainPct: 14, movePct: 10, lifePct: -10, armorPct: -14 }
   },
   stoneforged: {
     id: 'stoneforged',
     name: 'Stoneforged',
     title: 'Deephold Bastion',
-    lore: 'Iron-blooded mountain kin whose granite bones shrug off blows that shatter lesser delvers.',
+    lore: 'Iron-blooded mountain kin whose granite bones shrug off siege blows while sundering enemy plate.',
     color: '#9aa8c7',
-    benefits: ['+24% Armor', '+18% Maximum Life', '+10% All Elemental Resistances'],
-    drawbacks: ['-10% Move Speed', '-14% Dodge Cooldown Recovery'],
+    benefits: ['+24% Armor', '+16% Maximum Life', '+14% Armor Penetration', '+12% All Elemental Resistances'],
+    drawbacks: ['-8% Move Speed', '-12% Dodge Cooldown Recovery'],
     defaultSkin: '#d9a78b',
     defaultHair: '#b55635',
     defaultEye: '#7fe0ff',
     defaultCloak: '#515c7a',
     defaultDetail: 'beard',
     traits: { ears: 'normal', horns: 'none', stature: 'stout', eyeGlow: false },
-    mods: { armorPct: 24, lifePct: 18, resAll: 10, movePct: -10, dodgeCdrPct: -14 }
+    mods: { armorPct: 24, lifePct: 16, armorPen: 14, resAll: 12, movePct: -8, dodgeCdrPct: -12 }
   },
   gloomkin: {
     id: 'gloomkin',
     name: 'Gloomkin',
     title: 'Umbral Shadowborn',
-    lore: 'Touched by the Abyssal Veil, they strike with blinding ferocity at the cost of mortal vitality.',
+    lore: 'Touched by the Abyssal Veil, their phantom strikes echo twice and siphon vitality straight from foes.',
     color: '#c98aff',
-    benefits: ['+25% Void & +8% Chaos Resistance', '+10% Attack Speed', '+22% Critical Damage'],
-    drawbacks: ['-20% Flask Healing', '-12% Fire Resistance'],
+    benefits: ['+12% Double-Hit Chance', '+22% Critical Damage', '+2.5% Life Leech', '+20% Void Resistance'],
+    drawbacks: ['-18% Flask Healing', '-12% Fire Resistance'],
     defaultSkin: '#9b96b8',
     defaultHair: '#1f1c30',
     defaultEye: '#d9a8ff',
     defaultCloak: '#4c2c73',
     defaultDetail: 'warpaint',
     traits: { ears: 'pointed', horns: 'none', stature: 'lithe', eyeGlow: true, auraColor: '#c98aff' },
-    mods: { resVoid: 25, resChaos: 8, hastePct: 10, critDmg: 22, flaskPct: -20, resFire: -12 }
+    mods: { doubleHitChance: 12, critDmg: 22, leech: 2.5, resVoid: 20, flaskPct: -18, resFire: -12 }
   },
   frostborn: {
     id: 'frostborn',
     name: 'Frostborn',
     title: 'Rime-Crowned Giantkin',
-    lore: 'Towering northern warriors whose glacier-cold blood fuels crushing blows and unyielding resolve.',
+    lore: 'Towering northern warriors whose glacier-heavy swings cleave wide arcs across melee and gunblade forms.',
     color: '#7fe0ff',
-    benefits: ['+25% Cold Resistance', '+16% Melee Damage', '+12% Maximum Life'],
+    benefits: ['+18% Melee & Blade Damage', '+16% Area of Effect', '+14% Maximum Life', '+22% Cold Resistance'],
     drawbacks: ['-15% Fire Resistance', '-6% Attack Speed'],
     defaultSkin: '#c7e3f2',
     defaultHair: '#eef7ff',
@@ -233,7 +246,7 @@ export const RACES: Record<RaceId, RaceDef> = {
     defaultCloak: '#2b5f8a',
     defaultDetail: 'scar',
     traits: { ears: 'normal', horns: 'frost', stature: 'tall', eyeGlow: true, auraColor: '#7fe0ff' },
-    mods: { resCold: 25, meleeDmgPct: 16, lifePct: 12, resFire: -15, hastePct: -6 }
+    mods: { meleeDmgPct: 18, aoePct: 16, lifePct: 14, resCold: 22, resFire: -15, hastePct: -6 }
   },
   tideborn: {
     id: 'tideborn',
@@ -241,23 +254,23 @@ export const RACES: Record<RaceId, RaceDef> = {
     title: 'Brine-Fin Strider',
     lore: 'Amphibious harbor divers hardened by Salt Rain currents, famous for fluid parries and relentless agility.',
     color: '#38bdf8',
-    benefits: ['+20% Evasion Rating', '+18% Cold & Lightning Res', '+25% Parry Counter Damage', '+8% Move Speed'],
-    drawbacks: ['-10% Armor', '-10% Fire Resistance'],
+    benefits: ['+22% Evasion Rating', '+16% Dodge Recovery', '+30% Parry Counter Damage', '+10% Attack Speed'],
+    drawbacks: ['-12% Armor', '-12% Lightning Resistance'],
     defaultSkin: '#8ebfd4',
     defaultHair: '#1c4d66',
     defaultEye: '#7fe0ff',
     defaultCloak: '#1d5b7a',
     defaultDetail: 'none',
     traits: { ears: 'normal', horns: 'fins', stature: 'lithe', eyeGlow: true, auraColor: '#38bdf8' },
-    mods: { evasionPct: 20, resCold: 18, resLight: 18, parryDmgPct: 25, movePct: 8, armorPct: -10, resFire: -10 }
+    mods: { evasionPct: 22, dodgeCdrPct: 16, parryDmgPct: 30, hastePct: 10, armorPct: -12, resLight: -12 }
   },
   cinderkin: {
     id: 'cinderkin',
     name: 'Cinderkin',
-    title: 'Brass-Heart Construct',
-    lore: 'Clockwork-plated furnace folk built from Wright brass who shrug off shrapnel and answer blows with embers.',
+    title: 'Brass-Heart Artificer',
+    lore: 'Clockwork-plated furnace folk built from Wright brass who cycle gunblade chambers and bolts at blistering tempo.',
     color: '#f59e0b',
-    benefits: ['+22% Armor', '+20% Fire Resistance', '+30% Parry Counter Damage', '+10% Melee Damage'],
+    benefits: ['+22% Chamber & Reload Speed', '+18% Armor', '+18% Critical Damage', '+20% Fire Resistance'],
     drawbacks: ['-8% Move Speed', '-14% Lightning Resistance'],
     defaultSkin: '#c9935b',
     defaultHair: '#4a2819',
@@ -265,7 +278,7 @@ export const RACES: Record<RaceId, RaceDef> = {
     defaultCloak: '#6e3422',
     defaultDetail: 'visor',
     traits: { ears: 'normal', horns: 'curved', stature: 'stout', eyeGlow: true, auraColor: '#f59e0b' },
-    mods: { armorPct: 22, resFire: 20, parryDmgPct: 30, meleeDmgPct: 10, movePct: -8, resLight: -14 }
+    mods: { chamberGainPct: 22, reloadSpeed: 22, armorPct: 18, critDmg: 18, resFire: 20, movePct: -8, resLight: -14 }
   },
   blightling: {
     id: 'blightling',
@@ -273,122 +286,122 @@ export const RACES: Record<RaceId, RaceDef> = {
     title: 'Spore-Cap Alchemist',
     lore: 'Mycelial burrowers of the damp cistern roots who brew volatile venoms and drink lethal tinctures unharmed.',
     color: '#84cc16',
-    benefits: ['+28% Poison Damage', '+22% Flask Healing', '+16% Chaos Resistance', '+10% Skill Cooldown Recovery'],
-    drawbacks: ['-12% Fire Resistance', '-8% Armor'],
+    benefits: ['+28% Poison Damage', '+24% Flask Healing', '+14% Skill Cooldown Recovery', '+18% Chaos Resistance'],
+    drawbacks: ['-12% Fire Resistance', '-10% Energy Shield'],
     defaultSkin: '#9ab894',
     defaultHair: '#4d7c0f',
     defaultEye: '#d9f99d',
     defaultCloak: '#365314',
     defaultDetail: 'plague_beak',
     traits: { ears: 'pointed', horns: 'cap', stature: 'stout', eyeGlow: true, auraColor: '#84cc16' },
-    mods: { poisonPct: 28, flaskPct: 22, resChaos: 16, cdr: 10, resFire: -12, armorPct: -8 }
+    mods: { poisonPct: 28, flaskPct: 24, cdr: 14, resChaos: 18, resFire: -12, esPct: -10 }
   },
   duskstalker: {
     id: 'duskstalker',
     name: 'Duskstalker',
     title: 'Nocturne Prowler',
-    lore: 'Silent feline hunters from the upper ledges who chain lightning-fast strikes and deadly ambushes.',
+    lore: 'Silent feline hunters from the upper ledges who chain lightning-fast strikes and twin ambush cuts.',
     color: '#f472b6',
-    benefits: ['+10% Attack Speed', '+10% Move Speed', '+14% Critical Chance', '+18% Critical Damage'],
-    drawbacks: ['-14% Maximum Life', '-10% All Elemental Resistances'],
+    benefits: ['+12% Attack Speed', '+14% Critical Chance', '+10% Double-Hit Chance', '+10% Move Speed'],
+    drawbacks: ['-12% Maximum Life', '-12% Armor'],
     defaultSkin: '#a8968a',
     defaultHair: '#2b2430',
     defaultEye: '#ffe066',
     defaultCloak: '#4a2138',
     defaultDetail: 'scar',
     traits: { ears: 'pointed', horns: 'ears_cat', stature: 'lithe', eyeGlow: true, auraColor: '#f472b6' },
-    mods: { hastePct: 10, movePct: 10, critPct: 14, critDmg: 18, lifePct: -14, resAll: -10 }
+    mods: { hastePct: 12, critPct: 14, doubleHitChance: 10, movePct: 10, lifePct: -12, armorPct: -12 }
   },
-  // === 5 PINNACLE-BOSS-LOCKED PRESTIGE RACES ===
+  // === 5 PINNACLE-BOSS-UNLOCKED ARCHETYPE RACES (Equal power budget, specialized mechanics!) ===
   solarborn: {
     id: 'solarborn',
     name: 'Solarborn',
     title: 'Pinnacle Lineage · Vaelor’s Flame',
-    lore: 'Tempered in the cracked sky-valves after felling Vaelor, their marrow burns with controlled furnace-light.',
+    lore: 'Tempered in the cracked sky-valves after felling Vaelor, their marrow amplifies Weapon Brands and furnace plate.',
     color: '#ff6b3d',
     unlockPinnacleBossId: 'pinnacle_vaelor',
     unlockHint: 'Defeat Pinnacle Boss: Vaelor, Warden of Wax & Rust',
-    benefits: ['+24% Elemental Damage', '+20% Armor', '+22% Fire Res & +10% All Res', '+20% Crit Damage'],
-    drawbacks: ['-15% Cold Resistance', '-8% Move Speed'],
+    benefits: ['+16% Weapon Brand Power', '+18% Elemental Damage', '+18% Armor', '+18% Fire Resistance'],
+    drawbacks: ['-16% Cold Resistance', '-8% Move Speed'],
     defaultSkin: '#d98657',
     defaultHair: '#ffe066',
     defaultEye: '#ffffff',
     defaultCloak: '#9a2a19',
     defaultDetail: 'eye_flame',
     traits: { ears: 'pointed', horns: 'solar', stature: 'tall', eyeGlow: true, auraColor: '#ff6b3d' },
-    mods: { elemDmgPct: 24, armorPct: 20, resFire: 22, resAll: 10, critDmg: 20, resCold: -15, movePct: -8 }
+    mods: { brandPowerPct: 16, elemDmgPct: 18, armorPct: 18, resFire: 18, resCold: -16, movePct: -8 }
   },
   prismwright: {
     id: 'prismwright',
     name: 'Prismwright',
     title: 'Pinnacle Lineage · Nyxara’s Shard',
-    lore: 'Crystalline scholars awakened by defeating Nyxara; light refracts across their brow to guide impossible shots.',
+    lore: 'Crystalline scholars awakened by defeating Nyxara; refracted precision pierces wards across bows, magic, and gunblades.',
     color: '#67e8f9',
     unlockPinnacleBossId: 'pinnacle_nyxara',
     unlockHint: 'Defeat Pinnacle Boss: Nyxara, Warden of Glass & Ink',
-    benefits: ['+20% Bow & Projectile Damage', '+18% Critical Chance', '+22% Energy Shield', '+18% Cold & Light Res'],
-    drawbacks: ['-14% Maximum Life', '-10% Armor'],
+    benefits: ['+18% Energy Shield', '+16% Critical Chance', '+14% Elemental Penetration', '+16% Projectile Damage'],
+    drawbacks: ['-12% Maximum Life', '-12% Armor'],
     defaultSkin: '#d0eef7',
     defaultHair: '#7fe0ff',
     defaultEye: '#ffffff',
     defaultCloak: '#1e4b6e',
     defaultDetail: 'astral_tats',
     traits: { ears: 'pointed', horns: 'prism', stature: 'lithe', eyeGlow: true, auraColor: '#67e8f9' },
-    mods: { bowDmgPct: 20, critPct: 18, esPct: 22, resCold: 18, resLight: 18, lifePct: -14, armorPct: -10 }
+    mods: { esPct: 18, critPct: 16, elemPen: 14, projPct: 16, lifePct: -12, armorPct: -12 }
   },
   hushweaver: {
     id: 'hushweaver',
     name: 'Hushweaver',
     title: 'Pinnacle Lineage · Malakor’s Silence',
-    lore: 'Touched by the Quiet after overcoming Malakor, they siphon Chaos untouched and weave silent arcane echoes.',
+    lore: 'Touched by the Quiet after overcoming Malakor, they weave potent Auras and serene Energy Shield barriers.',
     color: '#d946ef',
     unlockPinnacleBossId: 'pinnacle_malakor',
     unlockHint: 'Defeat Pinnacle Boss: Malakor, Echo of the Hush',
-    benefits: ['+24% Chaos Resistance', '+26% Energy Shield', '+18% Skill Cooldown Recovery', '+16% Elemental Damage'],
-    drawbacks: ['-18% Flask Healing', '-10% Armor'],
+    benefits: ['+22% Energy Shield', '+16% Aura Effect', '+16% Skill Cooldown Recovery', '+20% Chaos Resistance'],
+    drawbacks: ['-18% Flask Healing', '-12% Armor'],
     defaultSkin: '#b5a8d4',
     defaultHair: '#2b1847',
     defaultEye: '#f0abfc',
     defaultCloak: '#4a1d6e',
     defaultDetail: 'runes',
     traits: { ears: 'pointed', horns: 'halo', stature: 'lithe', eyeGlow: true, auraColor: '#d946ef' },
-    mods: { resChaos: 24, esPct: 26, cdr: 18, elemDmgPct: 16, flaskPct: -18, armorPct: -10 }
+    mods: { esPct: 22, auraEffPct: 16, cdr: 16, resChaos: 20, flaskPct: -18, armorPct: -12 }
   },
   chronokin: {
     id: 'chronokin',
     name: 'Chronokin',
     title: 'Pinnacle Lineage · Aurelius’s Dial',
-    lore: 'Heirs of the Wrights’ final clockwork echo; time bends gently around their parries, dodges, and strikes.',
+    lore: 'Heirs of the Wrights’ final clockwork echo; time bends gently around their reloads, dodges, and cooldowns.',
     color: '#fde047',
     unlockPinnacleBossId: 'pinnacle_aurelius',
     unlockHint: 'Defeat Pinnacle Boss: Aurelius, Prime Echo of the Keeper',
-    benefits: ['+14% Attack Speed', '+16% Skill Cooldown Recovery', '+18% Dodge Recovery', '+12% All Res & +15% XP'],
-    drawbacks: ['-12% Maximum Life', '-10% Chaos Resistance'],
+    benefits: ['+12% Attack Speed', '+16% Skill Cooldown Recovery', '+16% Dodge Recovery', '+14% Chamber & Reload Speed'],
+    drawbacks: ['-12% Maximum Life', '-12% Chaos Resistance'],
     defaultSkin: '#ede0c7',
     defaultHair: '#f2c14e',
     defaultEye: '#7fe0ff',
     defaultCloak: '#6e521b',
     defaultDetail: 'halo',
     traits: { ears: 'normal', horns: 'halo', stature: 'normal', eyeGlow: true, auraColor: '#fde047' },
-    mods: { hastePct: 14, cdr: 16, dodgeCdrPct: 18, resAll: 12, xpPct: 15, lifePct: -12, resChaos: -10 }
+    mods: { hastePct: 12, cdr: 16, dodgeCdrPct: 16, chamberGainPct: 14, reloadSpeed: 14, lifePct: -12, resChaos: -12 }
   },
   hollowborn: {
     id: 'hollowborn',
     name: 'Hollowborn',
     title: 'Pinnacle Lineage · Vexarion’s Choir',
-    lore: 'Vessels of sovereign soul-glass unlocked by felling Vexarion, commanding spectral hosts with unmatched authority.',
+    lore: 'Vessels of sovereign soul-glass unlocked by felling Vexarion, accelerating spectral legions into relentless tempo.',
     color: '#c084fc',
     unlockPinnacleBossId: 'pinnacle_vexarion',
     unlockHint: 'Defeat Pinnacle Boss: Vexarion, Shepherd of the Hollow',
-    benefits: ['+30% Minion Damage', '+24% Energy Shield', '+22% Void Resistance', '+12% Skill Damage'],
-    drawbacks: ['-12% Armor', '-12% Fire Resistance'],
+    benefits: ['+24% Minion Damage', '+18% Minion Attack Speed', '+14% Minion Crit Chance', '+18% Energy Shield'],
+    drawbacks: ['-12% Armor', '-14% Fire Resistance'],
     defaultSkin: '#a5a1c4',
     defaultHair: '#e2e8f0',
     defaultEye: '#c084fc',
     defaultCloak: '#312054',
     defaultDetail: 'mask',
     traits: { ears: 'pointed', horns: 'hollow', stature: 'tall', eyeGlow: true, auraColor: '#c084fc' },
-    mods: { minionDmgPct: 30, esPct: 24, resVoid: 22, skillDmgPct: 12, armorPct: -12, resFire: -12 }
+    mods: { minionDmgPct: 24, minionSpdPct: 18, minionCrit: 14, esPct: 18, armorPct: -12, resFire: -14 }
   }
 };
 

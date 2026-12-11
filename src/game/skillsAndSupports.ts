@@ -20,7 +20,8 @@ export type SkillTag =
   | 'blood'
   | 'stun'
   | 'minion'
-  | 'aura';
+  | 'aura'
+  | 'gunblade';
 
 export type WeaponReqId =
   | 'melee'
@@ -33,6 +34,7 @@ export type WeaponReqId =
   | 'crossbow'
   | 'dagger_or_scimitar'
   | 'bow_or_crossbow'
+  | 'gunblade'
   | 'magic'
   | 'staff'
   | 'sceptre'
@@ -116,6 +118,7 @@ export const WEAPON_REQ_LABELS: Record<WeaponReqId, string> = {
   crossbow: 'Crossbow (Hand / Heavy / Repeater)',
   dagger_or_scimitar: 'Dagger or Scimitar',
   bow_or_crossbow: 'Bow or Crossbow',
+  gunblade: 'Gunblade (Pistolblade / Rifleblade / Shotgunblade)',
   magic: 'Wand, Staff, or Sceptre',
   staff: 'Staff (2H)',
   sceptre: 'Sceptre (Summoner)',
@@ -130,10 +133,11 @@ export const WEAPON_REQ_LABELS: Record<WeaponReqId, string> = {
 const DAGGER_BASES = new Set(['dagger', 'stiletto', 'kris', 'kukri']);
 const SCIMITAR_BASES = new Set(['scimitar', 'cutlass']);
 const CROSSBOW_BASES = new Set(['hand_crossbow', 'heavy_crossbow', 'repeater_crossbow']);
-const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'hammer', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass']);
-const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass']);
-const ONEHAND_BLADES = new Set(['shortsword', 'sword', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass']);
-const TWOHAND_MELEE = new Set(['longsword', 'greatsword', 'hammer']);
+const GUNBLADE_BASES = new Set(['pistolblade', 'rifleblade', 'shotgunblade']);
+const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'hammer', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'rifleblade', 'shotgunblade']);
+const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'rifleblade', 'shotgunblade']);
+const ONEHAND_BLADES = new Set(['shortsword', 'sword', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade']);
+const TWOHAND_MELEE = new Set(['longsword', 'greatsword', 'hammer', 'rifleblade', 'shotgunblade']);
 const BOW_BASES = new Set(['shortbow', 'bow', 'heavybow', 'hand_crossbow', 'heavy_crossbow', 'repeater_crossbow']);
 const SCEPTRE_BASES = new Set(['sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
 const MAGIC_BASES = new Set(['wand', 'staff', 'sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
@@ -176,6 +180,9 @@ export function checkSkillWeapon(
       break;
     case 'bow_or_crossbow':
       ok = BOW_BASES.has(m) || CROSSBOW_BASES.has(m);
+      break;
+    case 'gunblade':
+      ok = GUNBLADE_BASES.has(m);
       break;
     case 'magic':
       ok = MAGIC_BASES.has(m);
@@ -1467,6 +1474,63 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     color: '#e056fd',
     desc: 'Launch 3 piercing soul scythes (165% Chaos). Consumes MARKED or BRITTLE to empower minions (+25% Crit) and trigger Chaos novas!',
     synergyNote: 'Summoner/Caster Combo Payoff: huge synergy with Blight Command and Glacial Primer!'
+  },
+  // === 4 SIGNATURE GUNBLADE SKILLS ===
+  trigger_slash: {
+    id: 'trigger_slash',
+    name: 'Trigger Slash',
+    tier: 1,
+    req: 1,
+    cost: 4,
+    cd: 2.6,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'melee', 'aoe', 'phys', 'fire', 'crit'],
+    color: '#f59e0b',
+    desc: 'Sweeping bayonet arc (195% dmg) that loads +2 Chamber immediately. If already Chambered, unleashes a point-blank Trigger Detonation (340% dmg)!',
+    synergyNote: 'Gunblade Bread & Butter: rapidly charges your cylinder or detonates a primed chamber!'
+  },
+  recoil_vault: {
+    id: 'recoil_vault',
+    name: 'Recoil Vault',
+    tier: 1,
+    req: 6,
+    cost: 6,
+    cd: 3.4,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'move', 'projectile', 'aoe', 'fire'],
+    color: '#ff7a3d',
+    desc: 'Fire a concussive downward blast (210% Fire AoE, 0.4s invuln) that propels you across the arena, scatters shrapnel, and loads +2 Chamber!',
+    synergyNote: 'Gunblade Mobility: evades boss slams while priming your Gun Form mid-air!'
+  },
+  salvo_overdrive: {
+    id: 'salvo_overdrive',
+    name: 'Salvo Overdrive',
+    tier: 2,
+    req: 16,
+    cost: 16,
+    cd: 5.2,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'projectile', 'melee', 'aoe', 'phys', 'crit'],
+    color: '#fbbf24',
+    desc: 'Whirl your gunblade in a 6-round bullet-blade cyclone (115% dmg × 6 hits), shredding enemy armor and locking Gun Form immediately!',
+    synergyNote: 'Gunblade AoE Burst: scales with both Melee and Projectile modifiers!'
+  },
+  caliber_execution: {
+    id: 'caliber_execution',
+    name: 'Caliber Execution',
+    tier: 3,
+    req: 28,
+    cost: 28,
+    cd: 6.2,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'projectile', 'strike', 'aoe', 'fire', 'crit'],
+    color: '#ef4444',
+    desc: 'Channel every chamber into a devastating high-caliber Rail-Cannon blast (420% dmg, piercing all foes, +120% MORE if Chambered + 18% Cull)!',
+    synergyNote: 'Gunblade Finisher: build full Chamber then pull the trigger for massive boss chunking!'
   }
 };
 

@@ -1588,7 +1588,16 @@ export class MultiplayerClient {
     return this.leaderId === this.localPlayerId;
   }
 
-  public emitRaidStageStart(runId: string, stage: number, seed: number, symbolSeq: string[], practice: boolean): void {
+  public emitRaidStageStart(
+    runId: string,
+    stage: number,
+    seed: number,
+    symbolSeq: string[],
+    practice: boolean,
+    segmentId?: string,
+    spawnSide?: 'west' | 'east' | 'door',
+    preserveCleared?: boolean
+  ): void {
     if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
     this.resetRaidSyncState();
     this.send({
@@ -1596,14 +1605,32 @@ export class MultiplayerClient {
       eventId: this.nextEventId('rst'),
       runId,
       stage,
+      segmentId,
       seed,
       symbolSeq,
-      practice
+      practice,
+      spawnSide,
+      preserveCleared
     });
   }
 
   public emitRaidInteract(
-    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk',
+    kind:
+      | 'brazier'
+      | 'statue'
+      | 'relic'
+      | 'pedestal'
+      | 'gate'
+      | 'pull'
+      | 'sym_drop'
+      | 'sym_pickup'
+      | 'sym_dunk'
+      | 'conduit'
+      | 'side_key'
+      | 'vault_node'
+      | 'room_nav'
+      | 'segment'
+      | 'stele',
     id: string,
     token?: string
   ): string {
@@ -1621,7 +1648,22 @@ export class MultiplayerClient {
   }
 
   public emitRaidInteractResult(
-    kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk',
+    kind:
+      | 'brazier'
+      | 'statue'
+      | 'relic'
+      | 'pedestal'
+      | 'gate'
+      | 'pull'
+      | 'sym_drop'
+      | 'sym_pickup'
+      | 'sym_dunk'
+      | 'conduit'
+      | 'side_key'
+      | 'vault_node'
+      | 'room_nav'
+      | 'segment'
+      | 'stele',
     id: string,
     token: string,
     success: boolean,
@@ -1653,18 +1695,43 @@ export class MultiplayerClient {
     this.send({ type: 'raid:boss_hp', hpPct: qPct, phase });
   }
 
-  /** Quantized integer raid zones, hard-capped at max 5 Hz (200ms) */
-  public emitRaidZoneUpdate(stillWaterX: number, riptides: number[], waterY: number, instab: number): void {
+  /** Quantized integer raid zones & authoritative symbol relic state, hard-capped at max 5 Hz (200ms) */
+  public emitRaidZoneUpdate(
+    stillWaterX: number,
+    riptides: number[],
+    waterY: number,
+    instab: number,
+    extra?: {
+      segmentId?: string;
+      arenaPhase?: number;
+      pillarSeq?: string[];
+      symbolRelics?: {
+        id: string;
+        symbol: string;
+        order: number;
+        x: number;
+        y: number;
+        heldBy?: string | null;
+        dunked?: boolean;
+        expireTimer?: number;
+      }[];
+      conduitSlammed?: boolean;
+      sideKeyFound?: boolean;
+      dunkedCount?: number;
+    },
+    force = false
+  ): void {
     if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
     const now = performance.now();
-    if (now - this.lastRaidZoneEmitAt < 200) return;
+    if (!force && now - this.lastRaidZoneEmitAt < 200) return;
     this.lastRaidZoneEmitAt = now;
     this.send({
       type: 'raid:zone_update',
       stillWaterX: Math.round(stillWaterX),
       riptides: riptides.map((x) => Math.round(x)),
       waterY: Math.round(waterY),
-      instab: Math.round(instab)
+      instab: Math.round(instab),
+      ...(extra || {})
     });
   }
 

@@ -801,19 +801,75 @@ function buildHeroBodySprite(
  * Generates crisp Beam-Blade / Sapphirun-inspired held pixel weapons (36x36)
  * oriented along +X so they rotate smoothly to aimAngle + swing arc!
  */
-function buildHeldWeaponSprite(it: any, cls: string): HTMLCanvasElement {
-  const base = String(it?.base || (cls === 'ranger' ? 'shortbow' : cls === 'mage' ? 'wand' : cls === 'summoner' ? 'sceptre_bone' : cls === 'thief' ? 'dagger' : 'sword'));
+function buildHeldWeaponSprite(it: any, cls: string, gunForm = false): HTMLCanvasElement {
+  const base = String(
+    it?.base ||
+      (cls === 'ranger'
+        ? 'shortbow'
+        : cls === 'mage'
+          ? 'wand'
+          : cls === 'summoner'
+            ? 'sceptre_bone'
+            : cls === 'thief'
+              ? 'dagger'
+              : cls === 'gunblade'
+                ? 'pistolblade'
+                : 'sword')
+  );
   const col = rarColors(it, '#9aa8cc', '#f2c14e');
-  const key = `hwep_${base}_${it?.u || ''}_${col.base}_${col.trim}`;
+  const key = `hwep_${base}_${it?.u || ''}_${gunForm ? 'gun' : 'bld'}_${col.base}_${col.trim}`;
 
   return getCachedSprite(key, 44, 32, (pc) => {
     const blade = makeRamp(col.base);
     const trim = makeRamp(col.trim);
     const glow = makeRamp(col.glow);
     const wood = makeRamp('#7d4f2f');
+    const barrel = makeRamp(it?.u === 'floodgate_breacher_gunblade' ? '#0e7490' : it?.u === 'u_rifleblade_rail' ? '#312e81' : '#334155');
     const cy = 16;
 
-    if (base.includes('crossbow')) {
+    if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
+      const isPistol = base === 'pistolblade';
+      const isShotgun = base === 'shotgunblade';
+      const coreCol = gunForm ? '#fef08a' : glow.light;
+      const coreOuter = gunForm ? '#ff7a3d' : glow.mid;
+
+      // Revolver / Rifle / Shotgun grip & brass receiver
+      pc.shadedPoly([[3, cy + 7], [7, cy + 1], [11, cy + 2], [7, cy + 8]], wood);
+      pc.shadedRect(8, cy - 3, isPistol ? 9 : 12, isShotgun ? 8 : 6, trim);
+      // Glowing revolving chamber cylinder (blazes golden-amber when chambered in Gun Form!)
+      pc.circle(isPistol ? 12 : 14, cy + (isShotgun ? 1 : 0), isShotgun ? 3.2 : 2.6, coreOuter);
+      pc.circle(isPistol ? 12 : 14, cy + (isShotgun ? 1 : 0), 1.4, coreCol);
+
+      if (gunForm) {
+        // GUN FORM: Heavy extended barrel locked forward + folded bayonet + primed muzzle glow!
+        const bLen = isPistol ? 22 : isShotgun ? 24 : 28;
+        const bH = isShotgun ? 6 : isPistol ? 3 : 4;
+        pc.shadedRect(14, cy - Math.ceil(bH / 2) - 1, bLen, bH, barrel);
+        pc.hline(15, cy - 1, bLen - 2, coreCol);
+        // Folded under-barrel blade fin
+        pc.shadedPoly([[16, cy + 2], [14 + bLen - 4, cy + 2], [14 + bLen - 8, cy + 6], [16, cy + 5]], blade);
+        // Blazing chambered muzzle flare
+        pc.circle(14 + bLen, cy - 1, isShotgun ? 3.5 : 2.5, coreCol);
+        pc.sparkle(14 + bLen + 1, cy - 1, '#ffffff', coreOuter);
+      } else {
+        // BLADE FORM: Sleek extended gun-bayonet blade + upper barrel spine
+        const blLen = isPistol ? 36 : isShotgun ? 39 : 42;
+        const bTop = isShotgun ? 4 : 3;
+        pc.shadedRect(14, cy - bTop - 1, isPistol ? 12 : 18, isShotgun ? 4 : 3, barrel);
+        pc.shadedPoly(
+          [
+            [15, cy - 1],
+            [blLen - 5, cy - (isShotgun ? 3 : 2)],
+            [blLen, cy + 1],
+            [blLen - 6, cy + (isShotgun ? 6 : 4)],
+            [15, cy + (isShotgun ? 5 : 3)]
+          ],
+          blade
+        );
+        pc.hline(16, cy + 1, blLen - 20, '#ffffff');
+        pc.sparkle(blLen - 5, cy + 1, '#ffffff', glow.light);
+      }
+    } else if (base.includes('crossbow')) {
       // Mechanical Crossbow / Repeater / Arbalest
       pc.shadedRect(6, cy - 2, 24, 5, wood);
       pc.shadedPoly([[22, 4], [30, 8], [32, cy], [30, 24], [22, 28], [26, cy]], blade);
@@ -991,6 +1047,18 @@ function buildOffhandSprite(off: any): HTMLCanvasElement | null {
       pc.vline(10, 2, 6, '#ffffff');
       pc.vline(13, 1, 6, '#ff5d6c');
       pc.vline(16, 2, 5, '#54d17a');
+    } else if (base.startsWith('ammo_')) {
+      // Brass/Incendiary/Aether Cartridge Bandolier & Shell Pouch
+      const strap = makeRamp(base === 'ammo_void' ? '#312e81' : base === 'ammo_incendiary' ? '#7f1d1d' : '#5c3a21');
+      const tip = makeRamp(base === 'ammo_void' ? '#c084fc' : base === 'ammo_incendiary' ? '#ff5d6c' : '#fef08a');
+      pc.shadedPoly([[4, 21], [17, 6], [20, 9], [7, 24]], strap);
+      pc.shadedRect(7, 15, 3, 5, t);
+      pc.px(8, 14, tip.glint);
+      pc.shadedRect(11, 11, 3, 5, t);
+      pc.px(12, 10, tip.glint);
+      pc.shadedRect(15, 7, 3, 5, t);
+      pc.px(16, 6, tip.glint);
+      pc.sparkle(16, 7, '#ffffff', tip.light);
     } else {
       // Offhand Dagger / Scimitar for dual-wielding Thief!
       pc.shadedPoly([[5, 21], [9, 17], [19, 5], [21, 7], [11, 19], [7, 23]], r);
@@ -1150,12 +1218,19 @@ export function drawDetailedHero(
       }
     }
 
-    // Main-Hand Pixel Weapon oriented smoothly to aimAngle + melee swing arc!
-    const wepSpr = buildHeldWeaponSprite(gear.main, hero.cls || 'melee');
+    // Main-Hand Pixel Weapon oriented smoothly to aimAngle + melee swing arc (or Gunblade Gun Form!)
+    const isGunForm = P.gunbladeMode === 'gun';
+    const wepSpr = buildHeldWeaponSprite(gear.main, hero.cls || 'melee', isGunForm);
     let aim = typeof P.aimAngle === 'number' ? P.aimAngle : f > 0 ? -0.15 : Math.PI + 0.15;
     if ((P.swing || 0) > 0) {
-      const swProg = 1 - Math.min(1, P.swing / 0.18);
-      aim += (-1.2 + swProg * 2.4) * f;
+      if (isGunForm) {
+        // Crisp muzzle kickback recoil when firing gun form!
+        const rec = Math.min(1, P.swing / 0.14);
+        aim -= 0.34 * rec * f;
+      } else {
+        const swProg = 1 - Math.min(1, P.swing / 0.18);
+        aim += (-1.2 + swProg * 2.4) * f;
+      }
     }
     const flipWep = Math.cos(aim) < 0;
     const rotWep = flipWep ? Math.atan2(Math.sin(aim), -Math.cos(aim)) : aim;
@@ -1170,6 +1245,20 @@ export function drawDetailedHero(
       0.5,
       flipWep ? -rotWep : rotWep
     );
+    // Chambered Gun-Form glowing spark halo at muzzle
+    if (isGunForm && (gear.main?.base === 'pistolblade' || gear.main?.base === 'rifleblade' || gear.main?.base === 'shotgunblade')) {
+      const mDist = gear.main.base === 'pistolblade' ? 14 : 18;
+      const mx = x + f * 3 + Math.cos(aim) * mDist;
+      const my = y - 12 + Math.sin(aim) * mDist;
+      const pulse = 0.65 + 0.35 * Math.sin(t * 14);
+      g.save();
+      g.strokeStyle = `rgba(254, 240, 138, ${pulse.toFixed(2)})`;
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.arc(mx, my, 4.5 + pulse * 2.2, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
   }
 
   if (isSpectral) g.restore();
@@ -1238,7 +1327,9 @@ export function drawHeroPreviewCanvas(
           ? { main: { base: 'sceptre_prism', rar: 2 }, off: { base: 'ball_glass', rar: 2 }, armor: { base: 'hy_ev_es_chest', rar: 2 }, belt: { base: 'belt_shepherd', rar: 2 } }
           : clsId === 'thief'
             ? { main: { base: 'scimitar', rar: 2 }, off: { base: 'dagger', rar: 2 }, armor: { base: 'ev_garb', rar: 2 }, belt: { base: 'belt_cutthroat', rar: 2 } }
-            : { main: { base: 'staff', rar: 2 }, off: { base: 'focus', rar: 2 }, armor: { base: 'es_vestment', rar: 2 }, belt: { base: 'belt_arcanist', rar: 2 } });
+            : clsId === 'gunblade'
+              ? { main: { base: 'pistolblade', rar: 2 }, off: { base: 'ammo_pouch', rar: 2 }, armor: { base: 'hy_ar_ev_chest', rar: 2 }, belt: { base: 'belt_gunbreaker', rar: 2 } }
+              : { main: { base: 'staff', rar: 2 }, off: { base: 'focus', rar: 2 }, armor: { base: 'es_vestment', rar: 2 }, belt: { base: 'belt_arcanist', rar: 2 } });
 
   // Fit hero (30 world units tall + weapon/wings ~35 wide) cleanly with generous headroom on ANY card size!
   const fitScale = Math.max(1.5, Math.min(3.1, Math.min((daisTop - 8) / 31, (w - 10) / 35)));

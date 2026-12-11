@@ -11,7 +11,7 @@ export interface WebNode {
   x: number;
   y: number;
   desc: string;
-  cls?: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
+  cls?: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
   effects: Record<string, number>;
 }
 
@@ -25,7 +25,7 @@ export interface AscNode {
 
 export interface Ascendancy {
   id: string;
-  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
   name: string;
   tagline: string;
   nodes: AscNode[];
@@ -215,6 +215,42 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_arb_3', name: 'Vantage Point', req: 'asc_arb_1', desc: '+40% Far-Shot Damage, +20% Airborne Damage & +160 Flat Evasion', effects: { farPct: 40, airPct: 20, evasion: 160 } },
       { id: 'asc_arb_4', name: 'APEX: Rail-Bolt Sovereign', req: 'asc_arb_2', desc: '+35% Projectile & Skill Damage, +35% Reload Speed, +0.8% Base Crit & +20% AoE', effects: { projPct: 35, skillDmgPct: 35, reloadSpeed: 35, flatBaseCrit: 0.8, aoePct: 20 } }
     ]
+  },
+  powderwright: {
+    id: 'powderwright',
+    cls: 'gunblade',
+    name: 'Powderwright',
+    tagline: 'Hyper-charged revolver-bayonet duelist chaining explosive chamber blasts every few slashes.',
+    nodes: [
+      { id: 'asc_pow_1', name: 'Quick-Draw Cylinder', desc: '+35% Chamber Gain Speed, +14% Attack Speed & +18% Gunblade Damage', effects: { chamberGainPct: 35, haste: 14, dmgPct: 18 } },
+      { id: 'asc_pow_2', name: 'Aether Detonation', req: 'asc_pow_1', desc: '+28% Elemental Damage, +24% AoE Radius & +16% Skill CDR', effects: { elem: 28, aoePct: 24, cdr: 16 } },
+      { id: 'asc_pow_3', name: 'Hair-Trigger Recoil', req: 'asc_pow_1', desc: '+12% Move Speed, +24% Dodge Recovery & +30% Crit Chance', effects: { move: 12, dodgeCd: 24, crit: 30 } },
+      { id: 'asc_pow_4', name: 'APEX: Perpetual Salvo', req: 'asc_pow_2', desc: '+50% Chamber Gain Speed, +40% Gunblast & Skill Damage & +18% Double-Hit Chance', effects: { chamberGainPct: 50, skillDmgPct: 40, dmgPct: 22, doubleHitChance: 18 } }
+    ]
+  },
+  vanguard_breaker: {
+    id: 'vanguard_breaker',
+    cls: 'gunblade',
+    name: 'Vanguard Breaker',
+    tagline: 'Point-blank shotgunblade breacher blending iron resilience with devastating dragonsbreath cones.',
+    nodes: [
+      { id: 'asc_van_1', name: 'Trench Breacher', desc: '+22% Melee & Projectile Damage, +25 Armor & +14% Max Life', effects: { meleeDmgPct: 22, projPct: 22, armor: 25, maxLifePct: 14 } },
+      { id: 'asc_van_2', name: 'Dragonsbreath Choke', req: 'asc_van_1', desc: '+34% AoE Radius, +16% Armor Penetration & +25% Chamber Gain Speed', effects: { aoePct: 34, armorPen: 16, chamberGainPct: 25 } },
+      { id: 'asc_van_3', name: 'Brass Bulwark', req: 'asc_van_1', desc: '+3% Life Leech, +10% All Elem Res & +8% Damage Reduction', effects: { leech: 3, resAll: 10, dmgReduce: 8 } },
+      { id: 'asc_van_4', name: 'APEX: Floodgate Siege', req: 'asc_van_2', desc: '+38% Total Damage, +45% Crit Damage & +25% Chamber Gain Speed', effects: { dmgPct: 38, critDmg: 45, chamberGainPct: 25 } }
+    ]
+  },
+  rail_sovereign: {
+    id: 'rail_sovereign',
+    cls: 'gunblade',
+    name: 'Rail Sovereign',
+    tagline: 'Precision rifleblade marksman discharging piercing rail-beams with lethal overcrit force.',
+    nodes: [
+      { id: 'asc_rai_1', name: 'Rifled Bayonet', desc: '+0.6% Base Weapon Crit, +25% Projectile Damage & +2 Pierce', effects: { flatBaseCrit: 0.6, projPct: 25, bonusPierce: 2 } },
+      { id: 'asc_rai_2', name: 'Capacitor Coil', req: 'asc_rai_1', desc: '+30% Chamber Gain Speed, +45% Crit Damage & +15% Elem Pen', effects: { chamberGainPct: 30, critDmg: 45, elemPen: 15 } },
+      { id: 'asc_rai_3', name: 'Ballistic Telemetry', req: 'asc_rai_1', desc: '+35% Far-Shot Damage, +35% Crit Chance & +20% Reload Speed', effects: { farPct: 35, crit: 35, reloadSpeed: 20 } },
+      { id: 'asc_rai_4', name: 'APEX: Starbreaker Discharge', req: 'asc_rai_2', desc: 'Unlocks OVERCRIT, +35% Total Damage, +40% Crit Damage & +25% Chamber Gain', effects: { overcritEnabled: 1, dmgPct: 35, critDmg: 40, chamberGainPct: 25 } }
+    ]
   }
 };
 
@@ -338,6 +374,19 @@ function buildWeb(): SkillWebData {
     effects: { str: 6, dex: 6, maxLife: 12 }
   });
 
+  const pGb = polar(60, 145);
+  add({
+    id: 'start_gunblade',
+    name: 'Gunblade Origin',
+    kind: 'start',
+    cls: 'gunblade',
+    attr: 'hybrid',
+    x: pGb.x,
+    y: pGb.y,
+    desc: 'Gunblade Starting Node · +6 STR, +6 DEX, +15% Chamber Gain Speed, +10% Gunblade Damage',
+    effects: { str: 6, dex: 6, chamberGainPct: 15, dmgPct: 10 }
+  });
+
   const pSum = polar(215, 145);
   add({
     id: 'start_summoner',
@@ -357,9 +406,12 @@ function buildWeb(): SkillWebData {
   link('start_mage', 'hub_dex_int');
   link('hub_dex_int', 'start_thief');
   link('start_thief', 'start_ranger');
-  link('start_ranger', 'hub_str_dex');
+  link('start_ranger', 'start_gunblade');
+  link('start_gunblade', 'hub_str_dex');
   link('hub_str_dex', 'start_melee');
   link('start_summoner', 'sp_strint_0');
+  link('start_gunblade', 'sp_dex_0');
+  link('start_gunblade', 'sp_strdex_0');
 
   // 2. Six Radial Spokes (Inner r=230, Mid r=390, Outer r=575, Rim r=730)
   const spokes: {
@@ -835,6 +887,42 @@ function buildWeb(): SkillWebData {
       lesserA: { name: 'Arena Brutality', desc: '+8% Physical Damage, +12 Max Life', effects: { physDmgPct: 8, maxLife: 12 } },
       lesserB: { name: 'Pit Fighter', desc: '+3% Attack Speed, +6 Armor', effects: { haste: 3, armor: 6 } },
       major: { name: 'Arena Champion', desc: '+20% Physical Damage, +30 Max Life, +14 Armor, +6% Attack Speed', effects: { physDmgPct: 20, maxLife: 30, armor: 14, haste: 6 } }
+    },
+    // Dedicated Gunblade Sector (54°–74° between Ranger DEX and Gladiator STR/DEX)
+    {
+      id: 'cl_gb_chamber',
+      anchor: 'start_gunblade',
+      secondAnchor: 'ring_0_4',
+      deg: 60,
+      rBase: 278,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Revolver Cylinder', desc: '+14% Chamber Gain Speed, +6% Melee & Projectile Damage', effects: { chamberGainPct: 14, meleeDmgPct: 6, projPct: 6 } },
+      lesserB: { name: 'Bayonet Trigger', desc: '+12% Chamber Gain Speed, +4% Attack Speed, +12% Crit Chance', effects: { chamberGainPct: 12, haste: 4, crit: 12 } },
+      major: { name: 'Aether-Locked Chamber', desc: '+32% Chamber Gain Speed, +18% Gunblade Damage, +20% Crit Damage', effects: { chamberGainPct: 32, dmgPct: 18, critDmg: 20 } }
+    },
+    {
+      id: 'cl_gb_caliber',
+      anchor: 'ring_1_4',
+      deg: 60,
+      rBase: 455,
+      spreadDeg: 6,
+      attr: 'hybrid',
+      lesserA: { name: 'Heavy Shells', desc: '+10% Projectile Damage, +10% AoE Radius, +8% Armor Pen', effects: { projPct: 10, aoePct: 10, armorPen: 8 } },
+      lesserB: { name: 'Rifled Barrel', desc: '+10% Physical Damage, +15% Crit Chance, +12% Chamber Gain', effects: { physDmgPct: 10, crit: 15, chamberGainPct: 12 } },
+      lesserC: { name: 'Powder Charge', desc: '+14% Elemental Damage, +14% Chamber Gain Speed', effects: { elem: 14, chamberGainPct: 14 } },
+      major: { name: 'High-Caliber Gunbreaker', desc: '+26% Gunblade & Skill Damage, +24% Chamber Gain Speed, +15% Armor Pen, +1 Pierce', effects: { dmgPct: 16, skillDmgPct: 26, chamberGainPct: 24, armorPen: 15, bonusPierce: 1 } }
+    },
+    {
+      id: 'cl_gb_buckshot',
+      anchor: 'ring_3_4',
+      deg: 60,
+      rBase: 790,
+      spreadDeg: 5,
+      attr: 'hybrid',
+      lesserA: { name: 'Buckshot Choke', desc: '+16% AoE Radius, +12% Melee Damage, +10% Chamber Gain', effects: { aoePct: 16, meleeDmgPct: 12, chamberGainPct: 10 } },
+      lesserB: { name: 'Recoil Harness', desc: '+14% Reload Speed, +12% Dodge Recovery, +18 Max Life', effects: { reloadSpeed: 14, dodgeCd: 12, maxLife: 18 } },
+      major: { name: 'Dragonsbreath Salvo', desc: '+28% AoE Radius, +30% Crit Damage, +28% Chamber Gain Speed, +10% Double-Hit', effects: { aoePct: 28, critDmg: 30, chamberGainPct: 28, doubleHitChance: 10 } }
     },
 
     // Additional Inner-Ring Sector Clusters (rBase = 288)
@@ -3906,6 +3994,21 @@ function buildWeb(): SkillWebData {
         desc: '-40% Last Stand Cooldown, -20% Enemy DoT Damage Taken & +28% ES Recharge Rate, but -14% Move Speed.',
         effects: { lastStandCdPct: 40, dotTakenReducePct: 20, esRechargePct: 28, move: -14 }
       }
+    },
+    {
+      prefix: 'cl_gunblade_apex',
+      deg: 58,
+      anchor: 'cl_gb_buckshot_m',
+      attr: 'hybrid',
+      l1: ['Overcharged Primer', '+18% Chamber Gain Speed & +16% Crit Damage.', { chamberGainPct: 18, critDmg: 16 }],
+      l2: ['Bayonet Ballistics', '+16% Melee Damage, +16% Projectile Damage & +10% Armor Pen.', { meleeDmgPct: 16, projPct: 16, armorPen: 10 }],
+      major: ['MAJOR: Sovereign Ordnance', '+32% Chamber Gain Speed, +28% Gunblade & Skill Damage & +25% Crit Damage.', { chamberGainPct: 32, dmgPct: 16, skillDmgPct: 28, critDmg: 25 }],
+      keystone: {
+        id: 'ks_gunblade_overclock',
+        name: 'KEYSTONE: Chambered Overclock',
+        desc: '+45% Chamber Gain Speed, +38% Gun Form Blast & Skill Damage, Gun Form fires extra rounds, but -12% Max Life.',
+        effects: { chamberGainPct: 45, skillDmgPct: 38, gunbladeOverclock: 1, maxLifePct: -12 }
+      }
     }
   ];
 
@@ -3996,6 +4099,7 @@ export function startNodeForClass(cls: string): string {
   if (cls === 'mage') return 'start_mage';
   if (cls === 'summoner') return 'start_summoner';
   if (cls === 'thief') return 'start_thief';
+  if (cls === 'gunblade') return 'start_gunblade';
   return 'start_melee';
 }
 

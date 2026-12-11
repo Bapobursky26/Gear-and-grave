@@ -289,8 +289,90 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   return out;
 }
 
+function validateNetBrand(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = sanitizeText(raw.id, 48) || `br_${Date.now().toString(36)}`;
+  const unattuned = Boolean(raw.unattuned);
+  const weaponBase = raw.weaponBase && typeof raw.weaponBase === 'string' && BASE_ID_REGEX.test(raw.weaponBase) ? raw.weaponBase : null;
+  const weaponName = sanitizeText(raw.weaponName, 40) || 'Unattuned';
+  const disposition = Math.floor(clampNum(raw.disposition, 1, 5, 3)) as 1 | 2 | 3 | 4 | 5;
+  const name = sanitizeText(raw.name, 56) || 'Weapon Brand';
+  const rerollCount = Math.floor(clampNum(raw.rerollCount, 0, 999, 0));
+  const rolls: any[] = [];
+  if (Array.isArray(raw.rolls)) {
+    for (let i = 0; i < Math.min(5, raw.rolls.length); i++) {
+      const r = raw.rolls[i];
+      if (!r || typeof r !== 'object') continue;
+      const stat = sanitizeText(r.stat, 32);
+      const label = sanitizeText(r.label, 48);
+      if (!stat || !label) continue;
+      rolls.push({
+        stat,
+        label,
+        value: Math.round(clampNum(r.value, -200, 500, 0) * 100) / 100,
+        isCurse: Boolean(r.isCurse)
+      });
+    }
+  }
+  return { id, unattuned, weaponBase, weaponName, disposition, name, rolls, rerollCount, pendingRoll: null };
+}
+
+function validateNetJewel(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = sanitizeText(raw.id, 48) || `jw_${Date.now().toString(36)}`;
+  const name = sanitizeText(raw.name, 56) || 'Skill Jewel';
+  const rar = Math.floor(clampNum(raw.rar, 0, 4, 2));
+  const ilvl = Math.floor(clampNum(raw.ilvl, 1, 2000, 1));
+  const color = typeof raw.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(raw.color) ? raw.color : '#7fe0ff';
+  const mods: any[] = [];
+  if (Array.isArray(raw.mods)) {
+    for (let i = 0; i < Math.min(8, raw.mods.length); i++) {
+      const m = raw.mods[i];
+      if (Array.isArray(m) && typeof m[0] === 'string' && Number.isFinite(Number(m[1]))) {
+        mods.push([sanitizeText(m[0], 32), Math.round(clampNum(m[1], -500, 2000, 0) * 100) / 100, sanitizeText(m[2] || '', 48)]);
+      }
+    }
+  }
+  const out: Record<string, any> = { id, name, rar, ilvl, color, mods };
+  if (typeof raw.uniqueEffect === 'string' && BASE_ID_REGEX.test(raw.uniqueEffect)) out.uniqueEffect = raw.uniqueEffect;
+  if (raw.radius === 'small' || raw.radius === 'medium' || raw.radius === 'large') out.radius = raw.radius;
+  if (typeof raw.uniqueDesc === 'string') out.uniqueDesc = sanitizeText(raw.uniqueDesc, 180);
+  return out;
+}
+
+function validateNetGem(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const gemId = typeof raw.gemId === 'string' && BASE_ID_REGEX.test(raw.gemId) ? raw.gemId : '';
+  if (!gemId) return null;
+  const uid = sanitizeText(raw.uid, 48) || `gm_${Date.now().toString(36)}`;
+  const rank = Math.floor(clampNum(raw.rank, 1, 10, 1));
+  const stars = Math.floor(clampNum(raw.stars, 1, 5, 1));
+  const investedGp = Math.floor(clampNum(raw.investedGp, 0, 100_000, 0));
+  return { uid, gemId, rank, stars, investedGp };
+}
+
+function validateNetSetPiece(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const base = typeof raw.base === 'string' && BASE_ID_REGEX.test(raw.base) ? raw.base : 'armor';
+  const setId = typeof raw.setId === 'string' && BASE_ID_REGEX.test(raw.setId) ? raw.setId : '';
+  if (!setId) return null;
+  const out = validateNetItem({ ...raw, base, setId }) || {
+    id: sanitizeText(raw.id, 48) || `sp_${Date.now().toString(36)}`,
+    name: sanitizeText(raw.name, 56) || 'Set Piece',
+    base,
+    rar: 3,
+    ilvl: Math.floor(clampNum(raw.ilvl, 1, 2000, 80)),
+    setId
+  };
+  out.setId = setId;
+  if (typeof raw.slot === 'string' && BASE_ID_REGEX.test(raw.slot)) out.slot = raw.slot;
+  if (typeof raw.setName === 'string') out.setName = sanitizeText(raw.setName, 48);
+  return out;
+}
+
 function sanitizeOffer(raw: any): TradeOfferPayload {
   const gold = Math.floor(clampNum(raw?.gold, 0, MAX_TRADE_GOLD, 0));
+  const brandFlux = Math.floor(clampNum(raw?.brandFlux, 0, 50_000, 0));
   const items: any[] = [];
   if (Array.isArray(raw?.items)) {
     for (let i = 0; i < Math.min(8, raw.items.length); i++) {
@@ -298,7 +380,35 @@ function sanitizeOffer(raw: any): TradeOfferPayload {
       if (clean) items.push(clean);
     }
   }
-  return { gold, items };
+  const brands: any[] = [];
+  if (Array.isArray(raw?.brands)) {
+    for (let i = 0; i < Math.min(8, raw.brands.length); i++) {
+      const clean = validateNetBrand(raw.brands[i]);
+      if (clean) brands.push(clean);
+    }
+  }
+  const jewels: any[] = [];
+  if (Array.isArray(raw?.jewels)) {
+    for (let i = 0; i < Math.min(8, raw.jewels.length); i++) {
+      const clean = validateNetJewel(raw.jewels[i]);
+      if (clean) jewels.push(clean);
+    }
+  }
+  const gems: any[] = [];
+  if (Array.isArray(raw?.gems)) {
+    for (let i = 0; i < Math.min(8, raw.gems.length); i++) {
+      const clean = validateNetGem(raw.gems[i]);
+      if (clean) gems.push(clean);
+    }
+  }
+  const setPieces: any[] = [];
+  if (Array.isArray(raw?.setPieces)) {
+    for (let i = 0; i < Math.min(8, raw.setPieces.length); i++) {
+      const clean = validateNetSetPiece(raw.setPieces[i]);
+      if (clean) setPieces.push(clean);
+    }
+  }
+  return { gold, brandFlux, items, brands, jewels, gems, setPieces };
 }
 
 interface CachedZoneEnemies {
@@ -653,7 +763,7 @@ export class AuthoritativePartyHub {
       let hasCrossZoneChange = false;
 
       if (msg.x !== undefined) {
-        const nx = Math.round(clampNum(msg.x, -200, 6000, sender.x));
+        const nx = Math.round(clampNum(msg.x, -200, 24000, sender.x));
         if (nx !== sender.x) {
           sender.x = nx;
           sameZoneDelta.x = nx;
@@ -810,7 +920,7 @@ export class AuthoritativePartyHub {
         const cleanMinions: NetMinionState[] = msg.minions.slice(0, 12).map((m) => ({
           id: sanitizeText(m?.id, 32) || 'm',
           archId: sanitizeText(m?.archId, 28) || 'skel_vanguard',
-          x: Math.round(clampNum(m?.x, -200, 6000, sender.x)),
+          x: Math.round(clampNum(m?.x, -200, 24000, sender.x)),
           y: Math.round(clampNum(m?.y, -200, 3000, sender.y)),
           face: (m?.face === -1 ? -1 : 1) as -1 | 1,
           hp: Math.round(clampNum(m?.hp, 0, 1_000_000, 10)),
@@ -842,7 +952,7 @@ export class AuthoritativePartyHub {
           const outD: NetMinionDelta = { id };
           let anyField = false;
           if (md.x !== undefined) {
-            outD.x = Math.round(clampNum(md.x, -200, 6000, existing?.x ?? sender.x));
+            outD.x = Math.round(clampNum(md.x, -200, 24000, existing?.x ?? sender.x));
             if (existing) existing.x = outD.x;
             anyField = true;
           }
@@ -1074,7 +1184,7 @@ export class AuthoritativePartyHub {
           action: {
             kind,
             zoneId: targetZone,
-            x: Math.round(clampNum(a.x, -200, 6000, sender.x)),
+            x: Math.round(clampNum(a.x, -200, 24000, sender.x)),
             y: Math.round(clampNum(a.y, -200, 3000, sender.y)),
             ang: Math.round(clampNum(a.ang, -Math.PI * 2, Math.PI * 2, 0) * 100) / 100,
             color: sanitizeText(a.color, 24) || undefined,
@@ -1136,7 +1246,7 @@ export class AuthoritativePartyHub {
         t: sanitizeText(e?.t, 32) || 'slime',
         name: sanitizeText(e?.name, 48) || 'Foe',
         rar: Math.floor(clampNum(e?.rar, 0, 4, 0)),
-        x: Math.round(clampNum(e?.x, -200, 6000, 120)),
+        x: Math.round(clampNum(e?.x, -200, 24000, 120)),
         y: Math.round(clampNum(e?.y, -200, 3000, 220)),
         vx: Math.round(clampNum(e?.vx, -1000, 1000, 0)),
         vy: Math.round(clampNum(e?.vy, -1000, 1000, 0)),
@@ -1160,7 +1270,12 @@ export class AuthoritativePartyHub {
         mods: Array.isArray(e?.mods) && e.mods.length ? e.mods.slice(0, 6).map((x: any) => sanitizeText(x, 32)) : undefined,
         st: Array.isArray(e?.st) && e.st.length ? e.st.slice(0, 6).map((x: any) => sanitizeText(x, 16)) : undefined,
         spiritShield: e?.spiritShield ? true : undefined,
-        phaseInvuln: e?.phaseInvuln ? true : undefined
+        phaseInvuln: e?.phaseInvuln ? true : undefined,
+        isEchoPillar: e?.isEchoPillar ? true : undefined,
+        symbolId: sanitizeText(e?.symbolId, 20) || undefined,
+        pillarOrder: typeof e?.pillarOrder === 'number' ? Math.floor(clampNum(e.pillarOrder, 0, 12, 0)) : undefined,
+        isRaidTether: e?.isRaidTether ? true : undefined,
+        isMirrorHusk: e?.isMirrorHusk ? true : undefined
       });
 
       const outMsg: Extract<ServerNetMessage, { type: 'enemies:sync_broadcast' }> = {
@@ -1223,7 +1338,7 @@ export class AuthoritativePartyHub {
             const clean: NetEnemyDelta = { id };
             let anyField = false;
             if (d.x !== undefined) {
-              clean.x = Math.round(clampNum(d.x, -200, 6000, cached?.x ?? 120));
+              clean.x = Math.round(clampNum(d.x, -200, 24000, cached?.x ?? 120));
               if (cached) cached.x = clean.x;
               anyField = true;
             }
@@ -1357,7 +1472,7 @@ export class AuthoritativePartyHub {
           attack: {
             zoneId: targetZone,
             kind: atk.kind === 'hazard' ? 'hazard' : 'shot',
-            x: Math.round(clampNum(atk.x, -200, 6000, 120)),
+            x: Math.round(clampNum(atk.x, -200, 24000, 120)),
             y: Math.round(clampNum(atk.y, -200, 3000, 220)),
             vx: atk.vx !== undefined ? Math.round(clampNum(atk.vx, -900, 900, 0)) : undefined,
             vy: atk.vy !== undefined ? Math.round(clampNum(atk.vy, -900, 900, 0)) : undefined,
@@ -1399,7 +1514,7 @@ export class AuthoritativePartyHub {
           kill: {
             zoneId: targetZone,
             enemyId: eid,
-            x: Math.round(clampNum(kl.x, -200, 6000, 120)),
+            x: Math.round(clampNum(kl.x, -200, 24000, 120)),
             y: Math.round(clampNum(kl.y, -200, 3000, 220)),
             boss: Boolean(kl.boss),
             rarity: Math.floor(clampNum(kl.rarity, 0, 4, 0)),
@@ -1523,7 +1638,7 @@ export class AuthoritativePartyHub {
       const compactDrop = {
         dropId,
         ownerName: sender.name,
-        x: Math.round(clampNum(msg.x, 0, 6000, sender.x)),
+        x: Math.round(clampNum(msg.x, 0, 24000, sender.x)),
         y: Math.round(clampNum(msg.y, 0, 3000, sender.y)),
         zoneId: targetZone,
         name: cleanItem.name,
@@ -1611,8 +1726,8 @@ export class AuthoritativePartyHub {
         bId: targetPlayer.playerId,
         aName: sender.name,
         bName: targetPlayer.name,
-        aOffer: { gold: 0, items: [] },
-        bOffer: { gold: 0, items: [] },
+        aOffer: { gold: 0, brandFlux: 0, items: [], brands: [], jewels: [], gems: [], setPieces: [] },
+        bOffer: { gold: 0, brandFlux: 0, items: [], brands: [], jewels: [], gems: [], setPieces: [] },
         aLocked: false,
         bLocked: false,
         aConfirmed: false,
@@ -1797,6 +1912,7 @@ export class AuthoritativePartyHub {
       const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('rst', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const stage = Math.floor(clampNum(msg.stage, 1, 6, 1));
+      const segmentId = sanitizeText(msg.segmentId, 32) || undefined;
       const seed = Math.floor(clampNum(msg.seed, 1, 1_000_000_000, room.seed));
       const runId = sanitizeText(msg.runId, 40) || `raid_${Date.now().toString(36)}`;
       const symbolSeq = Array.isArray(msg.symbolSeq)
@@ -1806,14 +1922,19 @@ export class AuthoritativePartyHub {
       room.activeRaid = {
         runId,
         stage,
+        segmentId,
         seed,
         symbolSeq,
         practice,
         bossHpPct: 1000,
         phase: 1,
+        arenaPhase: 1,
         pulled: false,
-        wipes: room.activeRaid && room.activeRaid.runId === runId ? room.activeRaid.wipes || 0 : 0
+        wipes: room.activeRaid && room.activeRaid.runId === runId ? room.activeRaid.wipes || 0 : 0,
+        sideKeyFound: false
       };
+      const spawnSide = msg.spawnSide === 'east' || msg.spawnSide === 'door' ? msg.spawnSide : msg.spawnSide === 'west' ? 'west' : undefined;
+      const preserveCleared = Boolean(msg.preserveCleared);
       this.broadcast(
         roomId,
         {
@@ -1822,9 +1943,12 @@ export class AuthoritativePartyHub {
           hostId: sender.playerId,
           runId,
           stage,
+          segmentId,
           seed,
           symbolSeq,
-          practice
+          practice,
+          spawnSide,
+          preserveCleared
         },
         sender.playerId
       );
@@ -1832,23 +1956,16 @@ export class AuthoritativePartyHub {
     }
 
     if (msg.type === 'raid:interact') {
-      const token = sanitizeText(msg.token, 48);
+      const token = sanitizeText(msg.token, 64);
       if (!token) return;
       // Strict idempotency dedupe by interaction token so double-presses never double-trigger!
       if (this.isDuplicateRoomEvent(roomId, `rint:${token}`)) return;
-      const kind =
-        msg.kind === 'brazier' ||
-        msg.kind === 'statue' ||
-        msg.kind === 'relic' ||
-        msg.kind === 'pedestal' ||
-        msg.kind === 'gate' ||
-        msg.kind === 'pull' ||
-        msg.kind === 'sym_drop' ||
-        msg.kind === 'sym_pickup' ||
-        msg.kind === 'sym_dunk'
-          ? msg.kind
-          : 'brazier';
-      const id = sanitizeText(msg.id, 48);
+      const validKinds = new Set([
+        'brazier', 'statue', 'relic', 'pedestal', 'gate', 'pull',
+        'sym_drop', 'sym_pickup', 'sym_dunk', 'conduit', 'side_key', 'vault_node', 'room_nav', 'segment', 'stele'
+      ]);
+      const kind = (validKinds.has(msg.kind) ? msg.kind : 'brazier') as any;
+      const id = sanitizeText(msg.id, 128);
       const leaderPeer = this.socketsByRoom.get(roomId)?.get(room.leaderId);
       const out: ServerNetMessage = {
         type: 'raid:interact',
@@ -1868,31 +1985,24 @@ export class AuthoritativePartyHub {
 
     if (msg.type === 'raid:interact_result') {
       if (sender.playerId !== room.leaderId) return;
-      const token = sanitizeText(msg.token, 48);
+      const token = sanitizeText(msg.token, 64);
       if (!token) return;
       if (this.isDuplicateRoomEvent(roomId, `rres:${token}`)) return;
-      const kind =
-        msg.kind === 'brazier' ||
-        msg.kind === 'statue' ||
-        msg.kind === 'relic' ||
-        msg.kind === 'pedestal' ||
-        msg.kind === 'gate' ||
-        msg.kind === 'pull' ||
-        msg.kind === 'sym_drop' ||
-        msg.kind === 'sym_pickup' ||
-        msg.kind === 'sym_dunk'
-          ? msg.kind
-          : 'brazier';
+      const validKinds = new Set([
+        'brazier', 'statue', 'relic', 'pedestal', 'gate', 'pull',
+        'sym_drop', 'sym_pickup', 'sym_dunk', 'conduit', 'side_key', 'vault_node', 'room_nav', 'segment', 'stele'
+      ]);
+      const kind = (validKinds.has(msg.kind) ? msg.kind : 'brazier') as any;
       this.broadcast(
         roomId,
         {
           type: 'raid:interact_result',
           eventId: sanitizeText(msg.eventId, 48) || this.nextServerEventId('rr', sender.playerId),
           kind,
-          id: sanitizeText(msg.id, 48),
+          id: sanitizeText(msg.id, 128),
           token,
           success: Boolean(msg.success),
-          nextIdx: Math.floor(clampNum(msg.nextIdx, 0, 10, 0)),
+          nextIdx: Math.floor(clampNum(msg.nextIdx, 0, 12, 0)),
           byPlayerId: sanitizeText(msg.byPlayerId, 48) || sender.playerId
         },
         sender.playerId
@@ -1919,17 +2029,58 @@ export class AuthoritativePartyHub {
 
     if (msg.type === 'raid:zone_update') {
       if (sender.playerId !== room.leaderId) return;
-      const stillWaterX = Math.round(clampNum(msg.stillWaterX, 0, 2200, 400));
+      const stillWaterX = Math.round(clampNum(msg.stillWaterX, 0, 24000, 400));
       const riptides = Array.isArray(msg.riptides)
-        ? msg.riptides.slice(0, 6).map((x) => Math.round(clampNum(x, 0, 2200, 0)))
+        ? msg.riptides.slice(0, 10).map((x) => Math.round(clampNum(x, 0, 24000, 0)))
         : [];
-      const waterY = Math.round(clampNum(msg.waterY, 0, 1000, 400));
+      const waterY = Math.round(clampNum(msg.waterY, 0, 1600, 400));
       const instab = Math.round(clampNum(msg.instab, 0, 100, 0));
+      const segmentId = msg.segmentId ? sanitizeText(msg.segmentId, 32) : undefined;
+      const arenaPhase = typeof msg.arenaPhase === 'number' ? Math.floor(clampNum(msg.arenaPhase, 1, 5, 1)) : undefined;
+      const pillarSeq = Array.isArray(msg.pillarSeq)
+        ? msg.pillarSeq.slice(0, 5).map((s) => sanitizeText(s, 16)).filter(Boolean)
+        : undefined;
+      const symbolRelics = Array.isArray(msg.symbolRelics)
+        ? msg.symbolRelics.slice(0, 8).map((r) => ({
+            id: sanitizeText(r?.id, 40),
+            symbol: sanitizeText(r?.symbol, 16),
+            order: Math.floor(clampNum(r?.order, 0, 8, 0)),
+            x: Math.round(clampNum(r?.x, 0, 24000, 200)),
+            y: Math.round(clampNum(r?.y, 0, 1600, 300)),
+            heldBy: r?.heldBy ? sanitizeText(r.heldBy, 48) : null,
+            dunked: Boolean(r?.dunked),
+            expireTimer: typeof r?.expireTimer === 'number' ? Math.round(clampNum(r.expireTimer, 0, 60, 10) * 10) / 10 : undefined
+          }))
+        : undefined;
+      const conduitSlammed = typeof msg.conduitSlammed === 'boolean' ? msg.conduitSlammed : undefined;
+      const sideKeyFound = typeof msg.sideKeyFound === 'boolean' ? msg.sideKeyFound : undefined;
+      const dunkedCount = typeof msg.dunkedCount === 'number' ? Math.floor(clampNum(msg.dunkedCount, 0, 10, 0)) : undefined;
+
+      if (room.activeRaid) {
+        if (segmentId) room.activeRaid.segmentId = segmentId;
+        if (arenaPhase !== undefined) room.activeRaid.arenaPhase = arenaPhase;
+        if (pillarSeq && pillarSeq.length) room.activeRaid.symbolSeq = pillarSeq;
+        if (sideKeyFound !== undefined) room.activeRaid.sideKeyFound = sideKeyFound;
+      }
+
       const peers = this.socketsByRoom.get(roomId);
       if (peers) {
         peers.forEach((p, id) => {
           if (id !== sender.playerId) {
-            this.enqueueTo(p, { type: 'raid:zone_update', stillWaterX, riptides, waterY, instab });
+            this.enqueueTo(p, {
+              type: 'raid:zone_update',
+              stillWaterX,
+              riptides,
+              waterY,
+              instab,
+              segmentId,
+              arenaPhase,
+              pillarSeq,
+              symbolRelics,
+              conduitSlammed,
+              sideKeyFound,
+              dunkedCount
+            });
           }
         });
       }
@@ -2066,7 +2217,7 @@ export class AuthoritativePartyHub {
       const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('prf', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const cls =
-        msg.cls === 'ranger' || msg.cls === 'mage' || msg.cls === 'summoner' || msg.cls === 'thief'
+        msg.cls === 'ranger' || msg.cls === 'mage' || msg.cls === 'summoner' || msg.cls === 'thief' || msg.cls === 'gunblade'
           ? msg.cls
           : 'melee';
       const cleanName = sanitizeText(msg.name, 24) || sender.name || 'Gleaner';
@@ -2160,7 +2311,8 @@ export class AuthoritativePartyHub {
       rawPlayer?.cls === 'ranger' ||
       rawPlayer?.cls === 'mage' ||
       rawPlayer?.cls === 'summoner' ||
-      rawPlayer?.cls === 'thief'
+      rawPlayer?.cls === 'thief' ||
+      rawPlayer?.cls === 'gunblade'
         ? rawPlayer.cls
         : 'melee';
     const usedColors = new Set(Object.values(room.players).map((p) => p.partyColor).filter(Boolean));
@@ -2180,7 +2332,7 @@ export class AuthoritativePartyHub {
           : null,
       appearance: sanitizeAppearance(rawPlayer?.appearance),
       gearVisuals: sanitizeGearVisuals(rawPlayer?.gearVisuals),
-      x: clampNum(rawPlayer?.x, 0, 6000, 120),
+      x: clampNum(rawPlayer?.x, 0, 24000, 120),
       y: clampNum(rawPlayer?.y, 0, 3000, 220),
       vx: 0,
       vy: 0,

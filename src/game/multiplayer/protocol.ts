@@ -16,7 +16,7 @@ export { APP_VERSION, COOP_PROTOCOL_VERSION };
 export const MULTIPLAYER_ENABLED = true;
 
 export type PartyRole = 'leader' | 'member';
-export type HeroClassId = 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
+export type HeroClassId = 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
 
 export interface NetMinionState {
   id: string;
@@ -97,7 +97,12 @@ export interface RoomSummary {
 
 export interface TradeOfferPayload {
   gold: number;
+  brandFlux?: number;
   items: any[]; // Gear items offered
+  brands?: any[]; // Weapon Brands (attuned or unattuned)
+  jewels?: any[]; // Skill Web Jewels
+  gems?: any[]; // Legendary Gems
+  setPieces?: any[]; // Raid / Endgame Set Pieces
 }
 
 export interface TradeSessionState {
@@ -196,7 +201,40 @@ export interface NetEnemyState {
   st?: string[];
   spiritShield?: boolean;
   phaseInvuln?: boolean;
+  isEchoPillar?: boolean;
+  symbolId?: string;
+  pillarOrder?: number;
+  isRaidTether?: boolean;
+  isMirrorHusk?: boolean;
 }
+
+export interface NetRaidSymbolRelic {
+  id: string;
+  symbol: string;
+  order: number;
+  x: number;
+  y: number;
+  heldBy?: string | null;
+  dunked?: boolean;
+  expireTimer?: number;
+}
+
+export type RaidInteractKind =
+  | 'brazier'
+  | 'statue'
+  | 'relic'
+  | 'pedestal'
+  | 'gate'
+  | 'pull'
+  | 'sym_drop'
+  | 'sym_pickup'
+  | 'sym_dunk'
+  | 'conduit'
+  | 'side_key'
+  | 'vault_node'
+  | 'room_nav'
+  | 'segment'
+  | 'stele';
 
 export interface EnemyAttackPayload {
   zoneId: string;
@@ -264,13 +302,16 @@ export interface NetEnemyDelta {
 export interface RoomRaidSnapshot {
   runId: string;
   stage: number;
+  segmentId?: string;
   seed: number;
   symbolSeq: string[];
   practice: boolean;
   bossHpPct?: number; // 0..1000 quantized
   phase?: number;
+  arenaPhase?: number;
   pulled?: boolean;
   wipes?: number;
+  sideKeyFound?: boolean;
 }
 
 export interface RaidWipeStatPayload {
@@ -426,21 +467,24 @@ export type ClientNetMessage =
       eventId: string;
       runId: string;
       stage: number;
+      segmentId?: string;
       seed: number;
       symbolSeq: string[];
       practice: boolean;
+      spawnSide?: 'west' | 'east' | 'door';
+      preserveCleared?: boolean;
     }
   | {
       type: 'raid:interact';
       eventId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
+      kind: RaidInteractKind;
       id: string;
       token: string;
     }
   | {
       type: 'raid:interact_result';
       eventId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
+      kind: RaidInteractKind;
       id: string;
       token: string;
       success: boolean;
@@ -464,6 +508,13 @@ export type ClientNetMessage =
       riptides: number[];
       waterY: number;
       instab: number;
+      segmentId?: string;
+      arenaPhase?: number;
+      pillarSeq?: string[];
+      symbolRelics?: NetRaidSymbolRelic[];
+      conduitSlammed?: boolean;
+      sideKeyFound?: boolean;
+      dunkedCount?: number;
     }
   | { type: 'raid:pull'; eventId: string; stage: number; countdown: number }
   | {
@@ -592,22 +643,25 @@ export type ServerNetMessage =
       hostId: string;
       runId: string;
       stage: number;
+      segmentId?: string;
       seed: number;
       symbolSeq: string[];
       practice: boolean;
+      spawnSide?: 'west' | 'east' | 'door';
+      preserveCleared?: boolean;
     }
   | {
       type: 'raid:interact';
       eventId: string;
       playerId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
+      kind: RaidInteractKind;
       id: string;
       token: string;
     }
   | {
       type: 'raid:interact_result';
       eventId: string;
-      kind: 'brazier' | 'statue' | 'relic' | 'pedestal' | 'gate' | 'pull' | 'sym_drop' | 'sym_pickup' | 'sym_dunk';
+      kind: RaidInteractKind;
       id: string;
       token: string;
       success: boolean;
@@ -631,6 +685,13 @@ export type ServerNetMessage =
       riptides: number[];
       waterY: number;
       instab: number;
+      segmentId?: string;
+      arenaPhase?: number;
+      pillarSeq?: string[];
+      symbolRelics?: NetRaidSymbolRelic[];
+      conduitSlammed?: boolean;
+      sideKeyFound?: boolean;
+      dunkedCount?: number;
     }
   | { type: 'raid:pull'; eventId: string; stage: number; countdown: number }
   | {

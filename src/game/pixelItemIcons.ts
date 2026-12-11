@@ -116,6 +116,63 @@ function drawPixelCrossbow(pc: PixelCanvas, stockCol: string, prodCol: string, b
   }
 }
 
+function drawPixelGunblade(
+  pc: PixelCanvas,
+  bladeCol: string,
+  barrelCol: string,
+  trimCol: string,
+  glowCol: string,
+  style: 'pistol' | 'rifle' | 'shotgun'
+) {
+  const bl = makeRamp(bladeCol);
+  const br = makeRamp(barrelCol);
+  const tr = makeRamp(trimCol);
+  const gl = makeRamp(glowCol);
+  if (style === 'pistol') {
+    pc.shadedPoly([[3, 21], [7, 15], [10, 17], [6, 22]], tr);
+    pc.shadedRect(8, 12, 6, 5, tr);
+    pc.circle(11, 14, 2.2, gl.light);
+    pc.shadedPoly([[11, 11], [20, 2], [22, 4], [13, 13]], br);
+    pc.shadedPoly([[12, 13], [22, 5], [22, 8], [14, 16]], bl);
+    pc.line(13, 14, 21, 6, '#ffffff', 1);
+    pc.sparkle(20, 4, '#ffffff', gl.glint);
+  } else if (style === 'rifle') {
+    pc.shadedPoly([[2, 21], [8, 15], [10, 17], [4, 23]], tr);
+    pc.shadedPoly([[7, 14], [19, 2], [21, 4], [9, 16]], br);
+    pc.shadedPoly([[10, 15], [22, 4], [22, 9], [13, 18]], bl);
+    pc.line(9, 13, 19, 3, gl.glint, 1);
+    pc.shadedRect(9, 10, 4, 3, tr);
+    pc.sparkle(21, 4, '#ffffff', gl.light);
+  } else {
+    pc.shadedPoly([[2, 20], [8, 14], [11, 17], [5, 23]], tr);
+    pc.shadedRect(7, 11, 7, 6, tr);
+    pc.circle(10, 14, 2.5, gl.glint);
+    pc.shadedPoly([[10, 10], [18, 2], [22, 6], [14, 14]], br);
+    pc.shadedPoly([[12, 13], [21, 5], [22, 11], [15, 18]], bl);
+    pc.line(14, 14, 21, 7, '#ffffff', 1);
+    pc.sparkle(19, 4, '#ffffff', gl.light);
+  }
+}
+
+function drawPixelAmmo(pc: PixelCanvas, leatherCol: string, brassCol: string, tipCol: string) {
+  const l = makeRamp(leatherCol);
+  const b = makeRamp(brassCol);
+  const t = makeRamp(tipCol);
+  pc.shadedPoly([[3, 18], [18, 3], [21, 6], [6, 21]], l);
+  const shells = [
+    [6, 15],
+    [9, 12],
+    [12, 9],
+    [15, 6]
+  ];
+  for (const [sx, sy] of shells) {
+    pc.shadedRect(sx, sy, 3, 5, b);
+    pc.px(sx + 1, sy - 1, t.glint);
+    pc.px(sx + 1, sy, t.light);
+  }
+  pc.sparkle(16, 6, '#ffffff', t.glint);
+}
+
 function drawPixelStaff(pc: PixelCanvas, shaftCol: string, gemCol: string, crownCol: string, isWand = false) {
   const sh = makeRamp(shaftCol);
   const gm = makeRamp(gemCol);
@@ -474,7 +531,15 @@ export function getPixelBaseSVGs(): Record<string, string> {
     ball_glass: makePixelIcon((pc) => drawPixelOrb(pc, '#132a40', '#38bdf8')),
     ball_ink: makePixelIcon((pc) => drawPixelOrb(pc, '#1a1230', '#c98aff')),
     ball_tallow: makePixelIcon((pc) => drawPixelOrb(pc, '#331d10', '#ff7a3d')),
-    ball_abyss: makePixelIcon((pc) => drawPixelOrb(pc, '#0f081c', '#e056fd'))
+    ball_abyss: makePixelIcon((pc) => drawPixelOrb(pc, '#0f081c', '#e056fd')),
+    // Gunblades, Ammunition Offhands & Gunbreaker Belt
+    pistolblade: makePixelIcon((pc) => drawPixelGunblade(pc, '#cbd5e1', '#475569', '#f59e0b', '#ffe066', 'pistol')),
+    rifleblade: makePixelIcon((pc) => drawPixelGunblade(pc, '#93c5fd', '#334155', '#d97706', '#38bdf8', 'rifle')),
+    shotgunblade: makePixelIcon((pc) => drawPixelGunblade(pc, '#f87171', '#3f3f46', '#f59e0b', '#ff7a3d', 'shotgun')),
+    ammo_pouch: makePixelIcon((pc) => drawPixelAmmo(pc, '#5c3a21', '#eab308', '#fef08a')),
+    ammo_incendiary: makePixelIcon((pc) => drawPixelAmmo(pc, '#4c1d1d', '#f59e0b', '#ff5d6c')),
+    ammo_void: makePixelIcon((pc) => drawPixelAmmo(pc, '#241b3d', '#94a3b8', '#c084fc')),
+    belt_gunbreaker: makePixelIcon((pc) => drawPixelBelt(pc, '#523420', '#f59e0b', '#ffe066'))
   };
   return _baseCache;
 }
@@ -545,7 +610,18 @@ export function getPixelUniqueSVGs(): Record<string, string> {
     mirror_targe: makePixelIcon((pc) => drawPixelBuckler(pc, '#9be0ff', '#38bdf8', '#ffffff', 'mirror')),
     wardens_riposte: makePixelIcon((pc) => drawPixelBuckler(pc, '#f2c14e', '#7f1d1d', '#ffe066', 'wardens')),
     quicksilver_parrier: makePixelIcon((pc) => drawPixelBuckler(pc, '#e2e8f0', '#38bdf8', '#7fe0ff', 'quicksilver')),
-    sunglass_rondache: makePixelIcon((pc) => drawPixelBuckler(pc, '#f59e0b', '#fb7185', '#fef08a', 'sunglass'))
+    sunglass_rondache: makePixelIcon((pc) => drawPixelBuckler(pc, '#f59e0b', '#fb7185', '#fef08a', 'sunglass')),
+    // Gunblade & Ammunition Uniques
+    u_pistolblade_duelist: makePixelIcon((pc) => drawPixelGunblade(pc, '#f8fafc', '#94a3b8', '#f2c14e', '#7fe0ff', 'pistol')),
+    u_rifleblade_rail: makePixelIcon((pc) => drawPixelGunblade(pc, '#7fe0ff', '#1e293b', '#e056fd', '#ffe066', 'rifle')),
+    u_shotgunblade_1h: makePixelIcon((pc) => drawPixelGunblade(pc, '#ff7a3d', '#292524', '#f2c14e', '#fef08a', 'shotgun')),
+    u_ammo_infinity: makePixelIcon((pc) => drawPixelAmmo(pc, '#1e1b4b', '#fbbf24', '#38bdf8')),
+    // 5 Cistern Raid-Exclusive Chase Uniques
+    floodgate_breacher_gunblade: makePixelIcon((pc) => drawPixelGunblade(pc, '#38bdf8', '#0f293a', '#f2c14e', '#7dd3fc', 'shotgun')),
+    abyssal_sovereign_blade: makePixelIcon((pc) => drawPixelSword(pc, '#0ea5e9', '#e0f2fe', '#f2c14e', '#0c2d48', true, true)),
+    prism_chorus_crown: makePixelIcon((pc) => drawPixelHelm(pc, '#f2c14e', '#7fe0ff', '#f0abfc', 'crown')),
+    refraction_aegis: makePixelIcon((pc) => drawPixelShield(pc, '#67e8f9', '#c084fc', '#ffffff')),
+    heart_of_the_cistern_amulet: makePixelIcon((pc) => drawPixelAmulet(pc, '#fbbf24', '#38bdf8'))
   };
   return _uniqueCache;
 }

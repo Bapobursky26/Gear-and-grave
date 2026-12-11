@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.4.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
-export const COOP_PROTOCOL_VERSION = '2.1.0';
+export const COOP_PROTOCOL_VERSION = '2.3.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,46 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.4.0',
+    date: '2026-12-10',
+    title: 'Dynamic Cistern Vaults, Interconnected Raid Rooms & Multi-Asset Trading',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Dynamic Cistern Secret Vaults: Every raid secret vault now rolls a seeded multi-phase encounter (Vault Guardian Trial, Timed Rune Relay, Cipher Chimes, or Sunken Relic Sigil) with guaranteed Uniques/Brands/Legendary Gems/Set Pieces, Brand Flux, and a stacking Cistern Vault Blessing (+8% Move Speed, +10% Damage, +15% Rarity Luck per opened vault).',
+        'Interconnected Persistent Raid Rooms: Every Cistern Reliquary room is bidirectionally linked like depth special rooms — backtrack freely all the way to Stage 1 Drowned Gate while cleared chambers stay cleared and safe.',
+        'Dynamic Next-Encounter Door Spawning: Completing a raid encounter manifests the next encounter\'s Resonant Gate in a random previously visited room (tracked on the Raid Room Chain HUD and guided by purple Echo Resonance compass glows on connecting doors).',
+        'Expanded Player-to-Player Trading: Trade Weapon Brands (veiled & attuned), Skill Web Jewels, Legendary Gems, Set Pieces, and Brand Flux alongside Gear and Gold — complete with server-validated atomic swaps, market value appraisals, rip-off detection, and click-to-inspect stat cards.'
+      ],
+      changed: [
+        'Global Damage Attenuation tuned to 0.6 across the game.',
+        'Cistern Raid Boss Attenuation toned down to a balanced midpoint between v2.2.0 and v2.3.0 (higher target DPS windows, gentler exponent 0.56, raised 0.25 attenuation floor, and lower raid boss HP multipliers).'
+      ]
+    }
+  },
+  {
+    version: '2.3.0',
+    date: '2026-12-10',
+    title: 'Gunblade Class, Complete 15-Race Rework, Pit-of-Heresy-Scale Cistern Raid Overhaul, Raid Chase Uniques & Co-op Sync Fixes',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.2.0',
+    changes: {
+      added: [
+        '6th Playable Class — Gunblade: Master the Chamber-to-Fire combat loop with Blade Form and Gun Form stances, 3 Gunblade weapon bases (Pistolblade, Rifleblade, Shotgunblade), 3 Ammo Off-Hands, the Gunbreaker Belt, 4 Gunblade skills (Trigger Slash, Recoil Vault, Salvo Overdrive, Caliber Execution), 4 Gunblade/Ammo Uniques (including 1-handed Shotgunblade override), a dedicated Skill Web origin with Revolver-Bayonet crest, 3 Ascendancies, 2 Keystones, bespoke pixel sprites, and a Sandbox Quick Tester build.',
+        'Pit-of-Heresy-Scale Multi-Segment Cistern Reliquary: Rebuilt all 6 raid stages into massive linked multi-screen zones (4,000–8,000px combat segments, 15,600px 3-span Stage 5 crossing, zoomed-out 0.74–0.80 raid camera) featuring evolving boss arenas, Secret Side Vaults, Stage 3 Entry Echo Memory Stele with persistent Stage II Recall HUD strip, Stage 4 West Still Water / East locked Twins / Side Reflection Wing Conduit / sunken floor, Stage 5 oscillating counterweight lifts + Brine Geysers + 4s Mid-Span Hold Plate, and Stage 6 dual Echo Pillar waves + 2,560px Core orbit (10s sync) + East Pedestal carry.',
+        '5 Raid-Exclusive Chase Uniques & Major Raid Loot Overhaul: Added 5 exclusive Cistern Reliquary Chase Uniques (Floodgate Breacher, Abyssal Sovereign Blade, Prism Chorus Crown, Refraction Aegis, Heart of the Cistern), added Mid-Boss Spoils for Stage 2 Warden & Stage 4 Twins (+15 Brand Flux, +1 Exalted, +3,500g, 35% Chase Unique roll), and supercharged Vault of Echoes completion rewards (guaranteed Chase Unique [2 on Flawless], 2 Legendary Gems, guaranteed iLvl 100 Raid Set Piece, +60 Brand Flux, 1 Unattuned Weapon Brand, +3 Exalted, +12,000 Gold, +2 Seal Keys).'
+      ],
+      changed: [
+        'Complete 15-Race Rework: Rebalanced all 5 starting races, 6 unlockable races, and 4 Pinnacle Bloodlines with distinct, endgame-viable synergies across Brand Power, Chamber Gain, Armor/Elem Penetration, Double-Hit, AoE, Aura Effect, and Minion Scaling.',
+        'Outdoor Depth Attenuation & Raid Tuning: Eased outdoor depth damage attenuation (DEPTH_DMG_GLOBAL 0.5 → 0.8) so deep endgame builds feel stronger outside raids, while Cistern Raid bosses retain hardened adaptive attenuation and elevated multi-phase health pools.'
+      ],
+      fixed: [
+        'Co-op Cistern Raid Desync Fixes: Eliminated host/client raid drift using deterministic seeded symbol sequences, segment-scoped zone IDs, Echo Pillar metadata in enemy state snapshots, and authoritative raid:stage_start / raid:zone_update broadcasts covering segments, pillars, symbol relics, arena phases, conduits, side keys, and dunk counts.'
+      ]
+    }
+  },
   {
     version: '2.2.0',
     date: '2026-12-10',

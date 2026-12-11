@@ -1304,6 +1304,121 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
     sock: 0,
     w: 2,
     h: 1
+  },
+  belt_gunbreaker: {
+    slot: 'belt',
+    name: 'Powderwright Trigger-Belt',
+    beltClass: 'gunblade',
+    mult: 0.72,
+    weight: 3,
+    sock: 0,
+    w: 2,
+    h: 1
+  },
+  // === GUNBLADE WEAPONS (BLADE -> CHAMBER -> AUTO GUN-FORM BLAST) & AMMUNITION OFFHANDS ===
+  pistolblade: {
+    slot: 'main',
+    kind: 'gunblade',
+    name: 'Pistolblade',
+    req: 1,
+    dmg: 18,
+    cd: 0.30,
+    reach: 34,
+    spd: 500,
+    crit: 8.5,
+    wClass: 'gunblade',
+    gbType: 'pistol',
+    chamberMax: 3,
+    mult: 0.96,
+    weight: 6,
+    sock: 3,
+    w: 1,
+    h: 3,
+    implicit: { crit: 12, chamberGainPct: 12 }
+  },
+  rifleblade: {
+    slot: 'main',
+    kind: 'gunblade',
+    name: 'Rifleblade',
+    req: 10,
+    dmg: 38,
+    cd: 0.48,
+    reach: 46,
+    spd: 640,
+    pierce: 4,
+    crit: 9.0,
+    wClass: 'gunblade',
+    gbType: 'rifle',
+    chamberMax: 5,
+    two: true,
+    twoHand: true,
+    mult: 1.46,
+    weight: 5,
+    sock: 4,
+    w: 2,
+    h: 4,
+    implicit: { bonusPierce: 2, critDmg: 28, projPct: 16 }
+  },
+  shotgunblade: {
+    slot: 'main',
+    kind: 'gunblade',
+    name: 'Shotgunblade',
+    req: 16,
+    dmg: 50,
+    cd: 0.62,
+    reach: 44,
+    spd: 450,
+    crit: 7.5,
+    wClass: 'gunblade',
+    gbType: 'shotgun',
+    chamberMax: 7,
+    two: true,
+    twoHand: true,
+    mult: 1.62,
+    weight: 5,
+    sock: 4,
+    w: 2,
+    h: 4,
+    implicit: { aoePct: 18, meleeDmgPct: 16, critDmg: 22 }
+  },
+  ammo_pouch: {
+    slot: 'off',
+    kind: 'off',
+    name: 'Brass Shell Bandolier',
+    req: 1,
+    wClass: 'ammo',
+    mult: 0.72,
+    weight: 6,
+    sock: 2,
+    w: 1,
+    h: 2,
+    implicit: { chamberGainPct: 16, crit: 10, projPct: 12 }
+  },
+  ammo_incendiary: {
+    slot: 'off',
+    kind: 'off',
+    name: 'Brimstone Cartridge Belt',
+    req: 14,
+    wClass: 'ammo',
+    mult: 0.76,
+    weight: 5,
+    sock: 2,
+    w: 1,
+    h: 2,
+    implicit: { elem: 18, aoePct: 14, elemPen: 10 }
+  },
+  ammo_void: {
+    slot: 'off',
+    kind: 'off',
+    name: 'Aether-Core Magazine',
+    req: 28,
+    wClass: 'ammo',
+    mult: 0.80,
+    weight: 5,
+    sock: 2,
+    w: 1,
+    h: 2,
+    implicit: { chamberGainPct: 24, bonusPierce: 1, doubleHitChance: 8 }
   }
 };
 
@@ -2112,6 +2227,147 @@ export const EXTRA_UNIQUES: any[] = [
       ['esPct', 24, 38],
       ['resAll', 12, 18],
       ['dmgPct', 14, 22]
+    ]
+  },
+  // === 4 GUNBLADE & AMMUNITION UNIQUES ===
+  {
+    base: 'pistolblade',
+    req: 18,
+    dmg: [145, 205],
+    name: 'Duelist’s Silver Trigger',
+    u: 'u_pistolblade_duelist',
+    text: 'Requires only 2 Chamber to load! Gun-form magnum shots ricochet 3 times and grant +30% Attack Speed for 3s. +95% Weapon Damage & +38% Crit Damage.',
+    mods: [
+      ['wPct', 78, 112],
+      ['haste', 16, 24],
+      ['critDmg', 32, 48],
+      ['chamberGainPct', 25, 40]
+    ]
+  },
+  {
+    base: 'rifleblade',
+    req: 34,
+    dmg: [290, 395],
+    name: 'Starbreaker Rail-Glaive',
+    u: 'u_rifleblade_rail',
+    text: 'Gun-form unleashes a screen-spanning Prismatic Rail Beam that pierces all foes, strips 35% enemy resistances, and leaves burning ion trails! +120% Weapon Damage.',
+    mods: [
+      ['wPct', 98, 138],
+      ['elem', 42, 64],
+      ['crit', 28, 42],
+      ['bonusPierce', 3, 5]
+    ]
+  },
+  {
+    base: 'shotgunblade',
+    req: 42,
+    dmg: [390, 520],
+    oneHandedOverride: true,
+    name: 'Breachbreaker Sawed-Off',
+    u: 'u_shotgunblade_1h',
+    text: 'UNIQUE: ONE-HANDED SHOTGUNBLADE with ZERO damage sacrificed! Pair with Ammunition or a Shield while blasting 10-pellet Dragonsbreath scatter-cones!',
+    mods: [
+      ['wPct', 110, 152],
+      ['aoePct', 28, 44],
+      ['critDmg', 42, 62],
+      ['chamberGainPct', 20, 34]
+    ]
+  },
+  {
+    base: 'ammo_void',
+    req: 36,
+    name: 'Infinity Bandolier',
+    u: 'u_ammo_infinity',
+    text: '+45% Chamber Gain! Gunblade blasts have a 35% chance to INSTANTLY RE-CHAMBER and fire 3 bonus elemental tracer shells! +28% Projectile Damage & +18% Attack Speed.',
+    mods: [
+      ['chamberGainPct', 36, 54],
+      ['projPct', 22, 34],
+      ['haste', 14, 22],
+      ['doubleHitChance', 10, 16]
+    ]
+  },
+  // === 5 CISTERN RAID-EXCLUSIVE CHASE UNIQUES (DROP ONLY FROM CISTERN RAID BOSSES & VAULT) ===
+  {
+    base: 'shotgunblade',
+    req: 68,
+    dmg: [520, 690],
+    oneHandedOverride: true,
+    raidExclusive: true,
+    name: 'Thalassar’s Leviathan Cannon',
+    u: 'floodgate_breacher_gunblade',
+    text: 'CISTERN RAID CHASE UNIQUE · ONE-HANDED SHOTGUNBLADE with full 2H devastation! Fires a 12-pellet Abyssal Tidal Buckshot Wave (+50% More Boss Damage, shatters armor)!',
+    mods: [
+      ['wPct', 140, 190],
+      ['flatBaseCrit', 1.5, 2.2],
+      ['critDmg', 65, 95],
+      ['chamberGainPct', 35, 55],
+      ['aoePct', 32, 48]
+    ]
+  },
+  {
+    base: 'greatsword',
+    req: 68,
+    dmg: [540, 720],
+    raidExclusive: true,
+    name: 'Leviathan’s Undertow',
+    u: 'abyssal_sovereign_blade',
+    text: 'CISTERN RAID CHASE UNIQUE · Every swing sends twin Abyssal Tidal Waves roaring across the screen! +45% More Damage vs Bosses, +25% Weapon Brand Power & +160% Weapon Damage.',
+    mods: [
+      ['wPct', 135, 185],
+      ['critDmg', 60, 90],
+      ['haste', 20, 30],
+      ['aoePct', 35, 55],
+      ['brandPowerPct', 20, 30]
+    ]
+  },
+  {
+    base: 'helm',
+    req: 68,
+    def: 75,
+    es: 165,
+    raidExclusive: true,
+    name: 'Crown of the Drowned Choir',
+    u: 'prism_chorus_crown',
+    text: 'CISTERN RAID CHASE UNIQUE · +2 to ALL Skill & Aura Levels! Calls down a radiant Choir Halo beam every 3s stripping 25% enemy resistances. +38% Aura Effect & +22% All Res.',
+    mods: [
+      ['auraEffPct', 30, 46],
+      ['skillDmgPct', 38, 56],
+      ['resAll', 18, 26],
+      ['esPct', 30, 45],
+      ['cdr', 18, 26]
+    ]
+  },
+  {
+    base: 'shield',
+    req: 68,
+    def: 95,
+    evasion: 210,
+    es: 170,
+    raidExclusive: true,
+    name: 'Mirror of Vespera & Nyx',
+    u: 'refraction_aegis',
+    text: 'CISTERN RAID CHASE UNIQUE · Summons a shimmering Mirror Afterimage that echoes your attacks at 45% power and reflects hits as prismatic lances! +22% Double-Hit & +40% Evasion/ES.',
+    mods: [
+      ['doubleHitChance', 18, 26],
+      ['evasionPct', 34, 48],
+      ['esPct', 34, 48],
+      ['parryDmgPct', 75, 110],
+      ['resAll', 14, 20]
+    ]
+  },
+  {
+    base: 'amulet',
+    req: 68,
+    raidExclusive: true,
+    name: 'Pulsing Heart of the Cistern',
+    u: 'heart_of_the_cistern_amulet',
+    text: 'CISTERN RAID CHASE UNIQUE · Pulses a Golden Cistern Heartbeat Nova every 4s (380% dmg, heals 10% Life/ES)! +20% All Stats, +32% All Damage, +16% Speed & +22% Max Life/ES.',
+    mods: [
+      ['allStatPct', 16, 24],
+      ['dmgPct', 26, 38],
+      ['haste', 14, 20],
+      ['maxLifePct', 18, 26],
+      ['esPct', 18, 26]
     ]
   }
 ];

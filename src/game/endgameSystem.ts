@@ -881,7 +881,7 @@ export const PINNACLE_UNIQUES: PinnacleUniqueDef[] = PINNACLE_BOSSES.map((b) => 
    ============================================================================ */
 
 export interface ClassTesterBuild {
-  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief';
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
   title: string;
   archetype: string;
   ascId: string;
@@ -899,7 +899,7 @@ export interface ClassTesterBuild {
   starterShards: ShardColor[];
 }
 
-export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner' | 'thief', ClassTesterBuild> = {
+export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade', ClassTesterBuild> = {
   melee: {
     cls: 'melee',
     title: 'Warrior · Crimson Berserker',
@@ -1068,5 +1068,33 @@ export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner
     runes: ['venom', 'phantom', 'void_eye'],
     starterSet: 'eclipse_stalker',
     starterShards: ['green', 'purple', 'yellow']
+  },
+  gunblade: {
+    cls: 'gunblade',
+    title: 'Gunblade · Powderwright Breacher',
+    archetype: 'Blade-to-Gun Chamber Striker & Explosive Salvo',
+    ascId: 'powderwright',
+    ascNodes: ['asc_pow_1', 'asc_pow_2', 'asc_pow_3', 'asc_pow_4'],
+    mainBase: (lvl) => (lvl >= 55 ? 'shotgunblade' : lvl >= 25 ? 'rifleblade' : 'pistolblade'),
+    offBase: (lvl) => (lvl >= 25 ? null : 'ammo_incendiary'),
+    targetWebNodes: [
+      'cl_gb_chamber_m',
+      'cl_gb_caliber_m',
+      'cl_gb_buckshot_m',
+      'ks_gunblade_overclock',
+      'cl_crit_m',
+      'cl_tempo_m',
+      'cl_gladiator_m',
+      'cl_leech_m',
+      'cl_life_m'
+    ],
+    skills: [
+      { id: 'caliber_execution', fallbackId: 'trigger_slash', supports: ['sup_crit_dmg', 'sup_inc_aoe', 'sup_cull'] },
+      { id: 'salvo_overdrive', fallbackId: 'trigger_slash', supports: ['sup_gmp', 'sup_pierce', 'sup_multistrike'] },
+      { id: 'recoil_vault', fallbackId: 'recoil_vault', supports: ['sup_swift', 'sup_inc_aoe', 'sup_leech'] }
+    ],
+    runes: ['fire', 'storm', 'blood'],
+    starterSet: 'ashen_sovereign',
+    starterShards: ['red', 'orange', 'yellow']
   }
 };

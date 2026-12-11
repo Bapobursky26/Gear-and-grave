@@ -67,6 +67,7 @@ export const BRAND_STAT_POOL: BrandStatSpec[] = [
   { stat: 'esPct', label: '% Max Energy Shield', prefix: 'Aeth', suffix: 'ward', min: 20, max: 52, curseMin: -18, curseMax: -9 },
   { stat: 'evasionPct', label: '% Increased Evasion', prefix: 'Umbra', suffix: 'slip', min: 20, max: 52, curseMin: -18, curseMax: -9 },
   { stat: 'reloadSpeed', label: '% Reload Speed', prefix: 'Quik', suffix: 'mag', min: 18, max: 45, curseMin: -18, curseMax: -8 },
+  { stat: 'chamberGainPct', label: '% Gunblade Chamber Speed', prefix: 'Chamb', suffix: 'bore', min: 22, max: 56 },
   { stat: 'auraEffPct', label: '% Aura Effect', prefix: 'Choir', suffix: 'sol', min: 12, max: 30 }
 ];
 
@@ -117,13 +118,16 @@ function pickUniqueSpecs(count: number, weaponKind?: string, wClass?: string): B
       return wClass === 'sceptre' || wClass === 'staff' || Math.random() < 0.25;
     }
     if (spec.stat === 'reloadSpeed') {
-      return wClass === 'crossbow' || wClass === 'pistol' || Math.random() < 0.15;
+      return wClass === 'crossbow' || wClass === 'gunblade' || Math.random() < 0.15;
+    }
+    if (spec.stat === 'chamberGainPct') {
+      return wClass === 'gunblade' || weaponKind === 'gunblade';
     }
     if (spec.stat === 'projPct') {
-      return weaponKind === 'ranged' || weaponKind === 'magic' || Math.random() < 0.25;
+      return weaponKind === 'ranged' || weaponKind === 'bow' || weaponKind === 'gunblade' || weaponKind === 'magic' || Math.random() < 0.25;
     }
     if (spec.stat === 'meleeDmgPct' || spec.stat === 'parryDmgPct') {
-      return weaponKind === 'melee' || Math.random() < 0.2;
+      return weaponKind === 'melee' || weaponKind === 'gunblade' || Math.random() < 0.2;
     }
     return true;
   });
