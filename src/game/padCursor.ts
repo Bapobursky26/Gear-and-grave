@@ -1036,10 +1036,65 @@ export class ControllerMenuCursor {
     this.y = Math.max(6, Math.min(window.innerHeight - 6, this.y + uy * speed * safeDt));
   }
 
+  private findTopVisiblePopup(): HTMLElement | null {
+    const popupSelectors = [
+      '#item-popover',
+      '#web-node-popover',
+      '.spite-popover',
+      '.modal-box',
+      '.cmp-modal',
+      '.popover',
+      '[data-popover="true"]'
+    ];
+    let best: HTMLElement | null = null;
+    let bestZ = -1;
+    for (const sel of popupSelectors) {
+      const els = document.querySelectorAll(sel);
+      els.forEach((node) => {
+        if (!(node instanceof HTMLElement)) return;
+        if (node.hidden) return;
+        const st = window.getComputedStyle(node);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+        const r = node.getBoundingClientRect();
+        if (r.width < 12 || r.height < 12) return;
+        const z = Number.parseInt(st.zIndex || '0', 10) || 0;
+        if (!best || z >= bestZ) {
+          best = node;
+          bestZ = z;
+        }
+      });
+    }
+    return best;
+  }
+
+  private findScrollablePopup(popup: HTMLElement | null): HTMLElement | null {
+    if (!popup) return null;
+    const isScrollableEl = (el: HTMLElement): boolean => {
+      const st = window.getComputedStyle(el);
+      const canY = (st.overflowY === 'auto' || st.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2;
+      const canX = (st.overflowX === 'auto' || st.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 2;
+      return canY || canX;
+    };
+    if (isScrollableEl(popup)) return popup;
+    const inner = popup.querySelectorAll('*');
+    for (let i = 0; i < inner.length; i++) {
+      const el = inner[i];
+      if (el instanceof HTMLElement && isScrollableEl(el)) return el;
+    }
+    return popup.scrollHeight > popup.clientHeight + 2 ? popup : null;
+  }
+
   private scrollByRightStick(safeDt: number, rx: number, ry: number, fallback: HTMLElement): void {
     const rDead = 0.2;
     if (Math.abs(ry) <= rDead && Math.abs(rx) <= rDead) return;
-    const scroller = this.findScrollable(this.hoveredEl, fallback);
+    const topPopup = this.findTopVisiblePopup();
+    const popupScroller = this.findScrollablePopup(topPopup);
+    // Prioritize scrolling an open green popup (item/web/spite popover) if hovered or visible & scrollable!
+    const hoveredInPopup = !!(topPopup && this.hoveredEl && topPopup.contains(this.hoveredEl));
+    const scroller =
+      (hoveredInPopup && popupScroller) ||
+      popupScroller ||
+      this.findScrollable(this.hoveredEl, fallback);
     if (!scroller) return;
     const ryNorm = Math.abs(ry) > rDead ? Math.sign(ry) * ((Math.abs(ry) - rDead) / (1 - rDead)) : 0;
     const rxNorm = Math.abs(rx) > rDead ? Math.sign(rx) * ((Math.abs(rx) - rDead) / (1 - rDead)) : 0;
@@ -1073,7 +1128,14 @@ export class ControllerMenuCursor {
   }
 
   private snapInDirection(menuEl: HTMLElement, dx: number, dy: number): void {
-    const candidates = Array.from(menuEl.querySelectorAll(INTERACTIVE_SELECTOR)) as Element[];
+    const topPopup = this.findTopVisiblePopup();
+    const popupScroller = this.findScrollablePopup(topPopup);
+    // Search interactive controls inside active popup first (if cursor is inside it), else whole menu + visible popups
+    const searchRoot: ParentNode = topPopup && this.hoveredEl && topPopup.contains(this.hoveredEl) ? topPopup : menuEl;
+    const candidates = Array.from(searchRoot.querySelectorAll(INTERACTIVE_SELECTOR)) as Element[];
+    if (topPopup && searchRoot === menuEl && !menuEl.contains(topPopup)) {
+      candidates.push(...Array.from(topPopup.querySelectorAll(INTERACTIVE_SELECTOR)));
+    }
     let bestEl: Element | null = null;
     let bestScore = Infinity;
 
@@ -1102,6 +1164,14 @@ export class ControllerMenuCursor {
       this.y = Math.max(6, Math.min(window.innerHeight - 6, r.top + r.height * 0.5));
       if (bestEl instanceof HTMLElement) {
         bestEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    } else if (dy !== 0) {
+      // No interactive target in vertical direction -> scroll active popup green menu or scrollable container!
+      const scroller = popupScroller || this.findScrollable(this.hoveredEl, menuEl);
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
+        scroller.scrollTop += dy * 96;
+      } else {
+        this.y = Math.max(6, Math.min(window.innerHeight - 6, this.y + dy * 38));
       }
     } else {
       this.x = Math.max(6, Math.min(window.innerWidth - 6, this.x + dx * 38));

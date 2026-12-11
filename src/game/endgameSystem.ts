@@ -700,16 +700,16 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     exclusiveUnique: {
       base: 'greatsword',
       req: 100,
-      dmg: [285, 360],
+      dmg: [340, 430],
       name: 'Sunreaver, Edge of Extinction',
       u: 'sunreaver',
       pinnacleBossId: 'pinnacle_vaelor',
       pinnacleOnly: true,
-      text: 'Pinnacle Exclusive · Swings unleash a scorching tallow-flame wave that always Burns. Burning foes explode on death for 180% damage. +110% Crit Damage.',
+      text: 'Pinnacle Exclusive · Swings call down Solar Pillars & scorching flame waves that always Burn. Burning foes detonate on death for 240% Solar damage. +165% Crit Damage & +45% Fire AoE.',
       mods: [
-        ['wPct', 95, 135],
-        ['wElemFlat', 45, 70],
-        ['wCritDmg', 70, 110]
+        ['wPct', 120, 165],
+        ['wElemFlat', 75, 115],
+        ['wCritDmg', 95, 145]
       ]
     },
     lore: 'A feral Wright tap-warden fused with melted Wax and Rust Rain, endlessly stoking the cracked sky-valves.'
@@ -737,16 +737,16 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     exclusiveUnique: {
       base: 'heavybow',
       req: 100,
-      dmg: [240, 310],
+      dmg: [295, 380],
       name: 'Eclipsefeather, Bow of the Rift',
       u: 'eclipsefeather',
       pinnacleBossId: 'pinnacle_nyxara',
       pinnacleOnly: true,
-      text: 'Pinnacle Exclusive · Fires 5 piercing prism arrows that Chill and arc Void script lightning. +55% Damage at long range and +30% Attack Speed.',
+      text: 'Pinnacle Exclusive · Fires 7 piercing prism-frost arrows that Chill & fork Void-Lightning across 3 foes. +90% Far-Shot Damage, +42% Attack Speed & +30% Crit Chance.',
       mods: [
-        ['wPct', 85, 120],
-        ['wHaste', 25, 35],
-        ['wCrit', 45, 70]
+        ['wPct', 110, 155],
+        ['wHaste', 32, 46],
+        ['wCrit', 55, 85]
       ]
     },
     lore: 'Born where Glass Rain shattered the Black Archive; she threads freezing light through living Wright script.'
@@ -774,16 +774,16 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     exclusiveUnique: {
       base: 'staff',
       req: 100,
-      dmg: [255, 330],
+      dmg: [315, 405],
       name: 'Catalyst of Unmaking',
       u: 'unmaking',
       pinnacleBossId: 'pinnacle_malakor',
       pinnacleOnly: true,
-      text: 'Pinnacle Exclusive · Spells echo with +45% AoE, trigger silent Chaos eruptions on hit, and Leech 4% Life from all spell damage.',
+      text: 'Pinnacle Exclusive · Spells gain +65% AoE, +80% Active Skill Damage, detonate Abyssal Chaos Runes on every hit, and Leech 6% Life from all spell damage.',
       mods: [
-        ['wElemFlat', 60, 90],
-        ['wElemPct', 65, 100],
-        ['wCrit', 40, 65]
+        ['wElemFlat', 90, 135],
+        ['wElemPct', 95, 140],
+        ['wCrit', 55, 85]
       ]
     },
     lore: 'An echo of the Keeper condensed in the Quiet, unraveling Residue and sound alike into raw Chaos.'
@@ -811,16 +811,16 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     exclusiveUnique: {
       base: 'sword',
       req: 100,
-      dmg: [215, 275],
+      dmg: [275, 355],
       name: 'Tempus Fang, Blade of Borrowed Time',
       u: 'tempusfang',
       pinnacleBossId: 'pinnacle_aurelius',
       pinnacleOnly: true,
-      text: 'Pinnacle Exclusive · 45% chance to strike twice and hurl a crackling Cistern wave. +30% Skill Cooldown Recovery & +20% Move Speed.',
+      text: 'Pinnacle Exclusive · 65% Double-Hit Chance, unleashes golden Chrono-Blade waves & Time-Fracture rings on every swing. +42% Skill CDR & +28% Move Speed.',
       mods: [
-        ['wPct', 80, 115],
-        ['wHaste', 25, 38],
-        ['wCritDmg', 55, 85]
+        ['wPct', 105, 150],
+        ['wHaste', 34, 48],
+        ['wCritDmg', 80, 120]
       ]
     },
     lore: 'The Wrights’ final failsafe suspended beneath the broken Cistern Floor, executing the cleansing schedule forever.'
@@ -848,16 +848,16 @@ export const PINNACLE_BOSSES: PinnacleBossDef[] = [
     exclusiveUnique: {
       base: 'sceptre_hollow',
       req: 100,
-      dmg: [215, 285],
+      dmg: [265, 345],
       name: 'Hollowbell, Sceptre of the Cistern',
       u: 'hollowbell',
       pinnacleBossId: 'pinnacle_vexarion',
       pinnacleOnly: true,
-      text: 'Pinnacle Exclusive Sceptre · +3 Max Minions, +115% Minion Damage, +45 Max Essence & Minions unleash Chaos shockwaves on crit!',
+      text: 'Pinnacle Exclusive Sceptre · +4 Max Minions, +165% Minion Damage, +40% Minion Speed, +60 Max Essence & Minions unleash Abyssal Choir shockwaves on crit!',
       mods: [
-        ['minionDmgPct', 85, 125],
-        ['maxMinions', 2, 3],
-        ['essenceFlat', 35, 50]
+        ['minionDmgPct', 120, 175],
+        ['maxMinions', 3, 4],
+        ['essenceFlat', 45, 65]
       ]
     },
     lore: 'The Wright who tried to bottle the souls of Dry Harbor inside a gilded cistern—now he shepherds an endless choir of hollow echoes.'

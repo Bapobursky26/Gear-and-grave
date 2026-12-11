@@ -317,6 +317,19 @@ import {
   RELEASE_NOTES
 } from './version';
 import {
+  getWeaponDisposition,
+  dispositionStars,
+  brandRerollCost,
+  rollBrandStats,
+  createUnattunedBrand,
+  unveilBrand,
+  formatBrandRoll,
+  brandCrystalSVG,
+  brandSocketSVG,
+  brandFluxSVG,
+  type WeaponBrand
+} from './weaponBrands';
+import {
   buildExportedSaveEnvelope,
   detectSaveVersion,
   migrateSavePayload,
@@ -406,22 +419,25 @@ export const DEPTH_DMG_GLOBAL = 0.5;
 export const DEPTH_DMG_START = 12;
 
 /** How hard over-damage is compressed. Smooth monotonic curve so stronger gear always deals more damage. */
-export const DEPTH_DMG_EXPONENT = 0.38;
+export const DEPTH_DMG_EXPONENT = 0.24;
 
 /** Never reduce player/DoT/thorns damage below this fraction (keeps ultra-endgame bosses killable while taming burst). */
-export const DEPTH_DMG_FLOOR = 0.18;
+export const DEPTH_DMG_FLOOR = 0.45;
 
 /** Slightly gentler floor for summoned minions & minion procs. */
-export const DEPTH_DMG_FLOOR_MINION = 0.24;
+export const DEPTH_DMG_FLOOR_MINION = 0.52;
 
 /**
  * Expected “fair” hit size at a given depth.
- * Ramps smoothly in campaign and scales gently into late endgame / Pinnacle depths.
+ * Ramps smoothly in campaign and continues scaling into ultra-deep endgame (Depth 100–250+)
+ * so multi-trillion HP high-depth enemies are never hit with artificial 99% damage crushes.
  */
 export function expectedHitAtDepth(depth: number): number {
   const d = Math.max(1, depth);
-  const lateRamp = d > 18 ? Math.pow(1.22, Math.min(26, d - 18)) : 1;
-  return 40 * Math.pow(d, 1.15) * 8 * lateRamp;
+  const lateRamp = d > 18 ? Math.pow(1.26, Math.min(34, d - 18)) : 1;
+  const deepRamp = d > 52 ? Math.pow(1.18, Math.min(80, d - 52)) : 1;
+  const ultraRamp = d > 132 ? Math.pow(1.06, Math.min(120, d - 132)) : 1;
+  return Math.min(2.5e13, 40 * Math.pow(d, 1.2) * 10 * lateRamp * deepRamp * ultraRamp);
 }
 
 /**
@@ -455,6 +471,7 @@ export function mountGearAndGrave(elements: {
     FLOOR = 240,
     KEY = 'gearAndGrave.v4',
     SANDBOX_KEY = 'gearAndGrave.sandbox.v1',
+    SHARED_STASH_KEY = 'gearAndGrave.sharedStash.v1',
     PREV_KEYS = ['gearAndGrave.v3', 'gearAndGrave.v2'];
   let RENDER_SCALE = 2;
   const aaPass = new WebGLAntiAliasPass(wrap);
@@ -1187,7 +1204,7 @@ export function mountGearAndGrave(elements: {
   const SCEPTRE_PRE: Record<string, any[]> = {
     ...WEP_PRE,
     minionDmgPct: ['Shepherd’s', 10, 20, 9, '% Minion Damage', true, false],
-    minionLifePct: ['Ossuary', 10, 18, 8, '% Minion Life', true, false],
+    minionMarkedDmgPct: ['Bell-Ringer’s', 12, 22, 8, '% Minion Dmg vs Marked', true, false],
     maxMinions: ['Sovereign', 1, 1, 0, ' Max Passive Minions', false, false, 4, 2]
   };
   const SCEPTRE_SUF: Record<string, any[]> = {
@@ -1284,49 +1301,49 @@ export function mountGearAndGrave(elements: {
   };
 
   const UNIQUES: any[] = [
-    { base: 'shortbow', req: 5, dmg: [20, 30], name: 'Splitstring', u: 'split', text: 'Fires 3 arrows, each dealing 60% damage', mods: [['wHaste', 8, 15], ['wCrit', 15, 25]] },
-    { base: 'shortsword', req: 5, dmg: [18, 26], name: "Viper's Tooth", u: 'viper', text: 'Every hit Poisons. +25% local attack speed', mods: [['wHaste', 20, 30], ['wCrit', 20, 35]] },
-    { base: 'wand', req: 6, dmg: [19, 27], name: 'Sparkbranch', u: 'spark', text: 'Fires 2 bolts that chain to nearby foes', mods: [['wElemFlat', 6, 10], ['wHaste', 10, 18]] },
-    { base: 'boots', req: 6, def: [4, 8], name: 'Cinderwalkers', u: 'cinder', text: 'Dodging (6s CD) releases fire that Burns everything nearby', mods: [['move', 8, 14], ['elem', 10, 18]] },
-    { base: 'ring', req: 8, name: "Miser's Band", u: 'miser', text: '+25% gold find. +0.001 Armor per 60 gold held (uncapped)', mods: [['goldPct', 20, 30], ['life', 15, 25]] },
-    { base: 'quiver', req: 10, name: 'Bottomless Quiver', u: 'pierce', text: 'Arrows pierce every foe', mods: [['dmgPct', 15, 25], ['haste', 6, 12]] },
-    { base: 'focus', req: 10, name: 'Aether Codex', u: 'codex', text: '+30% elemental damage and spells explode 35% wider', mods: [['elem', 22, 35], ['cdr', 8, 14]] },
-    { base: 'sword', req: 12, dmg: [28, 40], name: "Winter's Argument", u: 'shatter', text: 'Hits often Chill without a rune. Hits on Frozen foes deal +75% more damage', mods: [['wElemFlat', 8, 14], ['wCrit', 20, 35]] },
-    { base: 'belt', req: 14, flasks: 5, name: "Alchemist's Harness", u: 'alch', text: 'Always 5 flask slots. +40% flask healing and +50% flask fill gained', mods: [['life', 25, 45], ['flaskFill', 20, 35]] },
-    { base: 'shield', req: 16, def: [14, 24], name: 'Mirror Ward', u: 'mirror', text: 'Being hit releases a blast for 250% damage', mods: [['armor', 10, 18], ['dmgReduce', 3, 6]] },
-    { base: 'helm', req: 18, def: [10, 16], name: 'Crown of the Last Stand', u: 'last', text: '+45% more damage while Low Life (below 40% life or Covenant of the Brink)', mods: [['armor', 8, 14], ['critDmg', 20, 35]] },
-    { base: 'gloves', req: 20, def: [6, 11], name: 'Dull Knuckles', u: 'dull', text: 'You can never crit. +55% damage', mods: [['haste', 10, 18], ['armor', 6, 12]] },
-    { base: 'amulet', req: 22, name: 'Second Thought', u: 'rolls', text: 'Dodging (7s CD) releases a storm of damage', mods: [['dodgeCd', 12, 22], ['cdr', 8, 16]] },
-    { base: 'ring', req: 24, name: 'Twin Echo', u: 'echo', text: '20% chance for a hit to strike twice (75% dmg)', mods: [['allStat', 2, 4], ['life', 20, 35]] },
-    { base: 'longsword', req: 28, dmg: [65, 88], name: 'Oathbreaker', u: 'wave', text: 'Every swing throws a blade wave. 15% slower attacks', mods: [['wPct', 45, 75], ['wCritDmg', 30, 50]] },
-    { base: 'bow', req: 32, dmg: [55, 75], name: 'The Long Rot', u: 'plague', text: 'Every hit Poisons. Poison spreads when its host dies', mods: [['wElemFlat', 16, 26], ['wHaste', 15, 25]] },
-    { base: 'staff', req: 36, dmg: [75, 102], name: 'Pyre Choir', u: 'pyre', text: 'Every hit Burns. Burning foes explode on death', mods: [['wElemFlat', 22, 34], ['wElemPct', 35, 60]] },
-    { base: 'armor', req: 40, def: [18, 28], name: 'Glass Oath', u: 'glass', text: '+60% damage, 35% less max life', mods: [['critDmg', 35, 60], ['elem', 25, 40]] },
-    { base: 'greaves', req: 42, def: [14, 22], name: 'Skyfall Greaves', u: 'sky', text: 'Triple jump. +30% more damage while airborne', mods: [['move', 12, 20], ['dodgeCd', 10, 18]] },
-    { base: 'belt', req: 45, flasks: [3, 4], name: 'Hungry Cord', u: 'hungry', text: 'Triple life leech. No healing between rooms', mods: [['life', 45, 70], ['armor', 12, 20]] },
-    { base: 'staff', req: 50, dmg: [110, 145], name: 'Stormspine', u: 'spine', text: 'Every hit arcs to another foe. 25% less direct damage', mods: [['wElemFlat', 30, 45], ['wHaste', 22, 34]] },
-    { base: 'heavybow', req: 55, dmg: [140, 185], name: 'Siegebreaker', u: 'siege', text: 'Arrows pierce all foes and deal +45% damage from afar', mods: [['wPct', 65, 100], ['wCrit', 30, 55]] },
-    { base: 'greatsword', req: 60, dmg: [165, 220], name: 'Tombstone', u: 'tomb', text: 'Massive shockwave on hit. +90% crit damage', mods: [['wPct', 70, 110], ['wFlat', 25, 40]] },
-    { base: 'hammer', req: 65, dmg: [190, 255], name: 'Worldbreaker', u: 'world', text: 'Slams unleash earthshatter blasts on every hit. Stuns non-bosses briefly', mods: [['wPct', 80, 125], ['wCritDmg', 60, 95]] },
-    // 18 New Expansion Uniques across all gear categories & Rain lore
-    { base: 'helm', req: 15, def: [12, 20], name: 'Salt-Cured Mask', u: 'saltmask', text: '+18% All Elemental Res & +20% armor. Immune to Freeze', mods: [['resAll', 12, 20], ['life', 35, 60]] },
-    { base: 'armor', req: 26, def: [26, 38], name: 'Prismatic Lensplate', u: 'lensplate', text: '+22% All Elemental Res, +25% elemental damage, +15% AoE', mods: [['resAll', 14, 22], ['elem', 20, 35]] },
-    { base: 'gloves', req: 30, def: [12, 20], name: 'Scrivener’s Ink-Grips', u: 'inkgrips', text: '+25% skill damage & +18% cooldown recovery', mods: [['skillDmgPct', 18, 30], ['cdr', 10, 18]] },
-    { base: 'boots', req: 34, def: [14, 22], name: 'Tallow-Striders', u: 'tallowboots', text: '+20% move speed & +40% burn damage. Leaves searing wake on dodge', mods: [['move', 14, 22], ['burnPct', 28, 45]] },
-    { base: 'greaves', req: 48, def: [22, 34], name: 'Iron Orchard Sabatons', u: 'rustgreaves', text: '+35% armor & +8% damage reduction. +1% damage per 12 armor', mods: [['armor', 28, 46], ['dmgReduce', 5, 9]] },
-    { base: 'shield', req: 38, def: [30, 46], name: 'Hush-Bell Bulwark', u: 'hushshield', text: '+20% All Res, +10% Chaos Res & +8% damage reduction', mods: [['armor', 24, 42], ['resAll', 12, 20]] },
-    { base: 'quiver', req: 44, name: 'Rain-Feather Quiver', u: 'rainquiver', text: '+25% projectile damage, +18% bow speed & +20% crit chance', mods: [['projPct', 18, 32], ['haste', 12, 20]] },
-    { base: 'focus', req: 52, name: 'Cistern Grimoire', u: 'cisterntome', text: '+45% skill damage, +22% CDR & +30% AoE', mods: [['elem', 30, 48], ['cdr', 14, 24]] },
-    { base: 'ring', req: 35, name: 'Band of the Hollow Pipe', u: 'pipering', text: '+12% Chaos Resistance, +14% All Elemental Res & +15% max life', mods: [['resAll', 10, 16], ['life', 45, 75]] },
-    { base: 'ring', req: 58, name: 'Singularity Signet', u: 'voidsignet', text: '+45% crit damage, +20% skill damage & +18% AoE', mods: [['critDmg', 32, 55], ['allStat', 4, 8]] },
-    { base: 'amulet', req: 46, name: 'Pendant of Seven Rains', u: 'sevenpendant', text: '+15% All Res, +12% Chaos Res, +30% elemental dmg & +15% XP', mods: [['resAll', 12, 18], ['elem', 24, 40]] },
-    { base: 'amulet', req: 68, name: 'Heart of the Cistern', u: 'cisternheart', text: '+28% max life, +25 life regen/sec & +35% global damage', mods: [['maxLifePct', 14, 24], ['regen', 10, 20]] },
-    { base: 'belt', req: 62, flasks: 5, name: 'Gleaner’s Master Sash', u: 'gleanersash', text: 'Always 5 flask slots. +45% flask duration & +30% global damage', mods: [['life', 65, 105], ['flaskFill', 25, 45]] },
-    { base: 'shortsword', req: 42, dmg: [88, 120], name: 'Needle of Dry Harbor', u: 'harborneedle', text: '+40% attack speed, +25% evade & +2.5% weapon base crit', mods: [['wHaste', 25, 40], ['wCritFlat', 1.8, 3.0]] },
-    { base: 'sword', req: 56, dmg: [125, 168], name: 'Glassblade of the Lensmaker', u: 'lensblade', text: '+85% crit damage & hits shatter into arcs of prismatic light', mods: [['wPct', 60, 95], ['wCritDmg', 45, 75]] },
-    { base: 'wand', req: 64, dmg: [148, 195], name: 'Quill of the Black Archive', u: 'archivequill', text: 'Spells echo wider (+40% AoE) & hits always Wither foes', mods: [['wElemFlat', 34, 52], ['skillDmgPct', 35, 58]] },
-    { base: 'bow', req: 70, dmg: [178, 235], name: 'Wick-King’s Emberbow', u: 'wickbow', text: 'Every arrow Ignites & explodes Burning targets on crit', mods: [['wFireFlat', 32, 50], ['wCritDmg', 55, 85]] },
-    { base: 'greatsword', req: 76, dmg: [230, 305], name: 'Cistern-Cleaver', u: 'cisterncleaver', text: '+40% global dmg, +120% crit dmg & +25% double-hit chance', mods: [['wPct', 90, 140], ['wCritDmg', 65, 100]] },
+    { base: 'shortbow', req: 5, dmg: [26, 38], name: 'Splitstring', u: 'split', text: 'Fires a fan of 5 piercing arrows (72% dmg each) & +28% Bow Speed', mods: [['wHaste', 16, 26], ['wCrit', 24, 38]] },
+    { base: 'shortsword', req: 5, dmg: [24, 35], name: "Viper's Tooth", u: 'viper', text: 'Every hit stacks 3 deadly Poisons (+45% local attack speed) & crits detonate Venom bursts!', mods: [['wHaste', 28, 42], ['wCrit', 28, 45]] },
+    { base: 'wand', req: 6, dmg: [25, 36], name: 'Sparkbranch', u: 'spark', text: 'Fires 3 storm bolts that fork jagged lightning across 4 foes & Shock', mods: [['wElemFlat', 12, 18], ['wHaste', 18, 28]] },
+    { base: 'boots', req: 6, def: [6, 12], name: 'Cinderwalkers', u: 'cinder', text: 'Dodging (3s CD) detonates an explosive Ring of Fire (165% dmg) that heavily Burns nearby foes', mods: [['move', 14, 22], ['elem', 20, 32]] },
+    { base: 'ring', req: 8, name: "Miser's Band", u: 'miser', text: '+45% gold find & +25% Crit Damage. +0.001 Armor per 60 gold held (uncapped)', mods: [['goldPct', 35, 55], ['life', 35, 55]] },
+    { base: 'quiver', req: 10, name: 'Bottomless Quiver', u: 'pierce', text: 'Arrows pierce EVERY foe & gain +35% Projectile Damage + +18% Attack Speed', mods: [['dmgPct', 28, 44], ['haste', 14, 22]] },
+    { base: 'focus', req: 10, name: 'Aether Codex', u: 'codex', text: '+55% Elemental Damage, +45% Active Skill Damage & spells explode 50% wider!', mods: [['elem', 34, 52], ['cdr', 14, 24]] },
+    { base: 'sword', req: 12, dmg: [38, 54], name: "Winter's Argument", u: 'shatter', text: 'Every hit Chills & Freezes; hits vs Chilled/Frozen foes deal +115% damage and erupt in Glacial Spires!', mods: [['wElemFlat', 18, 28], ['wCrit', 32, 50]] },
+    { base: 'belt', req: 14, flasks: 5, name: "Alchemist's Harness", u: 'alch', text: 'Always 5 flask slots. +65% flask healing, +75% flask fill & +25% Total Damage', mods: [['life', 45, 75], ['flaskFill', 30, 48]] },
+    { base: 'shield', req: 16, def: [22, 34], name: 'Mirror Ward', u: 'mirror', text: 'Taking a hit or parrying blasts the arena with a 350% Prismatic Reflection Nova!', mods: [['armor', 22, 36], ['dmgReduce', 6, 10]] },
+    { base: 'helm', req: 18, def: [16, 24], name: 'Crown of the Last Stand', u: 'last', text: '+95% MORE damage & +25% Crit Chance while Low Life (below 40% HP or Covenant of the Brink)', mods: [['armor', 18, 30], ['critDmg', 38, 60]] },
+    { base: 'gloves', req: 20, def: [12, 20], name: 'Dull Knuckles', u: 'dull', text: 'You can never crit — instead gain +135% Total Damage, +35% Attack Speed & +30% Double-Hit Chance!', mods: [['haste', 22, 34], ['armor', 14, 24]] },
+    { base: 'amulet', req: 22, name: 'Second Thought', u: 'rolls', text: 'Dodging (3.5s CD) unleashes an Astral Blade Storm (180% dmg) & shaves 1.2s off active skill CDs!', mods: [['dodgeCd', 22, 36], ['cdr', 16, 26]] },
+    { base: 'ring', req: 24, name: 'Twin Echo', u: 'echo', text: '32% chance for any hit to strike twice (75% dmg) & +35% Crit Damage', mods: [['allStat', 5, 9], ['life', 40, 65]] },
+    { base: 'longsword', req: 28, dmg: [88, 120], name: 'Oathbreaker', u: 'wave', text: 'Every swing launches a massive crescent Blade-Wave (95% dmg) that Sunders armor! +45% Melee AoE', mods: [['wPct', 70, 105], ['wCritDmg', 50, 80]] },
+    { base: 'bow', req: 32, dmg: [76, 104], name: 'The Long Rot', u: 'plague', text: 'Every arrow inflicts triple Poison & Wither; poisoned foes erupt in toxic clouds that spread on death!', mods: [['wElemFlat', 28, 44], ['wHaste', 22, 34]] },
+    { base: 'staff', req: 36, dmg: [98, 134], name: 'Pyre Choir', u: 'pyre', text: 'Every hit calls down a Solar Pillar that heavily Burns; Burning foes detonate on death for 185% Fire AoE!', mods: [['wElemFlat', 38, 58], ['wElemPct', 60, 92]] },
+    { base: 'armor', req: 40, def: [26, 40], name: 'Glass Oath', u: 'glass', text: '+115% Total Damage, +55% Crit Damage & Prismatic refraction aura — 30% less Max Life', mods: [['critDmg', 50, 82], ['elem', 42, 65]] },
+    { base: 'greaves', req: 42, def: [20, 32], name: 'Skyfall Greaves', u: 'sky', text: 'Triple jump. +75% MORE damage & +35% Crit Chance while airborne!', mods: [['move', 20, 30], ['dodgeCd', 18, 28]] },
+    { base: 'belt', req: 45, flasks: [4, 5], name: 'Hungry Cord', u: 'hungry', text: 'Triple life leech (up to 25% cap) & +55% Total Damage. No passive healing between rooms', mods: [['life', 70, 110], ['armor', 22, 36]] },
+    { base: 'staff', req: 50, dmg: [142, 188], name: 'Stormspine', u: 'spine', text: 'Every hit forks crackling Chain Lightning across 3 foes (+80% Chain Damage, zero damage penalty!)', mods: [['wElemFlat', 52, 78], ['wHaste', 28, 42]] },
+    { base: 'heavybow', req: 55, dmg: [185, 245], name: 'Siegebreaker', u: 'siege', text: 'Arrows pierce ALL foes, deal +95% Far-Shot Damage & trigger a sonic shatter nova on distant hits!', mods: [['wPct', 92, 135], ['wCrit', 45, 72]] },
+    { base: 'greatsword', req: 60, dmg: [215, 285], name: 'Tombstone', u: 'tomb', text: 'Massive Grave-Cleaver shockwaves on every hit, +135% Crit Damage & +25% Double-Hit Chance!', mods: [['wPct', 95, 145], ['wFlat', 45, 72]] },
+    { base: 'hammer', req: 65, dmg: [248, 330], name: 'Worldbreaker', u: 'world', text: 'Every strike unleashes cataclysmic Earthshatter pillars, Sunders armor & stuns non-bosses!', mods: [['wPct', 110, 165], ['wCritDmg', 85, 130]] },
+    // 18 Overhauled Expansion Uniques across all gear categories & Rain lore
+    { base: 'helm', req: 15, def: [18, 28], name: 'Salt-Cured Mask', u: 'saltmask', text: '+24% All Elemental Res, +40% Armor & +20% Melee Damage. Immune to Freeze', mods: [['resAll', 16, 24], ['life', 55, 90]] },
+    { base: 'armor', req: 26, def: [34, 52], name: 'Prismatic Lensplate', u: 'lensplate', text: '+26% All Res, +65% Elemental Damage, +45% Chain Damage & refracts Prismatic Light on hit!', mods: [['resAll', 18, 26], ['elem', 38, 58]] },
+    { base: 'gloves', req: 30, def: [18, 28], name: 'Scrivener’s Ink-Grips', u: 'inkgrips', text: '+55% Active Skill Damage, +28% Cooldown Recovery & +24% Status Proc Chance', mods: [['skillDmgPct', 34, 52], ['cdr', 16, 26]] },
+    { base: 'boots', req: 34, def: [20, 32], name: 'Tallow-Striders', u: 'tallowboots', text: '+28% Move Speed, +85% Burn Damage & leaves blazing solar wakes on dodge', mods: [['move', 20, 30], ['burnPct', 48, 75]] },
+    { base: 'greaves', req: 48, def: [34, 52], name: 'Iron Orchard Sabatons', u: 'rustgreaves', text: '+55% Armor, +14% Damage Reduction & +120% Thorns Blast!', mods: [['armor', 48, 78], ['dmgReduce', 8, 14]] },
+    { base: 'shield', req: 38, def: [44, 66], name: 'Hush-Bell Bulwark', u: 'hushshield', text: '+26% All Res, +22% Chaos Res & +18% Damage Reduction', mods: [['armor', 42, 68], ['resAll', 16, 26]] },
+    { base: 'quiver', req: 44, name: 'Rain-Feather Quiver', u: 'rainquiver', text: '+55% Projectile Damage, +34% Bow Speed, +3 Pierce & +35% Crit Chance', mods: [['projPct', 34, 54], ['haste', 20, 32]] },
+    { base: 'focus', req: 52, name: 'Cistern Grimoire', u: 'cisterntome', text: '+85% Active Skill Damage, +30% CDR, +55% Elemental Damage & +48% AoE!', mods: [['elem', 48, 74], ['cdr', 20, 32]] },
+    { base: 'ring', req: 35, name: 'Band of the Hollow Pipe', u: 'pipering', text: '+18% Chaos Res, +20% All Res, +25% Max Life & +60% Flask Fill', mods: [['resAll', 14, 22], ['life', 70, 115]] },
+    { base: 'ring', req: 58, name: 'Singularity Signet', u: 'voidsignet', text: '+85% Crit Damage, +48% Active Skill Damage, +35% AoE & +18% Chaos Res!', mods: [['critDmg', 52, 85], ['allStat', 8, 14]] },
+    { base: 'amulet', req: 46, name: 'Pendant of Seven Rains', u: 'sevenpendant', text: '+22% All Res, +18% Chaos Res, +60% Elemental Dmg & +25% XP!', mods: [['resAll', 16, 24], ['elem', 42, 65]] },
+    { base: 'amulet', req: 68, name: 'Heart of the Cistern', u: 'cisternheart', text: '+40% Max Life, +3.5% Life Regen/s, Flask Overdrive & +55% Total Damage!', mods: [['maxLifePct', 24, 38], ['regen', 20, 35]] },
+    { base: 'belt', req: 62, flasks: 5, name: 'Gleaner’s Master Sash', u: 'gleanersash', text: 'Always 5 flask slots. +65% Flask Fill, +50% Gold Find & +50% Total Damage!', mods: [['life', 95, 145], ['flaskFill', 38, 60]] },
+    { base: 'shortsword', req: 42, dmg: [122, 168], name: 'Needle of Dry Harbor', u: 'harborneedle', text: '+45% local Attack Speed, +3.0% Weapon Base Crit, +36% Double-Hit & +30% Evade!', mods: [['wHaste', 32, 48], ['wCritFlat', 2.4, 3.6]] },
+    { base: 'sword', req: 56, dmg: [168, 226], name: 'Glassblade of the Lensmaker', u: 'lensblade', text: '✦ PRISMATIC LIGHT: +135% Crit Damage & +75% Elemental Damage! Every swing/hit refracts blinding full-spectrum RAINBOW PRISM BEAMS & chromatic shatter novas across the screen, Burning, Chilling & Shocking foes!', mods: [['wPct', 85, 130], ['wCritDmg', 75, 115]] },
+    { base: 'wand', req: 64, dmg: [195, 258], name: 'Quill of the Black Archive', u: 'archivequill', text: 'Spells gain +60% AoE, +80% Active Skill Damage, +32% CDR & hits always Wither & detonate Void Sigils!', mods: [['wElemFlat', 58, 86], ['skillDmgPct', 55, 85]] },
+    { base: 'bow', req: 70, dmg: [232, 308], name: 'Wick-King’s Emberbow', u: 'wickbow', text: 'Every arrow Ignites & crits detonate a towering Solar Supernova (175% Fire AoE + Solar Pillar)!', mods: [['wFireFlat', 58, 88], ['wCritDmg', 85, 125]] },
+    { base: 'greatsword', req: 76, dmg: [295, 390], name: 'Cistern-Cleaver', u: 'cisterncleaver', text: '+65% Total Damage, +155% Crit Damage, +35% Double-Hit & crits erupt in Abyssal Frost-Wave novas!', mods: [['wPct', 120, 175], ['wCritDmg', 95, 145]] },
     ...EXTRA_UNIQUES.map((eu) => ({ ...eu }))
   ];
   const SYN = [
@@ -1716,6 +1733,37 @@ export function mountGearAndGrave(elements: {
   };
   normalizeSave(liveSave);
   normalizeSave(sandboxSave);
+  // Cross-Mode Shared Stash: unify Campaign & Sandbox vaults into one shared array (while keeping Spite, chars, triumphs & flags strictly isolated!)
+  const sharedStash: any[] = [];
+  const seenStashIds = new Set<string>();
+  const addStashItems = (arr: any) => {
+    if (!Array.isArray(arr)) return;
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      if (!it || typeof it !== 'object') continue;
+      if (!it.base || !BASES[it.base]) it.base = 'ring';
+      if (!Array.isArray(it.mods)) it.mods = [];
+      if (!Array.isArray(it.runes)) it.runes = [];
+      const key = typeof it.id === 'string' && it.id ? it.id : '';
+      if (key && seenStashIds.has(key)) continue;
+      if (key) seenStashIds.add(key);
+      sharedStash.push(it);
+    }
+  };
+  try {
+    const rawShared = localStorage.getItem(SHARED_STASH_KEY);
+    if (rawShared) {
+      addStashItems(JSON.parse(rawShared));
+    } else {
+      addStashItems(liveSave.stash);
+      addStashItems(sandboxSave.stash);
+    }
+  } catch {
+    addStashItems(liveSave.stash);
+    addStashItems(sandboxSave.stash);
+  }
+  liveSave.stash = sharedStash;
+  sandboxSave.stash = sharedStash;
   sandboxSave.flags = { ...defaultSandboxFlags(), ...(sandboxSave.flags || {}) };
 
   let save: any = liveSave;
@@ -1736,12 +1784,17 @@ export function mountGearAndGrave(elements: {
   function persist(forceMidRun = false) {
     if (!canSave || (saveLoadFailed && !sandboxActive)) return;
     if (!sandboxActive && !forceMidRun && S.mode === 'run') return;
-    // Strict Sandbox vs Live isolation: NEVER allow sandboxSave (which starts with 5,000 Spite) to overwrite liveSave/KEY!
+    // Strict Sandbox vs Live isolation for Spite/chars/triumphs, while keeping Stash shared across modes!
     const targetSave = sandboxActive ? sandboxSave : liveSave;
+    if (Array.isArray(targetSave.stash)) {
+      liveSave.stash = targetSave.stash;
+      sandboxSave.stash = targetSave.stash;
+    }
     save = targetSave;
     stampSaveMetadata(targetSave);
     try {
       localStorage.setItem(sandboxActive ? SANDBOX_KEY : KEY, JSON.stringify(targetSave));
+      localStorage.setItem(SHARED_STASH_KEY, JSON.stringify(targetSave.stash || []));
     } catch {
       canSave = false;
       saveMigrationBanner = 'WARNING: Browser storage full or blocked — progress cannot be saved!';
@@ -2667,8 +2720,14 @@ export function mountGearAndGrave(elements: {
     if (it.u === 'viper') wHaste += 25;
     if (it.u === 'harborneedle') wHaste += 40;
     if (it.u === 'wave') wHaste -= 15;
-    const phys = (basePhys + wFlat) * (1 + wPct / 100);
-    const elem = wElemFlat * (1 + wElemPct / 100);
+    if (it.brand && !it.brand.unattuned && (!it.brand.weaponBase || it.brand.weaponBase === it.base) && Array.isArray(it.brand.rolls)) {
+      it.brand.rolls.forEach((br: any) => {
+        if (br.stat === 'wPhysPct') wPct += Number(br.value) || 0;
+        else if (br.stat === 'wElemPct') wElemPct += Number(br.value) || 0;
+      });
+    }
+    const phys = Math.max(1, (basePhys + wFlat) * Math.max(0.25, 1 + wPct / 100));
+    const elem = Math.max(0, wElemFlat * Math.max(0.25, 1 + wElemPct / 100));
     const cd = (B.cd || 0.38) / Math.max(0.35, 1 + wHaste / 100);
     const baseCrit = Math.round(((B.crit || 5) + wCritFlat) * 100) / 100;
     const crit = Math.round(baseCrit * (1 + wCritPct / 100) * 100) / 100;
@@ -3197,6 +3256,8 @@ export function mountGearAndGrave(elements: {
     if (!c.essenceSupports || typeof c.essenceSupports !== 'object') c.essenceSupports = {};
     if (!c.auraSupports || typeof c.auraSupports !== 'object') c.auraSupports = {};
     if (!c.minionSupports || typeof c.minionSupports !== 'object') c.minionSupports = {};
+    if (!Number.isFinite(c.brandFlux)) c.brandFlux = 0;
+    if (!Array.isArray(c.brandBag)) c.brandBag = [];
     // Earned/purchased Essence Auras, Passive Minion Gems & Cast-On Meta Gems (NOT intrinsic on new heroes!)
     if (!c.unlockedAuras || typeof c.unlockedAuras !== 'object') {
       c.unlockedAuras = {};
@@ -3462,6 +3523,9 @@ export function mountGearAndGrave(elements: {
   }
   function isEndgameUnlocked(c: any) {
     return !!(c && (c.campaignCleared || (c.lvl || 1) >= MAX_LEVEL || (c.deep || 1) >= 20 || sandboxActive));
+  }
+  function brandsUnlocked(c: any = hero): boolean {
+    return !!(sandboxActive || (c && (c.trials || 0) >= 2));
   }
   function isPrestigeUnlocked(c: any) {
     return !!(c && (c.lvl || 1) >= MAX_LEVEL);
@@ -5430,9 +5494,22 @@ export function mountGearAndGrave(elements: {
         // Global defense bonuses come only from Rings, Amulets, Belts, Skill Web, Ascendancies, Spite Web, Drafts & Runes.
         if (localArm && LOCAL_DEF_MOD_KEYS.has(m[0])) return;
         const val = scaledModValue(it, m[0], m[1]);
+        if (m[0] === 'minionLifePct') {
+          // Legacy dead stat migration -> Minion Attack Speed & Damage
+          s.minionSpdPct += Math.round(val * 0.6);
+          s.minionDmgPct += Math.round(val * 0.6);
+          return;
+        }
         if (s[m[0]] !== undefined) s[m[0]] += val;
         if (m[0] === 'armor') itemArmor += val;
       });
+      // Apply socketed Weapon Brand (Warframe-style Riven mod) when unlocked & attuned to this weapon base
+      if (brandsUnlocked() && it.brand && !it.brand.unattuned && (!it.brand.weaponBase || it.brand.weaponBase === it.base) && Array.isArray(it.brand.rolls)) {
+        it.brand.rolls.forEach((br: any) => {
+          if (br.stat === 'wPhysPct' || br.stat === 'wElemPct') return; // Applied locally in weaponStats()
+          if (s[br.stat] !== undefined) s[br.stat] += Number(br.value) || 0;
+        });
+      }
       const im = implicit(it);
       if (im && im.k === 'defenses') {
         if (im.ar) {
@@ -5513,7 +5590,8 @@ export function mountGearAndGrave(elements: {
     s.cdr += gfx.cdr;
     s.resAll += gfx.allRes;
     s.minionDmgPct += gfx.minionDmgPct;
-    s.minionLifePct += gfx.minionLifePct;
+    s.minionSpdPct += gfx.minionSpdPct || 0;
+    s.minionCrit += gfx.minionCrit || 0;
     s.elem += gfx.elemPct;
     s.dotPct += gfx.dotPct;
     s.burnPct += gfx.dotPct;
@@ -5697,6 +5775,15 @@ export function mountGearAndGrave(elements: {
           if (def.mods.auraEffPct) localAuraEff += (def.mods.auraEffPct * rkScale) / 100;
           if (def.mods.auraMovePct) s.move += Math.round(def.mods.auraMovePct * rkScale);
           if (def.mods.auraCdrPct) s.cdr += Math.round(def.mods.auraCdrPct * rkScale);
+          if (def.mods.auraDmgPct) s.dmgPct += Math.round(def.mods.auraDmgPct * rkScale);
+          if (def.mods.auraCritDmg) s.critDmg += Math.round(def.mods.auraCritDmg * rkScale);
+          if (def.mods.auraAllRes) s.resAll += Math.round(def.mods.auraAllRes * rkScale);
+          if (def.mods.auraArmorPct) s.armorPct += Math.round(def.mods.auraArmorPct * rkScale);
+          if (def.mods.auraLifePct) s.maxLifePct += Math.round(def.mods.auraLifePct * rkScale);
+          if (def.mods.auraHastePct) s.haste += Math.round(def.mods.auraHastePct * rkScale);
+          if (def.mods.auraMinionDmgPct) s.minionDmgPct += Math.round(def.mods.auraMinionDmgPct * rkScale);
+          if (def.mods.auraMinionSpdPct) s.minionSpdPct += Math.round(def.mods.auraMinionSpdPct * rkScale);
+          if (def.mods.auraSkillDmgPct) s.skillDmgPct += Math.round(def.mods.auraSkillDmgPct * rkScale);
           if (def.mods.esPct) s.esPct += Math.round(def.mods.esPct * rkScale);
           if (def.mods.esDelayPct) s.esRechargeDelayPct += Math.round(def.mods.esDelayPct * rkScale);
         });
@@ -5801,7 +5888,7 @@ export function mountGearAndGrave(elements: {
               const rkScale = 1 + (rk - 1) * 0.14;
               if (def.mods.minionDmgPct) s.minionDmgPct += Math.round(def.mods.minionDmgPct * rkScale);
               if (def.mods.minionSpdPct) s.minionSpdPct += Math.round(def.mods.minionSpdPct * rkScale);
-              if (def.mods.minionLifePct) s.minionLifePct += Math.round(def.mods.minionLifePct * rkScale);
+              if (def.mods.minionMarkedDmgPct) s.minionMarkedDmgPct += Math.round(def.mods.minionMarkedDmgPct * rkScale);
               if (def.mods.minionCrit) s.minionCrit += Math.round(def.mods.minionCrit * rkScale);
               if (def.mods.esPct) s.esPct += Math.round(def.mods.esPct * rkScale);
               if (def.mods.esDelayPct) s.esRechargeDelayPct += Math.round(def.mods.esDelayPct * rkScale);
@@ -6106,128 +6193,170 @@ export function mountGearAndGrave(elements: {
     if (hero.cls === 'ranger' && main && isBow(mainBase)) s.crit += 25;
 
     if (hasU('glass')) {
-      s.dmgPct += 60;
-      s.maxLife *= 0.65;
+      s.dmgPct += 115;
+      s.critDmg += 55;
+      s.maxLife *= 0.70;
     }
-    if (hasU('dull')) s.dmgPct += 55;
-    if (hasU('tomb')) s.critDmg += 90;
+    if (hasU('dull')) {
+      s.dmgPct += 135;
+      s.haste += 35;
+      s.doubleHitChance += 30;
+    }
+    if (hasU('tomb')) {
+      s.critDmg += 135;
+      s.doubleHitChance += 25;
+    }
     if (hasU('codex')) {
-      s.elem += 30;
-      s.aoePct += 35;
+      s.elem += 55;
+      s.skillDmgPct += 45;
+      s.aoePct += 50;
     }
     if (hasU('alch')) {
-      s.flaskPct += 40;
-      s.flaskFillPct += 50;
+      s.flaskPct += 65;
+      s.flaskFillPct += 75;
+      s.dmgPct += 25;
     }
     if (hasU('miser')) {
-      s.goldPct += 25;
-      // Uncapped Miser's Band: +0.001 Armor per 60 Gold held
+      s.goldPct += 45;
+      s.critDmg += 25;
       const miserArm = ((hero.gold || 0) / 60) * 0.001;
       s.miserArmorBonus = Math.round(miserArm * 1000) / 1000;
       s.armor += miserArm;
     }
-    if (hasU('hungry')) s.leech *= 3;
+    if (hasU('hungry')) {
+      s.leech *= 3;
+      s.dmgPct += 55;
+    }
+    if (hasU('pierce')) {
+      s.projPct += 35;
+      s.haste += 18;
+    }
+    if (hasU('split')) s.bowSpdPct += 28;
+    if (hasU('wave')) s.aoePct += 45;
+    if (hasU('spine')) s.chainPct += 80;
+    if (hasU('echo')) s.critDmg += 35;
     // Pinnacle-Exclusive Unique Weapon passives
-    if (hasU('sunreaver')) s.critDmg += 110;
+    if (hasU('sunreaver')) {
+      s.critDmg += 165;
+      s.aoePct += 45;
+    }
     if (hasU('eclipsefeather')) {
-      s.haste += 30;
-      s.farPct += 55;
+      s.haste += 42;
+      s.farPct += 90;
+      s.crit += 30;
     }
     if (hasU('unmaking')) {
-      s.aoePct += 45;
-      s.leech += 4;
-      s.elem += 30;
+      s.aoePct += 65;
+      s.skillDmgPct += 80;
+      s.leech += 6;
+      s.elem += 55;
     }
     if (hasU('tempusfang')) {
-      s.doubleHitChance += 45;
-      s.cdr += 30;
-      s.move += 20;
+      s.doubleHitChance += 65;
+      s.cdr += 42;
+      s.move += 28;
     }
-    // Expanded Seven-Rains Uniques (18 new uniques)
+    // Overhauled Seven-Rains Uniques
     if (hasU('saltmask')) {
-      s.armorPct += 28;
-      s.resAll += 12;
+      s.armorPct += 40;
+      s.resAll += 24;
+      s.meleeDmgPct += 20;
       s.freezeImmune = 1;
     }
     if (hasU('lensplate')) {
-      s.elem += 36;
-      s.resAll += 15;
-      s.chainPct += 30;
+      s.elem += 65;
+      s.resAll += 26;
+      s.chainPct += 45;
+      s.aoePct += 22;
     }
     if (hasU('inkgrips')) {
-      s.cdr += 18;
-      s.skillDmgPct += 28;
-      s.proc += 14;
+      s.cdr += 28;
+      s.skillDmgPct += 55;
+      s.proc += 24;
     }
     if (hasU('tallowboots')) {
-      s.move += 20;
-      s.burnPct += 45;
-      s.resFire += 18;
+      s.move += 28;
+      s.burnPct += 85;
+      s.resFire += 24;
     }
     if (hasU('rustgreaves')) {
-      s.armor += 55;
-      s.thornsPct += 40;
-      s.dmgReduce += 8;
+      s.armorPct += 55;
+      s.armor += 85;
+      s.thornsPct += 120;
+      s.dmgReduce += 14;
     }
     if (hasU('hushshield')) {
-      s.dmgReduce += 14;
-      s.resChaos += 18;
-      s.resAll += 10;
+      s.dmgReduce += 18;
+      s.resChaos += 22;
+      s.resAll += 26;
     }
     if (hasU('rainquiver')) {
-      s.bowSpdPct += 26;
-      s.bonusPierce += 2;
-      s.projPct += 28;
+      s.bowSpdPct += 34;
+      s.bonusPierce += 3;
+      s.projPct += 55;
+      s.crit += 35;
     }
     if (hasU('cisterntome')) {
-      s.elem += 45;
-      s.aoePct += 32;
-      s.cdr += 15;
+      s.elem += 55;
+      s.skillDmgPct += 85;
+      s.aoePct += 48;
+      s.cdr += 30;
     }
     if (hasU('pipering')) {
-      s.flaskFillPct += 45;
-      s.flaskPct += 30;
-      s.regenPct += 1.5;
+      s.flaskFillPct += 60;
+      s.flaskPct += 40;
+      s.maxLifePct += 25;
+      s.resAll += 20;
+      s.resChaos += 18;
+      s.regenPct += 2.2;
     }
     if (hasU('voidsignet')) {
-      s.elem += 32;
-      s.resChaos += 12;
-      s.critDmg += 45;
+      s.elem += 48;
+      s.skillDmgPct += 48;
+      s.aoePct += 35;
+      s.resChaos += 18;
+      s.critDmg += 85;
     }
     if (hasU('cisternheart')) {
-      s.maxLifePct += 25;
-      s.regenPct += 2.2;
+      s.maxLifePct += 40;
+      s.regenPct += 3.5;
+      s.dmgPct += 55;
       s.flaskOverdrive = 1;
     }
     if (hasU('gleanersash')) {
-      s.flaskFillPct += 35;
-      s.goldPct += 30;
-      s.move += 12;
+      s.flaskFillPct += 65;
+      s.goldPct += 50;
+      s.dmgPct += 50;
+      s.move += 16;
     }
     if (hasU('harborneedle')) {
-      s.haste += 24;
-      s.doubleHitChance += 28;
-      s.crit += 25;
+      s.haste += 35;
+      s.doubleHitChance += 36;
+      s.crit += 35;
     }
     if (hasU('lensblade')) {
-      s.elem += 40;
-      s.chainPct += 45;
-      s.critDmg += 55;
+      s.elem += 75;
+      s.chainPct += 85;
+      s.critDmg += 135;
     }
     if (hasU('archivequill')) {
-      s.cdr += 24;
-      s.skillDmgPct += 38;
-      s.elem += 28;
+      s.cdr += 32;
+      s.skillDmgPct += 80;
+      s.aoePct += 60;
+      s.elem += 48;
     }
     if (hasU('wickbow')) {
-      s.burnPct += 75;
+      s.burnPct += 115;
       s.burnCritBoom = 1;
-      s.bowCrit += 22;
+      s.bowCrit += 35;
     }
     if (hasU('cisterncleaver')) {
-      s.twoHandDmgPct += 48;
-      s.aoePct += 40;
-      s.wExec += 35;
+      s.dmgPct += 65;
+      s.twoHandDmgPct += 65;
+      s.critDmg += 155;
+      s.doubleHitChance += 35;
+      s.aoePct += 55;
+      s.wExec += 45;
     }
 
     if (hero.cls === 'thief') {
@@ -6474,7 +6603,7 @@ export function mountGearAndGrave(elements: {
     }
 
     s.move = Math.min(120, s.move);
-    s.leech = Math.min(hasU('hungry') ? 20 : 12, s.leech);
+    s.leech = Math.min(hasU('hungry') ? 25 : 12, s.leech);
     s.proc = Math.min(100, s.proc);
     s.dmgReduce = clamp(s.dmgReduce, -25, 60);
     s.dotTakenReducePct = clamp(Math.round(s.dotTakenReducePct || 0), 0, 75);
@@ -6523,9 +6652,20 @@ export function mountGearAndGrave(elements: {
     return s;
   }
 
+  function itemReqPrestige(it: any): number {
+    const ilvl = Math.floor(Number(it?.ilvl) || 1);
+    return ilvl > MAX_LEVEL ? ilvl - MAX_LEVEL : 0;
+  }
+
   function canEquipInSlot(it: any, slot: string, skipItem?: any) {
     if (!it) return { ok: false, why: 'Invalid item' };
     if (hero.lvl < it.req) return { ok: false, why: 'Needs level ' + it.req };
+    const reqP = itemReqPrestige(it);
+    if (reqP > 0 && !sandboxActive) {
+      if ((hero.lvl || 1) < MAX_LEVEL || (hero.prestige || 0) < reqP) {
+        return { ok: false, why: `Needs Lv 100(${reqP})` };
+      }
+    }
     const B = BASES[it.base];
     if (!B) return { ok: false, why: 'Unknown item base' };
     const main = skipItem && hero.gear.main === skipItem ? null : hero.gear.main;
@@ -6645,6 +6785,7 @@ export function mountGearAndGrave(elements: {
     hero.gear[slot] = it;
     if (old) placeOrDrop(old);
     settle(slot);
+    if (slot === 'main' || slot === 'off' || slot === 'armor' || slot === 'helm') syncCoopHeroProfile();
   }
   function unequipSlot(slot: string) {
     const it = hero.gear[slot];
@@ -6660,6 +6801,7 @@ export function mountGearAndGrave(elements: {
     it.gy = sp.gy;
     hero.bag.push(it);
     settle(slot);
+    if (slot === 'main' || slot === 'off' || slot === 'armor' || slot === 'helm') syncCoopHeroProfile();
     return true;
   }
 
@@ -9807,6 +9949,8 @@ export function mountGearAndGrave(elements: {
     hydrateZoneSharedDrops();
     closeMenu();
     persist();
+    syncCoopHeroProfile();
+    forceEmitLocalMovement();
     if (!save.seenBasicTutorial && !sandboxActive) {
       openTutorialModal('basic', 0, () => {
         save.seenBasicTutorial = true;
@@ -11815,12 +11959,14 @@ export function mountGearAndGrave(elements: {
     }
     const noCd = sbFlags().noCooldowns;
     const trigMult = isTriggered && triggerOpts?.dmgMult ? triggerOpts.dmgMult : 1;
-    // Base-Additive Skill scaling: +14% Base Damage per Rank + Skill % added directly off Base Damage in strike()!
-    const skillRankAddPct = (rk - 1) * 14 + (ST.effSkillDmgPct || 0);
+    // Additive Skill Damage scaling: rank bonus + increased Skill Damage % add directly to the skill's base %!
+    // (e.g., Arcane Nova 160% + 1300% increased Skill Damage = 1460% base damage)
+    const skillRankAddPct = (rk - 1) * 14;
     const skillRankAoeBonus = (rk - 1) * 2;
     const skillRankCritBonus = (rk - 1) * 1.5;
     const supWithRank: any = {
       ...sup,
+      isActiveSkill: true,
       critChanceBonus: (sup.critChanceBonus || 0) + skillRankCritBonus,
       skillAddPct: skillRankAddPct
     };
@@ -11831,6 +11977,13 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 34, `${triggerOpts.triggerLabel}: ${sk.name}!`, triggerOpts.triggerCol || sk.color || '#ffe066');
     }
     sfx('skill');
+    // Universal Skill Cast Visual Polish: luminous rune circle & chromatic flare on every manual skill cast!
+    if (!isTriggered && P && fx.length < MAX_FX - 6) {
+      const skCol = sk.color || '#7fe0ff';
+      fx.push({ runeCircle: [P.x, P.y - 10, 26], c: skCol, t: 0.28, maxT: 0.28 });
+      fx.push({ star: [P.x, P.y - 12, 16], c: skCol, t: 0.2, maxT: 0.2 });
+      burstParticles(P.x, P.y - 10, 8, skCol, 45, 130, { grav: 20, altCol: '#ffffff', size: 2.2 });
+    }
     recordClientTriumphStat((st) => {
       st.skillsCast += 1;
     });
@@ -12020,17 +12173,26 @@ export function mountGearAndGrave(elements: {
       } else if (id === 'dash') {
         const ox = P.x,
           oy = P.y;
-        P.x = clamp(P.x + Math.cos(aimAng) * 115, 16, WW - 16);
-        P.y = clamp(P.y + Math.sin(aimAng) * 75, 40, curFloor);
+        const targetX = clamp(P.x + Math.cos(aimAng) * 145, 18, WW - 18);
+        const targetY = clamp(P.y + Math.sin(aimAng) * 90, 40, curFloor);
+        const safePos = nudgeClearOfSolids(targetX, targetY, P.w / 2 + 2, P.h);
+        P.x = safePos.x;
+        P.y = safePos.y;
         P.vy = 0;
-        P.inv = Math.max(P.inv, 0.42);
-        P.open = 1.2;
-        const rad = 54 * aoeScale;
-        fx.push({ line: [ox, oy - 10, P.x, P.y - 10], c: '#d9a8ff', t: 0.24 });
-        burstParticles(ox, oy - 10, 14, '#d9a8ff', 40, 130, { grav: 30, altCol: '#ffffff' });
-        burstParticles(P.x, P.y - 10, 18, '#d9a8ff', 60, 180, { grav: 30, altCol: '#7fe0ff' });
-        addShake(2.8, 0.12);
-        blast((ox + P.x) / 2, (oy + P.y) / 2 - 10, rad, 1.8 * multScale, '#d9a8ff', undefined, sup);
+        P.inv = Math.max(P.inv, 0.55);
+        P.open = 1.4;
+        const rad = 68 * aoeScale;
+        for (let ai = 0; ai < 3; ai++) {
+          const frac = ai / 3;
+          fx.push({ afterimage: [ox + (P.x - ox) * frac, oy + (P.y - oy) * frac, P.w, P.h, '#d9a8ff'], c: '#d9a8ff', t: 0.32 - ai * 0.06, maxT: 0.32 });
+        }
+        fx.push({ beam: [ox, oy - 10, P.x, P.y - 10, 8], c: '#d9a8ff', t: 0.28, maxT: 0.28 });
+        fx.push({ runeCircle: [P.x, P.y - 10, rad * 0.7], c: '#7fe0ff', t: 0.32, maxT: 0.32 });
+        burstParticles(ox, oy - 10, 18, '#d9a8ff', 45, 150, { grav: 20, altCol: '#ffffff' });
+        burstParticles(P.x, P.y - 10, 24, '#7fe0ff', 70, 210, { grav: 20, altCol: '#d9a8ff' });
+        addShake(3.6, 0.14);
+        blast(ox, oy - 10, rad * 0.9, 1.35 * multScale, '#d9a8ff', undefined, sup);
+        blast(P.x, P.y - 10, rad, 2.35 * multScale, '#7fe0ff', undefined, sup);
       } else if (id === 'trap') {
         const tx = clamp(P.x + Math.cos(aimAng) * 48, 24, WW - 24);
         const rad = Math.round(58 * aoeScale);
@@ -12620,17 +12782,26 @@ export function mountGearAndGrave(elements: {
         }
         sfx('light');
       } else if (id === 'titan_leap') {
-        const tx = clamp(P.x + Math.cos(aimAng) * 120, 20, WW - 20);
-        P.x = tx;
-        P.vy = -120;
-        const rad = Math.round(78 * aoeScale);
-        fx.push({ ring: [P.x, P.y - 6, rad], c: '#ff9a47', t: 0.3, maxT: 0.3 });
-        addShake(5.5, 0.22);
+        const ox = P.x, oy = P.y;
+        const tx = clamp(P.x + Math.cos(aimAng) * 155, 22, WW - 22);
+        const safePos = nudgeClearOfSolids(tx, P.y, P.w / 2 + 2, P.h);
+        P.x = safePos.x;
+        P.y = safePos.y;
+        P.vy = -105;
+        P.inv = Math.max(P.inv, 0.42);
+        const rad = Math.round(96 * aoeScale);
+        fx.push({ afterimage: [ox, oy, P.w, P.h, '#ff9a47'], c: '#ff9a47', t: 0.3, maxT: 0.3 });
+        fx.push({ beam: [P.x, Math.max(8, P.y - 140), P.x, P.y, 14], c: '#ff9a47', t: 0.34, maxT: 0.34 });
+        fx.push({ runeCircle: [P.x, P.y - 6, rad * 0.78], c: '#ffe066', t: 0.36, maxT: 0.36 });
+        fx.push({ ring: [P.x, P.y - 6, rad], c: '#ff9a47', t: 0.34, maxT: 0.34 });
+        burstParticles(P.x, P.y - 8, 32, '#ff9a47', 80, 240, { grav: 190, altCol: '#ffe066', size: 3.2 });
+        addShake(6.5, 0.24);
         foes.slice().forEach((f) => {
           if (f.dead || f.born > 0) return;
           if (Math.hypot(f.x - P.x, f.y - P.y) < rad + f.w / 2) {
-            if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.stun = { t: 1.4 };
-            strike(f, 2.2 * multScale, true, false, sup);
+            f.sunderT = Math.max(f.sunderT || 0, 5.5);
+            if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.stun = { t: 1.6 };
+            strike(f, 2.9 * multScale, true, false, sup);
           }
         });
         sfx('slam');
@@ -13077,37 +13248,42 @@ export function mountGearAndGrave(elements: {
           }
         });
       } else if (id === 'phantom_volley') {
-        const backX = clamp(P.x - Math.cos(aimAng) * 52, 18, WW - 18);
+        const backX = clamp(P.x - Math.cos(aimAng) * 64, 20, WW - 20);
+        const safeBack = nudgeClearOfSolids(backX, P.y, P.w / 2 + 2, P.h);
         const echoX = P.x;
         const echoY = P.y - 11;
-        P.x = backX;
-        P.inv = Math.max(P.inv, 0.32);
+        fx.push({ afterimage: [echoX, P.y, P.w, P.h, '#7fe0ff'], c: '#7fe0ff', t: 0.55, maxT: 0.55 });
+        fx.push({ runeCircle: [echoX, echoY, 34], c: '#7fe0ff', t: 0.52, maxT: 0.52 });
+        P.x = safeBack.x;
+        P.y = safeBack.y;
+        P.inv = Math.max(P.inv, 0.45);
         const fireWave = () => {
           if (!P || S.mode === 'dead') return;
-          const cnt = 5 + extraProj;
+          const cnt = 6 + extraProj;
           for (let pi = 0; pi < cnt; pi++) {
-            const a = aimAng + (pi - (cnt - 1) / 2) * 0.11;
+            const a = aimAng + (pi - (cnt - 1) / 2) * 0.1;
             shots.push({
               x: echoX,
               y: echoY,
-              vx: Math.cos(a) * 410,
-              vy: Math.sin(a) * 410,
+              vx: Math.cos(a) * 430,
+              vy: Math.sin(a) * 430,
               ang: a,
               mine: true,
-              mult: 1.05 * multScale,
-              t: 1.35,
+              mult: 1.35 * multScale,
+              t: 1.4,
               hits: [],
-              pierce: 3 + bonusPierce,
+              pierce: 4 + bonusPierce,
               chainLeft: bonusChain,
               shatterCold: true,
               sup,
               col: '#7fe0ff'
             });
           }
-          fx.push({ ring: [echoX, echoY, 26], c: '#7fe0ff', t: 0.22, maxT: 0.22 });
+          fx.push({ ring: [echoX, echoY, 34], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
         };
         fireWave();
-        delayedActions.push({ t: 0.24, fn: fireWave });
+        delayedActions.push({ t: 0.18, fn: fireWave });
+        delayedActions.push({ t: 0.36, fn: fireWave });
       } else if (id === 'starfall_rain') {
         const count = 10 + extraProj;
         addShake(5.5, 0.28);
@@ -13117,10 +13293,11 @@ export function mountGearAndGrave(elements: {
             t: si * 0.06,
             fn: () => {
               if (!P || S.mode === 'dead') return;
-              fx.push({ line: [sx + 18, Math.max(8, P.y - 150), sx, P.y - 4], c: '#ffe066', t: 0.2 });
-              fx.push({ ring: [sx, P.y - 6, Math.round(42 * aoeScale)], c: '#ff9a47', t: 0.26, maxT: 0.26 });
+              fx.push({ beam: [sx + 18, Math.max(8, P.y - 160), sx, P.y - 4, 7], c: '#ffe066', t: 0.24, maxT: 0.24 });
+              fx.push({ ring: [sx, P.y - 6, Math.round(46 * aoeScale)], c: '#ff9a47', t: 0.28, maxT: 0.28 });
+              fx.push({ star: [sx, P.y - 8, 22], c: '#ffe066', t: 0.22, maxT: 0.22 });
               foes.slice().forEach((f) => {
-                if (!f.dead && f.born <= 0 && Math.hypot(f.x - sx, f.y - f.h / 2 - (P.y - 8)) < 46 * aoeScale + f.w / 2) {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - sx, f.y - f.h / 2 - (P.y - 8)) < 48 * aoeScale + f.w / 2) {
                   if (!sup.physOnly) {
                     f.st.shock = { t: 3.5 };
                     f.st.burn = { t: 3.5, d: Math.max(f.st.burn?.d || 0, ST.damage * 0.45 * multScale) };
@@ -13132,38 +13309,48 @@ export function mountGearAndGrave(elements: {
           });
         }
       } else if (id === 'frostblink_nova') {
-        const rad = Math.round(62 * aoeScale);
+        const rad = Math.round(82 * aoeScale);
         const startX = P.x;
         const startY = P.y - 10;
-        const endX = clamp(P.x + Math.cos(aimAng) * 110, 20, WW - 20);
+        const rawEndX = clamp(P.x + Math.cos(aimAng) * 145, 20, WW - 20);
+        const rawEndY = clamp(P.y + Math.sin(aimAng) * 80, 40, curFloor);
+        const safeEnd = nudgeClearOfSolids(rawEndX, rawEndY, P.w / 2 + 2, P.h);
         const doColdNova = (nx: number, ny: number) => {
-          fx.push({ ring: [nx, ny, rad], c: '#bdefff', t: 0.26, maxT: 0.26 });
-          burstParticles(nx, ny, 16, '#bdefff', 60, 180, { altCol: '#ffffff', size: 2.5 });
+          fx.push({ runeCircle: [nx, ny, rad * 0.72], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
+          fx.push({ ring: [nx, ny, rad], c: '#bdefff', t: 0.3, maxT: 0.3 });
+          fx.push({ star: [nx, ny, rad * 0.42], c: '#ffffff', t: 0.24, maxT: 0.24 });
+          burstParticles(nx, ny, 22, '#bdefff', 70, 210, { altCol: '#38bdf8', size: 2.8 });
           foes.slice().forEach((f) => {
             if (!f.dead && f.born <= 0 && Math.hypot(f.x - nx, f.y - f.h / 2 - ny) < rad + f.w / 2) {
-              if (!sup.physOnly) f.st.chill = { t: 3.2, n: 2 };
-              strike(f, 1.35 * multScale, true, false, sup);
+              f.brittleT = Math.max(f.brittleT || 0, 5.0);
+              if (!sup.physOnly) applyChillAndFreeze(f, 2, 2.2);
+              strike(f, 1.95 * multScale, true, false, sup);
             }
           });
         };
+        fx.push({ afterimage: [startX, P.y, P.w, P.h, '#bdefff'], c: '#bdefff', t: 0.34, maxT: 0.34 });
+        fx.push({ beam: [startX, startY, safeEnd.x, safeEnd.y - 10, 9], c: '#7fe0ff', t: 0.28, maxT: 0.28 });
         doColdNova(startX, startY);
-        P.x = endX;
-        P.inv = Math.max(P.inv, 0.25);
+        P.x = safeEnd.x;
+        P.y = safeEnd.y;
+        P.vy = 0;
+        P.inv = Math.max(P.inv, 0.45);
         doColdNova(P.x, P.y - 10);
       } else if (id === 'stormbrand') {
         const bx = clamp(P.x + Math.cos(aimAng) * 85, 24, WW - 24);
         const by = P.y - 18;
+        fx.push({ runeCircle: [bx, by, Math.round(38 * aoeScale)], c: '#ffe066', t: 1.1, maxT: 1.1 });
         for (let pulse = 0; pulse < 4; pulse++) {
           delayedActions.push({
             t: pulse * 0.28,
             fn: () => {
               if (!P || S.mode === 'dead') return;
-              fx.push({ ring: [bx, by, Math.round(48 * aoeScale)], c: '#ffe066', t: 0.22, maxT: 0.22 });
+              fx.push({ ring: [bx, by, Math.round(52 * aoeScale)], c: '#ffe066', t: 0.24, maxT: 0.24 });
               const tgts = foes
-                .filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - bx, f.y - f.h / 2 - by) < 165 * aoeScale)
+                .filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - bx, f.y - f.h / 2 - by) < 175 * aoeScale)
                 .slice(0, 4 + bonusChain);
               tgts.forEach((t) => {
-                fx.push({ line: [bx, by, t.x, t.y - t.h / 2], c: '#ffe066', t: 0.16 });
+                fx.push({ lightning: [bx, by, t.x, t.y - t.h / 2, 6], c: '#ffe066', t: 0.2, maxT: 0.2 });
                 if (!sup.physOnly) t.st.shock = { t: 3.5 };
                 strike(t, 1.05 * multScale, true, false, sup);
               });
@@ -13171,13 +13358,12 @@ export function mountGearAndGrave(elements: {
           });
         }
       } else if (id === 'prismatic_beam') {
-        const beamLen = Math.round(280 * aoeScale);
+        const beamLen = Math.round(320 * aoeScale);
         const ex = clamp(P.x + Math.cos(aimAng) * beamLen, 8, WW - 8);
         const ey = clamp(P.y - 12 + Math.sin(aimAng) * beamLen, 8, WH - 8);
-        fx.push({ line: [P.x, P.y - 12, ex, ey], c: '#ff7a3d', t: 0.28 });
-        fx.push({ line: [P.x, P.y - 10, ex, ey + 2], c: '#7fe0ff', t: 0.28 });
-        fx.push({ line: [P.x, P.y - 14, ex, ey - 2], c: '#ffe066', t: 0.28 });
-        addShake(4.2, 0.18);
+        fx.push({ prismBeam: [P.x, P.y - 12, ex, ey, 14], c: '#ffffff', t: 0.38, maxT: 0.38 });
+        fx.push({ prismBurst: [P.x + Math.cos(aimAng) * 18, P.y - 12 + Math.sin(aimAng) * 18, 42, 8], c: '#ffffff', t: 0.3, maxT: 0.3 });
+        addShake(4.8, 0.2);
         const dx = ex - P.x;
         const dy = ey - (P.y - 12);
         const lenSq = Math.max(1, dx * dx + dy * dy);
@@ -13186,7 +13372,8 @@ export function mountGearAndGrave(elements: {
           const proj = clamp(((f.x - P.x) * dx + (f.y - f.h / 2 - (P.y - 12)) * dy) / lenSq, 0, 1);
           const cx = P.x + proj * dx;
           const cy = P.y - 12 + proj * dy;
-          if (Math.hypot(f.x - cx, f.y - f.h / 2 - cy) < 28 * aoeScale + f.w / 2) {
+          if (Math.hypot(f.x - cx, f.y - f.h / 2 - cy) < 32 * aoeScale + f.w / 2) {
+            fx.push({ prismBurst: [f.x, f.y - f.h / 2, 34, 6], c: '#ffffff', t: 0.25, maxT: 0.25 });
             if (!sup.physOnly) {
               f.st.burn = { t: 3.5, d: Math.max(f.st.burn?.d || 0, ST.damage * 0.48 * multScale) };
               f.st.chill = { t: 3.0, n: 2 };
@@ -13297,19 +13484,32 @@ export function mountGearAndGrave(elements: {
           });
         }
       } else if (id === 'shadow_stab') {
-        const dashDist = 110;
-        const nx = clamp(P.x + Math.cos(aimAng) * dashDist, 22, WW - 22);
-        const ny = clamp(P.y + Math.sin(aimAng) * dashDist * 0.45, 36, curFloor);
-        fx.push({ line: [P.x, P.y - 10, nx, ny - 10], c: '#34d399', t: 0.22, maxT: 0.22 });
-        P.x = nx;
-        P.y = ny;
-        P.inv = Math.max(P.inv || 0, 0.28);
-        P.shadowT = 2.6;
+        const ox = P.x, oy = P.y;
+        const nearestTgt = foes
+          .filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 220)
+          .sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y))[0];
+        const rawNx = nearestTgt ? clamp(nearestTgt.x + (P.x < nearestTgt.x ? 20 : -20), 22, WW - 22) : clamp(P.x + Math.cos(aimAng) * 145, 22, WW - 22);
+        const rawNy = nearestTgt ? clamp(nearestTgt.y, 36, curFloor) : clamp(P.y + Math.sin(aimAng) * 70, 36, curFloor);
+        const safePos = nudgeClearOfSolids(rawNx, rawNy, P.w / 2 + 2, P.h);
+        for (let ai = 0; ai < 3; ai++) {
+          const frac = ai / 3;
+          fx.push({ afterimage: [ox + (safePos.x - ox) * frac, oy + (safePos.y - oy) * frac, P.w, P.h, '#34d399'], c: '#34d399', t: 0.34 - ai * 0.06, maxT: 0.34 });
+        }
+        fx.push({ beam: [ox, oy - 10, safePos.x, safePos.y - 10, 7], c: '#34d399', t: 0.26, maxT: 0.26 });
+        P.x = safePos.x;
+        P.y = safePos.y;
+        P.vy = 0;
+        P.inv = Math.max(P.inv || 0, 0.45);
+        P.shadowT = 3.4;
         markStatsDirty();
-        spawnSlash(P.x, P.y - 10, Math.round(52 * aoeScale), aimAng, '#34d399', 5, 0.2);
+        const slashRad = Math.round(74 * aoeScale);
+        spawnSlash(P.x, P.y - 10, slashRad, aimAng, '#34d399', 6, 0.24);
+        fx.push({ slashArc: [P.x, P.y - 10, slashRad, aimAng - 1.1, aimAng + 1.1, 7], c: '#34d399', t: 0.26, maxT: 0.26 });
+        fx.push({ slashArc: [P.x, P.y - 10, slashRad * 0.85, aimAng + Math.PI - 0.9, aimAng + Math.PI + 0.9, 5], c: '#6ee7b7', t: 0.24, maxT: 0.24 });
         foes.slice().forEach((f) => {
-          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 68 * aoeScale) {
-            strike(f, 1.95 * multScale, false, false, { ...(sup || {}), critChanceBonus: (sup?.critChanceBonus || 0) + 45 } as any);
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 88 * aoeScale) {
+            f.markedT = Math.max(f.markedT || 0, 6.0);
+            strike(f, 2.85 * multScale, false, false, { ...(sup || {}), critChanceBonus: (sup?.critChanceBonus || 0) + 60 } as any);
           }
         });
       } else if (id === 'fan_of_knives') {
@@ -13720,19 +13920,25 @@ export function mountGearAndGrave(elements: {
         });
         sfx('magic');
       } else if (id === 'crippling_feint') {
-        const dashDist = 92;
-        const nx = clamp(P.x + Math.cos(aimAng) * dashDist, 22, WW - 22);
-        fx.push({ line: [P.x, P.y - 10, nx, P.y - 10], c: '#34d399', t: 0.22, maxT: 0.22 });
-        P.x = nx;
-        P.inv = Math.max(P.inv || 0, 0.28);
-        const rad = Math.round(56 * aoeScale);
-        spawnSlash(P.x, P.y - 10, rad, aimAng, '#34d399', 5, 0.2);
+        const ox = P.x, oy = P.y;
+        const dashDist = 132;
+        const rawNx = clamp(P.x + Math.cos(aimAng) * dashDist, 22, WW - 22);
+        const safePos = nudgeClearOfSolids(rawNx, P.y, P.w / 2 + 2, P.h);
+        fx.push({ afterimage: [ox, oy, P.w, P.h, '#f472b6'], c: '#f472b6', t: 0.32, maxT: 0.32 });
+        fx.push({ beam: [ox, oy - 10, safePos.x, safePos.y - 10, 7], c: '#f472b6', t: 0.26, maxT: 0.26 });
+        P.x = safePos.x;
+        P.y = safePos.y;
+        P.inv = Math.max(P.inv || 0, 0.42);
+        const rad = Math.round(74 * aoeScale);
+        spawnSlash(P.x, P.y - 10, rad, aimAng, '#f472b6', 6, 0.24);
+        fx.push({ slashArc: [P.x, P.y - 10, rad, aimAng - 1.2, aimAng + 1.2, 6], c: '#f472b6', t: 0.26, maxT: 0.26 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
-            f.markedT = Math.max(f.markedT || 0, 6.5);
-            f.brittleT = Math.max(f.brittleT || 0, 5.5);
-            if (!sup.physOnly) addPoisonStack(f, ST.damage * 0.22 * multScale, 2, 4.5);
-            strike(f, 1.5 * multScale, false, false, sup);
+            f.markedT = Math.max(f.markedT || 0, 7.0);
+            f.brittleT = Math.max(f.brittleT || 0, 6.0);
+            f.sunderT = Math.max(f.sunderT || 0, 6.0);
+            if (!sup.physOnly) addPoisonStack(f, ST.damage * 0.28 * multScale, 3, 5.0);
+            strike(f, 2.25 * multScale, false, false, sup);
           }
         });
       } else if (id === 'executioners_finale') {
@@ -13955,17 +14161,17 @@ export function mountGearAndGrave(elements: {
   }
   function computeEnemyDefenses(depth: number, isBoss: boolean, rarity: number, elem: ElementType) {
     const d = Math.max(1, depth || 1);
-    const prog = Math.min(1, (d - 1) / 36);
-    const deepExtra = d > 36 ? Math.min(0.14, (d - 36) * 0.004) : 0;
+    const prog = Math.min(1, (d - 1) / 40);
+    const deepExtra = d > 40 ? Math.min(0.08, (d - 40) * 0.002) : 0;
     const armorDr = clamp(
-      0.06 + prog * 0.42 + deepExtra + (isBoss ? 0.1 : rarity >= 3 ? 0.06 : rarity >= 2 ? 0.03 : 0),
-      0.05,
-      0.72
+      0.04 + prog * 0.28 + deepExtra + (isBoss ? 0.07 : rarity >= 3 ? 0.04 : rarity >= 2 ? 0.02 : 0),
+      0.04,
+      0.45
     );
     const elemRes = clamp(
-      0.05 + prog * 0.44 + deepExtra + (isBoss ? 0.1 : rarity >= 3 ? 0.06 : rarity >= 2 ? 0.03 : 0) + (elem !== 'phys' ? 0.05 : 0),
+      0.04 + prog * 0.29 + deepExtra + (isBoss ? 0.07 : rarity >= 3 ? 0.04 : rarity >= 2 ? 0.02 : 0) + (elem !== 'phys' ? 0.03 : 0),
       0.04,
-      0.75
+      0.48
     );
     return { armorDr, elemRes };
   }
@@ -13993,13 +14199,32 @@ export function mountGearAndGrave(elements: {
     const regId = (S.region || regionForDepth(d).id) as RegionId;
     const regPool = REGION_ENEMIES[regId] || ['crypt_shambler', 'bone_acolyte', 'vault_gargoyle'];
     let typeId = forcedType || pick(regPool);
+    let spawnedFluxHarbinger = false;
+    if (
+      !forcedType &&
+      !isPackExtra &&
+      brandsUnlocked() &&
+      S.mode === 'run' &&
+      !S.cisternRaid &&
+      !S.trial &&
+      !foes.some((f) => f && !f.dead && f.typeId === 'flux_harbinger') &&
+      Math.random() < 0.032
+    ) {
+      typeId = 'flux_harbinger';
+      spawnedFluxHarbinger = true;
+    }
     if (typeId === 'flyer') typeId = REGIONS[regId]?.biome === 'forest' ? 'spore_wisp' : 'vault_gargoyle';
     if (typeId === 'walker') typeId = REGIONS[regId]?.biome === 'forest' ? 'thorn_stalker' : 'crypt_shambler';
     if (typeId === 'shooter') typeId = REGIONS[regId]?.biome === 'forest' ? 'canopy_archer' : 'bone_acolyte';
     const def = ENEMY_TYPES[typeId] || ENEMY_TYPES.crypt_shambler;
 
     const astS: ComputedAstrolabeStats | null = S.astStats || null;
-    let rarity: EnemyRarity = forcedRarity !== undefined ? forcedRarity : rollEnemyRarity(d);
+    let rarity: EnemyRarity = spawnedFluxHarbinger ? 3 : forcedRarity !== undefined ? forcedRarity : rollEnemyRarity(d);
+    if (spawnedFluxHarbinger && P) {
+      say(P.x, P.y - 96, '✦ A FLUX WEAVER HARBINGER HAS MANIFESTED! ✦', '#e879f9');
+      fx.push({ ring: [P.x, P.y - 24, 96], c: '#e879f9', t: 0.45, maxT: 0.45 });
+      burstParticles(P.x, P.y - 24, 24, '#e879f9', 45, 175, { grav: -20, altCol: '#38bdf8', size: 2.8 });
+    }
     if (forcedRarity === undefined && astS && astS.rareChanceMult > 1 && rarity < 3) {
       const promoteOdds = Math.min(0.45, (astS.rareChanceMult - 1) * 0.14);
       if (Math.random() < promoteOdds) rarity = 3;
@@ -14370,6 +14595,7 @@ export function mountGearAndGrave(elements: {
   let showDummyOverlay = true;
   let dummySessionStart = 0;
   let dummyLastHitAt = 0;
+  let dummyRollingHits: Array<[number, number]> = [];
   let dummyDamageLog: Record<string, { dmg: number; hits: number; crits: number; overcrits: number; maxHit: number }> = {};
   let triumphBanner: { name: string; desc: string; points: number; color: string; t: number; max: number } | null = null;
   let raidWipeBanner: { title: string; reason: string; isTrueDeath: boolean; t: number; max: number } | null = null;
@@ -14381,6 +14607,7 @@ export function mountGearAndGrave(elements: {
 
   function resetDummyBreakdown() {
     dummyDamageLog = {};
+    dummyRollingHits = [];
     dummySessionStart = S.t || 0;
     dummyLastHitAt = 0;
     if (S && Array.isArray(S.dps)) S.dps = [];
@@ -14735,9 +14962,12 @@ export function mountGearAndGrave(elements: {
     if (e.type === 'dummy') {
       if (S.t - dummyLastHitAt > 12 || !dummySessionStart) {
         dummyDamageLog = {};
+        dummyRollingHits = [];
         dummySessionStart = S.t;
       }
       dummyLastHitAt = S.t;
+      dummyRollingHits.push([S.t, finalAmt]);
+      if (dummyRollingHits.length > 5000) dummyRollingHits.splice(0, dummyRollingHits.length - 5000);
       const entry = dummyDamageLog[dmgSrcLabel] || { dmg: 0, hits: 0, crits: 0, overcrits: 0, maxHit: 0 };
       entry.dmg += finalAmt;
       entry.hits += 1;
@@ -14812,9 +15042,13 @@ export function mountGearAndGrave(elements: {
       elemFrac * Math.max(0.2, 1 + (ST.baseAddPctElem || 0) / 100);
     const globalBucketMult = Math.max(0.2, 1 + (ST.effGlobalDmgPct || 0) / 100);
 
-    let skillCondPct = ST.effSkillDmgPct || 0;
-    const skillAddPct = (sup as any)?.skillAddPct || 0;
-    skillCondPct += skillAddPct;
+    // Additive Skill Damage %: increased skill damage adds directly onto the skill's base %
+    // (e.g., Arcane Nova 160% + 1300% increased skill damage = 1460% base damage = 14.6x).
+    const isActiveSkillHit = !!(sup && ((sup as any).isActiveSkill || (sup as any).skillAddPct !== undefined));
+    const additiveSkillPct = isActiveSkillHit ? (ST.effSkillDmgPct || 0) + ((sup as any)?.skillAddPct || 0) : 0;
+    const effectiveSkillMult = mult + additiveSkillPct / 100;
+
+    let skillCondPct = 0;
     if (hero.cls === 'melee' && isMelee(ST.weapon)) skillCondPct += 18;
     if (isProj && ST.projPct) skillCondPct += ST.projPct;
     if (sup && sup.pinpoint && (sup.extraProj || 0) <= 0) skillCondPct += 32;
@@ -14853,14 +15087,14 @@ export function mountGearAndGrave(elements: {
     }
     const isLowLife40 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.4;
     const isLowLife60 = !!(ST && ST.alwaysLowLife) || P.hp < ST.maxLife * 0.6;
-    if (hasU('last') && isLowLife40) skillCondPct += 50;
-    if (hasU('sky') && !P.onGround) skillCondPct += 35;
-    if (hasU('siege')) skillCondPct += Math.min(50, (dist / 350) * 50);
+    if (hasU('last') && isLowLife40) skillCondPct += 95;
+    if (hasU('sky') && !P.onGround) skillCondPct += 75;
+    if (hasU('siege')) skillCondPct += Math.min(95, (dist / 320) * 95);
 
-    if (hasU('shatter') && !has(e, 'freeze') && Math.random() < 0.35) {
-      applyChillAndFreeze(e, 1, 1.5);
+    if (hasU('shatter') && !has(e, 'freeze') && Math.random() < 0.52) {
+      applyChillAndFreeze(e, 1, 2.2);
     }
-    if (hasU('shatter') && has(e, 'freeze')) skillCondPct += 80;
+    if (hasU('shatter') && has(e, 'freeze')) skillCondPct += 115;
 
     const gFxHit = ST.gemStats && ST.gemStats.effects;
     if (gFxHit) {
@@ -14880,8 +15114,9 @@ export function mountGearAndGrave(elements: {
     }
 
     const condSkillBucketMult = Math.max(0.2, 1 + skillCondPct / 100);
-    // Multiply across distinct RPG scaling layers off the true Prestige-augmented Base Damage!
-    let d = trueBase * typeBucketMult * globalBucketMult * condSkillBucketMult * mult * supDmgMult * (1 + addedElemTotal) * rnd(0.92, 1.08);
+    // Multiply across distinct RPG scaling layers off the true Prestige-augmented Base Damage,
+    // with increased Skill Damage % applied additively into effectiveSkillMult!
+    let d = trueBase * typeBucketMult * globalBucketMult * condSkillBucketMult * effectiveSkillMult * supDmgMult * (1 + addedElemTotal) * rnd(0.92, 1.08);
     if (!Number.isFinite(d) || d <= 0) return undefined;
 
     // Separate enemy-side vulnerability debuffs & explicit penalties
@@ -14891,7 +15126,7 @@ export function mountGearAndGrave(elements: {
     if ((e.markedT || 0) > 0) d *= 1.24;
     const dreadVault = boonRank('curse_dread_vault');
     if (dreadVault > 0 && P.onGround) d *= 0.78;
-    if (hasU('spine')) d *= 0.78;
+    // Stormspine no longer penalizes direct hit damage!
     if (sup && sup.finisherConsume && !chained) {
       const cStates = (e.brittleT > 0 ? 1 : 0) + (e.sunderT > 0 ? 1 : 0) + (e.markedT > 0 ? 1 : 0) + (e.primedT > 0 ? 1 : 0);
       if (cStates > 0) {
@@ -14951,13 +15186,13 @@ export function mountGearAndGrave(elements: {
         e.enemyArmorDr = fallbackDefs.armorDr;
         e.enemyElemRes = fallbackDefs.elemRes;
       }
-      const effArmorDr = clamp((e.enemyArmorDr || 0) * ((e.sunderT || 0) > 0 ? 0.72 : 1), 0, 0.75);
-      const effElemRes = clamp((e.enemyElemRes || 0) * (has(e, 'wither') ? 0.78 : 1), 0, 0.78);
+      const effArmorDr = clamp((e.enemyArmorDr || 0) * ((e.sunderT || 0) > 0 ? 0.65 : 1), 0, 0.48);
+      const effElemRes = clamp((e.enemyElemRes || 0) * (has(e, 'wither') ? 0.72 : 1), 0, 0.5);
       const effElemShare = clamp(elemFrac + addedElemTotal * 0.25, 0, 1);
       const effPhysShare = 1 - effElemShare;
       d *= effPhysShare * (1 - effArmorDr) + effElemShare * (1 - effElemRes);
-      if (e.armorBonus > 0) d *= 1 - Math.min(0.55, e.armorBonus);
-      if (hasAffix(e, 'armored') || hasEnemyMod(e, 'em_ironclad')) d = Math.max(d * 0.25, d - 9 * dmgScale(S.depth || 1) * 1.4);
+      if (e.armorBonus > 0) d *= 1 - Math.min(0.3, e.armorBonus);
+      if (hasAffix(e, 'armored') || hasEnemyMod(e, 'em_ironclad')) d = Math.max(d * 0.65, d - 9 * dmgScale(S.depth || 1) * 1.1);
       if (sbFlags().oneHitKill) d = Math.max(d, e.hp + 9999);
     }
 
@@ -15150,22 +15385,87 @@ export function mountGearAndGrave(elements: {
     if (ailmentApplied || (sup && !sup.physOnly && (sup.chillForce || sup.witherForce || sup.burnChance > 0 || sup.shockChance > 0))) {
       chargeCastOnMeter('cast_on_ailment', 12);
     }
-    if (!chained && (proc('storm') || hasU('spine') || hasU('spark') || hasU('eclipsefeather') || hasU('lensblade') || (ST.overloadProc && Math.random() * 100 < ST.overloadProc))) {
-      const o =
-        foes.filter((f) => f !== e && !f.dead && Math.hypot(f.x - e.x, f.y - e.y) < 150)[0] ||
-        (e.type === 'boss' || e.type === 'dummy' ? e : null);
-      if (o) {
-        fx.push({ line: [e.x, e.y - e.h / 2, o.x, o.y - o.h / 2 - (o === e ? 30 : 0)], c: hasU('lensblade') ? '#ffe066' : hasU('eclipsefeather') ? '#7fe0ff' : '#d9a8ff', t: 0.12 });
-        const m = 0.55 * em * (R.storm || 1) * (R.frost && has(o, 'chill') ? 2 : 1) * (1 + ST.chainPct / 100);
-        hurt(o, ST.damage * m, hasU('lensblade') ? '#ffe066' : '#d9a8ff');
-        if (R.fire) o.st.burn = { t: 3, d: ST.damage * 0.35 * R.fire * em * (1 + ST.burnPct / 100) };
+    if (!chained && (hasU('lensblade') || hasU('lensplate'))) {
+      // ✦ GLASSBLADE OF THE LENSMAKER: FULL-SCREEN PRISMATIC RAINBOW LIGHT! ✦
+      const prismR = hasU('lensblade') ? Math.round(92 * (1 + ST.aoePct / 100)) : Math.round(58 * (1 + ST.aoePct / 100));
+      const tx = e.x;
+      const ty = e.y - e.h / 2;
+      fx.push({ prismBurst: [tx, ty, prismR, hasU('lensblade') ? 10 : 6], c: '#ffffff', t: 0.42, maxT: 0.42 });
+      if (hasU('lensblade') && P) {
+        const beamAng = Math.atan2(ty - (P.y - 12), tx - P.x);
+        const farX = clamp(P.x + Math.cos(beamAng) * 420, 4, WW - 4);
+        const farY = clamp(P.y - 12 + Math.sin(beamAng) * 420, 4, WH - 4);
+        fx.push({ prismBeam: [P.x, P.y - 12, farX, farY, 13], c: '#ffffff', t: 0.34, maxT: 0.34 });
+        // Diagonal spectrum refraction cross-rays across the screen!
+        fx.push({ prismBeam: [tx - 160, ty - 75, tx + 160, ty + 75, 7], c: '#ffffff', t: 0.28, maxT: 0.28 });
+        fx.push({ prismBeam: [tx - 150, ty + 70, tx + 150, ty - 70, 7], c: '#ffffff', t: 0.28, maxT: 0.28 });
+        if (!sup || !sup.physOnly) {
+          e.st.burn = { t: 3.5, d: Math.max(e.st.burn?.d || 0, ST.damage * 0.42 * em) };
+          applyChillAndFreeze(e, 1, 1.8);
+          e.st.shock = { t: 3.5 };
+        }
+      }
+      const prismTgts = foes.filter((f) => f !== e && !f.dead && Math.hypot(f.x - tx, f.y - ty) < 230).slice(0, hasU('lensblade') ? 3 : 2);
+      const prismMult = (hasU('lensblade') ? 0.85 : 0.45) * em * (1 + ST.chainPct / 100);
+      prismTgts.forEach((o) => {
+        fx.push({ prismBeam: [tx, ty, o.x, o.y - o.h / 2, 8], c: '#ffffff', t: 0.26, maxT: 0.26 });
+        hurt(o, ST.damage * prismMult, '#f0abfc');
+        if (o.hp <= 0) kill(o);
+      });
+      if (!prismTgts.length && hasU('lensblade')) {
+        hurt(e, ST.damage * prismMult * 0.7, '#f0abfc');
       }
     }
-    if (!chained && crit && ST.burnCritBoom && has(e, 'burn')) blast(e.x, e.y - e.h / 2, 52 * (1 + ST.aoePct / 100), 1.2, '#ff7a3d', e);
-    if (!chained && hasU('tomb')) blast(e.x, e.y - e.h / 2, 44, 0.45, '#cfd6eb', e);
-    if (!chained && hasU('sunreaver')) blast(e.x, e.y - e.h / 2, 56 * (1 + ST.aoePct / 100), 0.65, '#ff7a3d', e);
-    if (!chained && hasU('unmaking')) blast(e.x, e.y - e.h / 2, 48 * (1 + ST.aoePct / 100), 0.58, '#e056fd', e);
-    if (!chained && hasU('cisterncleaver') && crit) blast(e.x, e.y - e.h / 2, 64 * (1 + ST.aoePct / 100), 0.85, '#7fe0ff', e);
+    if (!chained && (proc('storm') || hasU('spine') || hasU('spark') || hasU('eclipsefeather') || hasU('clockwork_barrage') || (ST.overloadProc && Math.random() * 100 < ST.overloadProc))) {
+      const chainCount = hasU('spine') || hasU('eclipsefeather') ? 3 : hasU('spark') ? 2 : 1;
+      const targets = foes.filter((f) => f !== e && !f.dead && Math.hypot(f.x - e.x, f.y - e.y) < 195).slice(0, chainCount);
+      if (!targets.length && (e.type === 'boss' || e.type === 'dummy')) targets.push(e);
+      targets.forEach((o) => {
+        fx.push({ lightning: [e.x, e.y - e.h / 2, o.x, o.y - o.h / 2 - (o === e ? 34 : 0), 5], c: hasU('eclipsefeather') ? '#7fe0ff' : '#fde047', t: 0.18, maxT: 0.18 });
+        const m = 0.62 * em * (R.storm || 1) * (R.frost && has(o, 'chill') ? 2 : 1) * (1 + ST.chainPct / 100);
+        hurt(o, ST.damage * m, hasU('eclipsefeather') ? '#7fe0ff' : '#fde047');
+        if (R.fire) o.st.burn = { t: 3, d: ST.damage * 0.35 * R.fire * em * (1 + ST.burnPct / 100) };
+      });
+    }
+    if (!chained && (hasU('pyre') || hasU('sunreaver'))) {
+      fx.push({ beam: [e.x, Math.max(8, e.y - 165), e.x, e.y, hasU('sunreaver') ? 14 : 9], c: '#ff7a3d', t: 0.24, maxT: 0.24 });
+    }
+    if (!chained && hasU('shatter') && (has(e, 'chill') || has(e, 'freeze'))) {
+      fx.push({ star: [e.x, e.y - e.h / 2, 34], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+      blast(e.x, e.y - e.h / 2, 54 * (1 + ST.aoePct / 100), 0.72, '#7fe0ff', e);
+    }
+    if (!chained && hasU('world')) {
+      e.sunderT = Math.max(e.sunderT || 0, 5.0);
+      fx.push({ beam: [e.x, Math.max(8, e.y - 140), e.x, e.y, 12], c: '#ff9a47', t: 0.24, maxT: 0.24 });
+      blast(e.x, e.y - e.h / 2, 68 * (1 + ST.aoePct / 100), 0.78, '#ff9a47', e);
+    }
+    if (!chained && hasU('saltbreaker') && crit) {
+      e.sunderT = Math.max(e.sunderT || 0, 5.0);
+      blast(e.x, e.y - e.h / 2, 62 * (1 + ST.aoePct / 100), 0.85, '#e2e8f0', e);
+    }
+    if (!chained && hasU('viper') && crit) {
+      blast(e.x, e.y - e.h / 2, 52 * (1 + ST.aoePct / 100), 0.65, '#4ade80', e);
+    }
+    if (!chained && hasU('archivequill')) {
+      fx.push({ runeCircle: [e.x, e.y - e.h / 2, 32], c: '#c084fc', t: 0.26, maxT: 0.26 });
+    }
+    if (!chained && hasU('tempusfang')) {
+      fx.push({ runeCircle: [e.x, e.y - e.h / 2, 36], c: '#fde047', t: 0.26, maxT: 0.26 });
+    }
+    if (!chained && crit && ST.burnCritBoom && has(e, 'burn')) {
+      fx.push({ beam: [e.x, Math.max(8, e.y - 180), e.x, e.y, 16], c: '#ff7a3d', t: 0.3, maxT: 0.3 });
+      blast(e.x, e.y - e.h / 2, 74 * (1 + ST.aoePct / 100), 1.75, '#ff7a3d', e);
+    }
+    if (!chained && hasU('tomb')) blast(e.x, e.y - e.h / 2, 64 * (1 + ST.aoePct / 100), 0.75, '#cfd6eb', e);
+    if (!chained && hasU('sunreaver')) blast(e.x, e.y - e.h / 2, 72 * (1 + ST.aoePct / 100), 0.95, '#ff7a3d', e);
+    if (!chained && hasU('unmaking')) {
+      fx.push({ runeCircle: [e.x, e.y - e.h / 2, 52], c: '#e056fd', t: 0.3, maxT: 0.3 });
+      blast(e.x, e.y - e.h / 2, 64 * (1 + ST.aoePct / 100), 0.85, '#e056fd', e);
+    }
+    if (!chained && hasU('cisterncleaver') && crit) {
+      fx.push({ slashArc: [e.x, e.y - e.h / 2, 78, -1.2, 1.2, 9], c: '#7fe0ff', t: 0.28, maxT: 0.28 });
+      blast(e.x, e.y - e.h / 2, 82 * (1 + ST.aoePct / 100), 1.15, '#7fe0ff', e);
+    }
     const targetAllowsLeech = !e.phaseInvuln && !e.spiritShield && !e.immune;
     if (ST.leech && targetAllowsLeech && dealt > 0) applyRecovery((dealt * ST.leech) / 100, 'leech');
 
@@ -15339,8 +15639,8 @@ export function mountGearAndGrave(elements: {
       e.detCd = 2.4;
       hazards.push({ x: clamp(P.x + rnd(-20, 20), 24, WW - 24), y: P.y, t: 0.9, dmg: e.dmg * 0.95, elem: 'fire', elemRatio: 0.95 });
     }
-    if (!chained && ((hasU('echo') && Math.random() < 0.2) || (ST.doubleHitChance && Math.random() * 100 < ST.doubleHitChance)))
-      strike(e, mult * 0.75, true, isProj, sup, extraCritDmg);
+    if (!chained && ((hasU('echo') && Math.random() < 0.32) || (ST.doubleHitChance && Math.random() * 100 < ST.doubleHitChance)))
+      strike(e, mult * 0.78, true, isProj, sup, extraCritDmg);
     return { dealt, crit };
     } finally {
       combatDepth--;
@@ -15457,8 +15757,12 @@ export function mountGearAndGrave(elements: {
   }
   function blast(x: number, y: number, r: number, mult: number, c: string, skip?: any, sup?: AggregatedSupportMods | null) {
     if (combatDepth >= MAX_COMBAT_DEPTH) return;
-    if (fx.length < MAX_FX) fx.push({ ring: [x, y, r], c, t: 0.24, maxT: 0.24 });
-    burstParticles(x, y, 10, c, 50, 170, { grav: 110, altCol: '#ffffff', size: 2.6 });
+    if (fx.length < MAX_FX - 3) {
+      fx.push({ ring: [x, y, r], c, t: 0.28, maxT: 0.28 });
+      fx.push({ ring: [x, y, r * 0.58], c: '#ffffff', t: 0.18, maxT: 0.18 });
+      fx.push({ star: [x, y, Math.min(28, r * 0.36)], c, t: 0.2, maxT: 0.2 });
+    }
+    burstParticles(x, y, 14, c, 55, 195, { grav: 95, altCol: '#ffffff', size: 2.8 });
     foes.slice().forEach((f) => {
       if (f !== skip && !f.dead && Math.hypot(f.x - x, f.y - f.h / 2 - y) < r + f.w / 2) strike(f, mult, true, false, sup);
     });
@@ -15690,6 +15994,16 @@ export function mountGearAndGrave(elements: {
         clouds = [];
         refillFlasks();
         hero.bossKills = (hero.bossKills || 0) + 1;
+        if (brandsUnlocked()) {
+          const raidFlux = ri(18, 34);
+          hero.brandFlux = (hero.brandFlux || 0) + raidFlux;
+          say(e.x, e.y - 74, `+${raidFlux} Brand Flux`, '#e879f9');
+          if (Math.random() < 0.14) {
+            hero.brandBag = hero.brandBag || [];
+            hero.brandBag.push(createUnattunedBrand());
+            say(e.x, e.y - 104, '✦ UNATTUNED WEAPON BRAND DROPPED! ✦', '#f472b6');
+          }
+        }
         if (ST && ST.alwaysLowLife) {
           checkAccountTriumphs({ bossKillWithAlwaysLowLife: true });
         }
@@ -15823,7 +16137,8 @@ export function mountGearAndGrave(elements: {
       pinnacleTier: e.pinnacleTier || S.pinnacleTier,
       reliquaryBossId: e.reliquaryBossId,
       raidBossId: e.raidBossDef?.id,
-      isEndlessWarden: !!e.isEndlessWarden
+      isEndlessWarden: !!e.isEndlessWarden,
+      typeId: e.typeId
     });
   }
 
@@ -15846,6 +16161,7 @@ export function mountGearAndGrave(elements: {
     reliquaryBossId?: string;
     raidBossId?: string;
     isEndlessWarden?: boolean;
+    typeId?: string;
   }) {
     if (!hero || !S) return;
     const d = Math.max(1, ctx.depth || S.depth || 1);
@@ -15853,6 +16169,53 @@ export function mountGearAndGrave(elements: {
     const mMod = activeMapModStats();
     const efStats = activeEndlessStats();
     const astS = S.astStats || null;
+
+    // Flux Weaver Harbinger rare enemy & Boss Brand Flux + Unattuned Weapon Brand drops (post-2nd Ascendancy)
+    if (ctx.typeId === 'flux_harbinger' && brandsUnlocked()) {
+      const fluxGain = ri(10, 20);
+      hero.brandFlux = (hero.brandFlux || 0) + fluxGain;
+      say(ctx.x, ctx.y - (ctx.h || 28) - 24, `+${fluxGain} Brand Flux`, '#e879f9');
+      fx.push({ ring: [ctx.x, ctx.y - 20, 66], c: '#e879f9', t: 0.36, maxT: 0.36 });
+      if (Math.random() < 0.24) {
+        hero.brandBag = hero.brandBag || [];
+        hero.brandBag.push(createUnattunedBrand());
+        say(ctx.x, ctx.y - (ctx.h || 28) - 56, '✦ UNATTUNED WEAPON BRAND! ✦', '#f472b6');
+        sfx('loot');
+      }
+      persist(true);
+    } else if (ctx.boss && brandsUnlocked()) {
+      const isPinnacle = !!ctx.pinnacleBossId;
+      const isLadder = !!ctx.reliquaryBossId;
+      const isRaid = !!ctx.raidBossId;
+      const fluxGain = isRaid ? ri(18, 34) : isPinnacle ? ri(14, 28) : isLadder ? ri(10, 20) : ri(4, 9);
+      const brandChance = isRaid ? 0.14 : isPinnacle ? 0.12 : isLadder ? 0.09 : 0.04;
+      hero.brandFlux = (hero.brandFlux || 0) + fluxGain;
+      say(ctx.x, curFloor - 118, `+${fluxGain} Brand Flux`, '#e879f9');
+      if (Math.random() < brandChance) {
+        hero.brandBag = hero.brandBag || [];
+        hero.brandBag.push(createUnattunedBrand());
+        say(ctx.x, curFloor - 144, '✦ RARE UNATTUNED WEAPON BRAND! ✦', '#f472b6');
+      }
+      // Rare PoE2-style Lineage Support Gem drops from Endgame / Pinnacle / Ladder / Raid Bosses
+      const linChance = isRaid ? 0.16 : isPinnacle ? 0.14 : isLadder ? 0.10 : areaLevel(d) >= 45 ? 0.045 : 0;
+      if (linChance > 0 && Math.random() < linChance) {
+        const linSkillIds = SUPPORT_IDS.filter((id) => SUPPORT_GEMS[id]?.isLineage);
+        const linEssIds = ESSENCE_SUPPORT_IDS.filter((id) => ESSENCE_SUPPORTS[id]?.isLineage);
+        if (Math.random() < 0.65 && linSkillIds.length) {
+          const lid = pick(linSkillIds);
+          hero.supports = hero.supports || {};
+          hero.supports[lid] = Math.min(5, (hero.supports[lid] || 0) + 1);
+          const lg = SUPPORT_GEMS[lid];
+          say(ctx.x, curFloor - 168, `✦ LINEAGE SUPPORT! ${lg.name} (Rk ${hero.supports[lid]}) ✦`, '#fde047');
+        } else if (linEssIds.length) {
+          const eid = pick(linEssIds);
+          hero.essenceSupports = hero.essenceSupports || {};
+          hero.essenceSupports[eid] = Math.min(5, (hero.essenceSupports[eid] || 0) + 1);
+          const eg = ESSENCE_SUPPORTS[eid];
+          say(ctx.x, curFloor - 168, `✦ LINEAGE AURA SUPPORT! ${eg.name} (Rk ${hero.essenceSupports[eid]}) ✦`, '#fde047');
+        }
+      }
+    }
 
     if (ctx.essenceBossId) {
       const essGain = ctx.essenceReward || 25;
@@ -16401,7 +16764,7 @@ export function mountGearAndGrave(elements: {
   }
   function dropSupportGem(d: number) {
     const al = areaLevel(d);
-    const elig = SUPPORT_IDS.filter((id) => SUPPORT_GEMS[id].req <= al + 6);
+    const elig = SUPPORT_IDS.filter((id) => !SUPPORT_GEMS[id].isLineage && SUPPORT_GEMS[id].req <= al + 6);
     if (!elig.length) return;
     const sid = pick(elig);
     hero.supports = hero.supports || {};
@@ -17007,7 +17370,10 @@ export function mountGearAndGrave(elements: {
       die();
       return;
     }
-    if (hasU('mirror')) blast(P.x, P.y - 9, 60, 2.5, '#bdefff');
+    if (hasU('mirror')) {
+      fx.push({ prismBurst: [P.x, P.y - 10, 74], t: 0.34, maxT: 0.34 });
+      blast(P.x, P.y - 9, 76, 3.5, '#bdefff');
+    }
     if (ST.thornsPct > 0) {
       const prevDmgSrc = activeDmgSource;
       activeDmgSource = 'Thorns';
@@ -18319,22 +18685,22 @@ export function mountGearAndGrave(elements: {
       let magicSpread = 0.16;
       let magicSmall = ST.weapon === 'wand';
       if (ST.weapon === 'wand' && hasU('spark')) {
-        const total = 2 + extraProj;
+        const total = 3 + extraProj;
         magicCount = total;
-        magicSpread = 0.18;
+        magicSpread = 0.16;
         magicSmall = true;
         for (let i = 0; i < total; i++) {
-          const off = (i - (total - 1) / 2) * 0.18;
-          shoot(off, 0.75, true, false, true);
+          const off = (i - (total - 1) / 2) * 0.16;
+          shoot(off, 0.85, true, false, true);
         }
       } else if (hasU('unmaking')) {
-        const total = 2 + extraProj;
+        const total = 3 + extraProj;
         magicCount = total;
         magicSpread = 0.14;
         magicSmall = false;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.14;
-          shoot(off, 0.92, true, false, false);
+          shoot(off, 0.96, true, false, false);
         }
       } else if (extraProj > 0) {
         const total = 1 + extraProj;
@@ -18366,12 +18732,12 @@ export function mountGearAndGrave(elements: {
       P.swing = 0.12;
       P.swingAngle = ang;
       sfx('shoot');
-      burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 7, trCol, 45, 120, { ang, spread: 0.95, grav: 40, life: 0.22 });
-      const total = (hasU('eclipsefeather') ? 5 : 3) + extraProj;
-      const sp = hasU('eclipsefeather') ? 0.12 : 0.15;
+      burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 9, trCol, 50, 130, { ang, spread: 1.05, grav: 40, life: 0.24 });
+      const total = (hasU('eclipsefeather') ? 7 : 5) + extraProj;
+      const sp = hasU('eclipsefeather') ? 0.11 : 0.13;
       for (let i = 0; i < total; i++) {
         const off = (i - (total - 1) / 2) * sp;
-        shoot(off, hasU('eclipsefeather') ? 0.68 : 0.62);
+        shoot(off, hasU('eclipsefeather') ? 0.74 : 0.72);
       }
       if (mpClient.inRoom) {
         mpClient.emitCombatAction({
@@ -19595,7 +19961,15 @@ export function mountGearAndGrave(elements: {
       burstParticles(P.x, P.y - 8, 8, P.spectral ? '#9bf2ea' : '#7fe0ff', 35, 110, { grav: 40, altCol: '#ffffff', size: 2, life: 0.25 });
       if (!P.spectral) {
         if (ST.dodgeBlast && canRollTrig('dodgeBlast', 8)) blast(P.x, P.y - 9, 58, 1.2, '#d9a8ff');
-        if (hasU('rolls') && canRollTrig('rolls', 7)) blast(P.x, P.y - 9, 55, 0.9, '#d9a8ff');
+        if (hasU('rolls') && canRollTrig('rolls', 3.5)) {
+          fx.push({ runeCircle: [P.x, P.y - 9, 68], c: '#d9a8ff', t: 0.3, maxT: 0.3 });
+          blast(P.x, P.y - 9, 76, 1.8, '#d9a8ff');
+          if (P.skillCd) {
+            for (let si = 0; si < P.skillCd.length; si++) {
+              if (P.skillCd[si] > 0) P.skillCd[si] = Math.max(0, P.skillCd[si] - 1.2);
+            }
+          }
+        }
         if (dreadVault > 0 && canRollTrig('dreadVault', 8)) blast(P.x, P.y - 9, 68, 0.95 * dreadVault, '#d9a8ff');
         const fsRk = boonRank('boon_frost_step');
         if (fsRk > 0 && canRollTrig('frostStep', 7)) {
@@ -19619,12 +19993,14 @@ export function mountGearAndGrave(elements: {
             strike(tF, 0.65 + tdRk * 0.25, true);
           });
         }
-        if (hasU('cinder') && canRollTrig('cinder', 6)) {
-          fx.push({ ring: [P.x, P.y - 9, 55], c: '#ff7a3d', t: 0.2 });
+        if (hasU('cinder') && canRollTrig('cinder', 3)) {
+          fx.push({ ring: [P.x, P.y - 9, 78], c: '#ff7a3d', t: 0.26, maxT: 0.26 });
+          fx.push({ runeCircle: [P.x, P.y - 9, 64], c: '#ff9a47', t: 0.28, maxT: 0.28 });
+          burstParticles(P.x, P.y - 9, 14, '#ff7a3d', 50, 140, { grav: 25, altCol: '#ffe066', life: 0.34 });
           foes.forEach((f) => {
-            if (f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 60) {
-              f.st.burn = { t: 3, d: ST.damage * 0.6 };
-              strike(f, 0.3, true);
+            if (f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 82) {
+              f.st.burn = { t: 4, d: ST.damage * 1.2 };
+              strike(f, 1.65, true);
             }
           });
         }
@@ -22611,17 +22987,22 @@ export function mountGearAndGrave(elements: {
           onGround: sm ? sm.onGround : true,
           aimAngle: rAim
         };
-        const fakeH = { cls: rp.cls, race: rp.race, appearance: rp.appearance, gear: {} };
+        const fakeH = { cls: rp.cls, race: rp.race, appearance: rp.appearance, gear: rp.gearVisuals || {} };
         if (!rp.downed && Array.isArray(rp.activeAuras) && rp.activeAuras.length) {
           drawActiveAuraVfx(rx, ry, rp.activeAuras, S.t || 0);
         }
         drawDetailedHero(g, fakeP, fakeH, S, curFloor);
-        // Remote player HP bar & distinct party-colored name tag
+        // Remote player HP bar & distinct party-colored name tag (with Prestige & Equipped Title)
         const hpRatio = clamp((rp.hp || 0) / Math.max(1, rp.maxHp || 100), 0, 1);
         box(rx - 14, ry - 30, 28, 3, '#101421');
         box(rx - 13, ry - 29, Math.round(26 * hpRatio), 1.5, rp.downed ? '#ff5d6c' : pCol);
         const isLeader = mpClient.leaderId === rp.playerId;
-        text(`${isLeader ? '★ ' : ''}${rp.name} (Lv${rp.lvl})`, rx, ry - 35, pCol, 'center');
+        const lvTag = rp.lvl >= MAX_LEVEL && (rp.prestige || 0) > 0 ? `Lv100(${rp.prestige})` : `Lv${rp.lvl}`;
+        text(`${isLeader ? '★ ' : ''}${rp.name} (${lvTag})`, rx, ry - 35, pCol, 'center');
+        const rpTitle = getTitleById(rp.equippedTitle);
+        if (rpTitle && !rp.downed) {
+          text(`✦ ${rpTitle.label}`, rx, ry - 44, rpTitle.color || '#ffe066', 'center');
+        }
         if (rp.downed) {
           const near = Math.hypot(P.x - rx, P.y - ry) < 58;
           text(near ? `REVIVE ${rp.name.toUpperCase()} [${label('use')}]` : 'DOWNED — REVIVE!', rx, ry - 46, '#ff5d6c', 'center');
@@ -22988,10 +23369,158 @@ export function mountGearAndGrave(elements: {
         const exp = f.maxT ? 0.35 + (1 - alpha) * 0.65 : 1;
         const rRad = Math.max(0.5, (f.ring[2] || 4) * exp);
         g.strokeStyle = f.c;
-        g.lineWidth = Math.max(1, 3 * alpha);
+        g.lineWidth = Math.max(1, 3.2 * alpha);
         g.beginPath();
         g.arc(f.ring[0], f.ring[1], rRad, 0, Math.PI * 2);
         g.stroke();
+      } else if (f.prismBeam) {
+        const [x1, y1, x2, y2, bw = 12] = f.prismBeam;
+        const spectrum = ['#ff2e63', '#ff8c1a', '#fde047', '#34d399', '#38bdf8', '#818cf8', '#e879f9'];
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        const nx = -Math.sin(ang);
+        const ny = Math.cos(ang);
+        g.save();
+        g.lineCap = 'round';
+        // Outer luminous rainbow spectrum bands
+        for (let si = 0; si < spectrum.length; si++) {
+          const offset = (si - 3) * (bw * 0.22);
+          g.globalAlpha = alpha * 0.78;
+          g.strokeStyle = spectrum[si];
+          g.lineWidth = Math.max(1.5, bw * 0.34 * alpha);
+          g.beginPath();
+          g.moveTo(x1 + nx * offset, y1 + ny * offset);
+          g.lineTo(x2 + nx * offset, y2 + ny * offset);
+          g.stroke();
+        }
+        // Dazzling pure-white prismatic core
+        g.globalAlpha = alpha;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = Math.max(1.2, bw * 0.24 * alpha);
+        g.beginPath();
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.stroke();
+        g.restore();
+      } else if (f.prismBurst) {
+        const [cx, cy, rad, rays = 8] = f.prismBurst;
+        const spectrum = ['#ff2e63', '#ff8c1a', '#fde047', '#34d399', '#38bdf8', '#a855f7', '#f472b6'];
+        const exp = 0.25 + (1 - alpha) * 0.85;
+        const rNow = Math.max(2, rad * exp);
+        g.save();
+        // Expanding rainbow concentric spectrum rings
+        for (let ri = 0; ri < spectrum.length; ri++) {
+          const rr = Math.max(1, rNow * (1 - ri * 0.1));
+          g.globalAlpha = alpha * 0.72;
+          g.strokeStyle = spectrum[ri];
+          g.lineWidth = Math.max(1, 2.6 * alpha);
+          g.beginPath();
+          g.arc(cx, cy, rr, 0, Math.PI * 2);
+          g.stroke();
+        }
+        // Radiating prismatic light rays
+        for (let k = 0; k < rays; k++) {
+          const ra = (Math.PI * 2 * k) / rays + (1 - alpha) * 0.65;
+          g.globalAlpha = alpha * 0.9;
+          g.strokeStyle = spectrum[k % spectrum.length];
+          g.lineWidth = Math.max(1.4, 3.2 * alpha);
+          g.beginPath();
+          g.moveTo(cx + Math.cos(ra) * rNow * 0.18, cy + Math.sin(ra) * rNow * 0.18);
+          g.lineTo(cx + Math.cos(ra) * rNow * 1.38, cy + Math.sin(ra) * rNow * 1.38);
+          g.stroke();
+        }
+        // White diamond prism flash
+        const dSz = rNow * 0.34;
+        g.globalAlpha = alpha;
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.moveTo(cx, cy - dSz);
+        g.lineTo(cx + dSz * 0.7, cy);
+        g.lineTo(cx, cy + dSz);
+        g.lineTo(cx - dSz * 0.7, cy);
+        g.closePath();
+        g.fill();
+        g.restore();
+      } else if (f.beam) {
+        const [x1, y1, x2, y2, bw = 10] = f.beam;
+        g.save();
+        g.lineCap = 'round';
+        g.globalAlpha = alpha * 0.35;
+        g.strokeStyle = f.c;
+        g.lineWidth = bw * 1.85 * alpha;
+        g.beginPath();
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.stroke();
+        g.globalAlpha = alpha * 0.85;
+        g.lineWidth = bw * 0.85 * alpha;
+        g.stroke();
+        g.globalAlpha = alpha;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = Math.max(1.2, bw * 0.32 * alpha);
+        g.stroke();
+        g.restore();
+      } else if (f.lightning) {
+        const [x1, y1, x2, y2, segs = 5] = f.lightning;
+        g.save();
+        g.beginPath();
+        g.moveTo(x1, y1);
+        for (let si = 1; si < segs; si++) {
+          const t = si / segs;
+          const jx = (Math.sin(si * 17.3 + f.t * 45) * 9) * alpha;
+          const jy = (Math.cos(si * 23.1 + f.t * 45) * 9) * alpha;
+          g.lineTo(x1 + (x2 - x1) * t + jx, y1 + (y2 - y1) * t + jy);
+        }
+        g.lineTo(x2, y2);
+        g.strokeStyle = f.c;
+        g.lineWidth = 3.2 * alpha;
+        g.stroke();
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.2 * alpha;
+        g.stroke();
+        g.restore();
+      } else if (f.slashArc) {
+        const [cx, cy, rad, a1, a2, thick = 6] = f.slashArc;
+        g.save();
+        g.lineCap = 'round';
+        g.globalAlpha = alpha * 0.45;
+        g.strokeStyle = f.c;
+        g.lineWidth = thick * 1.8 * alpha;
+        g.beginPath();
+        g.arc(cx, cy, rad, a1, a2);
+        g.stroke();
+        g.globalAlpha = alpha;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = Math.max(1.2, thick * 0.45 * alpha);
+        g.stroke();
+        g.restore();
+      } else if (f.runeCircle) {
+        const [cx, cy, rad] = f.runeCircle;
+        const rot = (1 - alpha) * 2.4;
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(rot);
+        g.globalAlpha = alpha * 0.85;
+        g.strokeStyle = f.c;
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.arc(0, 0, rad, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        g.arc(0, 0, rad * 0.72, 0, Math.PI * 2);
+        g.stroke();
+        const sq = rad * 0.68;
+        g.strokeRect(-sq / 2, -sq / 2, sq, sq);
+        g.restore();
+      } else if (f.afterimage) {
+        const [ax, ay, aw, ah, acol] = f.afterimage;
+        g.save();
+        g.globalAlpha = alpha * 0.55;
+        g.fillStyle = acol || f.c;
+        g.fillRect(Math.round(ax - aw / 2), Math.round(ay - ah), Math.round(aw), Math.round(ah));
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1;
+        g.strokeRect(Math.round(ax - aw / 2), Math.round(ay - ah), Math.round(aw), Math.round(ah));
+        g.restore();
       }
     }
     g.globalAlpha = 1;
@@ -23352,22 +23881,31 @@ export function mountGearAndGrave(elements: {
     if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
       const entries = Object.entries(dummyDamageLog).sort((a, b) => b[1].dmg - a[1].dmg);
       const totalDmg = entries.reduce((acc, [, v]) => acc + v.dmg, 0);
-      const elapsed = Math.max(1, (dummyLastHitAt - dummySessionStart) || 1);
-      const avgDps = totalDmg / elapsed;
+      // True rolling 3-second DPS window (never displays cumulative total damage as DPS!)
+      const rollWin = 3.0;
+      const nowT = S.t;
+      while (dummyRollingHits.length > 0 && nowT - dummyRollingHits[0][0] > rollWin) {
+        dummyRollingHits.shift();
+      }
+      let winSum = 0;
+      for (let ri = 0; ri < dummyRollingHits.length; ri++) winSum += dummyRollingHits[ri][1];
+      const liveDps = winSum / rollWin;
+      const liveSessionSec = Math.max(rollWin, nowT - dummySessionStart);
+      const sessionAvgDps = totalDmg / liveSessionSec;
       const showRows = entries.slice(0, 6);
-      const panelW = 196;
-      const panelH = 28 + showRows.length * 13;
+      const panelW = 204;
+      const panelH = 30 + showRows.length * 13;
       const px = W - panelW - 8;
       const py = 54;
       box(px, py, panelW, panelH, 'rgba(10,14,24,0.92)');
       g.strokeStyle = '#f2c14e';
       g.lineWidth = 1;
       g.strokeRect(px + 0.5, py + 0.5, panelW - 1, panelH - 1);
-      text(`SMART DUMMY BREAKDOWN · ${formatNum(Math.round(avgDps))}/s`, px + 5, py + 10, '#ffe066');
-      text(`Total ${formatNum(Math.round(totalDmg))} · [B] Hide · [Y] Reset`, px + 5, py + 19, '#94a3b8');
+      text(`SMART DUMMY · ${formatNum(Math.round(liveDps))}/s LIVE`, px + 5, py + 10, '#ffe066');
+      text(`Avg ${formatNum(Math.round(sessionAvgDps))}/s · Total ${formatNum(Math.round(totalDmg))} · [B]/[Y]`, px + 5, py + 19, '#94a3b8');
       const barColors = ['#38bdf8', '#f59e0b', '#c084fc', '#4ade80', '#f472b6', '#fb7185'];
       showRows.forEach(([labelSrc, rec], idxRow) => {
-        const ry = py + 24 + idxRow * 13;
+        const ry = py + 25 + idxRow * 13;
         const pct = totalDmg > 0 ? Math.round((rec.dmg / totalDmg) * 100) : 0;
         const barW = Math.round(((panelW - 10) * pct) / 100);
         box(px + 5, ry, panelW - 10, 10, 'rgba(255,255,255,0.06)');
@@ -24807,6 +25345,7 @@ export function mountGearAndGrave(elements: {
     | 'gear'
     | 'breakdown'
     | 'gems'
+    | 'brands'
     | 'skills'
     | 'tree'
     | 'essence'
@@ -24874,6 +25413,19 @@ export function mountGearAndGrave(elements: {
       },
       gemEvalNav && gemEvalNav.totalResonance > 0 ? `${gemEvalNav.totalResonance}R` : (hero?.gemBag?.length || 0) > 0 ? String(hero.gemBag.length) : undefined
     );
+    if (brandsUnlocked()) {
+      const brandBadge = (hero?.brandBag?.length || 0) > 0 ? String(hero.brandBag.length) : hero?.brandFlux > 0 ? `${hero.brandFlux}F` : undefined;
+      addTab(
+        left,
+        'brands',
+        'Brands',
+        () => {
+          bagTab = 'brands';
+          bagMenu();
+        },
+        brandBadge
+      );
+    }
     addTab(left, 'skills', 'Skills', () => {
       bagTab = 'skills';
       openSocketPicker = null;
@@ -25556,8 +26108,10 @@ export function mountGearAndGrave(elements: {
   function enterSandbox(preset?: { cls?: string; lvl?: number }) {
     if (!testerAuthorized) return;
     sandboxActive = true;
+    sandboxSave.stash = liveSave.stash;
     save = sandboxSave;
     normalizeSave(save);
+    liveSave.stash = save.stash;
     save.flags = { ...defaultSandboxFlags(), ...(save.flags || {}) };
     if (preset && preset.lvl) {
       const th = makePresetTesterHero(preset.cls || 'melee', preset.lvl);
@@ -25582,8 +26136,10 @@ export function mountGearAndGrave(elements: {
   function exitSandbox() {
     if (sandboxActive) persist();
     sandboxActive = false;
+    liveSave.stash = sandboxSave.stash;
     save = liveSave;
     normalizeSave(save);
+    sandboxSave.stash = save.stash;
     hero = null;
     P = null;
     title();
@@ -25888,6 +26444,22 @@ export function mountGearAndGrave(elements: {
         hero.campaignCleared = true;
         hero.prestige = (hero.prestige || 0) + 10;
         refreshHero(`Lv 100 (${hero.prestige}) — open Prestige Web to spend points!`);
+      }));
+      r1.appendChild(btn('+500 Brand Flux', () => {
+        hero.brandFlux = (hero.brandFlux || 0) + 500;
+        refreshHero(`Brand Flux: ${hero.brandFlux} (open Brands tab to forge & reroll!)`);
+      }));
+      r1.appendChild(btn('+1 Unattuned Brand', () => {
+        hero.brandBag = hero.brandBag || [];
+        hero.brandBag.push(createUnattunedBrand());
+        refreshHero('Added 1 Unattuned Weapon Brand to Brands vault.');
+      }));
+      r1.appendChild(btn('+1 Brand (Equipped Wep)', () => {
+        hero.brandBag = hero.brandBag || [];
+        const mainBase = hero.gear?.main?.base || 'sword';
+        const unveiled = unveilBrand(createUnattunedBrand(), BASES, mainBase);
+        hero.brandBag.push(unveiled);
+        refreshHero(`Forged ${unveiled.name} attuned to ${unveiled.weaponName} (${dispositionStars(unveiled.disposition)})!`);
       }));
       r1.appendChild(btn('+5 Astrolabes (T1–T10 + Flood)', () => {
         hero.campaignCleared = true;
@@ -28100,6 +28672,7 @@ export function mountGearAndGrave(elements: {
         hero.appearance = randomAppearance(raceId);
         sfx('mirror');
         persist();
+        syncCoopHeroProfile();
         mirrorMenu();
       })
     );
@@ -28108,6 +28681,7 @@ export function mountGearAndGrave(elements: {
         hero.appearance = defaultAppearanceForRace(raceId);
         sfx('mirror');
         persist();
+        syncCoopHeroProfile();
         mirrorMenu();
       })
     );
@@ -28118,6 +28692,7 @@ export function mountGearAndGrave(elements: {
       hero.appearance = nextApp;
       sfx('mirror');
       persist();
+      syncCoopHeroProfile();
       mirrorMenu();
     });
     rightCol.appendChild(appBox);
@@ -31843,8 +32418,10 @@ export function mountGearAndGrave(elements: {
     const enhTag = (it.enhance || 0) > 0 ? ` <span style="color:#ffe066;font-weight:700">[+${it.enhance} · +${Math.round((enhanceMult(it) - 1) * 100)}%]</span>` : '';
     const mTier = prestigeIlvlMilestoneTier(it.ilvl || 1);
     const mTierTag = mTier > 0 ? ` · <span class="prestige-num">M${mTier}</span>` : '';
+    const reqP = itemReqPrestige(it);
+    const reqLvHtml = reqP > 0 ? `<span class="prestige-num">100(${reqP})</span>` : String(it.req);
     const baseMeta = BASES[it.base] || BASES.ring;
-    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${formatIlvlHTML(it.ilvl)}${mTierTag} · Req Lv ${it.req}${uqScaleTag}${pTierTag}</small></div></div>`;
+    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${formatIlvlHTML(it.ilvl)}${mTierTag} · Req Lv ${reqLvHtml}${uqScaleTag}${pTierTag}</small></div></div>`;
 
     if (compareOpt) {
       const dpsDiff = compareOpt.projDps - compareOpt.otherProjDps;
@@ -31954,6 +32531,28 @@ export function mountGearAndGrave(elements: {
         else h += '<span class="rune-pill dim">[empty]</span>';
       }
       h += '</div>';
+    }
+    if (brandsUnlocked() && baseMeta.slot === 'main') {
+      const disp = getWeaponDisposition(it.base, baseMeta);
+      const br = it.brand as WeaponBrand | undefined;
+      if (br && !br.unattuned) {
+        const rollLines = (br.rolls || [])
+          .map(
+            (r) =>
+              `<div style="font-size:11px;color:${r.isCurse ? '#fb7185' : '#e879f9'}">${r.isCurse ? '▼ ' : '✦ '}${formatBrandRoll(r)}</div>`
+          )
+          .join('');
+        h +=
+          `<div style="margin-top:6px;padding:6px 8px;border:1px solid #a855f7;border-radius:6px;background:linear-gradient(135deg,rgba(88,28,135,0.28),rgba(15,23,42,0.75))">` +
+          `<div style="display:flex;align-items:center;gap:6px">${brandSocketSVG(true, 18)}${brandCrystalSVG(br, 24)}<div><b style="color:#f0abfc;font-size:11.5px">Brand Socket: ${br.name}</b> <span style="color:#fde047;font-size:10px">${dispositionStars(br.disposition)}</span> <span class="dim" style="font-size:10px">(${br.rerollCount || 0} rerolls)</span></div></div>` +
+          `<div style="margin-top:3px;padding-left:4px">${rollLines}</div>` +
+          `</div>`;
+      } else {
+        h +=
+          `<div style="margin-top:6px;padding:4px 7px;border:1px dashed rgba(168,85,247,0.45);border-radius:6px;background:rgba(15,23,42,0.55);display:flex;align-items:center;gap:6px;font-size:11px">` +
+          `${brandSocketSVG(false, 18)}<span style="color:#c4b5fd"><b>Brand Socket</b> <span class="dim">[Empty]</span> · Disposition <span style="color:#fde047">${dispositionStars(disp)}</span></span>` +
+          `</div>`;
+      }
     }
     if (compareOpt) {
       const missingKeys = Object.keys(compareOpt.otherStats).filter((k) => {
@@ -32650,35 +33249,49 @@ export function mountGearAndGrave(elements: {
         t.textContent = txt;
         bgGroup.appendChild(t);
       };
-      addZoneText(0, -3150, '✦ SUMMONER NECROPOLIS HALO ✦', '#c084fc', 30);
-      addZoneText(0, -4325, '✦ ASTRAL FRONTIER & SOVEREIGN KEYSTONES ✦', '#7fe0ff', 32);
+      addZoneText(0, -4950, '✦ ASTRAL FRONTIER & SOVEREIGN KEYSTONES ✦', '#7fe0ff', 38);
 
       const sectorLabels: [number, string, string][] = [
-        [150, 'WARRIOR · STR', '#f27982'],
-        [210, 'TEMPLAR · STR/INT', '#c78dff'],
-        [270, 'MAGE · INT', '#73a6ff'],
-        [330, 'SHADOW · DEX/INT', '#7fe0ff'],
-        [30, 'RANGER · DEX', '#62e088'],
-        [90, 'GLADIATOR · STR/DEX', '#f2c14e']
+        [150, 'WARRIOR · MELEE & BASTION', '#f27982'],
+        [210, 'SUMMONER · MINIONS & SANCTUM', '#c78dff'],
+        [270, 'MAGE · ARCANA & ELEMENTS', '#73a6ff'],
+        [330, 'THIEF / SHADOW · CRIT & VENOM', '#7fe0ff'],
+        [30, 'RANGER · BOWS & GALE', '#62e088'],
+        [90, 'GLADIATOR · BLADES & LEECH', '#f2c14e']
       ];
       sectorLabels.forEach((sl) => {
         const rad = (sl[0] * Math.PI) / 180;
-        const ln = document.createElementNS(svgNS, 'line');
-        ln.setAttribute('x1', '0');
-        ln.setAttribute('y1', '0');
-        ln.setAttribute('x2', String(Math.cos(rad) * 4197));
-        ln.setAttribute('y2', String(Math.sin(rad) * 4197));
-        ln.setAttribute('stroke', sl[2]);
-        ln.setAttribute('stroke-opacity', '0.16');
-        ln.setAttribute('stroke-width', '2');
-        bgGroup.appendChild(ln);
+        const radA = ((sl[0] - 30) * Math.PI) / 180;
+        const radB = ((sl[0] + 30) * Math.PI) / 180;
+        const wedgeR = 5200;
+        const wedge = document.createElementNS(svgNS, 'path');
+        wedge.setAttribute(
+          'd',
+          `M 0 0 L ${Math.cos(radA) * wedgeR} ${Math.sin(radA) * wedgeR} A ${wedgeR} ${wedgeR} 0 0 1 ${Math.cos(radB) * wedgeR} ${Math.sin(radB) * wedgeR} Z`
+        );
+        wedge.setAttribute('fill', sl[2]);
+        wedge.setAttribute('fill-opacity', '0.038');
+        bgGroup.appendChild(wedge);
+
+        const div = document.createElementNS(svgNS, 'line');
+        div.setAttribute('x1', '0');
+        div.setAttribute('y1', '0');
+        div.setAttribute('x2', String(Math.cos(radA) * wedgeR));
+        div.setAttribute('y2', String(Math.sin(radA) * wedgeR));
+        div.setAttribute('stroke', sl[2]);
+        div.setAttribute('stroke-opacity', '0.24');
+        div.setAttribute('stroke-width', '3');
+        div.setAttribute('stroke-dasharray', '18 14');
+        bgGroup.appendChild(div);
+
         const lb = document.createElementNS(svgNS, 'text');
-        lb.setAttribute('x', String(Math.cos(rad) * 1615));
-        lb.setAttribute('y', String(Math.sin(rad) * 1615));
+        lb.setAttribute('x', String(Math.cos(rad) * 1940));
+        lb.setAttribute('y', String(Math.sin(rad) * 1940));
         lb.setAttribute('fill', sl[2]);
-        lb.setAttribute('fill-opacity', '0.9');
-        lb.setAttribute('font-size', '22');
+        lb.setAttribute('fill-opacity', '0.94');
+        lb.setAttribute('font-size', '30');
         lb.setAttribute('font-weight', 'bold');
+        lb.setAttribute('letter-spacing', '2');
         lb.setAttribute('text-anchor', 'middle');
         lb.setAttribute('dominant-baseline', 'middle');
         lb.textContent = sl[1];
@@ -33986,12 +34599,16 @@ export function mountGearAndGrave(elements: {
             const effCd = ((sk.cd * supAgg.cdMult) / Math.max(0.35, 1 + s.cdr / 100)).toFixed(1);
             const tCol = SKILL_TIER_COLORS[sk.tier as 1 | 2 | 3 | 4] || '#eef0f7';
 
+            const addSkillBonus = Math.round((s.effSkillDmgPct || 0) + (rk - 1) * 14);
+            const liveDesc = addSkillBonus > 0
+              ? sk.desc.replace(/(\d+)%(?=\s*(?:weapon|base|damage|fire|cold|light|lightning|chaos|phys|physical|bleed|poison|arcane|shadow|holy|dmg|per|x\d|×\d|strike|hit|slash|nova|beam|arrow|bolt|wave|blast|slam|crush|burst|arc|cleave|lance|shatter|frost|flame|storm|void))/gi, (_m, n) => `${n}% → <b style="color:#86efac">${Number(n) + addSkillBonus}%</b>`)
+              : sk.desc;
             card.innerHTML +=
               `<div style="color:${tCol}"><b>${sk.name}</b> <small class="dim">Tier ${sk.tier} · Rank ${rk}</small></div>` +
-              `<div class="skill-meta-line" style="color:#86efac">Rank ${rk} Bonus: <b>+${(rk - 1) * 14}% MORE Dmg</b> · +${((rk - 1) * 1.5).toFixed(1)}% Crit · +${(rk - 1) * 2}% AoE${supAgg.rawDmgMult > supAgg.dmgMult ? ` · Sup MORE ×${supAgg.dmgMult.toFixed(2)} (soft-capped from ×${supAgg.rawDmgMult.toFixed(2)})` : supAgg.dmgMult !== 1 ? ` · Sup MORE ×${supAgg.dmgMult.toFixed(2)}` : ''}</div>` +
+              `<div class="skill-meta-line" style="color:#86efac">Additive Skill Dmg: <b>+${addSkillBonus}%</b> (Base % + Rank +${(rk - 1) * 14}% + Skill +${Math.round(s.effSkillDmgPct || 0)}%) · +${((rk - 1) * 1.5).toFixed(1)}% Crit · +${(rk - 1) * 2}% AoE${supAgg.dmgMult !== 1 ? ` · Sup MORE ×${supAgg.dmgMult.toFixed(2)}` : ''}</div>` +
               `<div class="skill-meta-line">CD ${effCd}s (${sk.cd}s base${supAgg.cdMult !== 1 ? ` ×${supAgg.cdMult.toFixed(2)}` : ''}) · ${sk.tags.join(' / ')}</div>` +
               `<div class="skill-weapon-line" style="color:${wChk.ok && lvlOk ? '#54d17a' : '#ff5d6c'}">${!lvlOk ? `Locked: Req Lv ${sk.req}` : wChk.ok ? `Ready · ${WEAPON_REQ_LABELS[sk.weaponReq]}` : wChk.reason}</div>` +
-              `<small class="dim">${sk.desc}</small>`;
+              `<small class="dim">${liveDesc}</small>`;
 
             // Support Gem Sockets Row (Drop-Down Menus — up to 6 sockets)
             const sockBar = el('div', 'support-sockets-bar');
@@ -34530,6 +35147,260 @@ export function mountGearAndGrave(elements: {
             `<div class="draft-tags">${tagsHtml}</div>` +
             `<p class="draft-desc">${def.summary(rk)}</p>` +
             (def.penalty ? `<p class="draft-penalty"><b>Curse Penalty:</b> ${def.penalty}</p>` : '');
+          bGrid.appendChild(card);
+        });
+        menu.appendChild(bGrid);
+      }
+      menu.scrollTop = top;
+      return;
+    }
+
+    if (bagTab === 'brands') {
+      cancelOrReturnDrag();
+      hero.brandBag = Array.isArray(hero.brandBag) ? hero.brandBag : [];
+      hero.brandFlux = Number.isFinite(hero.brandFlux) ? hero.brandFlux : 0;
+
+      if (!brandsUnlocked()) {
+        menu.appendChild(
+          el(
+            'div',
+            'endgame-banner',
+            `<b style="color:#e879f9">✦ Weapon Brand Sockets Locked</b><p class="dim" style="margin:4px 0 0">Complete your <b>Second Ascendancy Trial</b> to awaken Weapon Brand Sockets, hunt the rare <b>Flux Weaver Harbinger</b>, and harvest <b>Brand Flux</b>.</p>`
+          )
+        );
+        menu.scrollTop = top;
+        return;
+      }
+
+      const brandHdr = el(
+        'div',
+        'endgame-banner',
+        `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">` +
+          `<div style="display:flex;align-items:center;gap:10px">${brandSocketSVG(true, 34)}<div><b style="color:#f0abfc;font-size:15px">✦ Weapon Brand Forge (Single Brand Socket)</b>` +
+          `<div class="dim" style="font-size:11px">Every weapon has <b>1 Brand Socket</b>. Unattuned Brands veil-bind permanently to a specific weapon base (1★–5★ Disposition). Spend <b>Brand Flux</b> to reroll stats while keeping attunement — Curses boost positives by <b>+32%</b>!</div></div></div>` +
+          `<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #a855f7;border-radius:6px;background:rgba(88,28,135,0.28)">${brandFluxSVG(22)}<div><b style="color:#f0abfc;font-size:14px">${hero.brandFlux} Brand Flux</b><div class="dim" style="font-size:10px">Vault: ${hero.brandBag.length} Brands</div></div></div>` +
+          `</div>`
+      );
+      menu.appendChild(brandHdr);
+
+      const renderRerollBlock = (br: WeaponBrand, container: HTMLElement) => {
+        if (!br.pendingRoll) return;
+        const pBox = el('div', 'item');
+        pBox.style.borderColor = '#fde047';
+        pBox.style.background = 'rgba(30,16,56,0.92)';
+        pBox.style.marginTop = '6px';
+        const curLines = (br.rolls || []).map((r) => `<div style="font-size:11px;color:${r.isCurse ? '#fb7185' : '#c084fc'}">${formatBrandRoll(r)}</div>`).join('');
+        const newLines = (br.pendingRoll.rolls || []).map((r) => `<div style="font-size:11px;color:${r.isCurse ? '#fb7185' : '#38bdf8'}">${formatBrandRoll(r)}</div>`).join('');
+        pBox.innerHTML =
+          `<div style="color:#fde047;font-weight:bold;font-size:12px;margin-bottom:5px">✦ Choose Brand Cycle Result (Attunement Preserved: ${br.weaponName})</div>` +
+          `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">` +
+          `<div style="padding:6px;border:1px solid rgba(192,132,252,0.4);border-radius:4px"><b style="color:#e9d5ff;font-size:11px">CURRENT: ${br.name}</b>${curLines}</div>` +
+          `<div style="padding:6px;border:1px solid rgba(56,189,248,0.6);border-radius:4px"><b style="color:#7dd3fc;font-size:11px">NEW CYCLE: ${br.pendingRoll.name}</b>${newLines}</div>` +
+          `</div>`;
+        const cRow = el('div', 'row');
+        cRow.style.marginTop = '6px';
+        cRow.appendChild(
+          btn('Keep Current', () => {
+            br.pendingRoll = null;
+            noticeMsg = `Kept ${br.name}.`;
+            redo();
+          })
+        );
+        cRow.appendChild(
+          btn('Accept New Roll', () => {
+            if (br.pendingRoll) {
+              br.name = br.pendingRoll.name;
+              br.rolls = br.pendingRoll.rolls;
+              br.pendingRoll = null;
+              sfx('loot');
+              noticeMsg = `Accepted new Brand roll: ${br.name}!`;
+              redo();
+            }
+          })
+        );
+        pBox.appendChild(cRow);
+        container.appendChild(pBox);
+      };
+
+      const startBrandReroll = (br: WeaponBrand) => {
+        if (br.unattuned) return;
+        const cost = brandRerollCost(br.rerollCount || 0);
+        if ((hero.brandFlux || 0) < cost) {
+          noticeMsg = `Need ${cost} Brand Flux to cycle ${br.name} (have ${hero.brandFlux || 0}). Hunt Flux Weaver Harbingers & Bosses!`;
+          redo();
+          return;
+        }
+        hero.brandFlux -= cost;
+        br.rerollCount = (br.rerollCount || 0) + 1;
+        const bDef = br.weaponBase ? BASES[br.weaponBase] : null;
+        br.pendingRoll = rollBrandStats(br.disposition, bDef?.kind, bDef?.wClass);
+        sfx('craft');
+        noticeMsg = `Cycled ${br.name} for ${cost} Brand Flux — pick Keep Current or Accept New Roll!`;
+        redo();
+      };
+
+      // Equipped Weapon Brand Sockets (Main-Hand + Off-Hand if dual-wielding a weapon)
+      const wepSlots: Array<{ slot: 'main' | 'off'; label: string; item: any }> = [];
+      if (hero.gear?.main && BASES[hero.gear.main.base]?.slot === 'main') {
+        wepSlots.push({ slot: 'main', label: 'Equipped Main-Hand Weapon', item: hero.gear.main });
+      }
+      if (hero.gear?.off && BASES[hero.gear.off.base]?.slot === 'main') {
+        wepSlots.push({ slot: 'off', label: 'Equipped Off-Hand Weapon', item: hero.gear.off });
+      }
+
+      const eqSec = el('div', 'item');
+      eqSec.style.borderColor = '#a855f7';
+      eqSec.style.marginTop = '8px';
+      eqSec.innerHTML = `<div style="color:#f0abfc;font-weight:bold;margin-bottom:6px">Equipped Weapon Brand Sockets</div>`;
+      if (!wepSlots.length) {
+        eqSec.appendChild(el('p', 'dim', 'Equip a weapon in your Main-Hand to inspect its Brand Socket.'));
+      } else {
+        wepSlots.forEach(({ label, item }) => {
+          const bMeta = BASES[item.base] || {};
+          const disp = getWeaponDisposition(item.base, bMeta);
+          const br = item.brand as WeaponBrand | null | undefined;
+          const card = el('div', 'item');
+          card.style.borderColor = br ? '#e879f9' : '#475569';
+          card.style.marginBottom = '6px';
+          if (br && !br.unattuned) {
+            const rollHtml = (br.rolls || [])
+              .map((r) => `<div style="font-size:12px;color:${r.isCurse ? '#fb7185' : '#e879f9'}">${r.isCurse ? '▼ ' : '✦ '}${formatBrandRoll(r)}</div>`)
+              .join('');
+            card.innerHTML =
+              `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">` +
+              `${brandSocketSVG(true, 28)}${brandCrystalSVG(br, 44)}` +
+              `<div style="flex:1;min-width:200px"><div class="dim" style="font-size:10px">${label}: <b>${displayItemName(item)}</b> (${bMeta.name})</div>` +
+              `<div style="color:#f0abfc;font-weight:bold;font-size:14px">${br.name} <span style="color:#fde047;font-size:12px">${dispositionStars(br.disposition)}</span> <span class="dim" style="font-size:11px">· Cycles: ${br.rerollCount || 0}</span></div>` +
+              `<div style="margin-top:4px">${rollHtml}</div></div></div>`;
+            const acts = el('div', 'row');
+            acts.style.marginTop = '6px';
+            const rCost = brandRerollCost(br.rerollCount || 0);
+            acts.appendChild(
+              btn(`Cycle Roll (${rCost} Flux)`, () => startBrandReroll(br))
+            );
+            acts.appendChild(
+              btn('Unsocket Brand', () => {
+                hero.brandBag.push(br);
+                item.brand = null;
+                noticeMsg = `Unsocketed ${br.name} into Brand Vault.`;
+                redo();
+              })
+            );
+            card.appendChild(acts);
+            renderRerollBlock(br, card);
+          } else {
+            card.innerHTML =
+              `<div style="display:flex;align-items:center;gap:10px">${brandSocketSVG(false, 28)}<div>` +
+              `<div><b>${displayItemName(item)}</b> <span class="dim">(${bMeta.name})</span></div>` +
+              `<div class="dim" style="font-size:11px">Brand Socket: <b>Empty</b> · Weapon Disposition: <span style="color:#fde047">${dispositionStars(disp)}</span></div>` +
+              `</div></div>`;
+          }
+          eqSec.appendChild(card);
+        });
+      }
+      menu.appendChild(eqSec);
+
+      // Brand Vault Grid
+      const vaultHdr = el('div', null, `<h3 style="margin:12px 0 6px;color:#e879f9">Weapon Brand Vault (${hero.brandBag.length})</h3>`);
+      menu.appendChild(vaultHdr);
+      if (!hero.brandBag.length) {
+        menu.appendChild(
+          el(
+            'div',
+            'item',
+            `<span class="dim">No Brands in your vault yet. Hunt rare <b>Flux Weaver Harbingers</b> in runs or slay Bosses, Pinnacle Titans, Reliquary Ladder Guardians &amp; Raid Bosses to obtain Unattuned Brands and Brand Flux.</span>`
+          )
+        );
+      } else {
+        const bGrid = el('div', null);
+        bGrid.style.display = 'grid';
+        bGrid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(280px, 1fr))';
+        bGrid.style.gap = '8px';
+        (hero.brandBag as WeaponBrand[]).forEach((br, idx) => {
+          const card = el('div', 'item');
+          card.style.borderColor = br.unattuned ? '#c084fc' : '#a855f7';
+          card.style.background = br.unattuned ? 'rgba(46,16,101,0.35)' : 'rgba(22,14,42,0.72)';
+          if (br.unattuned) {
+            card.innerHTML =
+              `<div style="display:flex;align-items:center;gap:10px">${brandCrystalSVG(br, 44)}<div>` +
+              `<b style="color:#e9d5ff">Unattuned Weapon Brand</b>` +
+              `<div class="dim" style="font-size:11px">Unveil to permanently attune to a random weapon base and awaken its Disposition &amp; rolls.</div>` +
+              `</div></div>`;
+            const aRow = el('div', 'row');
+            aRow.style.marginTop = '8px';
+            aRow.appendChild(
+              btn('✦ Unveil Brand', () => {
+                const unveiled = unveilBrand(br, BASES);
+                hero.brandBag[idx] = unveiled;
+                sfx('loot');
+                noticeMsg = `Unveiled ${unveiled.name} — Attuned to ${unveiled.weaponName} (${dispositionStars(unveiled.disposition)})!`;
+                redo();
+              })
+            );
+            if (sandboxActive && hero.gear?.main?.base) {
+              aRow.appendChild(
+                btn(`Unveil → ${BASES[hero.gear.main.base]?.name || 'Equipped'}`, () => {
+                  const unveiled = unveilBrand(br, BASES, hero.gear.main.base);
+                  hero.brandBag[idx] = unveiled;
+                  sfx('loot');
+                  noticeMsg = `Sandbox Unveiled ${unveiled.name} for ${unveiled.weaponName}!`;
+                  redo();
+                })
+              );
+            }
+            card.appendChild(aRow);
+          } else {
+            const rollLines = (br.rolls || [])
+              .map((r) => `<div style="font-size:11.5px;color:${r.isCurse ? '#fb7185' : '#e879f9'}">${r.isCurse ? '▼ ' : '✦ '}${formatBrandRoll(r)}</div>`)
+              .join('');
+            const canSocketMain = !!(hero.gear?.main && hero.gear.main.base === br.weaponBase);
+            const canSocketOff = !!(hero.gear?.off && BASES[hero.gear.off.base]?.slot === 'main' && hero.gear.off.base === br.weaponBase);
+            card.innerHTML =
+              `<div style="display:flex;align-items:center;gap:10px">${brandCrystalSVG(br, 42)}<div style="flex:1">` +
+              `<div style="color:#f0abfc;font-weight:bold;font-size:13px">${br.name}</div>` +
+              `<div style="font-size:11px"><b style="color:#7fe0ff">${br.weaponName}</b> · <span style="color:#fde047">${dispositionStars(br.disposition)}</span> <span class="dim">· ${br.rerollCount || 0} cycles</span></div>` +
+              `</div></div><div style="margin-top:5px">${rollLines}</div>`;
+            const aRow = el('div', 'row');
+            aRow.style.marginTop = '8px';
+            if (canSocketMain) {
+              aRow.appendChild(
+                btn('Socket Main-Hand', () => {
+                  const prev = hero.gear.main.brand;
+                  hero.gear.main.brand = br;
+                  hero.brandBag.splice(idx, 1);
+                  if (prev) hero.brandBag.push(prev);
+                  sfx('craft');
+                  noticeMsg = `Socketed ${br.name} into ${displayItemName(hero.gear.main)}!`;
+                  redo();
+                })
+              );
+            }
+            if (canSocketOff) {
+              aRow.appendChild(
+                btn('Socket Off-Hand', () => {
+                  const prev = hero.gear.off.brand;
+                  hero.gear.off.brand = br;
+                  hero.brandBag.splice(idx, 1);
+                  if (prev) hero.brandBag.push(prev);
+                  sfx('craft');
+                  noticeMsg = `Socketed ${br.name} into ${displayItemName(hero.gear.off)}!`;
+                  redo();
+                })
+              );
+            }
+            const rCost = brandRerollCost(br.rerollCount || 0);
+            aRow.appendChild(btn(`Cycle (${rCost} Flux)`, () => startBrandReroll(br)));
+            aRow.appendChild(
+              btn('Dissolve (+8 Flux)', () => {
+                hero.brandBag.splice(idx, 1);
+                hero.brandFlux = (hero.brandFlux || 0) + 8;
+                noticeMsg = `Dissolved ${br.name} into +8 Brand Flux.`;
+                redo();
+              })
+            );
+            card.appendChild(aRow);
+            renderRerollBlock(br, card);
+          }
           bGrid.appendChild(card);
         });
         menu.appendChild(bGrid);
@@ -36273,7 +37144,7 @@ export function mountGearAndGrave(elements: {
     S.closable = true;
     const top = menu.scrollTop;
     show(
-      `<h2>Shared stash (${save.stash.length} items)</h2><p class="dim">Every character can reach it. Open the bag to put items in.</p>`,
+      `<h2>Shared Stash (${save.stash.length} items) · Cross-Mode Vault</h2><p class="dim">Shared across every Campaign &amp; Sandbox character (Spite, progress &amp; triumphs remain isolated). Open your bag to deposit items.</p>`,
       [
         ['Close', closeMenu],
         [
@@ -36648,25 +37519,31 @@ export function mountGearAndGrave(elements: {
         const eg = ESSENCE_SUPPORTS[eid];
         const cur = (hero.essenceSupports && hero.essenceSupports[eid]) || 0;
         const maxed = cur >= 5;
+        const dropLocked = !!eg.isLineage && cur === 0 && !sandboxActive;
         const shardCost = Math.max(6, Math.round((eg.cost || 16) * 0.55 * (1 + cur * 0.3)));
+        const linBadge = eg.isLineage ? ` <span style="color:#fde047;border:1px solid #f59e0b;padding:0 4px;border-radius:3px;font-size:10px">✦ LINEAGE</span>` : '';
         const sd = el(
           'div',
           'item',
-          `<b style="color:${eg.color}">[${eg.code}] ${eg.name}${cur ? ` (Rank ${cur}/5)` : ''}</b>` +
-            `<small class="dim">Req Lv ${eg.req} · Links to: ${eg.targets.join(' / ').toUpperCase()}</small>` +
+          `<b style="color:${eg.color}">[${eg.code}] ${eg.name}${cur ? ` (Rank ${cur}/5)` : ''}</b>${linBadge}` +
+            `<small class="dim">Req Lv ${eg.req} · Links to: ${eg.targets.join(' / ').toUpperCase()}${eg.isLineage ? ' · Rare Endgame Boss Drop' : ''}</small>` +
             `<small>${eg.desc}</small>`
         );
-        const buyBtn = btn(maxed ? 'Max Rank (5/5)' : `${cur ? 'Upgrade' : 'Buy'} (${shardCost} Shards)`, () => {
-          if (maxed || hero.shards < shardCost) return;
-          hero.shards -= shardCost;
-          hero.essenceSupports = hero.essenceSupports || {};
-          hero.essenceSupports[eid] = Math.min(5, (hero.essenceSupports[eid] || 0) + 1);
-          ST = stats();
-          rebuildPassiveMinions();
-          sfx('loot');
-          done();
-        });
-        if (maxed || hero.shards < shardCost) buyBtn.disabled = true;
+        if (eg.isLineage) sd.style.borderColor = '#f59e0b';
+        const buyBtn = btn(
+          maxed ? 'Max Rank (5/5)' : dropLocked ? 'Drop Only (Bosses / Pinnacles / Raids)' : `${cur ? 'Upgrade' : 'Buy'} (${shardCost} Shards)`,
+          () => {
+            if (maxed || dropLocked || hero.shards < shardCost) return;
+            hero.shards -= shardCost;
+            hero.essenceSupports = hero.essenceSupports || {};
+            hero.essenceSupports[eid] = Math.min(5, (hero.essenceSupports[eid] || 0) + 1);
+            ST = stats();
+            rebuildPassiveMinions();
+            sfx('loot');
+            done();
+          }
+        );
+        if (maxed || dropLocked || hero.shards < shardCost) buyBtn.disabled = true;
         sd.appendChild(buyBtn);
         c.appendChild(sd);
       });
@@ -36675,23 +37552,29 @@ export function mountGearAndGrave(elements: {
         const sg = SUPPORT_GEMS[supId];
         const cur = (hero.supports && hero.supports[supId]) || 0;
         const maxed = cur >= 5;
+        const dropLocked = !!sg.isLineage && cur === 0 && !sandboxActive;
         const costNow = supportPurchaseShardCost(sg, cur);
+        const linBadge = sg.isLineage ? ` <span style="color:#fde047;border:1px solid #f59e0b;padding:0 4px;border-radius:3px;font-size:10px">✦ LINEAGE</span>` : '';
         const sd = el(
           'div',
           'item',
-          `<b style="color:${sg.color}">${sg.name}${cur ? ` (Rank ${cur}/5)` : ''}</b>` +
-            `<small class="dim">Tier ${sg.tier} · Req Lv ${sg.req} · Supports: ${sg.tags.join(' / ')} · CD ×${sg.cdMult.toFixed(2)}</small>` +
+          `<b style="color:${sg.color}">${sg.name}${cur ? ` (Rank ${cur}/5)` : ''}</b>${linBadge}` +
+            `<small class="dim">Tier ${sg.tier} · Req Lv ${sg.req} · Supports: ${sg.tags.join(' / ')} · CD ×${sg.cdMult.toFixed(2)}${sg.isLineage ? ' · Rare Boss Drop' : ''}</small>` +
             `<small>${sg.desc}</small>`
         );
-        const buyBtn = btn(maxed ? 'Max Rank (5/5)' : `${cur ? 'Upgrade' : 'Buy'} (${costNow} Shards)`, () => {
-          if (maxed || hero.shards < costNow) return;
-          hero.shards -= costNow;
-          hero.supports = hero.supports || {};
-          hero.supports[supId] = Math.min(5, (hero.supports[supId] || 0) + 1);
-          sfx('loot');
-          done();
-        });
-        if (maxed || hero.shards < costNow) buyBtn.disabled = true;
+        if (sg.isLineage) sd.style.borderColor = '#f59e0b';
+        const buyBtn = btn(
+          maxed ? 'Max Rank (5/5)' : dropLocked ? 'Drop Only (Bosses / Pinnacles / Raids)' : `${cur ? 'Upgrade' : 'Buy'} (${costNow} Shards)`,
+          () => {
+            if (maxed || dropLocked || hero.shards < costNow) return;
+            hero.shards -= costNow;
+            hero.supports = hero.supports || {};
+            hero.supports[supId] = Math.min(5, (hero.supports[supId] || 0) + 1);
+            sfx('loot');
+            done();
+          }
+        );
+        if (maxed || dropLocked || hero.shards < costNow) buyBtn.disabled = true;
         sd.appendChild(buyBtn);
         c.appendChild(sd);
       });
@@ -37522,37 +38405,51 @@ export function mountGearAndGrave(elements: {
     const buildEssSupRow = (
       targetKind: 'aura' | 'minion' | 'cast_on',
       linkedArr: (string | null)[],
-      onUpdate: (nextArr: (string | null)[]) => void
+      onUpdate: (nextArr: (string | null)[]) => void,
+      slotCount = targetKind === 'aura' ? 5 : 2
     ) => {
       const row = el('div', 'ess-sup-row');
+      if (slotCount > 2) {
+        row.style.display = 'grid';
+        row.style.gridTemplateColumns = 'repeat(auto-fit, minmax(150px, 1fr))';
+        row.style.gap = '4px';
+      }
       const compat = ownedEssSups.filter((eid) => isEssenceSupportCompatible(targetKind, eid));
       if (compat.length === 0) {
-        row.appendChild(el('small', 'dim', 'No compatible Essence Supports owned (buy in Trainer -> Essence Supports).'));
+        row.appendChild(el('small', 'dim', 'No compatible Essence Supports owned (buy in Trainer -> Essence Supports or loot Lineage Supports from Bosses).'));
         return row;
       }
-      for (let sIdx = 0; sIdx < 2; sIdx++) {
+      for (let sIdx = 0; sIdx < slotCount; sIdx++) {
         const sel = document.createElement('select');
         sel.className = 'cast-on-select';
         const emptyOpt = document.createElement('option');
         emptyOpt.value = '';
-        emptyOpt.textContent = `Essence Support ${sIdx + 1}: (Empty)`;
+        emptyOpt.textContent = `${targetKind === 'aura' ? 'Aura' : 'Essence'} Support ${sIdx + 1}: (Empty)`;
         sel.appendChild(emptyOpt);
         const curVal = linkedArr[sIdx] || '';
+        const curDef = curVal ? ESSENCE_SUPPORTS[curVal] : null;
+        if (curDef?.isLineage) {
+          sel.style.borderColor = '#f59e0b';
+          sel.style.color = '#fde047';
+        }
         compat.forEach((eid) => {
           const def = ESSENCE_SUPPORTS[eid];
           const rk = (hero.essenceSupports && hero.essenceSupports[eid]) || 1;
           const o = document.createElement('option');
           o.value = eid;
-          o.textContent = `[${def.code}] ${def.name} (R${rk})`;
+          o.textContent = `${def.isLineage ? '✦ ' : ''}[${def.code}] ${def.name} (R${rk})`;
           if (eid === curVal) o.selected = true;
           sel.appendChild(o);
         });
         sel.onchange = () => {
-          const next: (string | null)[] = [linkedArr[0] || null, linkedArr[1] || null];
+          const next: (string | null)[] = Array.from({ length: slotCount }, (_, i) => linkedArr[i] || null);
           const picked = sel.value || null;
-          // Avoid duplicate support in the other slot
-          const other = sIdx === 0 ? 1 : 0;
-          if (picked && next[other] === picked) next[other] = null;
+          // Avoid duplicate support in another slot
+          if (picked) {
+            for (let j = 0; j < slotCount; j++) {
+              if (j !== sIdx && next[j] === picked) next[j] = null;
+            }
+          }
           next[sIdx] = picked;
           onUpdate(next);
         };
@@ -37805,12 +38702,13 @@ export function mountGearAndGrave(elements: {
 
     // 3. Always-Active Essence Auras (All Classes — Earned or Purchased)
     const activeAuraCnt = (hero.activeAuras || []).filter((id: string) => isAuraUnlocked(id)).length;
-    menu.appendChild(el('h2', null, `Essence Auras (${activeAuraCnt} Active · Earned or Purchased)`));
+    menu.appendChild(el('h2', null, `Essence Auras (${activeAuraCnt} Active · 5 Support Slots Each · Earned or Purchased)`));
     const auraGrid = el('div', 'essence-grid');
     ESSENCE_AURAS.forEach((au) => {
       const unlocked = isAuraUnlocked(au.id);
       const isOn = unlocked && (hero.activeAuras || []).includes(au.id);
-      const linked = (hero.auraSupports && hero.auraSupports[au.id]) || [null, null];
+      const rawLinked = (hero.auraSupports && hero.auraSupports[au.id]) || [];
+      const linked = Array.from({ length: 5 }, (_, i) => rawLinked[i] || null);
       const effCost = calcEssCostUI(au.cost, linked);
       const canToggleOn = unlocked && !isOn && (ST.freeEssence || 0) >= effCost;
       const card = el(
@@ -38093,7 +38991,9 @@ export function mountGearAndGrave(elements: {
       menu.appendChild(enhGrid);
     }
 
-    menu.appendChild(el('h2', null, `Commission Masterwork Gear (${rollCost}g each · ${allForgeBaseKeys.length} Bases)`));
+    const effHeroLv = (hero.lvl || 1) + ((hero.lvl || 1) >= MAX_LEVEL ? Math.max(0, Math.floor(hero.prestige || 0)) : 0);
+    const forgeLvLabel = `${formatIlvlHTML(effHeroLv)}–${formatIlvlHTML(effHeroLv + 1)}`;
+    menu.appendChild(el('h2', null, `Commission Masterwork Gear (${rollCost}g each · Forges at iLvl ${forgeLvLabel} · ${allForgeBaseKeys.length} Bases)`));
     const catRow = el('div', 'tabs');
     forgeCats.forEach((cat) => {
       const cnt = allForgeBaseKeys.filter((k) => cat.filter(BASES[k])).length;
@@ -38111,7 +39011,7 @@ export function mountGearAndGrave(elements: {
       const card = el(
         'div',
         'item',
-        `<b>${bDef.name}</b><small class="dim">${subLbl} · Forged at Depth ${Math.max(1, hero.deep || 1)} (Magic/Rare guarantee)</small>`
+        `<b>${bDef.name}</b><small class="dim">${subLbl} · Forged at Hero Level (${forgeLvLabel} · Magic/Rare guarantee)</small>`
       );
       const b = btn(`Forge ${bDef.name} (${rollCost}g)`, () => {
         if ((hero.gold || 0) < rollCost) {
@@ -38119,7 +39019,8 @@ export function mountGearAndGrave(elements: {
           openBlacksmithModal(activeCat);
           return;
         }
-        const it = makeItem(Math.max(1, hero.deep || 1), { base: baseKey, rarity: Math.random() < 0.48 ? 3 : 2 });
+        const forgedIlvl = clamp(effHeroLv + (Math.random() < 0.5 ? 1 : 0), 1, 1000);
+        const it = makeItem(Math.max(1, hero.deep || 1), { base: baseKey, rarity: Math.random() < 0.48 ? 3 : 2, ilvl: forgedIlvl });
         const sz = itemSize(it);
         const sp = findSpot(hero.bag, sz.w, sz.h);
         if (!sp) {
@@ -38133,7 +39034,7 @@ export function mountGearAndGrave(elements: {
         hero.bag.push(it);
         sfx('loot');
         persist();
-        noticeMsg = `Torvald forged ${it.name}!`;
+        noticeMsg = `Torvald forged ${it.name} (iLvl ${formatIlvl(it.ilvl)})!`;
         openBlacksmithModal(activeCat);
       });
       if ((hero.gold || 0) < rollCost) b.disabled = true;
@@ -38563,6 +39464,21 @@ export function mountGearAndGrave(elements: {
   // SECURITY: All remote/user-authored strings (room names, player names, chat, traded item names)
   // are strictly rendered via textContent / DOM nodes — NEVER innerHTML!
 
+  function buildLocalGearVisuals() {
+    const g = hero?.gear || {};
+    const pickVis = (it: any) => (it && it.base ? { base: String(it.base), rar: Number(it.rar) || 0, ...(it.u ? { u: String(it.u) } : {}) } : undefined);
+    const out: any = {};
+    const m = pickVis(g.main);
+    const o = pickVis(g.off);
+    const a = pickVis(g.armor);
+    const h = pickVis(g.helm);
+    if (m) out.main = m;
+    if (o) out.off = o;
+    if (a) out.armor = a;
+    if (h) out.helm = h;
+    return Object.keys(out).length ? out : undefined;
+  }
+
   function buildLocalPlayerPresence() {
     const curZone = currentZoneId();
     const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' =
@@ -38586,6 +39502,7 @@ export function mountGearAndGrave(elements: {
       rarityLuck: Math.round(ST?.rarityPct || 0),
       equippedTitle: save?.equippedTitle || null,
       appearance: hero?.appearance,
+      gearVisuals: buildLocalGearVisuals(),
       zoneId: curZone,
       x: Math.round(P?.x || 160),
       y: Math.round(P?.y || curFloor),
@@ -38600,6 +39517,29 @@ export function mountGearAndGrave(elements: {
       activeAuras: Array.isArray(hero?.activeAuras) ? hero.activeAuras.slice(0, 8) : [],
       auraEffPct: Math.round(ST?.auraEffPct || 0)
     };
+  }
+
+  function syncCoopHeroProfile() {
+    if (!mpClient.inRoom || !hero) return;
+    const lp = buildLocalPlayerPresence();
+    mpClient.emitProfileUpdate({
+      name: lp.name,
+      cls: lp.cls,
+      race: lp.race,
+      lvl: lp.lvl,
+      prestige: lp.prestige,
+      rarityLuck: lp.rarityLuck,
+      equippedTitle: lp.equippedTitle,
+      appearance: lp.appearance,
+      gearVisuals: lp.gearVisuals,
+      hp: lp.hp,
+      maxHp: lp.maxHp,
+      es: lp.es,
+      maxEs: lp.maxEs,
+      spectral: lp.spectral,
+      activeAuras: lp.activeAuras,
+      auraEffPct: lp.auraEffPct
+    });
   }
 
   function openMultiplayerModal() {

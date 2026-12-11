@@ -50,6 +50,12 @@ export interface PlayerPresence {
   partyColor?: string;
   equippedTitle?: string | null;
   appearance?: Record<string, any>;
+  gearVisuals?: {
+    main?: { base: string; rar?: number; u?: string };
+    off?: { base: string; rar?: number; u?: string };
+    armor?: { base: string; rar?: number; u?: string };
+    helm?: { base: string; rar?: number; u?: string };
+  };
   x: number;
   y: number;
   vx: number;
@@ -343,6 +349,26 @@ export type ClientNetMessage =
       prestige?: number;
       rarityLuck?: number;
     }
+  | {
+      type: 'player:profile';
+      eventId: string;
+      name: string;
+      cls: HeroClassId;
+      race: string;
+      lvl: number;
+      prestige: number;
+      rarityLuck: number;
+      equippedTitle?: string | null;
+      appearance?: Record<string, any>;
+      gearVisuals?: PlayerPresence['gearVisuals'];
+      hp?: number;
+      maxHp?: number;
+      es?: number;
+      maxEs?: number;
+      spectral?: boolean;
+      activeAuras?: string[];
+      auraEffPct?: number;
+    }
   | { type: 'combat:action'; eventId: string; action: CombatActionPayload }
   | {
       type: 'combat:hit';
@@ -491,6 +517,27 @@ export type ServerNetMessage =
       prestige?: number;
       rarityLuck?: number;
       serverAt?: number;
+    }
+  | {
+      type: 'player:profile_updated';
+      eventId: string;
+      playerId: string;
+      name: string;
+      cls: HeroClassId;
+      race: string;
+      lvl: number;
+      prestige: number;
+      rarityLuck: number;
+      equippedTitle?: string | null;
+      appearance?: Record<string, any>;
+      gearVisuals?: PlayerPresence['gearVisuals'];
+      hp?: number;
+      maxHp?: number;
+      es?: number;
+      maxEs?: number;
+      spectral?: boolean;
+      activeAuras?: string[];
+      auraEffPct?: number;
     }
   | { type: 'combat:action_broadcast'; eventId: string; playerId: string; action: CombatActionPayload }
   | {

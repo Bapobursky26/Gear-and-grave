@@ -555,8 +555,8 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     maxRank: 4,
     tags: ['elemental', 'defense'],
     color: '#d8b4fe',
-    summary: (r) => `+${18 * r}% Minion Damage, +${12 * r}% Minion Life & +${10 * r}% Aura Effect.`,
-    statPerRank: { minionDmgPct: 18, minionLifePct: 12, auraEffPct: 10 }
+    summary: (r) => `+${18 * r}% Minion Damage, +${12 * r}% Minion Attack Speed & +${10 * r}% Aura Effect.`,
+    statPerRank: { minionDmgPct: 18, minionSpdPct: 12, auraEffPct: 10 }
   },
   {
     id: 'boon_ambush_tactics',

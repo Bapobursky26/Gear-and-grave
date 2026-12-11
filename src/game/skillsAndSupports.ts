@@ -69,6 +69,8 @@ export interface SupportGemDef {
   tags: (SkillTag | 'any')[];
   cdMult: number;
   desc: string;
+  isLineage?: boolean;
+  lineageTitle?: string;
   // Base values at Rank 1; each extra rank scales beneficial effects by +12%
   mods: {
     dmgMult?: number; // multiplicative hit dmg delta e.g. 0.45 = +45%, -0.18 = -18%
@@ -322,13 +324,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 1,
     req: 8,
     cost: 6,
-    cd: 6.2,
+    cd: 3.8,
     kind: 'move',
     weaponReq: 'blade_or_bow',
     tags: ['melee', 'move', 'crit', 'aoe'],
     color: '#d9a8ff',
-    desc: 'Blink forward with brief invulnerability and detonate an afterimage for 180% guaranteed crit.',
-    synergyNote: 'Mobility + guaranteed crit opener. Links well with Critical Strikes or Added Chaos.'
+    desc: 'Wall-safe teleport forward (0.55s invuln), leaving glowing afterimages and detonating BOTH departure & arrival shockwaves for 235% guaranteed crit!',
+    synergyNote: 'Snappy mobility + dual-detonation crit burst. Links well with Critical Strikes or Added Chaos.'
   },
 
   // === TIER 2 — TACTICAL SPECIALISTS & AILMENT ENABLERS (Lv 12–24) ===
@@ -708,13 +710,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 3,
     req: 29,
     cost: 24,
-    cd: 6.0,
+    cd: 4.6,
     kind: 'melee',
     weaponReq: 'melee',
     tags: ['melee', 'move', 'aoe', 'phys', 'stun'],
     color: '#ff9a47',
-    desc: 'Vault toward your aim point and crash down for 220% dmg, stunning non-bosses and sending shockwaves.',
-    synergyNote: 'Gap-closer + heavy AoE slam. Links cleanly with Ruthless, Momentum, and Expanded Area.'
+    desc: 'Wall-safe heroic vault (0.42s invuln) crashing down in a Solar Pillar for 290% dmg, Sundering armor, stunning non-bosses & unleashing seismic shockwaves!',
+    synergyNote: 'Gap-closer + colossal AoE slam. Links cleanly with Ruthless, Momentum, and Expanded Area.'
   },
   splitting_steel: {
     id: 'splitting_steel',
@@ -812,8 +814,8 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     weaponReq: 'sceptre',
     tags: ['minion', 'aoe', 'buff', 'elem'],
     color: '#7fe0ff',
-    desc: 'Recall all active minions to your side, healing them 45%, restoring 20% Energy Shield, and blasting foes for 135% dmg.',
-    synergyNote: 'Saves minions from hazards and keeps Energy Shield topped off.'
+    desc: 'Recall all active minions to your side, empowering them with +30% Haste & +20% Crit for 4s, restoring 25% Energy Shield, and blasting foes for 155% dmg.',
+    synergyNote: 'Instant minion reposition, frenzy burst, and Energy Shield top-off.'
   },
   bone_offering: {
     id: 'bone_offering',
@@ -992,12 +994,12 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 3,
     req: 32,
     cost: 27,
-    cd: 7.2,
+    cd: 5.8,
     kind: 'ranged',
     weaponReq: 'bow',
     tags: ['bow', 'projectile', 'cold', 'crit', 'move'],
     color: '#7fe0ff',
-    desc: 'Vault backward with brief invulnerability while a spectral mirage fires two waves of 5 piercing frost arrows (105% each).',
+    desc: 'Vault backward safely (0.45s invuln) while a luminous Mirage fires THREE rapid waves of 6 piercing frost arrows (135% each)!',
     synergyNote: 'Kiting masterpiece. Combines mobility, Chill, and huge multi-hit crit output.'
   },
   starfall_rain: {
@@ -1021,13 +1023,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 1,
     req: 8,
     cost: 8,
-    cd: 4.2,
+    cd: 3.2,
     kind: 'magic',
     weaponReq: 'magic',
     tags: ['spell', 'aoe', 'cold', 'elem', 'move'],
     color: '#bdefff',
-    desc: 'Teleport forward through obstacles, detonating a 135% Cold Nova at both departure and arrival points that Chills foes.',
-    synergyNote: 'Zippy mage mobility + instant Chill applicator for Frostbite Chill and Cast on Ailment.'
+    desc: 'Wall-safe teleport forward (0.45s invuln), detonating a massive 195% Glacial Nova at BOTH departure and arrival points that Chills, Freezes & applies Brittle!',
+    synergyNote: 'Zippy mage teleport + instant double-nova Chill & Brittle burst.'
   },
   stormbrand: {
     id: 'stormbrand',
@@ -1083,8 +1085,8 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     weaponReq: 'magic_or_sceptre',
     tags: ['minion', 'buff', 'aoe'],
     color: '#9bf2ea',
-    desc: 'Instantly recall all active minions to your side, heal them for 45% HP, grant +35% Haste for 4s, and blast foes around them.',
-    synergyNote: 'Essential tactical reposition + burst heal for your Essence minion army.'
+    desc: 'Instantly recall all active minions to your side, granting +40% Minion Haste & +28% Minion Damage for 5s, and unleashing shockwaves around them.',
+    synergyNote: 'Essential tactical reposition + damage/haste surge for your Essence minion army.'
   },
   carrion_swarm: {
     id: 'carrion_swarm',
@@ -1135,13 +1137,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 1,
     req: 1,
     cost: 6,
-    cd: 3.4,
+    cd: 3.0,
     kind: 'melee',
     weaponReq: 'dagger_or_scimitar',
     tags: ['melee', 'move', 'strike', 'crit', 'phys'],
     color: '#34d399',
-    desc: 'Blink forward through foes with a lethal ambush thrust (195% dmg, +45% Crit Chance) and brief evasion burst.',
-    synergyNote: 'Signature Thief opener. Pairs with Ambush, Crit, and Multistrike.'
+    desc: 'Teleport directly behind the nearest foe (0.45s invuln) with a lethal twin cross-slash (285% dmg, +60% Crit Chance, Marks target) and evasion burst!',
+    synergyNote: 'Signature Thief ambush teleport. Pairs with Ambush, Crit, and Multistrike.'
   },
   fan_of_knives: {
     id: 'fan_of_knives',
@@ -1416,13 +1418,13 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     tier: 1,
     req: 6,
     cost: 5,
-    cd: 3.8,
+    cd: 3.2,
     kind: 'melee',
     weaponReq: 'dagger_or_scimitar',
     tags: ['melee', 'move', 'phys', 'crit'],
     color: '#f472b6',
-    desc: 'Blink-dash through enemies (110% dmg), applying MARKED & SUNDERED and empowering your next skill by +30%!',
-    synergyNote: 'Combo Primer: opens Nightblade & Duelist targets for Executioner’s Finale!'
+    desc: 'Wall-safe blink-slash through enemies (225% dmg, 0.42s invuln), inflicting MARKED, BRITTLE, SUNDERED & 3 Poisons while empowering your next skill!',
+    synergyNote: 'Combo Primer teleport: opens Nightblade & Duelist targets for Executioner’s Finale!'
   },
   executioners_finale: {
     id: 'executioners_finale',
@@ -1463,7 +1465,7 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     weaponReq: 'magic_or_sceptre',
     tags: ['spell', 'minion', 'projectile', 'chaos', 'elem'],
     color: '#e056fd',
-    desc: 'Launch 3 piercing soul scythes (165% Chaos). Consumes MARKED or BRITTLE to heal minions and trigger Chaos novas!',
+    desc: 'Launch 3 piercing soul scythes (165% Chaos). Consumes MARKED or BRITTLE to empower minions (+25% Crit) and trigger Chaos novas!',
     synergyNote: 'Summoner/Caster Combo Payoff: huge synergy with Blight Command and Glacial Primer!'
   }
 };
@@ -2566,6 +2568,127 @@ export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
     cdMult: 1.06,
     desc: '+38% MORE single-target damage, +15% flat Skill Crit Chance & tightened projectile spread. (+6% CD)',
     mods: { pinpoint: true, dmgMult: 0.38, critChanceBonus: 15 }
+  },
+  // === 8 RARE PoE2-STYLE LINEAGE SUPPORT GEMS (BOSS / ENDGAME DROPS) ===
+  sup_lin_prism_refraction: {
+    id: 'sup_lin_prism_refraction',
+    name: "Prism-Weaver's Refraction",
+    code: 'L-PR',
+    tier: 3,
+    req: 46,
+    cost: 48,
+    color: '#f472b6',
+    tags: ['any'],
+    cdMult: 1.05,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +55% MORE damage, +2 Extra Projectiles, +2 Chains & adds +36% Prismatic Elemental burst (Burns, Chills & Shocks).',
+    mods: { dmgMult: 0.55, extraProj: 2, chain: 2, addedElem: 'light', addedDmgPct: 0.36, burnChance: 0.65, chillForce: true, shockChance: 0.65 }
+  },
+  sup_lin_storm_cataclysm: {
+    id: 'sup_lin_storm_cataclysm',
+    name: "Stormcaller's Cataclysm",
+    code: 'L-ST',
+    tier: 3,
+    req: 48,
+    cost: 50,
+    color: '#38bdf8',
+    tags: ['spell', 'aoe', 'elem', 'light', 'chain'],
+    cdMult: 1.08,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +48% MORE damage, +48% AoE, +3 Chains, 100% Shock & triggers delayed Spell Echo + Cascade!',
+    mods: { dmgMult: 0.48, aoePct: 48, chain: 3, shockChance: 1.0, spellEcho: true, cascade: true }
+  },
+  sup_lin_executioner_verdict: {
+    id: 'sup_lin_executioner_verdict',
+    name: "Executioner's Verdict",
+    code: 'L-EX',
+    tier: 3,
+    req: 50,
+    cost: 52,
+    color: '#ff5d6c',
+    tags: ['any'],
+    cdMult: 1.06,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +62% MORE damage, 22% Cull threshold, inflicts Sunder + Mark & triggers +55% Finisher detonation!',
+    mods: { dmgMult: 0.62, cullThreshold: 0.22, applySunder: true, applyMark: true, finisherConsume: 0.55 }
+  },
+  sup_lin_chrono_echo: {
+    id: 'sup_lin_chrono_echo',
+    name: "Chronomancer's Echo",
+    code: 'L-CH',
+    tier: 3,
+    req: 48,
+    cost: 50,
+    color: '#fde047',
+    tags: ['any'],
+    cdMult: 0.76,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: -24% Skill Cooldown, triggers Spell Echo & Melee Multistrike Repeat + Momentum Surge empowerment!',
+    mods: { dmgMult: 0.22, spellEcho: true, repeatMelee: true, momentumBuff: true }
+  },
+  sup_lin_blood_tithe: {
+    id: 'sup_lin_blood_tithe',
+    name: "Blood-King's Tithe",
+    code: 'L-BK',
+    tier: 3,
+    req: 52,
+    cost: 54,
+    color: '#fb7185',
+    tags: ['melee', 'bow', 'strike', 'phys', 'dot'],
+    cdMult: 1.04,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +54% MORE damage, +8% Skill Life Leech, +55% Crit Damage & leaves a violent Aftershock tremor!',
+    mods: { dmgMult: 0.54, leechPct: 8, critDmgBonus: 55, aftershock: true }
+  },
+  sup_lin_astral_barrage: {
+    id: 'sup_lin_astral_barrage',
+    name: 'Astral Barrage',
+    code: 'L-AB',
+    tier: 3,
+    req: 50,
+    cost: 52,
+    color: '#a78bfa',
+    tags: ['projectile', 'bow', 'spell'],
+    cdMult: 1.05,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +3 Extra Projectiles, Fork + Boomerang Return, +2 Pierce & +26% MORE projectile damage!',
+    mods: { dmgMult: 0.26, extraProj: 3, forkProj: true, returnProj: true, pierce: 2 }
+  },
+  sup_lin_ruin_sunder: {
+    id: 'sup_lin_ruin_sunder',
+    name: "Ruin-Breaker's Sundering",
+    code: 'L-RB',
+    tier: 3,
+    req: 54,
+    cost: 56,
+    color: '#ff9a47',
+    tags: ['melee', 'aoe', 'strike', 'minion'],
+    cdMult: 1.06,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +66% MORE damage, +42% AoE, inflicts Sunder + Brittle & erupts in a secondary Aftershock!',
+    mods: { dmgMult: 0.66, aoePct: 42, applySunder: true, applyBrittle: true, aftershock: true }
+  },
+  sup_lin_overcrit_sovereign: {
+    id: 'sup_lin_overcrit_sovereign',
+    name: 'Overcrit Sovereign',
+    code: 'L-OC',
+    tier: 3,
+    req: 56,
+    cost: 58,
+    color: '#f59e0b',
+    tags: ['any'],
+    cdMult: 1.05,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +34% flat Skill Crit Chance, +95% Skill Crit Damage & +40% MORE hit damage!',
+    mods: { dmgMult: 0.40, critChanceBonus: 34, critDmgBonus: 95 }
   }
 };
 

@@ -171,7 +171,7 @@ const JEWEL_MOD_POOL: [string, string, number, number][] = [
   ['elem', '% Elemental Damage', 6, 16],
   ['skillDmgPct', '% Active Skill Damage', 6, 16],
   ['minionDmgPct', '% Minion Damage', 8, 22],
-  ['minionLifePct', '% Minion Max Life', 8, 20],
+  ['minionSpdPct', '% Minion Attack Speed', 6, 16],
   ['essenceFlat', ' Max Essence', 5, 14],
   ['auraEffPct', '% Aura Effect', 4, 10],
   ['crit', '% Increased Crit Chance', 10, 26],

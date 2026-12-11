@@ -48,7 +48,8 @@ export interface LegendaryGemEffectMap {
   dotPct?: number;
   bossDmgPct?: number;
   minionDmgPct?: number;
-  minionLifePct?: number;
+  minionSpdPct?: number;
+  minionCrit?: number;
   parryDmgPct?: number;
   dmgReduce?: number;
   dotTakenReducePct?: number;
@@ -251,8 +252,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#bbf7d0',
     shape: 'hex',
     tagline: 'Hollow Pact',
-    descAtRank: (r) => `+${rLerp(r, 10, 32)}% Minion Damage and +${rLerp(r, 10, 30)}% Minion Max Life.`,
-    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 10, 32), minionLifePct: rLerp(r, 10, 30) })
+    descAtRank: (r) => `+${rLerp(r, 10, 32)}% Minion Damage and +${rLerp(r, 8, 24)}% Minion Attack Speed.`,
+    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 10, 32), minionSpdPct: rLerp(r, 8, 24) })
   },
   {
     id: 'gem_defiant_soul',
@@ -385,8 +386,8 @@ export const LEGENDARY_GEMS: LegendaryGemDef[] = [
     accent: '#ddd6fe',
     shape: 'hex',
     tagline: 'Shepherd’s Banner',
-    descAtRank: (r) => `+${rLerp(r, 18, 52)}% Minion Damage, +${rLerp(r, 14, 38)}% Minion Life, and +${rLerp(r, 6, 18)}% Active Skill Damage.`,
-    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 18, 52), minionLifePct: rLerp(r, 14, 38), skillDmgPct: rLerp(r, 6, 18) })
+    descAtRank: (r) => `+${rLerp(r, 18, 52)}% Minion Damage, +${rLerp(r, 10, 28)}% Minion Crit Chance, and +${rLerp(r, 6, 18)}% Active Skill Damage.`,
+    effectsAtRank: (r) => ({ minionDmgPct: rLerp(r, 18, 52), minionCrit: rLerp(r, 10, 28), skillDmgPct: rLerp(r, 6, 18) })
   },
   {
     id: 'gem_battleguard',
@@ -687,7 +688,8 @@ const ZERO_GEM_EFFECTS: Required<LegendaryGemEffectMap> = {
   dotPct: 0,
   bossDmgPct: 0,
   minionDmgPct: 0,
-  minionLifePct: 0,
+  minionSpdPct: 0,
+  minionCrit: 0,
   parryDmgPct: 0,
   dmgReduce: 0,
   dotTakenReducePct: 0,

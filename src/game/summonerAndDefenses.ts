@@ -213,8 +213,8 @@ export const ESSENCE_AURAS: EssenceAuraDef[] = [
     icon: '♛',
     vfxStyle: 'royal_crown',
     recommendedFor: 'Summoner',
-    desc: 'Reserves 50 Essence: +34% Minion Damage, +20% Minion Attack Speed & +30% Minion Max Life. (Shares in Co-op)',
-    effects: { minionDmgPct: 34, minionSpdPct: 20, minionLifePct: 30 }
+    desc: 'Reserves 50 Essence: +38% Minion Damage, +24% Minion Attack Speed & +16% Minion Crit Chance. (Shares in Co-op)',
+    effects: { minionDmgPct: 38, minionSpdPct: 24, minionCrit: 16 }
   },
   // === 6 NEW BALANCED OFFENSIVE & TACTICAL AURAS ===
   {
@@ -402,6 +402,8 @@ export interface EssenceSupportDef {
   req: number;
   targets: EssenceSupportTarget[];
   desc: string;
+  isLineage?: boolean;
+  lineageTitle?: string;
   mods: {
     resCostMult?: number; // e.g. 0.84 = -16% Essence reservation cost
     energyGainPct?: number; // +% Cast-On trigger meter charge rate
@@ -412,9 +414,18 @@ export interface EssenceSupportDef {
     auraEffPct?: number; // +% Aura effect on linked aura
     auraMovePct?: number; // +Move speed while linked aura active
     auraCdrPct?: number; // +CDR while linked aura active
+    auraDmgPct?: number; // +% Total Damage while linked aura active
+    auraCritDmg?: number; // +% Crit Damage while linked aura active
+    auraAllRes?: number; // +% All Elemental Res while linked aura active
+    auraArmorPct?: number; // +% Armor while linked aura active
+    auraLifePct?: number; // +% Max Life while linked aura active
+    auraHastePct?: number; // +% Attack Speed while linked aura active
+    auraMinionDmgPct?: number; // +% Minion Damage while linked aura active
+    auraMinionSpdPct?: number; // +% Minion Speed while linked aura active
+    auraSkillDmgPct?: number; // +% Active Skill Damage while linked aura active
     minionDmgPct?: number; // +% Minion damage on linked minion
     minionSpdPct?: number; // +% Minion speed on linked minion
-    minionLifePct?: number; // +% Minion life on linked minion
+    minionMarkedDmgPct?: number; // +% Minion damage vs Marked foes
     minionCrit?: number; // +% Minion crit chance
     esPct?: number; // +% Max ES per linked gem
     esDelayPct?: number; // -% ES Recharge delay
@@ -488,6 +499,50 @@ export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
     desc: 'Linked Aura additionally grants +10% Move Speed and +12% Skill Cooldown Recovery.',
     mods: { auraMovePct: 10, auraCdrPct: 12 }
   },
+  ess_sup_bulwark_choir: {
+    id: 'ess_sup_bulwark_choir',
+    name: 'Bulwark Choir',
+    code: 'BLW',
+    color: '#93c5fd',
+    cost: 18,
+    req: 18,
+    targets: ['aura'],
+    desc: 'Linked Aura additionally grants +22% Armor and +12% All Elemental Resistances.',
+    mods: { auraArmorPct: 22, auraAllRes: 12 }
+  },
+  ess_sup_blood_hymn: {
+    id: 'ess_sup_blood_hymn',
+    name: 'Crimson Hymn',
+    code: 'CRM',
+    color: '#fb7185',
+    cost: 20,
+    req: 22,
+    targets: ['aura'],
+    desc: 'Linked Aura additionally grants +14% Max Life and +16% Total Damage.',
+    mods: { auraLifePct: 14, auraDmgPct: 16 }
+  },
+  ess_sup_keen_cadence: {
+    id: 'ess_sup_keen_cadence',
+    name: 'Keen Cadence',
+    code: 'KNC',
+    color: '#fbbf24',
+    cost: 20,
+    req: 26,
+    targets: ['aura'],
+    desc: 'Linked Aura additionally grants +14% Attack Speed and +28% Crit Damage.',
+    mods: { auraHastePct: 14, auraCritDmg: 28 }
+  },
+  ess_sup_arcane_chorus: {
+    id: 'ess_sup_arcane_chorus',
+    name: 'Arcane Chorus',
+    code: 'ARC',
+    color: '#c084fc',
+    cost: 22,
+    req: 28,
+    targets: ['aura'],
+    desc: 'Linked Aura additionally grants +32% Active Skill Damage and +20% Aura Effect.',
+    mods: { auraSkillDmgPct: 32, auraEffPct: 20 }
+  },
   ess_sup_frenzy: {
     id: 'ess_sup_frenzy',
     name: 'Bloodlust Tether',
@@ -507,8 +562,8 @@ export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
     cost: 18,
     req: 18,
     targets: ['minion'],
-    desc: 'Linked Minions gain +38% Damage and +30% Max Life.',
-    mods: { minionDmgPct: 38, minionLifePct: 30 }
+    desc: 'Linked Minions gain +40% Minion Damage and +26% Minion Damage vs Marked foes.',
+    mods: { minionDmgPct: 40, minionMarkedDmgPct: 26 }
   },
   ess_sup_brutal_swarm: {
     id: 'ess_sup_brutal_swarm',
@@ -531,6 +586,59 @@ export const ESSENCE_SUPPORTS: Record<string, EssenceSupportDef> = {
     targets: ['any'],
     desc: 'Grants +12% Max Energy Shield & -10% ES Recharge Delay while the linked Essence Gem is active.',
     mods: { esPct: 12, esDelayPct: 10 }
+  },
+  // === RARE PoE2-STYLE LINEAGE ESSENCE & AURA SUPPORTS ===
+  ess_lin_first_bell: {
+    id: 'ess_lin_first_bell',
+    name: 'Choir of the First Bell',
+    code: 'LIN-B',
+    color: '#fde047',
+    cost: 65,
+    req: 48,
+    targets: ['aura'],
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: -22% Aura Essence Reservation, +52% Aura Effect & +18% Skill Cooldown Recovery.',
+    mods: { resCostMult: 0.78, auraEffPct: 52, auraCdrPct: 18 }
+  },
+  ess_lin_sunken_crown: {
+    id: 'ess_lin_sunken_crown',
+    name: 'Aegis of the Sunken Crown',
+    code: 'LIN-C',
+    color: '#38bdf8',
+    cost: 68,
+    req: 52,
+    targets: ['aura'],
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: Linked Aura grants +24% Max Life, +34% Armor, +24% Max Energy Shield & +18% All Elemental Res.',
+    mods: { auraLifePct: 24, auraArmorPct: 34, esPct: 24, auraAllRes: 18 }
+  },
+  ess_lin_sovereign_overdrive: {
+    id: 'ess_lin_sovereign_overdrive',
+    name: "Sovereign's Overdrive",
+    code: 'LIN-O',
+    color: '#f472b6',
+    cost: 72,
+    req: 56,
+    targets: ['aura'],
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: Linked Aura grants +38% Total Damage, +22% Attack Speed, +58% Crit Damage & +28% Aura Effect.',
+    mods: { auraDmgPct: 38, auraHastePct: 22, auraCritDmg: 58, auraEffPct: 28 }
+  },
+  ess_lin_hollow_banner: {
+    id: 'ess_lin_hollow_banner',
+    name: 'Hollow Legion Banner',
+    code: 'LIN-H',
+    color: '#c084fc',
+    cost: 70,
+    req: 54,
+    targets: ['aura', 'minion'],
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: Grants +68% Minion Damage, +34% Minion Attack Speed, +24% Minion Crit & +36% Aura Effect.',
+    mods: { auraMinionDmgPct: 68, auraMinionSpdPct: 34, minionDmgPct: 68, minionSpdPct: 34, minionCrit: 24, auraEffPct: 36 }
   }
 };
 
@@ -834,7 +942,7 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
     crit: 7,
     sock: 3,
     innateMinion: 'tallow_golem',
-    implicit: { minionLifePct: 22, minionDmgPct: 18 }
+    implicit: { minionSpdPct: 16, minionDmgPct: 20 }
   },
   sceptre_hollow: {
     slot: 'main',
@@ -882,7 +990,7 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
     essenceFlat: 100,
     wClass: 'ball',
     sock: 2,
-    implicit: { essenceFlat: 100, minionLifePct: 18, esPct: 10 }
+    implicit: { essenceFlat: 100, minionCrit: 14, esPct: 12 }
   },
   ball_abyss: {
     slot: 'off',
@@ -1235,55 +1343,55 @@ export const EXTRA_UNIQUES: any[] = [
   {
     base: 'sceptre_bone',
     req: 12,
-    dmg: [20, 30],
+    dmg: [28, 42],
     name: 'Ossuary Shepherd',
     u: 'ossuary_shepherd',
-    text: '+1 Max Minion, +36% Minion Damage & Sceptre-Marked targets take +18% extra Minion Damage.',
+    text: '+2 Max Minions, +55% Minion Damage, +22% Minion Speed & Sceptre-Marked targets take +32% extra Minion Damage.',
     mods: [
-      ['maxMinions', 1, 1],
-      ['minionDmgPct', 30, 44],
-      ['minionMarkedDmgPct', 14, 22],
-      ['minionSpdPct', 10, 16]
+      ['maxMinions', 2, 2],
+      ['minionDmgPct', 45, 65],
+      ['minionMarkedDmgPct', 24, 36],
+      ['minionSpdPct', 18, 26]
     ]
   },
   {
     base: 'sceptre_prism',
     req: 34,
-    dmg: [46, 66],
+    dmg: [62, 88],
     name: 'Shatterglass Choir-Rod',
     u: 'choir_rod',
-    text: 'Minions gain +30% Crit Chance & Chill foes on hit. +18% ES Recharge Speed & +22 Max Essence.',
+    text: 'Minions gain +45% Crit Chance, Chill & Shatter foes with Prismatic arcs! +32 Max Essence & +30% ES Recharge.',
     mods: [
-      ['minionDmgPct', 36, 54],
-      ['minionCrit', 24, 36],
-      ['essenceFlat', 16, 24]
+      ['minionDmgPct', 55, 80],
+      ['minionCrit', 36, 52],
+      ['essenceFlat', 24, 36]
     ]
   },
   {
     base: 'sceptre_tallow',
     req: 54,
-    dmg: [74, 102],
+    dmg: [98, 136],
     name: 'Wick-Sovereign Crozier',
     u: 'wick_crozier',
-    text: 'Minions ignite foes & explode in molten fire on death. +50% Minion Life & +18% Aura Effect.',
+    text: 'Minion hits ignite foes & unleash Molten Cinder Eruptions on every 3rd strike or crit! +42% Minion Speed & +36% Aura Effect.',
     mods: [
-      ['minionDmgPct', 44, 66],
-      ['minionLifePct', 42, 62],
-      ['auraEffPct', 14, 22]
+      ['minionDmgPct', 78, 112],
+      ['minionSpdPct', 34, 48],
+      ['auraEffPct', 28, 42]
     ]
   },
   // Unique Essence Balls / Orbs
   {
     base: 'ball_glass',
     req: 18,
-    es: [32, 46],
+    es: [48, 68],
     name: 'Orb of Endless Echoes',
     u: 'orb_echoes',
-    text: '+100 Base Essence & +60–85% Increased Essence! +1 Max Minion & +20% Minion Speed.',
+    text: '+100 Base Essence & +80–110% Increased Essence! +2 Max Minions & +30% Minion Speed.',
     mods: [
-      ['essencePct', 60, 85],
-      ['maxMinions', 1, 1],
-      ['minionSpdPct', 16, 24]
+      ['essencePct', 80, 110],
+      ['maxMinions', 2, 2],
+      ['minionSpdPct', 24, 34]
     ]
   },
   {
@@ -1402,40 +1510,40 @@ export const EXTRA_UNIQUES: any[] = [
   {
     base: 'greatsword',
     req: 46,
-    dmg: [132, 178],
+    dmg: [168, 225],
     name: 'Saltbreaker Claymore',
     u: 'saltbreaker',
-    text: 'Heavy salt-crusted greatsword that shatters enemy armor and triggers shockwaves on crit.',
+    text: 'Brutal salt-crusted greatsword that Sunders enemy armor & unleashes seismic crystal shockwaves on every crit!',
     mods: [
-      ['wPct', 55, 82],
-      ['wCritDmg', 40, 65],
-      ['wFlat', 18, 30]
+      ['wPct', 78, 112],
+      ['wCritDmg', 65, 95],
+      ['wFlat', 32, 50]
     ]
   },
   {
     base: 'heavybow',
     req: 48,
-    dmg: [108, 152],
+    dmg: [142, 196],
     name: 'Rainpiercer Greatbow',
     u: 'rainpiercer',
-    text: 'Fires +2 extra arrows that pierce 4 foes and deal +35% Far-Shot Damage.',
+    text: 'Fires +3 extra piercing storm-arrows that deal +65% Far-Shot Damage & fork on impact!',
     mods: [
-      ['wPct', 48, 74],
-      ['wHaste', 14, 22],
-      ['wCrit', 26, 42]
+      ['wPct', 72, 105],
+      ['wHaste', 22, 32],
+      ['wCrit', 38, 58]
     ]
   },
   {
     base: 'staff',
     req: 50,
-    dmg: [118, 164],
+    dmg: [152, 208],
     name: 'Spillway Archstaff',
     u: 'spillway_staff',
-    text: '+34% Skill Cooldown Recovery, +28% AoE & +75–115 Flat Energy Shield.',
+    text: '+42% Skill Cooldown Recovery, +48% AoE, +55% Active Skill Damage & +115–165 Flat Energy Shield.',
     mods: [
-      ['wElemPct', 48, 74],
-      ['wElemFlat', 30, 48],
-      ['maxES', 75, 115]
+      ['wElemPct', 72, 105],
+      ['wElemFlat', 48, 72],
+      ['maxES', 115, 165]
     ]
   },
   {
@@ -1812,70 +1920,70 @@ export const EXTRA_UNIQUES: any[] = [
   {
     base: 'cutlass',
     req: 54,
-    dmg: [118, 162],
+    dmg: [152, 210],
     name: 'Tidebreaker Sabre',
     u: 'tidebreaker_sabre',
-    text: 'Mythic curved blade! Every swing unleashes a sweeping wave + +65% Elemental & Melee Damage.',
+    text: 'Mythic curved blade! Every swing unleashes a sweeping Tidal Crescent wave + +95% Elemental & Melee Damage!',
     mods: [
-      ['wPct', 55, 82],
-      ['wElemPct', 45, 68],
-      ['wHaste', 16, 24]
+      ['wPct', 80, 115],
+      ['wElemPct', 65, 95],
+      ['wHaste', 24, 34]
     ]
   },
   {
     base: 'hand_crossbow',
     req: 8,
-    dmg: [38, 54],
+    dmg: [48, 68],
     name: 'Smuggler’s Sidearm',
     u: 'smuggler_xbow',
-    text: 'High-impact repeating pistol-bow (8-bolt mag)! +32% Reload Speed, +20% Attack Speed & +2 Bolt Pierce.',
+    text: 'High-impact repeating pistol-bow (8-bolt mag)! +45% Reload Speed, +28% Attack Speed & +3 Bolt Pierce.',
     mods: [
-      ['reloadSpeed', 24, 38],
-      ['wHaste', 16, 24],
-      ['bonusPierce', 1, 2],
-      ['move', 10, 16]
+      ['reloadSpeed', 34, 52],
+      ['wHaste', 22, 32],
+      ['bonusPierce', 2, 3],
+      ['move', 14, 20]
     ]
   },
   {
     base: 'heavy_crossbow',
     req: 26,
-    dmg: [152, 214],
+    dmg: [195, 270],
     name: 'Bastion Piercer Arbalest',
     u: 'bastion_arbalest',
-    text: 'Colossal siege bolts pierce ALL targets! Massive bolt damage, +75% Crit Damage & +25% Reload Speed.',
+    text: 'Colossal siege bolts pierce ALL targets & Sunder armor! Massive bolt damage, +110% Crit Damage & +35% Reload Speed.',
     mods: [
-      ['wPct', 60, 88],
-      ['wCritDmg', 60, 88],
-      ['reloadSpeed', 18, 30],
-      ['bonusPierce', 3, 4]
+      ['wPct', 85, 120],
+      ['wCritDmg', 85, 125],
+      ['reloadSpeed', 28, 42],
+      ['bonusPierce', 4, 5]
     ]
   },
   {
     base: 'repeater_crossbow',
     req: 42,
-    dmg: [122, 168],
+    dmg: [158, 218],
     name: 'Clockwork Barrage',
     u: 'clockwork_barrage',
-    text: 'Fires twin storm-charged bolts (14-bolt drum)! +35% Reload Speed, +30% Attack Speed & +28% Projectile Damage.',
+    text: 'Fires twin storm-charged bolts that arc lightning (14-bolt drum)! +45% Reload Speed, +38% Attack Speed & +45% Projectile Damage.',
     mods: [
-      ['reloadSpeed', 26, 42],
-      ['wHaste', 24, 36],
-      ['projPct', 22, 34],
-      ['wCrit', 20, 32]
+      ['reloadSpeed', 36, 54],
+      ['wHaste', 32, 46],
+      ['projPct', 34, 52],
+      ['wCrit', 30, 46]
     ]
   },
   {
     base: 'heavy_crossbow',
     req: 60,
-    dmg: [300, 405],
+    dmg: [375, 495],
     name: 'Sky-Cleaver Ballista',
     u: 'skycleaver_ballista',
-    text: 'Fires explosive rail-quarrels (3-bolt rack) that detonate on impact! +100% Weapon Damage & +30% Reload Speed.',
+    text: 'Fires explosive rail-quarrels (3-bolt rack) that detonate in massive plasma craters! +135% Weapon Damage & +42% Reload Speed.',
     mods: [
-      ['wPct', 80, 118],
-      ['flatBaseCrit', 0.8, 1.2],
-      ['reloadSpeed', 22, 36],
-      ['aoePct', 26, 40]
+      ['wPct', 105, 150],
+      ['flatBaseCrit', 1.2, 1.8],
+      ['reloadSpeed', 32, 48],
+      ['aoePct', 40, 58]
     ]
   },
   {

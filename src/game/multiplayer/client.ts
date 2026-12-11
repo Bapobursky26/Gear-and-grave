@@ -1740,6 +1740,51 @@ export class MultiplayerClient {
     });
   }
 
+  /** Broadcasts full hero profile (sprite, appearance, gear visuals, name, class, race, level, prestige, title) on character switch or customization. */
+  public emitProfileUpdate(profile: {
+    name: string;
+    cls: PlayerPresence['cls'];
+    race: string;
+    lvl: number;
+    prestige: number;
+    rarityLuck: number;
+    equippedTitle?: string | null;
+    appearance?: Record<string, any>;
+    gearVisuals?: PlayerPresence['gearVisuals'];
+    hp?: number;
+    maxHp?: number;
+    es?: number;
+    maxEs?: number;
+    spectral?: boolean;
+    activeAuras?: string[];
+    auraEffPct?: number;
+  }): void {
+    if (!this.connected || !this.inRoom) return;
+    // Reset delta cache so the very next movement tick also syncs fresh vitals/minions cleanly
+    this.lastSentPlayer = null;
+    this.lastSentMinions.clear();
+    this.send({
+      type: 'player:profile',
+      eventId: this.nextEventId('prf'),
+      name: profile.name,
+      cls: profile.cls,
+      race: profile.race,
+      lvl: profile.lvl,
+      prestige: profile.prestige,
+      rarityLuck: profile.rarityLuck,
+      equippedTitle: profile.equippedTitle ?? null,
+      appearance: profile.appearance,
+      gearVisuals: profile.gearVisuals,
+      hp: profile.hp,
+      maxHp: profile.maxHp,
+      es: profile.es,
+      maxEs: profile.maxEs,
+      spectral: profile.spectral,
+      activeAuras: profile.activeAuras,
+      auraEffPct: profile.auraEffPct
+    });
+  }
+
   public send(msg: ClientNetMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
@@ -2005,6 +2050,27 @@ export class MultiplayerClient {
     } else if (msg.type === 'title:updated') {
       const rp = this.remotePlayers[msg.playerId];
       if (rp) rp.equippedTitle = msg.titleId;
+    } else if (msg.type === 'player:profile_updated') {
+      const rp = this.remotePlayers[msg.playerId];
+      if (rp) {
+        rp.name = msg.name;
+        rp.cls = msg.cls;
+        rp.race = msg.race;
+        rp.lvl = msg.lvl;
+        rp.prestige = msg.prestige;
+        rp.rarityLuck = msg.rarityLuck;
+        rp.equippedTitle = msg.equippedTitle ?? null;
+        rp.appearance = msg.appearance;
+        rp.gearVisuals = msg.gearVisuals;
+        if (msg.hp !== undefined) rp.hp = msg.hp;
+        if (msg.maxHp !== undefined) rp.maxHp = msg.maxHp;
+        if (msg.es !== undefined) rp.es = msg.es;
+        if (msg.maxEs !== undefined) rp.maxEs = msg.maxEs;
+        if (msg.spectral !== undefined) rp.spectral = msg.spectral;
+        if (Array.isArray(msg.activeAuras)) rp.activeAuras = msg.activeAuras;
+        if (msg.auraEffPct !== undefined) rp.auraEffPct = msg.auraEffPct;
+        rp.updatedAt = Date.now();
+      }
     } else if (msg.type === 'triumph:announced') {
       const cnt = msg.triumphIds.length;
       const summary = cnt === 1 ? `unlocked a Triumph!` : `unlocked ${cnt} Triumphs!`;

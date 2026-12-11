@@ -216,6 +216,21 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
         });
       }
     }
+  },
+  {
+    from: '1.7.0',
+    to: '1.8.0',
+    description: 'Initialize Weapon Brand Vault, Brand Flux currency, and 5-slot Aura Support state for v2.2.0',
+    apply: (sv: any) => {
+      if (Array.isArray(sv.chars)) {
+        sv.chars.forEach((c: any) => {
+          if (!c || typeof c !== 'object') return;
+          if (typeof c.brandFlux !== 'number' || !Number.isFinite(c.brandFlux)) c.brandFlux = 0;
+          if (!Array.isArray(c.brandBag)) c.brandBag = [];
+          if (!c.auraSupports || typeof c.auraSupports !== 'object') c.auraSupports = {};
+        });
+      }
+    }
   }
 ];
 

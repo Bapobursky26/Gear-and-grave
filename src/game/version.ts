@@ -9,9 +9,9 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.1.0';
-export const SAVE_SCHEMA_VERSION = '1.7.0';
-export const COOP_PROTOCOL_VERSION = '2.0.0';
+export const APP_VERSION = '2.2.0';
+export const SAVE_SCHEMA_VERSION = '1.8.0';
+export const COOP_PROTOCOL_VERSION = '2.1.0';
 
 /**
  * Official SemVer 2.0.0 ECMAScript-compatible regular expression.
@@ -198,6 +198,31 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.2.0',
+    date: '2026-12-10',
+    title: 'Weapon Brands (Riven Forge), 5-Slot Auras & Lineage Supports, Complete Unique & VFX Overhaul, 6-Sector Skill Web & Co-op Refresh',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.1.0',
+    changes: {
+      added: [
+        'Weapon Brands (Riven Socket System): Unlocks after completing the 2nd Ascendancy Rite. Hunt the rare Flux Weaver Harbinger (custom animated prismatic-crystal enemy) and Endgame/Pinnacle/Reliquary/Raid bosses for Brand Flux and Unattuned Weapon Brands. Socket 1 Brand per weapon, attune to weapon-disposition-scaled positive/optional-downside rolls, and reroll with Keep vs. Accept comparison in the Brand Forge & Vault.',
+        '5 Support Slots on Auras & 12 PoE2-Style Lineage Support Gems: Expanded every Aura to 5 support sockets and added 8 Active Skill Lineage Supports + 4 Aura Lineage Supports with golden badges that drop from endgame bosses.',
+        '500+ Account-Wide Triumphs & 25 Cosmetic Titles (Client-Tracked): Expanded the Record Book to 518 balanced, achievable Triumphs and 15 new Cosmetic Titles; progress tracks 100% client-side and only syncs on completion to save WebSocket bandwidth.',
+        'Cross-Mode Shared Stash & Upgraded Live Trade: Unified Campaign and Sandbox Shared Stash vaults (while keeping Spite, characters, and triumphs strictly isolated) and upgraded Trade with clickable stat inspection, comparison arrows, and fair-value appraisal.'
+      ],
+      changed: [
+        'Complete Unique & Skill Visual Overhaul: Reworked all Uniques into build-defining powerhouses with bespoke visual procs (including screen-wide Prismatic Rainbow Light for Glassblade of the Lensmaker), upgraded every Active Skill visual with cast rune circles, lightning arcs, slash arcs, beams, and afterimages, and heavily buffed teleport/mobility skills.',
+        'Additive Skill Damage & High-Depth Attenuation Rebalance: Changed % increased skill damage to add directly onto each skill’s base % multiplier; eased high-depth and Pinnacle boss damage attenuation so Depth 229+ and Pinnacle fights scale proportionally without crushing endgame builds.',
+        '6-Sector Reorganized Skill Web & Summoner Stat Cleanup: Re-sorted the Skill Web into 6 clean, non-overlapping class sectors and replaced all dead minion-health/death stats with active Minion Damage, Attack Speed, Crit, and Essence stats.',
+        'Prestige Item Requirements & Ironjaw Crafting: Prestige-level items (iLvl 100(P)) now require matching Prestige level to equip (purple Req Lv 100(P)), and Torvald Ironjaw now forges gear at your hero level or +1 higher (including Prestige).'
+      ],
+      fixed: [
+        'Co-op Character Switch Full Refresh: Switching heroes, customizing appearance, changing titles, or swapping gear in Co-op now immediately refreshes sprite, weapon/armor visuals, name, class, race, level, prestige, and title across the entire party.',
+        'Smart Dummy Rolling DPS & Console Popup Scrolling: Fixed Smart Dummies occasionally reporting cumulative total damage instead of rolling per-second DPS, and enabled controller Right-Stick and D-pad scrolling inside green popup menus.'
+      ]
+    }
+  },
   {
     version: '2.1.0',
     date: '2026-12-09',

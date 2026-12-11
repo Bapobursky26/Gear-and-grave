@@ -45,7 +45,8 @@ function buildEnemyPixelSprite(
     spr === 'plaguehulk' ||
     spr === 'bastion' ||
     spr === 'brute' ||
-    spr === 'valkyrie';
+    spr === 'valkyrie' ||
+    spr === 'flux_harbinger';
   const W = isLarge ? 72 : 60;
   const H = isLarge ? 72 : 60;
   const key = `en_v3_${spr}_${baseCol}_${accentCol}_${frame}`;
@@ -89,6 +90,32 @@ function buildEnemyPixelSprite(
       pc.rect(cx + 6, 33 + bob, 3, 2, '#ffe066');
       pc.rect(cx - 19, 61, 5, 7, main.dark);
       pc.rect(cx + 13, 60, 6, 8, main.mid);
+    } else if (spr === 'flux_harbinger') {
+      // Levitating Prismatic Brand-Wraith with faceted crystal torso, void-gold halo crown & twin flux prism wings!
+      const prismCyan = makeRamp('#38bdf8');
+      const prismPink = makeRamp('#f472b6');
+      const voidRobes = makeRamp('#311859');
+      // Flowing tattered void-gold astral mantle
+      pc.shadedPoly([[cx - 12, 34 + bob], [cx + 12, 34 + bob], [cx + 18, 62], [cx + 4, 56], [cx, 66], [cx - 5, 56], [cx - 18, 62]], voidRobes);
+      pc.line(cx - 14, 56, cx - 10, 38 + bob, gold.light, 1);
+      pc.line(cx + 14, 56, cx + 10, 38 + bob, gold.light, 1);
+      // Floating crystalline prism wings
+      const wingShift = frame === 1 ? -3 : 0;
+      pc.shadedPoly([[cx - 14, 24 + bob], [cx - 31, 14 + wingShift], [cx - 27, 31 + bob], [cx - 15, 34 + bob]], prismCyan);
+      pc.shadedPoly([[cx + 14, 24 + bob], [cx + 31, 14 + wingShift], [cx + 27, 31 + bob], [cx + 15, 34 + bob]], prismPink);
+      pc.shadedPoly([[cx - 14, 34 + bob], [cx - 26, 40 - wingShift], [cx - 18, 48 + bob]], prismPink);
+      pc.shadedPoly([[cx + 14, 34 + bob], [cx + 26, 40 - wingShift], [cx + 18, 48 + bob]], prismCyan);
+      // Faceted hexagonal crystal core torso
+      pc.shadedPoly([[cx, 20 + bob], [cx + 11, 29 + bob], [cx + 9, 43 + bob], [cx, 50 + bob], [cx - 9, 43 + bob], [cx - 11, 29 + bob]], main);
+      pc.shadedPoly([[cx, 25 + bob], [cx + 6, 33 + bob], [cx, 42 + bob], [cx - 6, 33 + bob]], prismCyan);
+      pc.rect(cx - 2, 31 + bob, 4, 4, '#ffffff');
+      // Gilded Astrolabe Crown & Faceless Void-Crystal Visor
+      pc.shadedPoly([[cx, 5 + bob], [cx + 9, 13 + bob], [cx + 7, 22 + bob], [cx - 7, 22 + bob], [cx - 9, 13 + bob]], gold);
+      pc.shadedPoly([[cx, 8 + bob], [cx + 6, 14 + bob], [cx, 20 + bob], [cx - 6, 14 + bob]], makeRamp('#140b29'));
+      pc.rect(cx - 4, 13 + bob, 8, 2, '#7fe0ff');
+      pc.sparkle(cx, 13 + bob, '#ffffff');
+      pc.sparkle(cx - 26, 17 + wingShift, '#ffffff');
+      pc.sparkle(cx + 26, 17 + wingShift, '#fde047');
     } else if (spr === 'weaver') {
       // Convoluted Brain-Eye Horror (IMG_1477 inspired!) with pulsing folds & 6 animated tentacles
       const sway = frame === 0 ? -3 : frame === 1 ? 0 : 3;
@@ -570,11 +597,59 @@ export function drawDetailedEnemyArt(g: CanvasRenderingContext2D, e: any, t: num
   const targetH = Math.max(h * 1.48, 28);
   const scale = Math.max(0.5, Math.min(1.25, targetH / canvas.height));
   const floatOff =
-    spr === 'flyer' || spr === 'wisp' || spr === 'shardling' || spr === 'weaver' || spr === 'reaper' || spr === 'imp' || spr === 'valkyrie' || spr === 'echo_construct'
-      ? Math.sin(t * 4.5 + (e.x || 0) * 0.05) * 2.5
+    spr === 'flyer' || spr === 'wisp' || spr === 'shardling' || spr === 'weaver' || spr === 'reaper' || spr === 'imp' || spr === 'valkyrie' || spr === 'echo_construct' || spr === 'flux_harbinger'
+      ? Math.sin(t * 4.5 + (e.x || 0) * 0.05) * (spr === 'flux_harbinger' ? 4.2 : 2.5)
       : 0;
 
+  // Bespoke animated prismatic aura & orbiting crystal shards for the rare Flux Weaver Harbinger!
+  if (spr === 'flux_harbinger') {
+    const cy = y - targetH * 0.52 + floatOff;
+    g.save();
+    const grad = g.createRadialGradient(x, cy, 2, x, cy, 26);
+    grad.addColorStop(0, 'rgba(244,114,182,0.42)');
+    grad.addColorStop(0.55, 'rgba(168,85,247,0.22)');
+    grad.addColorStop(1, 'rgba(56,189,248,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(x, cy, 26, 0, Math.PI * 2);
+    g.fill();
+    // Dual counter-rotating void-gold flux rings
+    g.strokeStyle = 'rgba(253,224,71,0.58)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.ellipse(x, cy, 20, 6.5, Math.sin(t * 1.4) * 0.35, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = 'rgba(56,189,248,0.55)';
+    g.beginPath();
+    g.ellipse(x, cy, 18, 6.0, -Math.sin(t * 1.4) * 0.35 + 1.1, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+  }
+
   blitSprite(g, canvas, x, y + floatOff, scale, f < 0, 0.5, 1.0);
+
+  if (spr === 'flux_harbinger') {
+    // 4 orbiting prismatic brand shards rendered in front/behind
+    const cy = y - targetH * 0.52 + floatOff;
+    const shardCols = ['#f472b6', '#38bdf8', '#fde047', '#c084fc'];
+    g.save();
+    for (let si = 0; si < 4; si++) {
+      const ang = t * 2.8 + (si * Math.PI) / 2;
+      const sx = x + Math.cos(ang) * 21;
+      const sy = cy + Math.sin(ang) * 9;
+      g.fillStyle = shardCols[si];
+      g.beginPath();
+      g.moveTo(sx, sy - 4);
+      g.lineTo(sx + 2.8, sy);
+      g.lineTo(sx, sy + 4);
+      g.lineTo(sx - 2.8, sy);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.fillRect(Math.round(sx - 0.5), Math.round(sy - 1), 1, 2);
+    }
+    g.restore();
+  }
 
   // Secret/Region Mini-Boss Pixel Crown Aura (non-pinnacle bosses)
   if (e.type === 'boss') {

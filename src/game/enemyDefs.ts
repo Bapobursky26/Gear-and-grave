@@ -50,7 +50,8 @@ export type EnemySpriteKey =
   | 'arcmage'
   | 'valkyrie'
   | 'reaper'
-  | 'plaguehulk';
+  | 'plaguehulk'
+  | 'flux_harbinger';
 
 export interface EnemyTypeDef {
   id: string;
@@ -873,6 +874,24 @@ export const ENEMY_TYPES: Record<string, EnemyTypeDef> = {
     color: '#c084fc',
     projColor: '#e056fd',
     spdMult: 1.3
+  },
+  flux_harbinger: {
+    id: 'flux_harbinger',
+    name: 'Flux Weaver Harbinger',
+    role: 'caster',
+    behavior: 'stormcaller',
+    sprite: 'flux_harbinger',
+    elem: 'void',
+    elemRatio: 1.0,
+    hp: 165,
+    dmg: 30,
+    w: 20,
+    h: 26,
+    color: '#e879f9',
+    projColor: '#38bdf8',
+    armorBonus: 0.14,
+    kbResist: 0.7,
+    spdMult: 1.15
   }
 };
 

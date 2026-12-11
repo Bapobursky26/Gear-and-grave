@@ -53,6 +53,39 @@ function clampNum(v: unknown, min: number, max: number, fallback = 0): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function sanitizeGearVisuals(raw: any): PlayerPresence['gearVisuals'] | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: NonNullable<PlayerPresence['gearVisuals']> = {};
+  const slots: Array<'main' | 'off' | 'armor' | 'helm'> = ['main', 'off', 'armor', 'helm'];
+  let any = false;
+  for (const sl of slots) {
+    const entry = raw[sl];
+    if (!entry || typeof entry !== 'object') continue;
+    const base = typeof entry.base === 'string' && BASE_ID_REGEX.test(entry.base.trim()) ? entry.base.trim() : '';
+    if (!base) continue;
+    const clean: { base: string; rar?: number; u?: string } = { base };
+    if (entry.rar !== undefined) clean.rar = Math.floor(clampNum(entry.rar, 0, 4, 0));
+    if (typeof entry.u === 'string' && BASE_ID_REGEX.test(entry.u.trim())) clean.u = entry.u.trim();
+    out[sl] = clean;
+    any = true;
+  }
+  return any ? out : undefined;
+}
+
+function sanitizeAppearance(raw: any): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, any> = {};
+  const keys = Object.keys(raw).slice(0, 20);
+  for (const k of keys) {
+    if (!/^[a-zA-Z0-9_]{1,28}$/.test(k)) continue;
+    const v = raw[k];
+    if (typeof v === 'string') out[k] = sanitizeText(v, 32);
+    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = clampNum(v, -100, 1000, 0);
+    else if (typeof v === 'boolean') out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function sanitizeModEntry(raw: any): any | null {
   if (!raw) return null;
   // Support Gear & Grave native tuple mods: [key, val, isSuf?, tier?, locked?, ilvl?]
@@ -2028,51 +2061,81 @@ export class AuthoritativePartyHub {
       return;
     }
 
-    // === COMPLETION-ONLY TRIUMPHS & TITLES (ZERO PROGRESS TRAFFIC) ===
-    if (msg.type === 'triumph:completed') {
-      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('tri', sender.playerId);
+    // === FULL CHARACTER SWITCH / CUSTOMIZATION / GEAR PROFILE REFRESH ===
+    if (msg.type === 'player:profile') {
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('prf', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
-      const ids = Array.isArray(msg.triumphIds)
-        ? msg.triumphIds
-            .slice(0, 12)
-            .map((t) => sanitizeText(t, 44))
-            .filter((t) => /^[a-z0-9_]+$/i.test(t))
-        : [];
-      if (!ids.length) return;
-      const totalCompleted = Math.floor(clampNum(msg.totalCompleted, 0, 2000, ids.length));
-      const totalPoints = Math.floor(clampNum(msg.totalPoints, 0, 1_000_000, 0));
+      const cls =
+        msg.cls === 'ranger' || msg.cls === 'mage' || msg.cls === 'summoner' || msg.cls === 'thief'
+          ? msg.cls
+          : 'melee';
+      const cleanName = sanitizeText(msg.name, 24) || sender.name || 'Gleaner';
+      const cleanRace = sanitizeText(msg.race, 20) || sender.race || 'human';
+      const cleanLvl = Math.floor(clampNum(msg.lvl, 1, 100, sender.lvl));
+      const cleanPrestige = Math.floor(clampNum(msg.prestige, 0, 99999, sender.prestige));
+      const cleanRarity = Math.floor(clampNum(msg.rarityLuck, 0, 10000, sender.rarityLuck));
+      const rawTitle = msg.equippedTitle === null || msg.equippedTitle === undefined ? null : sanitizeText(msg.equippedTitle, 44);
+      const cleanTitle = rawTitle && /^[a-z0-9_]+$/i.test(rawTitle) ? rawTitle : null;
+      const cleanAppearance = sanitizeAppearance(msg.appearance);
+      const cleanGear = sanitizeGearVisuals(msg.gearVisuals);
+      const prevLvl = sender.lvl;
+      const prevRarity = sender.rarityLuck;
+
+      sender.name = cleanName;
+      sender.cls = cls;
+      sender.race = cleanRace;
+      sender.lvl = cleanLvl;
+      sender.prestige = cleanPrestige;
+      sender.rarityLuck = cleanRarity;
+      sender.equippedTitle = cleanTitle;
+      if (cleanAppearance !== undefined) sender.appearance = cleanAppearance;
+      sender.gearVisuals = cleanGear;
+      if (msg.hp !== undefined) sender.hp = Math.round(clampNum(msg.hp, 0, 1_000_000, sender.hp));
+      if (msg.maxHp !== undefined) sender.maxHp = Math.round(clampNum(msg.maxHp, 1, 1_000_000, sender.maxHp));
+      if (msg.es !== undefined) sender.es = Math.round(clampNum(msg.es, 0, 1_000_000, sender.es || 0));
+      if (msg.maxEs !== undefined) sender.maxEs = Math.round(clampNum(msg.maxEs, 0, 1_000_000, sender.maxEs || 0));
+      if (msg.spectral !== undefined) sender.spectral = Boolean(msg.spectral);
+      if (Array.isArray(msg.activeAuras)) {
+        sender.activeAuras = Array.from(
+          new Set(msg.activeAuras.slice(0, 16).map((a) => sanitizeText(a, 32)).filter(Boolean))
+        ).sort();
+      }
+      if (msg.auraEffPct !== undefined) sender.auraEffPct = Math.round(clampNum(msg.auraEffPct, 0, 500, sender.auraEffPct || 0));
+      sender.updatedAt = Date.now();
+      if (sender.playerId === room.leaderId) {
+        room.hostName = cleanName;
+      }
+
       this.broadcast(
         roomId,
         {
-          type: 'triumph:announced',
+          type: 'player:profile_updated',
           eventId: evId,
           playerId: sender.playerId,
           name: sender.name,
-          triumphIds: ids,
-          totalCompleted,
-          totalPoints
+          cls: sender.cls,
+          race: sender.race,
+          lvl: sender.lvl,
+          prestige: sender.prestige,
+          rarityLuck: sender.rarityLuck,
+          equippedTitle: sender.equippedTitle,
+          appearance: sender.appearance,
+          gearVisuals: sender.gearVisuals,
+          hp: sender.hp,
+          maxHp: sender.maxHp,
+          es: sender.es,
+          maxEs: sender.maxEs,
+          spectral: sender.spectral,
+          activeAuras: sender.activeAuras,
+          auraEffPct: sender.auraEffPct
         },
         sender.playerId
       );
-      return;
-    }
 
-    if (msg.type === 'title:equipped') {
-      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('ttl', sender.playerId);
-      if (this.isDuplicateRoomEvent(roomId, evId)) return;
-      const rawTitle = msg.titleId === null ? null : sanitizeText(msg.titleId, 44);
-      const cleanTitle = rawTitle && /^[a-z0-9_]+$/i.test(rawTitle) ? rawTitle : null;
-      sender.equippedTitle = cleanTitle;
-      this.broadcast(
-        roomId,
-        {
-          type: 'title:updated',
-          eventId: evId,
-          playerId: sender.playerId,
-          titleId: cleanTitle
-        },
-        sender.playerId
-      );
+      if (prevLvl !== sender.lvl || prevRarity !== sender.rarityLuck) {
+        const meta = this.recomputeMeta(room);
+        this.broadcast(roomId, { type: 'room:meta', ...meta, leaderId: room.leaderId });
+      }
       return;
     }
   }
@@ -2115,7 +2178,8 @@ export class AuthoritativePartyHub {
         typeof rawPlayer?.equippedTitle === 'string' && /^[a-z0-9_]+$/i.test(rawPlayer.equippedTitle)
           ? sanitizeText(rawPlayer.equippedTitle, 44)
           : null,
-      appearance: rawPlayer?.appearance && typeof rawPlayer.appearance === 'object' ? rawPlayer.appearance : undefined,
+      appearance: sanitizeAppearance(rawPlayer?.appearance),
+      gearVisuals: sanitizeGearVisuals(rawPlayer?.gearVisuals),
       x: clampNum(rawPlayer?.x, 0, 6000, 120),
       y: clampNum(rawPlayer?.y, 0, 3000, 220),
       vx: 0,
