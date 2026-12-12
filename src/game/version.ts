@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.11.0';
+export const APP_VERSION = '2.12.1';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,42 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.12.1',
+    date: '2026-12-11',
+    title: 'Adaptive Post-100 Guide, Fixed Chest/2H Slot Power Detection & Prominent Equipment Item Power Banner',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      changed: [
+        'Prominent Item Power Display Above Equipment Slots: Added a bold golden Item Power banner directly above the paperdoll gear slots (showing total Item Power, Gear/Weapon/Prestige/Gem/Relic/Ring breakdown, and weakest-slot callout), plus per-slot Power badges on every equipped piece and a "2H Covered" indicator on Off-Hand when wielding a two-handed weapon.',
+        'Adaptive Post-100 Endgame Directive & Live Checklist: Rewrote the Post-100 Directive and Endgame & Gear Guide to adapt dynamically to your real equipped slots, resistances, unspent Prestige points, lagging gear slot, specific next uncleared Pinnacle Boss, Gem Resonance, Seal Keys, and Cistern/Reliquary clears.'
+      ],
+      fixed: [
+        'Fixed False Empty Chest & Off-Hand Detection: Fixed Item Power reading the wrong key for Chest armor (`armor`) and missing several two-handed weapon bases and ring slots 3–10, which previously caused the guide to claim equipped slots were empty.'
+      ]
+    }
+  },
+  {
+    version: '2.12.0',
+    date: '2026-12-11',
+    title: 'Item Power & Endgame Spine, Terrain-Carved Spirit Wall Caves, FPS Proc Governor & Astrolabe SFX Fix',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Item Power & Destiny-Style Power Attenuation: Added a single authoritative Item Power score on every item card, the Character Sheet, and HUD, paired with Recommended Power and Rewards-up-to-Power tags across Depths, Pinnacles, Astrolabes, the Reliquary Ladder, and The Cistern Reliquary. Damage dealt and taken now scale smoothly by Player Power vs. Activity Power (including minions), replacing pure DPS softcaps as the primary endgame progression gate.',
+        'Endgame Directive, Always-Visible Prestige Bar & Gear Guide: Added a crisp "Next / Why / Then" Endgame Directive card in the Hub and Character Sheet, an always-visible post-100 Prestige progress bar (Lv 100 · P#), an Endgame & Gear Guide tab inside the Quest Journal with an Activity Purpose Matrix and Gear Upgrade Rules of Thumb, advertised Pinnacle Boss Uniques, and 4 progression-spine quests including Torvald Ironjaw\'s Depth-30 Rare Weapon Reforge Lesson.'
+      ],
+      changed: [
+        'Terrain-Integrated Spirit Wall Caves & Alcoves: Rebuilt Spirit Wall room generation to carve sealed ashlar stone caves and alcoves directly into room terrain (side cliff caves, recessed mid-vault alcoves, and upper grottos) with solid stone ceilings, rear masonry walls, walkable roofs, and recessed glowing cavern art so Spirit Walls can no longer be jumped over or bypassed.'
+      ],
+      fixed: [
+        'FPS Optimization, Proc/VFX Throttle & Grey-Screen Canvas Protection: Added a dynamic frame-time governor that adaptively throttles cascading secondary procs, coalesces damage numbers, caps FX/projectiles with finite-coordinate sanitization, switches projectile trails to a fast path under heavy load, and wraps world rendering in a canvas-state guard so heavy proc storms can no longer drop frames or turn the screen grey.',
+        'Astrolabe Initial Load Sound FX: Fixed combat sound effects occasionally starting silent when entering an Astrolabe (especially Elder Sanctum rolls) by exempting Astrolabes from Elder Sanctum hush muting and unlocking/resuming the Web Audio context cleanly on entry.'
+      ]
+    }
+  },
   {
     version: '2.11.0',
     date: '2026-12-11',

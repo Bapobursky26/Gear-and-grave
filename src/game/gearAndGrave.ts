@@ -444,6 +444,26 @@ import {
   type FlaskKind,
   type LootFilterConfig
 } from './astrolabeAndPrestige';
+import {
+  computeItemPower,
+  computeHeroPower,
+  getDepthActivityPower,
+  getPinnacleActivityPower,
+  getAstrolabeActivityPower,
+  getSpireActivityPower,
+  getReliquaryActivityPower,
+  getCisternRaidPower,
+  calcPowerDelta,
+  getPrestigeMeterInfo,
+  computeEndgameDirective,
+  ACTIVITY_GUIDE_ROWS,
+  GEAR_UPGRADE_GUIDE_LINES,
+  getAdaptiveGearGuidance,
+  PINNACLE_ADVERTISED_UNIQUES,
+  type ActivityPowerSpec,
+  type HeroPowerBreakdown,
+  type PowerDeltaResult
+} from './powerSystem';
 
 /** Master outdoor toughness dial. 0.6 = balanced game-wide attenuation, 1.0 = baseline. */
 export const DEPTH_DMG_GLOBAL = 0.6;
@@ -549,22 +569,110 @@ export function mountGearAndGrave(elements: {
   }
   function isHushActive(): boolean {
     if (!S || S.mode !== 'run') return false;
+    // Never silently mute Astrolabe maps just because they rolled Elder Sanctum!
+    if (S.astrolabe) return false;
     if (S.region === 'elder_sanctum') return true;
     const ms = S.mapModStats;
     return !!(ms && Array.isArray(ms.rains) && ms.rains.includes('hush'));
   }
-  const MAX_FX = 110;
-  const MAX_TEXTS = 26;
-  const MAX_SLASHES = 18;
-  const MAX_SHOTS = 135;
+  const MAX_FX = 104;
+  const MAX_TEXTS = 24;
+  const MAX_SLASHES = 16;
+  const MAX_SHOTS = 115;
   const MAX_COMBAT_DEPTH = 2;
-  const MAX_FX_PER_FRAME = 22;
+  const MAX_FX_PER_FRAME = 26;
   let combatDepth = 0;
   let frameFxCount = 0;
+  let frameHeavyFxCount = 0;
+  let frameProcCount = 0;
+  let ewmaFrameMs = 16.6;
+  let fpsThrottleLevel: 0 | 1 | 2 = 0; // 0 = smooth (>=50fps), 1 = moderate load, 2 = heavy proc storm
+  const procLastAt: Record<string, number> = {};
   let lastHitStopAt = -1;
   let statsDirty = false;
   function markStatsDirty() {
     statsDirty = true;
+  }
+
+  /** Secondary proc governor: keeps massive multi-system proc chains smooth without locking up FPS or canvas. */
+  function canTriggerSecondaryProc(key: string, minCdSec = 0.05): boolean {
+    const maxProcs = fpsThrottleLevel === 2 ? 4 : fpsThrottleLevel === 1 ? 8 : 14;
+    if (frameProcCount >= maxProcs) return false;
+    const nowT = S && typeof S.t === 'number' ? S.t : 0;
+    const prev = procLastAt[key] ?? -99;
+    const effCd = fpsThrottleLevel === 2 ? Math.max(minCdSec * 1.8, 0.09) : fpsThrottleLevel === 1 ? minCdSec * 1.3 : minCdSec;
+    if (nowT - prev < effCd) return false;
+    procLastAt[key] = nowT;
+    frameProcCount++;
+    return true;
+  }
+
+  function isFxEntryFinite(entry: any): boolean {
+    if (!entry || typeof entry !== 'object') return false;
+    if (entry.p) return Number.isFinite(entry.p[0]) && Number.isFinite(entry.p[1]);
+    if (entry.ring) return Number.isFinite(entry.ring[0]) && Number.isFinite(entry.ring[1]) && Number.isFinite(entry.ring[2]) && entry.ring[2] > 0;
+    if (entry.yamatoCut) return Number.isFinite(entry.yamatoCut[0]) && Number.isFinite(entry.yamatoCut[1]) && Number.isFinite(entry.yamatoCut[2]);
+    if (entry.prismBurst) return Number.isFinite(entry.prismBurst[0]) && Number.isFinite(entry.prismBurst[1]) && Number.isFinite(entry.prismBurst[2]);
+    if (entry.prismBeam) return Number.isFinite(entry.prismBeam[0]) && Number.isFinite(entry.prismBeam[1]) && Number.isFinite(entry.prismBeam[2]) && Number.isFinite(entry.prismBeam[3]);
+    if (entry.beam) return Number.isFinite(entry.beam[0]) && Number.isFinite(entry.beam[1]) && Number.isFinite(entry.beam[2]) && Number.isFinite(entry.beam[3]);
+    if (entry.lightning) return Number.isFinite(entry.lightning[0]) && Number.isFinite(entry.lightning[1]) && Number.isFinite(entry.lightning[2]) && Number.isFinite(entry.lightning[3]);
+    if (entry.line) return Number.isFinite(entry.line[0]) && Number.isFinite(entry.line[1]) && Number.isFinite(entry.line[2]) && Number.isFinite(entry.line[3]);
+    if (entry.star) return Number.isFinite(entry.star[0]) && Number.isFinite(entry.star[1]) && Number.isFinite(entry.star[2]);
+    if (entry.slashArc) return Number.isFinite(entry.slashArc[0]) && Number.isFinite(entry.slashArc[1]) && Number.isFinite(entry.slashArc[2]);
+    if (entry.runeCircle) return Number.isFinite(entry.runeCircle[0]) && Number.isFinite(entry.runeCircle[1]) && Number.isFinite(entry.runeCircle[2]);
+    if (entry.afterimage) return Number.isFinite(entry.afterimage[0]) && Number.isFinite(entry.afterimage[1]);
+    return true;
+  }
+
+  function createGovernedFxArray(): any[] {
+    const arr: any[] = [];
+    const rawPush = Array.prototype.push;
+    arr.push = function (...items: any[]): number {
+      const cap = fpsThrottleLevel === 2 ? 36 : fpsThrottleLevel === 1 ? 66 : MAX_FX;
+      const frameBudget = fpsThrottleLevel === 2 ? 8 : fpsThrottleLevel === 1 ? 16 : MAX_FX_PER_FRAME;
+      const heavyBudget = fpsThrottleLevel === 2 ? 2 : fpsThrottleLevel === 1 ? 4 : 7;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!isFxEntryFinite(it)) continue;
+        const isHeavy = !!(it.prismBurst || it.prismBeam || it.yamatoCut || it.beam || it.lightning || it.runeCircle);
+        if (isHeavy) {
+          if (frameHeavyFxCount >= heavyBudget) continue;
+          frameHeavyFxCount++;
+        } else if (frameFxCount >= frameBudget) {
+          continue;
+        }
+        frameFxCount++;
+        if (arr.length >= cap) {
+          // Prefer evicting an older cosmetic particle before evicting a ring/beam
+          const pIdx = arr.findIndex((x) => x && x.p);
+          if (pIdx >= 0) arr.splice(pIdx, 1);
+          else arr.shift();
+        }
+        rawPush.call(arr, it);
+      }
+      return arr.length;
+    };
+    return arr;
+  }
+
+  function createGovernedShotsArray(): any[] {
+    const arr: any[] = [];
+    const rawPush = Array.prototype.push;
+    arr.push = function (...items: any[]): number {
+      const cap = fpsThrottleLevel === 2 ? 56 : fpsThrottleLevel === 1 ? 84 : MAX_SHOTS;
+      for (let i = 0; i < items.length; i++) {
+        const s = items[i];
+        if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y)) continue;
+        if (arr.length >= cap) {
+          const evIdx = arr.findIndex((x) => x && x.mine);
+          if (evIdx >= 0) arr.splice(evIdx, 1);
+          else arr.shift();
+        }
+        rawPush.call(arr, s);
+      }
+      return arr.length;
+    };
+    return arr;
   }
 
   function addShake(mag: number, dur = 0.14) {
@@ -674,6 +782,23 @@ export function mountGearAndGrave(elements: {
     return buf;
   }
 
+  function unlockAudioContext(resetThrottle = false) {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) AC = new AudioCtx();
+      if (AC.state === 'suspended') {
+        AC.resume().catch(() => {});
+      }
+      if (resetThrottle) {
+        for (const k of Object.keys(sfxLastAt)) delete sfxLastAt[k];
+      }
+    } catch {
+      /* audio blocked */
+    }
+  }
+
   function sfx(type: string) {
     const isUiSound =
       type === 'ui_click' ||
@@ -695,7 +820,9 @@ export function mountGearAndGrave(elements: {
       type === 'step'
         ? 210
         : type === 'hit' || type === 'crit' || type === 'kill' || type === 'swing' || type === 'shoot' || type === 'magic' || type === 'slash' || type === 'bow'
-          ? 45
+          ? fpsThrottleLevel >= 2
+            ? 85
+            : 45
           : 22;
     if (nowMs - (sfxLastAt[type] || 0) < cdMs) return;
     sfxLastAt[type] = nowMs;
@@ -704,9 +831,11 @@ export function mountGearAndGrave(elements: {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) AC = new AudioCtx();
-      if (AC.state === 'suspended') AC.resume();
+      if (AC.state === 'suspended') {
+        AC.resume().catch(() => {});
+      }
       const ctx = AC;
-      const t = ctx.currentTime;
+      const t = ctx.currentTime + (ctx.state === 'suspended' ? 0.015 : 0);
       const vol = clamp(settings.sfxVolume, 0.05, 1);
 
       const tone = (
@@ -3907,8 +4036,8 @@ export function mountGearAndGrave(elements: {
   let S: any = { mode: 'title' },
     P: any = null,
     foes: any[] = [],
-    shots: any[] = [],
-    fx: any[] = [],
+    shots: any[] = createGovernedShotsArray(),
+    fx: any[] = createGovernedFxArray(),
     texts: any[] = [],
     hazards: any[] = [],
     bossArenaObjs: BossArenaObj[] = [],
@@ -7379,7 +7508,39 @@ export function mountGearAndGrave(elements: {
       const effReloadScale = Math.max(0.35, 1 + (s.reloadSpeed || 0) / 100 + Math.max(-45, s.haste || 0) / 100);
       s.crossbowReloadSec = Math.max(0.08, Math.round((xCfg.reloadSec / effReloadScale) * 100) / 100);
     }
+    s.isTwoHand = !!(main && isItemTwoHanded(main));
+    const pwBreak = computeHeroPower(hero, s);
+    s.power = pwBreak.power;
+    s.powerBreakdown = pwBreak;
     return s;
+  }
+
+  /** Returns the current activity's recommended Power spec for Destiny-style Power gating & HUD display. */
+  function getCurrentActivityPower(): ActivityPowerSpec {
+    if (!S || S.mode !== 'run') {
+      return getDepthActivityPower(Math.max(1, hero?.deep || 1));
+    }
+    if (S.cisternRaid) {
+      return getCisternRaidPower(Boolean(S.cisternRaid.practice));
+    }
+    if (S.reliquaryArena) {
+      return getReliquaryActivityPower(Number(S.reliquaryArena.bossIdx || 0));
+    }
+    if (S.pinnacleBoss) {
+      return getPinnacleActivityPower(String(S.pinnacleBoss), Number(S.pinnacleTier || 1));
+    }
+    if (S.astrolabe) {
+      return getAstrolabeActivityPower(S.astrolabe, Number(S.astStats?.tier || 1));
+    }
+    if (S.endlessFloor && S.endlessFloor > 0) {
+      return getSpireActivityPower(Number(S.endlessFloor));
+    }
+    return getDepthActivityPower(Math.max(1, Number(S.depth || 1)));
+  }
+
+  function getLiveHeroPower(): number {
+    if (ST && Number.isFinite(ST.power) && ST.power > 0) return ST.power;
+    return computeHeroPower(hero, ST).power;
   }
 
   function itemReqPrestige(it: any): number {
@@ -7748,8 +7909,8 @@ export function mountGearAndGrave(elements: {
   }
   function clearAll() {
     foes = [];
-    shots = [];
-    fx = [];
+    shots.length = 0;
+    fx.length = 0;
     slashes = [];
     texts = [];
     hazards = [];
@@ -8729,7 +8890,7 @@ export function mountGearAndGrave(elements: {
         }
       }
       // Clear active hazards & freeze combat for the full 3.2-second Encounter Wipe Beat!
-      shots = [];
+      shots.length = 0;
       hazards = [];
       P.downed = false;
       P.raidStillWaterHolder = false;
@@ -13469,28 +13630,28 @@ export function mountGearAndGrave(elements: {
       drawCisternWhisper(g);
     }
 
-    // 6. Ultra-Compact Raid Attenuation / Enrage / Practice Chip (Bottom-Right corner)
+    // 6. Ultra-Compact Raid Power / Attenuation / Enrage / Practice Chip (Bottom-Right corner)
     if (cr) {
       const dbg = raidAttenuation.getLastDebug(S.t);
       const attenPct = Math.round(dbg.scale * 100);
+      const actSpec = getCisternRaidPower(Boolean(cr.practice));
+      const pDelta = calcPowerDelta(getLiveHeroPower(), actSpec.recommendedPower);
       const enrageRem =
         layout?.isBossSegment && layout?.hardEnrageSec && cr.pullState === 'active'
           ? Math.max(0, Math.round(layout.hardEnrageSec - (cr.combatT || 0)))
           : null;
-      const dpsTag =
-        layout?.isBossSegment && cr.pullState === 'active'
-          ? ` ${formatNum(Math.round(dbg.recentDps))}/${formatNum(Math.round(dbg.targetDps))}`
-          : '';
-      const parts = [`ATT ${attenPct}%${dpsTag}`];
+      const pwrTag = `PWR ${pDelta.playerPower}/${pDelta.activityPower} (${pDelta.dmgPctDelta >= 0 ? '+' : ''}${pDelta.dmgPctDelta}%)`;
+      const parts = [pwrTag];
+      if (attenPct < 100) parts.push(`CAP ${attenPct}%`);
       if (enrageRem !== null) parts.push(`ENR ${Math.floor(enrageRem / 60)}:${String(enrageRem % 60).padStart(2, '0')}`);
       if (cr.practice) parts.push(cr.practiceHints ? 'PRAC·H' : 'PRAC');
       const line = parts.join(' · ');
-      const rw = Math.min(220, Math.max(66, Math.ceil(g.measureText(line).width) + 12));
+      const rw = Math.min(256, Math.max(88, Math.ceil(g.measureText(line).width) + 12));
       box(W - rw - 6, H - 14, rw, 11, 'rgba(7, 24, 33, 0.88)');
-      g.strokeStyle = attenPct < 100 ? 'rgba(251,191,36,0.55)' : 'rgba(110,231,255,0.35)';
+      g.strokeStyle = pDelta.tier === 'under' ? 'rgba(255,93,108,0.65)' : attenPct < 100 ? 'rgba(251,191,36,0.55)' : 'rgba(110,231,255,0.35)';
       g.lineWidth = 1;
       g.strokeRect(W - rw - 5.5, H - 13.5, rw - 1, 10);
-      text(line, W - 10, H - 6, attenPct < 100 ? '#fbbf24' : '#7dd3fc', 'right');
+      text(line, W - 10, H - 6, pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : '#7dd3fc', 'right');
     }
   }
 
@@ -13535,7 +13696,7 @@ export function mountGearAndGrave(elements: {
 
   function spawnTrial2Wave(waveNum: number) {
     foes = [];
-    shots = [];
+    shots.length = 0;
     const burdens: TrialBurdenDef[] = S.trialBurdens || [];
     S.trialNoFlasks = burdens.some((b) => !!b.disablePotions);
     // Lava floor burden
@@ -13688,10 +13849,13 @@ export function mountGearAndGrave(elements: {
       const pGrid = el('div', 'essence-grid');
       activePortals.forEach((p) => {
         const st = computeAstrolabeStats(p.astrolabe);
+        const aSpec = getAstrolabeActivityPower(p.astrolabe, st.tier);
+        const pd = calcPowerDelta(getLiveHeroPower(), aSpec.recommendedPower);
         const card = el(
           'div',
           'item b' + (p.astrolabe.rar || 0),
-          `<b style="color:#c084fc">${p.astrolabe.name}</b> <small class="dim">Opened by ${p.ownerName} · T${st.tier} · ${REGIONS[p.astrolabe.region as RegionId]?.name || p.astrolabe.region}</small>`
+          `<b style="color:#c084fc">${p.astrolabe.name}</b> <small class="dim">Opened by ${p.ownerName} · T${st.tier} · ${REGIONS[p.astrolabe.region as RegionId]?.name || p.astrolabe.region}</small>` +
+            `<div style="font-size:11px;margin-top:3px;color:${pd.color}">Rec Power <b>${aSpec.recommendedPower}</b> · You <b>${pd.playerPower}</b> (${pd.label}) · Rewards up to <b>${aSpec.rewardsUpToPower}</b></div>`
         );
         const row = el('div', 'cust-row');
         const go = btn('Enter Portal Now', () => enterSharedAstrolabePortal(p));
@@ -13718,10 +13882,13 @@ export function mountGearAndGrave(elements: {
       const aGrid = el('div', 'essence-grid');
       asts.forEach((ast) => {
         const st = computeAstrolabeStats(ast);
+        const aSpec = getAstrolabeActivityPower(ast, st.tier);
+        const pd = calcPowerDelta(getLiveHeroPower(), aSpec.recommendedPower);
         const card = el(
           'div',
           'item b' + (ast.rar || 0),
-          `<b>${ast.name}</b> <small class="dim">T${st.tier} · ${REGIONS[ast.region as RegionId]?.name || ast.region} · +${st.rarityPct}% Rar / +${st.quantPct}% Qty</small>`
+          `<b>${ast.name}</b> <small class="dim">T${st.tier} · ${REGIONS[ast.region as RegionId]?.name || ast.region} · +${st.rarityPct}% Rar / +${st.quantPct}% Qty</small>` +
+            `<div style="font-size:11px;margin-top:3px;color:${pd.color}">Rec Power <b>${aSpec.recommendedPower}</b> · You <b>${pd.playerPower}</b> (${pd.label}) · Rewards up to <b>${aSpec.rewardsUpToPower}</b></div>`
         );
         const b = btn(`Open Shared T${st.tier} Portal`, () => openSharedAstrolabePortal(ast));
         b.className = 'primary-btn';
@@ -13886,6 +14053,7 @@ export function mountGearAndGrave(elements: {
   ) {
     persist();
     ensureCharShape(hero);
+    unlockAudioContext(true);
     const ef = endlessFloor && endlessFloor > 0 ? Math.floor(endlessFloor) : 0;
     const efStats = ef > 0 ? endlessFloorScaling(ef) : null;
     const sb = secretBossId ? SECRET_BOSS_BY_ID[secretBossId] : null;
@@ -13981,10 +14149,13 @@ export function mountGearAndGrave(elements: {
   }
   function startAstrolabe(ast: AstrolabeItem) {
     if (!ast || !hero) return;
+    unlockAudioContext(true);
     const idx = (hero.astrolabes || []).findIndex((a: AstrolabeItem) => a.id === ast.id);
     if (idx >= 0) hero.astrolabes.splice(idx, 1);
     persist();
     startRun(undefined, 0, ast.region as RegionId, undefined, undefined, undefined, undefined, hero.selectedMapMods || [], 0, 1, ast);
+    unlockAudioContext(true);
+    sfx('portal');
   }
   function enterTrialArena(tier: number) {
     const tr = TRIAL_CONFIGS[tier - 1];
@@ -14905,23 +15076,111 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Soul-Only Spirit Barrier Walls (Mortal bodies collide; Soul Form [R] phases right through to claim the Spirit Cache or drop the barrier!)
+    // Terrain-Integrated Spirit Barrier Caves & Alcoves (Built directly into SOLIDS — zero jump-around bypass!)
     S.spiritWalls = [];
     if (hero && (hero.soulUnlocked || sandboxActive) && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom) {
       const wallRng = createSeededRng(`${activeZSeed}:${activeZId}:spiritWall`);
-      if (wallRng() < 0.55) {
+      if (wallRng() < 0.68) {
+        const styleRoll = wallRng();
         const rightSide = wallRng() < 0.5;
-        const wx = rightSide ? WW - 142 : 126;
-        const wy = curFloor - 118;
-        const cacheX = rightSide ? WW - 68 : 54;
+        const caveW = 148;
+        const caveH = 74;
+        const roofH = 34;
+        const backW = 24;
+        const wallW = 16;
+
+        let caveX = 0;
+        let caveFloorY = curFloor;
+        let wallX = 0;
+        let cacheX = 0;
+        let alcoveKind: 'side_cliff_cave' | 'mid_vault_alcove' | 'upper_grotto_cave' = 'side_cliff_cave';
+
+        if (styleRoll < 0.42) {
+          // 1) Side Cliff Cave: recessed directly into the left or right boundary wall with solid stone ceiling & walkable roof terrace
+          alcoveKind = 'side_cliff_cave';
+          caveFloorY = curFloor;
+          caveX = rightSide ? WW - caveW : 0;
+          wallX = rightSide ? caveX : caveX + caveW - wallW;
+          cacheX = rightSide ? WW - 54 : 54;
+          const roofY = caveFloorY - caveH - roofH;
+          // Solid sealed stone roof slab + overhanging cliff cap so player can NEVER jump over the barrier
+          SOLIDS.push({ x: caveX, y: roofY, w: caveW, h: roofH, kind: 'stone', discovered: false });
+          SOLIDS.push({ x: rightSide ? WW - backW : 0, y: roofY, w: backW, h: caveH + roofH, kind: 'stone', discovered: false });
+          // Stepped exterior platform so roof doubles as a natural combat terrace
+          const stepX = rightSide ? caveX - 92 : caveX + caveW + 10;
+          PLATS.push({ x: clamp(stepX, 24, WW - 110), y: roofY + 34, w: 82, tier: 'mid', discovered: false, noMove: true });
+        } else if (styleRoll < 0.76) {
+          // 2) Carved Mid-Room Stone Vault / Undercroft Cave: solid stone mound integrated into the center floor
+          alcoveKind = 'mid_vault_alcove';
+          caveFloorY = curFloor;
+          const rawMidX = Math.round(clamp(WW * (0.34 + wallRng() * 0.3), 260, WW - 260 - caveW));
+          // Avoid overlapping canonical spawn or exits
+          const tooCloseSpawn = Math.abs(rawMidX + caveW * 0.5 - canonSpawn.x) < 170;
+          caveX = tooCloseSpawn ? (canonSpawn.x < WW * 0.5 ? Math.round(WW * 0.62) : Math.round(WW * 0.28)) : rawMidX;
+          const openLeft = rightSide;
+          wallX = openLeft ? caveX : caveX + caveW - wallW;
+          const backX = openLeft ? caveX + caveW - backW : caveX;
+          cacheX = openLeft ? caveX + caveW - backW - 36 : caveX + backW + 36;
+          const roofY = caveFloorY - caveH - roofH;
+          // Solid stone roof + solid rear masonry wall sealing 3 sides; Spirit Wall seals the 4th side flush!
+          SOLIDS.push({ x: caveX, y: roofY, w: caveW, h: roofH, kind: 'stone', discovered: false });
+          SOLIDS.push({ x: backX, y: roofY, w: backW, h: caveH + roofH, kind: 'stone', discovered: false });
+          // Natural flanking stone step onto the vault roof
+          const flankX = openLeft ? caveX + caveW + 12 : caveX - 94;
+          PLATS.push({ x: clamp(flankX, 24, WW - 110), y: roofY + 36, w: 82, tier: 'mid', discovered: false, noMove: true });
+        } else {
+          // 3) Elevated Upper Cliff Grotto: carved high into the dungeon wall with solid stone floor, ceiling, and access ledges
+          alcoveKind = 'upper_grotto_cave';
+          caveFloorY = curFloor - 146;
+          caveX = rightSide ? WW - caveW : 0;
+          wallX = rightSide ? caveX : caveX + caveW - wallW;
+          cacheX = rightSide ? WW - 54 : 54;
+          const roofY = caveFloorY - caveH - 28;
+          // Solid stone grotto floor, solid ceiling, and solid outer wall
+          SOLIDS.push({ x: caveX, y: caveFloorY, w: caveW, h: 24, kind: 'stone', discovered: false });
+          SOLIDS.push({ x: caveX, y: roofY, w: caveW, h: 28, kind: 'stone', discovered: false });
+          SOLIDS.push({ x: rightSide ? WW - backW : 0, y: roofY, w: backW, h: caveH + 52, kind: 'stone', discovered: false });
+          // Guaranteed climbable stone steps leading directly up to the grotto mouth
+          const approachX = rightSide ? caveX - 98 : caveX + caveW + 8;
+          const lowerStepX = rightSide ? caveX - 180 : caveX + caveW + 96;
+          PLATS.push(
+            { x: clamp(approachX, 24, WW - 114), y: caveFloorY + 2, w: 92, tier: 'high', discovered: false, noMove: true },
+            { x: clamp(lowerStepX, 24, WW - 114), y: curFloor - 76, w: 96, tier: 'mid', discovered: false, noMove: true }
+          );
+        }
+
+        const caveMinX = caveX - 6;
+        const caveMaxX = caveX + caveW + 6;
+        const caveTopY = caveFloorY - caveH - roofH - 6;
+        const caveBotY = caveFloorY + 6;
+
+        // Clear any stray traps or conflicting interactables inside the newly carved stone cave
+        if (Array.isArray(S.env)) {
+          S.env = S.env.filter((ev: RoomEnvObject) => {
+            const ecx = ev.x + ev.w * 0.5;
+            const ecy = ev.y + ev.h * 0.5;
+            return !(ecx >= caveMinX && ecx <= caveMaxX && ecy >= caveTopY && ecy <= caveBotY);
+          });
+        }
+        // Keep player spawn cleanly outside the sealed stone cave
+        if (P.x >= caveMinX - 16 && P.x <= caveMaxX + 16 && P.y >= caveTopY && P.y <= caveBotY + 12) {
+          P.x = rightSide ? Math.max(48, caveX - 42) : Math.min(WW - 48, caveX + caveW + 42);
+          P.y = curFloor;
+        }
+
         S.spiritWalls.push({
-          x: wx,
-          y: wy,
-          w: 18,
-          h: 118,
+          x: wallX,
+          y: caveFloorY - caveH,
+          w: wallW,
+          h: caveH,
+          caveX,
+          caveY: caveFloorY - caveH,
+          caveW,
+          caveH,
+          alcoveKind,
           unlocked: false,
           cacheX,
-          cacheY: curFloor,
+          cacheY: caveFloorY,
           cacheOpened: false
         });
       }
@@ -15199,10 +15458,10 @@ export function mountGearAndGrave(elements: {
     SOLIDS = [];
     foes = [];
     drops = Array.isArray(sd.savedDrops) ? sd.savedDrops.slice() : [];
-    shots = [];
+    shots.length = 0;
     clouds = [];
     hazards = [];
-    fx = [];
+    fx.length = 0;
     slashes = [];
     S.env = [];
     S.chests = [];
@@ -18997,19 +19256,24 @@ export function mountGearAndGrave(elements: {
       if (e.pinnacleDR && e.pinnacleDR > 0) {
         finalAmt *= 1 - e.pinnacleDR;
       }
+      // Destiny-Style Power-Gated Scaling (Primary gate across BOTH Outdoor & Cistern Raid; minions inherit owner Power!)
+      const actPowerSpec = getCurrentActivityPower();
+      const heroPwr = getLiveHeroPower();
+      const powerDelta = calcPowerDelta(heroPwr, actPowerSpec.recommendedPower);
+      finalAmt *= powerDelta.damageMult;
+
+      const isMinionHit =
+        typeof dmgSrcLabel === 'string' &&
+        /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
+
       if (!S.cisternRaid) {
-        const isMinionHit =
-          typeof dmgSrcLabel === 'string' &&
-          /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
+        // Light secondary outlier guard ONLY for extreme runaway hits (no double-nerf!)
         const effDepth = Math.max(1, (S.depth || 1) + (e.pinnacleTier ? (e.pinnacleTier - 1) * 2 : 0));
         if (e.pinnacleBossId) {
-          // Dedicated gentler Pinnacle Boss attenuation (leaves non-pinnacle attenuation untouched):
-          // prevents 300B/s builds from getting double-crushed down to ~1B/s while preserving meaningful boss pacing
-          const pinFloor = isMinionHit ? 0.48 : 0.42;
-          const pinExpected = expectedHitAtDepth(effDepth) / 0.32;
+          const pinExpected = expectedHitAtDepth(effDepth) / 0.22;
           if (finalAmt > pinExpected) {
             const over = finalAmt / pinExpected;
-            finalAmt *= Math.max(pinFloor, 1 / Math.pow(over, 0.22));
+            finalAmt *= Math.max(0.55, 1 / Math.pow(over, 0.16));
           }
           if (e.maxSingleHit && e.maxSingleHit > 0) {
             finalAmt = Math.min(finalAmt, e.maxSingleHit);
@@ -19018,15 +19282,12 @@ export function mountGearAndGrave(elements: {
           if (e.maxSingleHit && e.maxSingleHit > 0) {
             finalAmt = Math.min(finalAmt, e.maxSingleHit);
           }
-          // Outdoor Soft Depth Compression (unchanged for non-pinnacle enemies)
-          const dmgFloor = isMinionHit ? DEPTH_DMG_FLOOR_MINION : DEPTH_DMG_FLOOR;
+          // Gentle secondary ceiling for extreme outdoor outliers (floor 0.62)
+          const dmgFloor = isMinionHit ? 0.66 : 0.62;
           finalAmt *= depthDamageScale(effDepth, finalAmt, dmgFloor);
         }
       } else if ((e.reliquaryBossId || e.type === 'boss') && !e.isEchoPillar && !e.isAbyssalCore && !e.isTwinsTether) {
-        // Raid Bosses use RaidAttenuationTracker exclusively (no hidden maxSingleHit cap; trash/adds stay 100% raw)
-        const isMinionHit =
-          typeof dmgSrcLabel === 'string' &&
-          /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
+        // Cistern Raid Bosses: Power sets the primary band above; RaidAttenuationTracker applies ONLY mild outlier compression (floor ~0.55)
         const isFinisher = Boolean(
           S.cisternRaid.sealingPedestal?.sealed ||
             (S.cisternRaid.twinsShatterT || 0) > 0 ||
@@ -19104,17 +19365,19 @@ export function mountGearAndGrave(elements: {
     if (settings.showDmgNumbers || e.type === 'dummy') {
       const ocTag = critTier >= 3 ? '!!!' : critTier === 2 ? '!!' : '';
       const popCol = critTier >= 3 ? '#ff3b7f' : critTier === 2 ? '#ff8c1a' : color || '#fff';
-      // Coalesce rapid multi-hits on the same target within 0.11s (don't swallow Overcrit popups)
-      if (!ocTag && e._dmgPopObj && e._dmgPopObj.t > 0 && S.t - (e._dmgPopAt || 0) < 0.11) {
+      // Adaptive damage-number coalescing: tightens under proc storms so rapid multi-hits stay crisp & 60fps
+      const coalesceWin = fpsThrottleLevel === 2 ? 0.30 : fpsThrottleLevel === 1 ? 0.20 : 0.12;
+      const maxTxtCap = fpsThrottleLevel === 2 ? 10 : fpsThrottleLevel === 1 ? 16 : MAX_TEXTS;
+      if ((!ocTag || fpsThrottleLevel === 2) && e._dmgPopObj && e._dmgPopObj.t > 0 && S.t - (e._dmgPopAt || 0) < coalesceWin) {
         e._dmgPopSum = (e._dmgPopSum || 0) + finalAmt;
-        e._dmgPopObj.s = formatNum(e._dmgPopSum);
+        e._dmgPopObj.s = formatNum(e._dmgPopSum) + ocTag;
         e._dmgPopObj.t = 0.56;
-        if (color === '#ffd23f') e._dmgPopObj.c = color;
+        if (color === '#ffd23f' || ocTag) e._dmgPopObj.c = popCol;
       } else {
         e._dmgPopSum = finalAmt;
         e._dmgPopAt = S.t;
         const pop = { x: e.x + rnd(-6, 6), y: e.y - e.h - 2, s: formatNum(finalAmt) + ocTag, c: popCol, t: ocTag ? 0.78 : 0.56, isDmg: true };
-        if (texts.length >= MAX_TEXTS) texts.shift();
+        while (texts.length >= maxTxtCap) texts.shift();
         texts.push(pop);
         e._dmgPopObj = pop;
       }
@@ -20010,12 +20273,17 @@ export function mountGearAndGrave(elements: {
   }
   function blast(x: number, y: number, r: number, mult: number, c: string, skip?: any, sup?: AggregatedSupportMods | null) {
     if (combatDepth >= MAX_COMBAT_DEPTH) return;
-    if (fx.length < MAX_FX - 3) {
+    if (combatDepth > 0 && !canTriggerSecondaryProc('blast', 0.035)) return;
+    if (fx.length < MAX_FX - 3 && fpsThrottleLevel < 2) {
       fx.push({ ring: [x, y, r], c, t: 0.28, maxT: 0.28 });
-      fx.push({ ring: [x, y, r * 0.58], c: '#ffffff', t: 0.18, maxT: 0.18 });
-      fx.push({ star: [x, y, Math.min(28, r * 0.36)], c, t: 0.2, maxT: 0.2 });
+      if (fpsThrottleLevel === 0) {
+        fx.push({ ring: [x, y, r * 0.58], c: '#ffffff', t: 0.18, maxT: 0.18 });
+        fx.push({ star: [x, y, Math.min(28, r * 0.36)], c, t: 0.2, maxT: 0.2 });
+      }
     }
-    burstParticles(x, y, 14, c, 55, 195, { grav: 95, altCol: '#ffffff', size: 2.8 });
+    if (fpsThrottleLevel < 2) {
+      burstParticles(x, y, fpsThrottleLevel === 1 ? 6 : 12, c, 55, 195, { grav: 95, altCol: '#ffffff', size: 2.8 });
+    }
     foes.slice().forEach((f) => {
       if (f !== skip && !f.dead && Math.hypot(f.x - x, f.y - f.h / 2 - y) < r + f.w / 2) strike(f, mult, true, false, sup);
     });
@@ -20294,7 +20562,7 @@ export function mountGearAndGrave(elements: {
         foes.forEach((f) => {
           if (f.isEchoPillar || f.isTetherHealer || f.isAbyssalCore || f.cisternBehavior) f.dead = true;
         });
-        shots = [];
+        shots.length = 0;
         hazards = [];
         bossArenaObjs = [];
         clouds = [];
@@ -20320,7 +20588,7 @@ export function mountGearAndGrave(elements: {
       // Trial 2 Waves 1-3 -> Open next Burden Draft instead of ending Trial!
       if (S.trial === 2 && (S.trialWave || 1) < 4) {
         foes = [];
-        shots = [];
+        shots.length = 0;
         hazards = [];
         bossArenaObjs = [];
         const nextW = (S.trialWave || 1) + 1;
@@ -20335,7 +20603,7 @@ export function mountGearAndGrave(elements: {
       if (S.trial === 4 && (S.trialRushIdx || 0) < 4) {
         S.trialRushIdx = (S.trialRushIdx || 0) + 1;
         foes = [];
-        shots = [];
+        shots.length = 0;
         hazards = [];
         bossArenaObjs = [];
         const rushOrder = ['gate', 'matron', 'warden', 'elder', 'warden'];
@@ -20400,7 +20668,7 @@ export function mountGearAndGrave(elements: {
       foes.forEach((f) => {
         f.dead = true;
       });
-      shots = [];
+      shots.length = 0;
       S.door = true;
       S.bossExit = { x: WW - 54, y: curFloor };
       sfx('loot');
@@ -21462,32 +21730,11 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // Enemy-to-Player Inverse Power Scaling: enemy damage gently scales upward when the hero's
-    // level, prestige, offense, or defense pool far outpaces baseline zone expectations.
-    const heroEffLvl = (hero.lvl || 1) + (hero.prestige || 0) * 0.65;
-    const zoneBaseLvl = Math.max(1, areaLevel(depthN));
-    const lvlExcess = Math.max(0, heroEffLvl - zoneBaseLvl);
-    const ehpPool = (ST.maxLife || 100) + (ST.maxES || 0) * 0.7 + (ST.armor || 0) * 0.3 + (ST.evasionRating || 0) * 0.22;
-    const baseZoneEhp = Math.max(120, 110 * Math.pow(1.045, Math.min(140, zoneBaseLvl)));
-    const defRatio = Math.max(1, ehpPool / baseZoneEhp);
-    const dpsPowerLog = Math.max(0, Math.log10(Math.max(1, ST.dps || ST.damage || 10)) - (1.8 + Math.min(3.5, zoneBaseLvl * 0.03)));
-    const rawPowerMult = 1 + lvlExcess * 0.012 + Math.sqrt(Math.max(0, defRatio - 1)) * 0.22 + dpsPowerLog * 0.16;
-    const maxPowerMult = S.cisternRaid || S.pinnacleBoss ? 3.2 : 2.5;
-    v *= clamp(rawPowerMult, 1, maxPowerMult);
-
-    if (ST.ascJuggFortress && P.onGround && chill) {
-      chill = false;
-    }
-    if (ST.ascBloodOrbs && (P.bloodOrbs || 0) > 0 && (P.bloodOrbBurstCd || 0) <= 0) {
-      P.bloodOrbs = Math.max(0, (P.bloodOrbs || 0) - 1);
-      P.bloodOrbBurstCd = 1.25;
-      v *= 0.65;
-      applyRecovery(ST.maxLife * 0.06, 'other');
-      fx.push({ ring: [P.x, P.y - 12, 72], c: '#ef4444', t: 0.28, maxT: 0.28 });
-      blast(P.x, P.y - 12, 72 * (1 + ST.aoePct / 100), 1.6, '#ef4444');
-      say(P.x, P.y - 30, 'CRIMSON ORB SHIELD!', '#ef4444');
-      markStatsDirty();
-    }
+    // Destiny-Style Power-Gated Damage Taken: under-powered heroes take noticeably harder hits (up to 1.85x),
+    // while at/above Recommended Power feels fair and slightly tougher (down to 0.82x floor).
+    const actSpecTaken = getCurrentActivityPower();
+    const powerTakenDelta = calcPowerDelta(getLiveHeroPower(), actSpecTaken.recommendedPower);
+    v *= powerTakenDelta.takenMult;
 
     if (ST.ascJuggFortress && P.onGround && chill) {
       chill = false;
@@ -27923,7 +28170,9 @@ export function mountGearAndGrave(elements: {
     }
 
     if (!P) return;
+    let big: any = null;
     g.save();
+    try {
     if (camZoom !== 1) g.scale(camZoom, camZoom);
     g.translate(-cam, -camY);
 
@@ -28724,7 +28973,6 @@ export function mountGearAndGrave(elements: {
       drawBossArenaObjects(g, bossArenaObjs, S.t, WW, WH);
     }
 
-    let big: any = null;
     foes.forEach((e) => {
       if (e.born > 0) {
         box(e.x - 5, e.y - 3, 10, 3, '#ff6b6b');
@@ -28968,10 +29216,45 @@ export function mountGearAndGrave(elements: {
       text(`RESCUE ${rn.npc.name.toUpperCase()} [${label('use')}]`, rn.x, rn.y - 40, rn.needsSpirit ? '#9bf2ea' : rn.npc.color, 'center');
     }
 
-    // Spectral Form Spirit Barrier Walls & Hidden Spirit Caches
+    // Terrain-Integrated Spirit Caves, Barrier Walls & Hidden Spirit Caches
     if (S.mode === 'run' && Array.isArray(S.spiritWalls) && S.spiritWalls.length) {
       S.spiritWalls.forEach((sw: any) => {
         const pulse = 0.5 + 0.5 * Math.sin(S.t * 4.5);
+        // Dark recessed stone cavern interior behind the Spirit Barrier
+        if (sw.caveW && sw.caveH) {
+          g.save();
+          g.fillStyle = '#07111a';
+          g.fillRect(sw.caveX, sw.caveY, sw.caveW, sw.caveH);
+          // Subtle crystalline spirit-moss ceiling stalactites & interior cavern glow
+          const glowGrad = g.createRadialGradient(
+            sw.cacheX,
+            sw.cacheY - 22,
+            4,
+            sw.cacheX,
+            sw.cacheY - 22,
+            Math.max(36, sw.caveW * 0.55)
+          );
+          glowGrad.addColorStop(0, sw.cacheOpened ? 'rgba(56,189,248,0.10)' : 'rgba(155,242,234,0.22)');
+          glowGrad.addColorStop(1, 'rgba(7,17,26,0)');
+          g.fillStyle = glowGrad;
+          g.fillRect(sw.caveX, sw.caveY, sw.caveW, sw.caveH);
+          // Carved stalactites & stone arch trim along cave ceiling
+          g.fillStyle = '#152536';
+          for (let sx = sw.caveX + 12; sx < sw.caveX + sw.caveW - 12; sx += 22) {
+            const stH = 6 + ((sx * 7) % 9);
+            g.fillRect(sx, sw.caveY, 5, stH);
+            g.fillStyle = '#38bdf8';
+            g.globalAlpha = 0.25 + pulse * 0.18;
+            g.fillRect(sx + 1, sw.caveY + stH - 2, 2, 2);
+            g.globalAlpha = 1;
+            g.fillStyle = '#152536';
+          }
+          // Stone lintel & threshold jamb framing the Spirit Barrier doorway
+          g.fillStyle = '#334155';
+          g.fillRect(sw.x - 3, sw.y - 3, sw.w + 6, 4);
+          g.fillRect(sw.x - 3, sw.y + sw.h - 2, sw.w + 6, 3);
+          g.restore();
+        }
         if (!sw.unlocked) {
           g.save();
           g.globalAlpha = P.spectral ? 0.24 : 0.72 + pulse * 0.18;
@@ -28984,17 +29267,17 @@ export function mountGearAndGrave(elements: {
           g.setLineDash([]);
           // Vertical rune seams
           g.fillStyle = '#9bf2ea';
-          for (let ry = sw.y + 12; ry < sw.y + sw.h - 10; ry += 18) {
-            g.fillRect(sw.x + sw.w / 2 - 2, ry, 4, 8);
+          for (let ry = sw.y + 10; ry < sw.y + sw.h - 8; ry += 16) {
+            g.fillRect(sw.x + sw.w / 2 - 2, ry, 4, 7);
           }
           g.restore();
-          if (Math.hypot(P.x - (sw.x + sw.w / 2), P.y - (sw.y + sw.h / 2)) < 115) {
+          if (Math.hypot(P.x - (sw.x + sw.w / 2), P.y - (sw.y + sw.h / 2)) < 120) {
             text(P.spectral ? 'PHASE THROUGH' : 'SPIRIT WALL [R]', sw.x + sw.w / 2, sw.y - 8, '#9bf2ea', 'center');
           }
         }
         if (!sw.cacheOpened) {
           g.save();
-          g.globalAlpha = P.spectral ? 0.98 : 0.6;
+          g.globalAlpha = P.spectral ? 0.98 : 0.65;
           box(sw.cacheX - 9, sw.cacheY - 14, 18, 14, '#1e1b4b');
           box(sw.cacheX - 7, sw.cacheY - 11, 14, 4, '#9bf2ea');
           g.strokeStyle = '#c084fc';
@@ -29566,22 +29849,29 @@ export function mountGearAndGrave(elements: {
       }
     });
 
+    const fastShotRender = fpsThrottleLevel >= 1 || shots.length > 28;
     shots.forEach((s) => {
+      if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) return;
       const sCol = s.col || (s.smallMagic ? '#7fe0ff' : s.magic ? '#f2c14e' : s.mine ? '#ffe066' : '#ff6b6b');
       const ang = s.ang !== undefined ? s.ang : Math.atan2(s.vy || 0, s.vx || 1);
       const spd = Math.hypot(s.vx || 0, s.vy || 0);
       const tailLen = clamp(spd * 0.055, 10, 28);
 
-      // Tapered aerodynamic comet trail behind projectiles
+      // Tapered aerodynamic comet trail behind projectiles (fast solid fill under high projectile/proc load)
       g.save();
       g.translate(s.x, s.y);
       g.rotate(ang);
-      const trailGrad = g.createLinearGradient(-tailLen, 0, 2, 0);
-      trailGrad.addColorStop(0, 'rgba(255,255,255,0)');
-      trailGrad.addColorStop(0.7, sCol);
-      trailGrad.addColorStop(1, '#ffffff');
-      g.globalAlpha = s.wave ? 0.52 : 0.65;
-      g.fillStyle = trailGrad;
+      if (fastShotRender) {
+        g.globalAlpha = s.wave ? 0.36 : 0.42;
+        g.fillStyle = sCol;
+      } else {
+        const trailGrad = g.createLinearGradient(-tailLen, 0, 2, 0);
+        trailGrad.addColorStop(0, 'rgba(255,255,255,0)');
+        trailGrad.addColorStop(0.7, sCol);
+        trailGrad.addColorStop(1, '#ffffff');
+        g.globalAlpha = s.wave ? 0.52 : 0.65;
+        g.fillStyle = trailGrad;
+      }
       const tw = s.wave ? 7 : s.magic ? 3.5 : 2.1;
       g.beginPath();
       g.moveTo(2, 0);
@@ -30018,7 +30308,16 @@ export function mountGearAndGrave(elements: {
       g.fillRect(0, fy, WW, 2);
       g.restore();
     }
-    g.restore();
+    } catch (worldDrawErr) {
+      console.error('World render recovered:', worldDrawErr);
+    } finally {
+      g.restore();
+      g.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      g.shadowBlur = 0;
+      g.filter = 'none';
+    }
 
     // Rising Flood Warning HUD Gauge
     if (S.mode === 'run' && !S.boss && S.astStats?.mechanic === 'rising_water' && S.floodY !== undefined) {
@@ -30246,23 +30545,62 @@ export function mountGearAndGrave(elements: {
     const lvMax = hero.maxLives ?? 3;
     const infoY = barY + 13;
     const equippedTitleObj = getTitleById(save?.equippedTitle);
-    const baseLvTxt = `${hero.name}  Lv ${hero.lvl}`;
+    const pMeter = getPrestigeMeterInfo(hero, save);
+    const baseLvTxt = `${hero.name}  ${pMeter.unlocked ? 'Lv 100' : `Lv ${hero.lvl}`}`;
     text(baseLvTxt, 8, infoY, hudPal.canvasText);
     const baseLvW = g.measureText(baseLvTxt).width;
     let nextX = 8 + baseLvW;
-    if (hero.lvl >= MAX_LEVEL && (hero.prestige || 0) > 0) {
-      const pTxt = `(${hero.prestige})`;
+    if (pMeter.unlocked) {
+      const pTxt = ` · P${pMeter.prestige}`;
       text(pTxt, nextX, infoY, '#c084fc');
       nextX += g.measureText(pTxt).width;
     }
+    const livePwr = getLiveHeroPower();
+    const pwrTxt = ` · PWR ${livePwr}`;
+    text(pwrTxt, nextX, infoY, '#ffd166');
+    nextX += g.measureText(pwrTxt).width;
     text(
       `  ${Math.max(0, Math.ceil(P.hp))}/${ST.maxLife}` + (ST.maxES > 0 ? ` · ES ${Math.ceil(P.es || 0)}` : ''),
       nextX,
       infoY,
       ST.maxES > 0 ? hudPal.canvasEs : hudPal.canvasText
     );
+    let subLineY = infoY + 9;
+    if (pMeter.unlocked) {
+      text(`P${pMeter.prestige}→P${pMeter.prestige + 1} (${pMeter.pct}%) · Next P${pMeter.nextMilestone}`, 8, subLineY, '#d8b4fe');
+      subLineY += 9;
+    }
     if (equippedTitleObj) {
-      text(`✦ ${equippedTitleObj.label}`, 8, infoY + 9, equippedTitleObj.color);
+      text(`✦ ${equippedTitleObj.label}`, 8, subLineY, equippedTitleObj.color);
+    }
+    // Live Activity Power comparison chip during outdoor runs & bosses (never opaque!)
+    if (S.mode === 'run' && !S.cisternRaid && !S.inSideRoom) {
+      const actSpec = getCurrentActivityPower();
+      const pd = calcPowerDelta(livePwr, actSpec.recommendedPower);
+      const chipTxt = `REC ${actSpec.recommendedPower} · YOU ${pd.playerPower} (${pd.label})`;
+      const cw = Math.min(208, Math.max(96, Math.ceil(g.measureText(chipTxt).width) + 12));
+      box(W - cw - 6, 6, cw, 11, 'rgba(9,12,22,0.84)');
+      g.strokeStyle = pd.color;
+      g.lineWidth = 1;
+      g.strokeRect(W - cw - 5.5, 6.5, cw - 1, 10);
+      text(chipTxt, W - 10, 14, pd.color, 'right');
+    }
+    // Hub / Sanctum Endgame Directive Card ("WHERE NOW?" — strictly Next / Why / Then)
+    if ((S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden) {
+      const dir = computeEndgameDirective(hero, save, ST);
+      const pd = calcPowerDelta(dir.playerPower, dir.reqPower);
+      const cardW = 214;
+      const cardH = 44;
+      const cardX = W - cardW - 6;
+      const cardY = 6;
+      box(cardX, cardY, cardW, cardH, 'rgba(10,14,26,0.90)');
+      g.strokeStyle = hero.lvl >= MAX_LEVEL ? '#c084fc' : '#f2c14e';
+      g.lineWidth = 1;
+      g.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
+      text(`${dir.badge} · PWR ${dir.playerPower}/${dir.reqPower}`, cardX + 5, cardY + 9, pd.color);
+      text('NEXT: ' + dir.next.slice(0, 42), cardX + 5, cardY + 19, '#f8fafc');
+      text('WHY: ' + dir.why.slice(0, 44), cardX + 5, cardY + 29, '#93c5fd');
+      text('THEN: ' + dir.then.slice(0, 42), cardX + 5, cardY + 39, '#c4b5fd');
     }
     if (hero.softcore) {
       box(115, 7, 22, 10, '#12263d');
@@ -30345,19 +30683,22 @@ export function mountGearAndGrave(elements: {
       drawCisternRecapOverlay(g, W, H, cisternRecap);
     }
 
-    // Sandbox-Only Big-Hit Multiplier Debug Readout (STRICTLY hidden in Live mode!)
+    // Sandbox-Only Big-Hit & Power Multiplier Debug Readout (STRICTLY hidden in Live mode!)
     if (sandboxActive && lastSandboxHitDebug && (S.t - lastSandboxHitDebug.t) < 8) {
       const db = lastSandboxHitDebug;
+      const actDbg = getCurrentActivityPower();
+      const pdDbg = calcPowerDelta(getLiveHeroPower(), actDbg.recommendedPower);
       const dx = 8;
-      const dy = H - 86;
-      box(dx, dy, 198, 46, 'rgba(10,16,28,0.88)');
+      const dy = H - 96;
+      box(dx, dy, 214, 56, 'rgba(10,16,28,0.88)');
       g.strokeStyle = '#38bdf8';
       g.lineWidth = 1;
-      g.strokeRect(dx + 0.5, dy + 0.5, 197, 45);
+      g.strokeRect(dx + 0.5, dy + 0.5, 213, 55);
       text(`SANDBOX HIT DEBUG · ${db.source.slice(0, 18)}`, dx + 4, dy + 9, '#7fe0ff');
-      text(`Base ${formatNum(db.baseHit)} ×Skill ${db.mult} ×Sup ${db.supMore}${db.rawSupMore > db.supMore ? `(cap/${db.rawSupMore})` : ''}`, dx + 4, dy + 18, '#e2e8f0');
-      text(`Arm→Dmg +${db.armorDmgPct}% · Crit ×${db.critMult}${db.critTier >= 2 ? ` (T${db.critTier} OVERCRIT)` : ''}`, dx + 4, dy + 27, db.critTier >= 2 ? '#ff8c1a' : '#fde047');
-      text(`Auras ${db.auraCount} (${Math.round(db.auraEff * 100)}%) · Res +${db.resPct}% · FINAL: ${formatNum(db.finalDmg)}`, dx + 4, dy + 37, '#54d17a');
+      text(`PWR ${pdDbg.playerPower}/${pdDbg.activityPower} · Deal ×${pdDbg.damageMult.toFixed(2)} · Take ×${pdDbg.takenMult.toFixed(2)}`, dx + 4, dy + 18, pdDbg.color);
+      text(`Base ${formatNum(db.baseHit)} ×Skill ${db.mult} ×Sup ${db.supMore}${db.rawSupMore > db.supMore ? `(cap/${db.rawSupMore})` : ''}`, dx + 4, dy + 27, '#e2e8f0');
+      text(`Arm→Dmg +${db.armorDmgPct}% · Crit ×${db.critMult}${db.critTier >= 2 ? ` (T${db.critTier} OVERCRIT)` : ''}`, dx + 4, dy + 36, db.critTier >= 2 ? '#ff8c1a' : '#fde047');
+      text(`Auras ${db.auraCount} (${Math.round(db.auraEff * 100)}%) · Res +${db.resPct}% · FINAL: ${formatNum(db.finalDmg)}`, dx + 4, dy + 46, '#54d17a');
     }
 
     // Smart Dummy Per-Source Damage Breakdown Overlay (Dry Harbor only, toggleable via [B], reset via [Y])
@@ -31550,7 +31891,12 @@ export function mountGearAndGrave(elements: {
       }
       lastRenderTs = ts;
     }
+    const rawFrameMs = last > 0 ? clamp(ts - last, 4, 80) : 16.6;
+    ewmaFrameMs = ewmaFrameMs * 0.88 + rawFrameMs * 0.12;
+    fpsThrottleLevel = ewmaFrameMs >= 26 ? 2 : ewmaFrameMs >= 19.5 ? 1 : 0;
     frameFxCount = 0;
+    frameHeavyFxCount = 0;
+    frameProcCount = 0;
     const maxDt = settings.fpsCap === 30 ? 0.05 : 0.033;
     const dt = Math.min(maxDt, Math.max(0, (ts - last) / 1000 || 0));
     lastFrameDt = dt || 1 / 60;
@@ -38228,12 +38574,19 @@ export function mountGearAndGrave(elements: {
     menu.hidden = false;
     mouse = false;
 
+    const pinPowerSpec = getPinnacleActivityPower(pb.id, selTier);
+    const pinPowerDelta = calcPowerDelta(getLiveHeroPower(), pinPowerSpec.recommendedPower);
+    const advUniques = PINNACLE_ADVERTISED_UNIQUES[pb.id] || ['Boss-Exclusive Uniques'];
     const modal = el('div', 'key-altar-modal');
     modal.style.setProperty('--seal-col', keyDef.color);
     modal.innerHTML =
       `<div class="key-altar-head">` +
       `<h2 style="color:${pb.color}">${pb.name} · Tier ${selTier} Sanctum</h2>` +
       `<p class="dim">${pb.title} · Highest Unlocked: <b style="color:#7fe0ff">Tier ${maxUnlocked}</b> · Requires 1x <b style="color:${keyDef.color}">${keyDef.name}</b> (Owned: <b>${owned}</b>)</p>` +
+      `<div style="margin:6px 0;padding:6px 10px;border-radius:6px;background:rgba(15,23,42,0.85);border:1px solid ${pinPowerDelta.color}66;font-size:12px">` +
+      `<b style="color:${pinPowerDelta.color}">Recommended Power: ${pinPowerSpec.recommendedPower}</b> · You: <b>${pinPowerDelta.playerPower}</b> (<span style="color:${pinPowerDelta.color}">${pinPowerDelta.label}</span>) · Rewards up to <b>Power ${pinPowerSpec.rewardsUpToPower}</b>` +
+      `<div class="dim" style="font-size:11px;margin-top:2px"><b>Featured Uniques:</b> <span style="color:#ff9a47">${advUniques.join(' · ')}</span> · <b>Unlocks:</b> ${pinPowerSpec.unlocksSummary}</div>` +
+      `</div>` +
       `</div>` +
       `<div class="pinnacle-tier-stats">` +
       `<span>HP: <b>${Math.round(ts.hpMult * 100)}%</b></span> · ` +
@@ -40066,7 +40419,8 @@ export function mountGearAndGrave(elements: {
     const reqP = itemReqPrestige(it);
     const reqLvHtml = reqP > 0 ? `<span class="prestige-num">100(${reqP})</span>` : String(it.req);
     const baseMeta = BASES[it.base] || BASES.ring;
-    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · iLvl ${formatIlvlHTML(it.ilvl)}${mTierTag} · Req Lv ${reqLvHtml}${uqScaleTag}${pTierTag}</small></div></div>`;
+    const itemPwr = computeItemPower(it);
+    let h = `<div style="display:flex;gap:8px;align-items:center"><div style="flex:0 0 auto;background:#161925;border:1px solid ${it.corrupted ? '#ff3b5c' : '#3d4766'};padding:3px;position:relative">${itemSVG(it, 28)}${socketsHTML(it)}</div><div><b class="r${it.rar}">${displayItemName(it)}</b>${enhTag}${corrTag}<small>${rarName} ${baseMeta.name} (${sz.w}x${sz.h}) · <span style="color:#fbbf24;font-weight:700">PWR ${itemPwr}</span> · iLvl ${formatIlvlHTML(it.ilvl)}${mTierTag} · Req Lv ${reqLvHtml}${uqScaleTag}${pTierTag}</small></div></div>`;
 
     if (compareOpt) {
       const dpsDiff = compareOpt.projDps - compareOpt.otherProjDps;
@@ -40372,13 +40726,44 @@ export function mountGearAndGrave(elements: {
     const raceName = RACES[(hero.race as RaceId) || 'human']?.name || 'Human';
     const eqTitleHdr = getTitleById(save?.equippedTitle);
     const titleSpanHtml = eqTitleHdr ? ` <span style="color:${eqTitleHdr.color};border:1px solid ${eqTitleHdr.border};padding:0 5px;border-radius:4px;font-size:11px">✦ ${eqTitleHdr.label}</span>` : '';
+    const pwInfo = (s.powerBreakdown as HeroPowerBreakdown) || computeHeroPower(hero, s);
+    const pMeterChar = getPrestigeMeterInfo(hero, save);
+    const dirChar = computeEndgameDirective(hero, save, s);
+    const dirDelta = calcPowerDelta(dirChar.playerPower, dirChar.reqPower);
+    const prestigeBarHtml = pMeterChar.unlocked
+      ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:rgba(88,28,135,0.22);border:1px solid rgba(192,132,252,0.35);font-size:11px">` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">` +
+        `<span><b style="color:#c084fc">${pMeterChar.badgeText}</b> · <span class="dim">${pMeterChar.nextUnlockText}</span></span>` +
+        `<span style="color:#e9d5ff"><b>${pMeterChar.xp}/${pMeterChar.needXp} XP (${pMeterChar.pct}%)</b>${pMeterChar.unspentPts > 0 ? ` · <b style="color:#fde047">${pMeterChar.unspentPts} pts free</b>` : ''}</span>` +
+        `</div>` +
+        `<div style="height:5px;background:#1e1b33;border-radius:3px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${pMeterChar.pct}%;background:linear-gradient(90deg,#a855f7,#e879f9)"></div></div>` +
+        `</div>`
+      : '';
     const hdr = el(
       'div',
       'hero-summary-strip',
-      `<div class="hero-sum-top"><b>${hero.name}</b>${titleSpanHtml} <span class="dim">· ${raceName} ${className(hero)} · Lv</span> ${formatHeroLevelHTML(hero.lvl, hero.prestige)} · ${livesHtml} · <span style="color:#c084fc">Resonance ${s.gemStats?.totalResonance || 0} (+${s.gemStats?.gearBonusPct || 0}%)</span> · <span style="color:#f2c14e">${hero.gold || 0}g</span> · <span style="color:#7fe0ff">${hero.shards || 0} Shards</span> · <span class="spite-tag">${save.spite || 0} Spite</span></div>` +
+      `<div class="hero-sum-top"><b>${hero.name}</b>${titleSpanHtml} <span class="dim">· ${raceName} ${className(hero)} ·</span> <b style="color:#e9d5ff">${pMeterChar.badgeText}</b> · ` +
+        `<span style="color:#ffd166;background:rgba(255,209,102,0.12);border:1px solid rgba(255,209,102,0.45);padding:1px 7px;border-radius:4px;font-size:11.5px" title="Gear Avg ${pwInfo.gearAvg} (Weapon ${pwInfo.weaponPower}) + Prestige ${pwInfo.prestigeBonus} + Gems ${pwInfo.gemBonus} + Relics ${pwInfo.relicBonus}"><b>ITEM POWER ${pwInfo.power}</b></span> · ` +
+        `${livesHtml} · <span style="color:#c084fc">Resonance ${s.gemStats?.totalResonance || 0} (+${s.gemStats?.gearBonusPct || 0}%)</span> · <span style="color:#f2c14e">${hero.gold || 0}g</span> · <span style="color:#7fe0ff">${hero.shards || 0} Shards</span> · <span class="spite-tag">${save.spite || 0} Spite</span></div>` +
         `<div class="hero-sum-stats">DPS ${Math.round(s.damage)} (${Math.round(s.physDamage)}p + ${Math.round(s.elemDamage)}e) · ${(1 / s.cd).toFixed(1)}/s${s.crossbowMag > 0 ? ` · Mag ${s.crossbowMag} (${s.crossbowReloadSec.toFixed(2)}s)` : s.reloadSpeed > 0 ? ` · Reload +${Math.round(s.reloadSpeed)}%` : ''} · Crit ${Number(s.crit.toFixed(1))}%${s.overcritEnabled ? ' (Overcrit OK)' : ''} · Life ${Math.round(s.maxLife)}${s.maxES > 0 ? ` · ES ${s.maxES}` : ''} · Armor ${s.armor} (${s.estPhysDrPct ?? 0}% Phys DR) · Evasion ${s.evasionRating} (${s.estEvadePct ?? 0}% vs Prec ${s.estEnemyAcc ?? 100}) · STR ${Math.round(s.str)} / DEX ${Math.round(s.dex)} / INT ${Math.round(s.int)}</div>` +
-        `<div class="res-strip">Res (Cap 75%${s.resPenalty > 0 ? ` · Pen -${s.resPenalty}%` : ''}${s.resChaosPenalty > 0 ? ` · Chaos -${s.resChaosPenalty}%` : ''}): ${resFmt('F', s.resFire, s.rawResFire, '#ff7a3d')} · ${resFmt('C', s.resCold, s.rawResCold, '#7fe0ff')} · ${resFmt('L', s.resLight, s.rawResLight, '#ffe066')} · ${resFmt('V', s.resVoid, s.rawResVoid, '#c98aff')} · ${resFmt('Ch', s.resChaos, s.rawResChaos, '#e056fd')}</div>`
+        `<div class="res-strip">Res (Cap 75%${s.resPenalty > 0 ? ` · Pen -${s.resPenalty}%` : ''}${s.resChaosPenalty > 0 ? ` · Chaos -${s.resChaosPenalty}%` : ''}): ${resFmt('F', s.resFire, s.rawResFire, '#ff7a3d')} · ${resFmt('C', s.resCold, s.rawResCold, '#7fe0ff')} · ${resFmt('L', s.resLight, s.rawResLight, '#ffe066')} · ${resFmt('V', s.resVoid, s.rawResVoid, '#c98aff')} · ${resFmt('Ch', s.resChaos, s.rawResChaos, '#e056fd')}</div>` +
+        prestigeBarHtml
     );
+    const dirRow = el(
+      'div',
+      null,
+      `<div style="margin-top:6px;padding:6px 9px;border-radius:6px;background:rgba(15,23,42,0.86);border:1px solid ${dirDelta.color}55;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px">` +
+        `<div>` +
+        `<span style="color:${dirDelta.color};font-weight:700">${dirChar.badge}</span> · <span class="dim">Power ${dirChar.playerPower}/${dirChar.reqPower} (${dirDelta.label})</span>` +
+        `<div style="margin-top:2px"><b style="color:#f8fafc">Next:</b> ${dirChar.next}</div>` +
+        `<div class="dim"><b style="color:#93c5fd">Why:</b> ${dirChar.why} · <b style="color:#c4b5fd">Then:</b> ${dirChar.then}</div>` +
+        `</div>` +
+        `</div>`
+    );
+    const guideBtn = btn('✦ Endgame & Gear Guide', () => openQuestJournalModal('guide', () => bagMenu()));
+    guideBtn.style.fontSize = '11px';
+    dirRow.firstElementChild?.appendChild(guideBtn);
+    hdr.appendChild(dirRow);
     menu.appendChild(hdr);
 
     function redo() {
@@ -43363,6 +43748,28 @@ export function mountGearAndGrave(elements: {
 
     const layout = el('div', 'inv-layout');
     const pd = el('div', 'paperdoll', '<h3>Equipment</h3>');
+    const slotNoteHtml =
+      pwInfo.emptySlots > 0 && pwInfo.emptySlotLabels.length > 0
+        ? `<div class="pd-power-slot-note" style="color:#ff6b7a">Empty Slot: ${pwInfo.emptySlotLabels.slice(0, 2).join(', ')}</div>`
+        : pwInfo.lowestEquippedSlot
+          ? `<div class="pd-power-slot-note" style="color:${pwInfo.gearAvg - pwInfo.lowestEquippedSlot.power >= 28 ? '#fbbf24' : '#54d17a'}">Lowest Slot: ${pwInfo.lowestEquippedSlot.label} (PWR ${pwInfo.lowestEquippedSlot.power})</div>`
+          : '';
+    const extraParts: string[] = [];
+    if (pwInfo.prestigeBonus > 0) extraParts.push(`P +${pwInfo.prestigeBonus}`);
+    if (pwInfo.gemBonus > 0) extraParts.push(`Gems +${pwInfo.gemBonus}`);
+    if (pwInfo.relicBonus > 0) extraParts.push(`Relics +${pwInfo.relicBonus}`);
+    if (pwInfo.extraRingBonus > 0) extraParts.push(`Rings +${pwInfo.extraRingBonus}`);
+    const pdPowerBanner = el(
+      'div',
+      'pd-power-banner',
+      `<div class="pd-power-top">` +
+        `<span class="pd-power-label">✦ Item Power</span>` +
+        `<span class="pd-power-val">${pwInfo.power}</span>` +
+        `</div>` +
+        `<div class="pd-power-sub">Gear Avg <b>${pwInfo.gearAvg}</b> · Weapon <b>${pwInfo.weaponPower}</b>${extraParts.length ? ` · ${extraParts.join(' · ')}` : ''}</div>` +
+        slotNoteHtml
+    );
+    pd.appendChild(pdPowerBanner);
     const pdGrid = el('div', 'pd-grid');
     const PD_SLOTS: [string, string, number?][] = [
       ['helm', 'Helm'],
@@ -43383,9 +43790,11 @@ export function mountGearAndGrave(elements: {
         lbl = def[1],
         tall = def[2],
         it = hero.gear[sl];
+      const coveredBy2H = sl === 'off' && !it && pwInfo.isTwoHand;
       const boxEl = el('div', 'eq-slot' + (tall ? ' tall' : '') + (it ? ' b' + it.rar : ''));
       boxEl.setAttribute('data-drop-gear', sl);
-      boxEl.innerHTML = `<span class="slot-lbl">${lbl}</span>${it ? itemSVG(it, 32) + socketsHTML(it) + ((it.enhance || 0) > 0 ? `<span class="enhance-badge">+${it.enhance}</span>` : '') : '<span class="dim" style="font-size:10px">empty</span>'}`;
+      const slotPwrBadge = it ? `<span class="pwr-badge">${computeItemPower(it)}</span>` : '';
+      boxEl.innerHTML = `<span class="slot-lbl">${lbl}</span>${it ? itemSVG(it, 32) + socketsHTML(it) + ((it.enhance || 0) > 0 ? `<span class="enhance-badge">+${it.enhance}</span>` : '') + slotPwrBadge : coveredBy2H ? '<span class="dim" style="font-size:9px;color:#7fe0ff">2H Covered</span>' : '<span class="dim" style="font-size:10px">empty</span>'}`;
       if (selectedRef && selectedRef.type === 'gear' && selectedRef.slot === sl) boxEl.classList.add('selected');
       slotEls[sl] = boxEl;
       pdGrid.appendChild(boxEl);
@@ -45596,11 +46005,14 @@ export function mountGearAndGrave(elements: {
       drawReliquaryBossPreview(cvBoss, bossDef.id, S.t || 0);
       head.appendChild(cvBoss);
 
+      const rqSpec = getReliquaryActivityPower(bossDef.order || idx + 1);
+      const rqDelta = calcPowerDelta(ST.power || 100, rqSpec.recommendedPower);
       const meta = el(
         'div',
         '',
         `<b style="color:${bossDef.color}">#${bossDef.order} ${bossDef.name} ${cleared ? '<span class="r1">[CLEARED]</span>' : ''}</b>` +
           `<div class="dim" style="font-size:11px">${bossDef.title} · HP ×${bossDef.hpMult} · DMG ×${bossDef.dmgMult}</div>` +
+          `<div style="font-size:11px;margin-top:2px;color:#cbd5e1">Rec Power <b style="color:#fbbf24">${rqSpec.recommendedPower}</b> · Rewards up to <b style="color:#7fe0ff">${rqSpec.rewardsUpToPower}</b> · You: <b style="color:${rqDelta.color}">${ST.power || 100} (${rqDelta.label})</b></div>` +
           `<div style="font-size:11px;margin-top:3px">${bossDef.mechanicSummary}</div>` +
           `<div style="font-size:11px;color:#7fe0ff;margin-top:2px">Wipe Rule: ${bossDef.wipeRule}</div>` +
           (relic
@@ -45709,6 +46121,31 @@ export function mountGearAndGrave(elements: {
         save.stash.push(it);
       }
     }
+    if (rw.guaranteedRareWeaponIlvl) {
+      const clsWepMap: Record<string, string> = {
+        melee: 'greatsword',
+        ranger: 'bow',
+        mage: 'staff',
+        summoner: 'sceptre',
+        thief: 'dagger',
+        gunblade: 'pistolblade'
+      };
+      const wBase = hero.gear?.main?.base && BASES[hero.gear.main.base] ? hero.gear.main.base : clsWepMap[hero.cls || 'melee'] || 'sword';
+      const wIlvl = Math.max(rw.guaranteedRareWeaponIlvl, (hero.lvl || 100) + (hero.prestige || 0) + 4);
+      const craftedWep = makeItem(Math.max(30, hero.deep || 30), { base: wBase, rarity: 3, ilvl: wIlvl });
+      craftedWep.name = `Ironjaw’s Tempered ${BASES[wBase]?.name || 'Blade'}`;
+      craftedWep.enhance = Math.max(craftedWep.enhance || 0, 3);
+      const sz = itemSize(craftedWep);
+      const sp = findSpot(hero.bag, sz.w, sz.h);
+      if (sp) {
+        craftedWep.gx = sp.gx;
+        craftedWep.gy = sp.gy;
+        hero.bag.push(craftedWep);
+      } else {
+        save.stash = save.stash || [];
+        save.stash.push(craftedWep);
+      }
+    }
     if (rw.unlockMasterworkStock) {
       qs.masterworkStockUnlocked = true;
     }
@@ -45761,12 +46198,12 @@ export function mountGearAndGrave(elements: {
     menu.appendChild(box);
   }
 
-  let activeQuestTab: 'active' | 'saga' | 'ready' | 'weekly' | 'done' = 'active';
+  let activeQuestTab: 'active' | 'saga' | 'ready' | 'weekly' | 'done' | 'guide' = 'active';
   function openQuestJournalModal(tabOverride?: string, onBack?: () => void) {
     if (!hero) return;
     ensureCharShape(hero);
     const qs = ensureQuestState(hero);
-    if (tabOverride === 'active' || tabOverride === 'saga' || tabOverride === 'ready' || tabOverride === 'weekly' || tabOverride === 'done') {
+    if (tabOverride === 'active' || tabOverride === 'saga' || tabOverride === 'ready' || tabOverride === 'weekly' || tabOverride === 'done' || tabOverride === 'guide') {
       activeQuestTab = tabOverride;
     }
     const allQ = getAllActiveQuestDefs(qs.weeklySeed).filter((q) => isQuestDiscovered(hero, q));
@@ -45786,11 +46223,12 @@ export function mountGearAndGrave(elements: {
     show(
       `<h1>Quest Journal &amp; System Unlocks</h1>` +
         `<div class="endgame-banner">` +
+        `Item Power: <b style="color:#ffd166">${getLiveHeroPower()}</b> · ` +
         `System &amp; Harbor Contracts: <b>${activeList.length}</b> · ` +
         `Cistern Saga: <b style="color:#c084fc">${saga.completedCount}/${saga.totalChapters} Chapters</b> · ` +
         `Ready to Claim: <b style="color:#fde047">${readyList.length}</b> · ` +
         `Weekly (${qs.weeklySeed}): <b style="color:#54d17a">${weeklyList.filter((q) => isQuestClaimed(hero, q)).length}/3</b>` +
-        `<div class="endgame-milestones">Complete System Unlock quests to awaken Legendary Gems, Broker Vaelis, Pinnacle Boss Gates, and the Prestige Ladder — and follow the 6-chapter Cistern Saga to unseal The Cistern Reliquary Raid!</div>` +
+        `<div class="endgame-milestones">Follow the Endgame &amp; Gear Guide for your exact Next / Why / Then progression step, or complete System Unlock quests and the 6-chapter Cistern Saga!</div>` +
         `</div>`,
       topActs,
       'quests'
@@ -45800,6 +46238,7 @@ export function mountGearAndGrave(elements: {
     (
       [
         ['active', `Active & Unlocks (${activeList.length})`],
+        ['guide', '✦ Endgame & Gear Guide'],
         ['saga', `Cistern Saga (${saga.completedCount}/${saga.totalChapters})`],
         ['ready', `Ready to Claim (${readyList.length})`],
         ['weekly', `Weekly Board (${weeklyList.length})`],
@@ -45811,6 +46250,89 @@ export function mountGearAndGrave(elements: {
       tabsRow.appendChild(tb);
     });
     menu.appendChild(tabsRow);
+
+    if (activeQuestTab === 'guide') {
+      const dir = computeEndgameDirective(hero, save, ST);
+      const pd = calcPowerDelta(dir.playerPower, dir.reqPower);
+      const pm = getPrestigeMeterInfo(hero, save);
+      const pwB = computeHeroPower(hero, ST);
+
+      const dirCard = el(
+        'div',
+        'item b4',
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">` +
+          `<b style="color:${pd.color};font-size:14px">✦ ${dir.badge} · Item Power ${pwB.power} (Target ${dir.reqPower} · ${pd.label})</b>` +
+          `<span style="color:#c084fc;font-size:12px"><b>${pm.badgeText}</b></span>` +
+          `</div>` +
+          `<div style="margin-top:8px;font-size:13px;line-height:1.55">` +
+          `<div><b style="color:#f8fafc">Next:</b> ${dir.next}</div>` +
+          `<div><b style="color:#7fe0ff">Why:</b> ${dir.why}</div>` +
+          `<div><b style="color:#c4b5fd">Then:</b> ${dir.then}</div>` +
+          `</div>` +
+          `<div class="dim" style="margin-top:6px;font-size:11px">Power Breakdown: Gear Avg <b>${pwB.gearAvg}</b> (Weapon <b>${pwB.weaponPower}</b>) + Prestige <b>+${pwB.prestigeBonus}</b> + Gems <b>+${pwB.gemBonus}</b> + Relics <b>+${pwB.relicBonus}</b>${pwB.extraRingBonus > 0 ? ` + Extra Rings <b>+${pwB.extraRingBonus}</b>` : ''}` +
+          (pwB.emptySlots > 0 && pwB.emptySlotLabels.length > 0
+            ? ` · Empty: <b style="color:#ff5d6c">${pwB.emptySlotLabels.join(', ')}</b>`
+            : pwB.lowestEquippedSlot
+              ? ` · Lowest Slot: <b style="color:#fbbf24">${pwB.lowestEquippedSlot.label} (${pwB.lowestEquippedSlot.power})</b>`
+              : '') +
+          `</div>`
+      );
+      menu.appendChild(dirCard);
+
+      const actBox = el('div', 'item');
+      actBox.style.marginTop = '10px';
+      let actRowsHtml = `<b style="color:#7fe0ff;font-size:13.5px">Endgame Activity Guide (Live Readiness for Your Power ${pwB.power})</b>` +
+        `<table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px">` +
+        `<thead><tr style="text-align:left;color:#94a3b8;border-bottom:1px solid rgba(148,163,184,0.22)">` +
+        `<th style="padding:4px">Activity</th><th style="padding:4px">You Get</th><th style="padding:4px">Req Power</th><th style="padding:4px">Rewards Up To</th><th style="padding:4px">Your Status</th></tr></thead><tbody>`;
+      ACTIVITY_GUIDE_ROWS.forEach((r) => {
+        const ready = pwB.power >= r.minPower;
+        const near = !ready && pwB.power >= r.minPower - 30;
+        const statusHtml =
+          r.minPower <= 1
+            ? `<span style="color:#54d17a;font-weight:700">Always Ready</span>`
+            : ready
+              ? `<span style="color:#54d17a;font-weight:700">✓ Ready</span>`
+              : near
+                ? `<span style="color:#fbbf24;font-weight:700">Close (-${r.minPower - pwB.power})</span>`
+                : `<span style="color:#ff6b7a">Need ${r.minPower}</span>`;
+        actRowsHtml +=
+          `<tr style="border-bottom:1px solid rgba(148,163,184,0.1)">` +
+          `<td style="padding:5px 4px;font-weight:700;color:#f8fafc">${r.activity}</td>` +
+          `<td style="padding:5px 4px;color:#cbd5e1">${r.youGet}</td>` +
+          `<td style="padding:5px 4px;color:#ffd166;font-weight:700">${r.reqPower}</td>` +
+          `<td style="padding:5px 4px;color:#54d17a">${r.rewardsUpTo}</td>` +
+          `<td style="padding:5px 4px">${statusHtml}</td></tr>`;
+      });
+      actRowsHtml += `</tbody></table>`;
+      actBox.innerHTML = actRowsHtml;
+      menu.appendChild(actBox);
+
+      const adaptiveItems = getAdaptiveGearGuidance(hero, save, ST);
+      const gearGuideBox = el(
+        'div',
+        'item',
+        `<b style="color:#ffd166;font-size:13.5px">Adaptive Post-100 Checklist (Live For ${hero.name})</b>` +
+          `<div style="margin-top:6px;font-size:12px;line-height:1.55;display:flex;flex-direction:column;gap:5px">` +
+          adaptiveItems
+            .map((it) => {
+              const icon = it.status === 'done' ? '✓' : it.status === 'now' ? '→' : '·';
+              const col = it.status === 'done' ? '#54d17a' : it.status === 'now' ? '#ffe066' : '#94a3b8';
+              const bg = it.status === 'now' ? 'rgba(255,209,102,0.08)' : 'rgba(15,23,42,0.45)';
+              return (
+                `<div style="padding:5px 7px;border-radius:4px;background:${bg};border-left:3px solid ${col}">` +
+                `<div style="color:${it.status === 'done' ? '#94a3b8' : '#f8fafc'}"><b style="color:${col}">${icon}</b> ${it.text}</div>` +
+                `<div style="font-size:11px;color:${col};margin-left:14px">${it.detail}</div>` +
+                `</div>`
+              );
+            })
+            .join('') +
+          `</div>`
+      );
+      gearGuideBox.style.marginTop = '10px';
+      menu.appendChild(gearGuideBox);
+      return;
+    }
 
     if (activeQuestTab === 'saga') {
       const sagaBanner = el(
@@ -46226,10 +46748,14 @@ export function mountGearAndGrave(elements: {
       `<p class="cistern-flagship-subtitle">6-stage duo raid · Coordinated gauntlets, bespoke cistern architecture, and multi-phase apex bosses with 0-life-lost Encounter Wipe Beats.</p>`;
     fHeader.appendChild(titleWrap);
 
+    const cisternPwrSpec = getCisternRaidPower(false);
+    const cisternPwrDelta = calcPowerDelta(getLiveHeroPower(), cisternPwrSpec.recommendedPower);
     const metaStrip = el(
       'div',
       'cistern-meta-strip',
-      `<span>Seal Keys: <b style="color:#6ee7ff">${rq.sealKeys}</b></span>` +
+      `<span>Rec Power: <b style="color:${cisternPwrDelta.color}">${cisternPwrSpec.recommendedPower}</b> · You: <b>${cisternPwrDelta.playerPower}</b> (<span style="color:${cisternPwrDelta.color}">${cisternPwrDelta.label}</span>) · Rewards up to <b style="color:#54d17a">${cisternPwrSpec.rewardsUpToPower}+</b></span>` +
+        `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
+        `<span>Seal Keys: <b style="color:#6ee7ff">${rq.sealKeys}</b></span>` +
         `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
         `<span>Saga: <b style="color:${raidSagaUnlocked ? '#54d17a' : '#c084fc'}">${raidSagaUnlocked ? 'Unsealed' : `Ch. ${Math.min(sagaProg.totalChapters, sagaProg.completedCount + 1)}/${sagaProg.totalChapters}`}</b></span>` +
         `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +

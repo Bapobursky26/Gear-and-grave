@@ -1251,13 +1251,13 @@ export class RaidAttenuationTracker {
     const effParty = Math.max(1, Math.min(4, Math.round(partySize || 1)));
     const targetDps = soloTarget * (1 + (effParty - 1) * 0.7);
 
-    // Under target DPS => strictly 1.00 (zero attenuation).
-    // Over target DPS => gentle monotonic ceiling (0.35 exponent, >= 0.40 floor).
-    const floor = isMinion ? 0.44 : 0.40;
+    // Power sets the primary band; RaidAttenuationTracker acts ONLY as a mild outlier compression
+    // for extreme infinite proc chains (never double-nerfing normal high-Power builds).
+    const floor = isMinion ? 0.58 : 0.55;
     let scale = 1.0;
-    if (recentDps > targetDps) {
-      const over = recentDps / targetDps;
-      scale = Math.max(floor, 1 / Math.pow(over, 0.35));
+    if (recentDps > targetDps * 1.15) {
+      const over = recentDps / (targetDps * 1.15);
+      scale = Math.max(floor, 1 / Math.pow(over, 0.26));
     }
 
     let finalDmg = rawDmg * scale;

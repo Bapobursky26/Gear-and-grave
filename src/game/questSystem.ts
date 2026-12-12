@@ -60,6 +60,7 @@ export interface QuestRewardBundle {
   bonusSkillPts?: number;
   legendaryGem?: boolean;
   targetedUniqueSlot?: 'main' | 'armor' | 'amulet' | 'ring';
+  guaranteedRareWeaponIlvl?: number;
   unlockMasterworkStock?: boolean;
   titleId?: string;
 }
@@ -248,6 +249,82 @@ export const QUEST_DEFS: QuestDef[] = [
       unattunedBrands: 1,
       brandFlux: 90,
       craftOrbs: { augExalted: 2 }
+    }
+  },
+  {
+    id: 'spine_depth20_power',
+    title: 'Post-100 Spine: Raise the Power Floor',
+    category: 'vendor',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#ffd166',
+    summary: 'Push Depth 20+ to lift your item-level base floor and start the post-100 Item Power climb.',
+    lore: '"After Level 100, raw XP stops carrying you. Higher depths raise your Item Power floor — slot your weapon first, then fill every weak piece."',
+    objectives: [
+      { id: 'sp_d20', label: 'Clear 2 Depth 20+ Rooms', event: 'depth_clear', target: 2, minDepth: 20 }
+    ],
+    reward: {
+      label: '3 Exalted Augments · 60 Gem Power · 1 Tier-1 Astrolabe',
+      craftOrbs: { augExalted: 3 },
+      gemPower: 60,
+      astrolabeTier: 1
+    }
+  },
+  {
+    id: 'spine_blacksmith_reforge',
+    title: 'Ironjaw’s Reforge Lesson (Depth 30 Weapon)',
+    category: 'vendor',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#fb923c',
+    summary: 'Reach Depth 30+ and work the anvil once — Ironjaw will teach you how a high-iLvl crafted Rare weapon beats a low-iLvl Unique.',
+    lore: '"Bring me heat from Depth 30 and strike the anvil once. A high-iLvl Rare base with two clean rolls will carry you straight through Pinnacles."',
+    objectives: [
+      { id: 'sp_d30', label: 'Clear 1 Depth 30+ Room', event: 'depth_clear', target: 1, minDepth: 30 },
+      { id: 'sp_craft1', label: 'Craft or Reforge 1 Item at Forge', event: 'forge_craft', target: 1 }
+    ],
+    reward: {
+      label: 'Guaranteed High-iLvl Useful Rare Weapon · 3 Exalted + 3 Regal + 1 Lock Orb',
+      guaranteedRareWeaponIlvl: 105,
+      craftOrbs: { augExalted: 3, regal: 3, lock: 1 }
+    }
+  },
+  {
+    id: 'spine_pinnacle_hunt',
+    title: 'Pinnacle Sovereign Hunt',
+    category: 'bounty',
+    vendor: 'orin',
+    vendorName: 'Cartographer Orin',
+    color: '#f472b6',
+    summary: 'Defeat 2 Pinnacle Bosses once your Item Power hits 385+ to farm advertised Uniques, Prestige XP, and Reliquary Seal Keys.',
+    lore: '"Every Pinnacle throne guards build-defining Uniques and the Seal Keys that open the Cistern below."',
+    objectives: [
+      { id: 'sp_pin2', label: 'Defeat 2 Pinnacle Bosses', event: 'pinnacle_kill', target: 2 }
+    ],
+    reward: {
+      label: '1 Reliquary Seal Key · 1 Random Pinnacle Key · 1 Legendary Gem',
+      reliquaryKeys: 1,
+      pinnacleKeyRandom: true,
+      legendaryGem: true
+    }
+  },
+  {
+    id: 'spine_cistern_ready',
+    title: 'Reliquary Readiness: Seal & Descend',
+    category: 'raid',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#38bdf8',
+    summary: 'Prove your build in the Reliquary Ladder or Cistern Rite (Rec Power 430–480) to earn Raid Seal Keys and Brand Flux.',
+    lore: '"Raid relics are the peak chase, not the starter kit. Bring 480 Power, a Seal Key, and a sharp weapon."',
+    objectives: [
+      { id: 'sp_rq1', label: 'Defeat 1 Reliquary Boss or Cistern Rite', event: 'cistern_rite', target: 1 }
+    ],
+    reward: {
+      label: '1 Reliquary Seal Key · 120 Brand Flux · 1 Unattuned Weapon Brand',
+      reliquaryKeys: 1,
+      brandFlux: 120,
+      unattunedBrands: 1
     }
   },
 
