@@ -456,8 +456,13 @@ canvas#c {
 .r3 { color: #ffe066; }
 .r4 { color: #ff9a47; }
 .r5 {
-  color: #a5f3fc;
-  text-shadow: 0 0 8px rgba(127, 224, 255, 0.7), 0 0 2px #ffffff;
+  color: #ff6be8;
+  background: linear-gradient(90deg, #ff5cd6, #ffd166, #ff85f2);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 12px rgba(255, 92, 214, 0.55);
+  font-weight: 800;
 }
 .b0 { border-color: #4b5575 !important; }
 .b1 { border-color: #3ea862 !important; }
@@ -465,8 +470,8 @@ canvas#c {
 .b3 { border-color: #d6b947 !important; }
 .b4 { border-color: #e07a34 !important; }
 .b5 {
-  border-color: #7fe0ff !important;
-  box-shadow: 0 0 12px rgba(127, 224, 255, 0.35), inset 0 0 8px rgba(192, 132, 252, 0.22);
+  border-color: #ff5cd6 !important;
+  box-shadow: 0 0 14px rgba(255, 92, 214, 0.48), inset 0 0 10px rgba(255, 209, 102, 0.28);
 }
 
 .inv-layout {

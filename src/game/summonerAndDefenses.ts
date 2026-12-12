@@ -1091,10 +1091,12 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
   hy_ev_es_gloves: { slot: 'gloves', name: 'Phantom Mitts', req: 10, def: 0, evasion: 11, es: 5, defenseClass: 'ev_es', sock: 2 },
   hy_ev_es_boots: { slot: 'boots', name: 'Veilstep Boots', req: 10, def: 0, evasion: 12, es: 5, defenseClass: 'ev_es', sock: 2 },
 
-  // === DEDICATED GREAVES VARIANTS (EVASION / ENERGY SHIELD / HYBRID) ===
-  greaves_ev: { slot: 'greaves', name: 'Shadow-Mesh Greaves', req: 12, def: 1, evasion: 22, es: 0, defenseClass: 'ev', sock: 2 },
-  greaves_es: { slot: 'greaves', name: 'Astral Silk Cuisses', req: 14, def: 0, evasion: 0, es: 11, defenseClass: 'es', sock: 2 },
-  greaves_hybrid: { slot: 'greaves', name: 'Vanguard Brigandine Greaves', req: 22, def: 3, evasion: 14, es: 6, defenseClass: 'ar_ev', sock: 2 },
+  // === DEDICATED GREAVES VARIANTS (ALL 6 DEFENSE ARCHETYPES COMPLETE) ===
+  greaves_ev: { slot: 'greaves', name: 'Shadow-Mesh Greaves', req: 10, def: 0, evasion: 26, es: 0, defenseClass: 'ev', sock: 2 },
+  greaves_es: { slot: 'greaves', name: 'Astral Silk Cuisses', req: 10, def: 0, evasion: 0, es: 12, defenseClass: 'es', sock: 2 },
+  greaves_hybrid: { slot: 'greaves', name: 'Vanguard Brigandine Greaves', req: 12, def: 2, evasion: 16, es: 0, defenseClass: 'ar_ev', sock: 2 },
+  greaves_ar_es: { slot: 'greaves', name: 'Templar Gilded Greaves', req: 12, def: 2, evasion: 0, es: 8, defenseClass: 'ar_es', sock: 2 },
+  greaves_ev_es: { slot: 'greaves', name: 'Mirage Weave Greaves', req: 12, def: 0, evasion: 16, es: 8, defenseClass: 'ev_es', sock: 2 },
 
   // === THIEF WEAPONS: DAGGERS, SCIMITARS & CROSSBOWS (+ VARIANTS) ===
   dagger: {
@@ -2432,3 +2434,142 @@ export const EXTRA_UNIQUES: any[] = [
     ]
   }
 ];
+
+/* ============================================================================
+   CONNECTED 6-ARCHETYPE BASE ARMOR SETS (HELM + CHEST + GLOVES + GREAVES + BOOTS)
+   ============================================================================ */
+export interface BaseArmorSetTier {
+  pieces: number;
+  label: string;
+  stats: Record<string, number>;
+}
+
+export interface BaseArmorSetDef {
+  id: string;
+  name: string;
+  defenseClass: 'ar' | 'ev' | 'es' | 'ar_ev' | 'ar_es' | 'ev_es';
+  color: string;
+  bases: string[];
+  tiers: BaseArmorSetTier[];
+}
+
+export const BASE_ARMOR_SETS: BaseArmorSetDef[] = [
+  {
+    id: 'iron_vanguard',
+    name: 'Iron Vanguard Plate',
+    defenseClass: 'ar',
+    color: '#94a3b8',
+    bases: ['helm', 'armor', 'gloves', 'greaves', 'boots'],
+    tiers: [
+      { pieces: 2, label: '+20% Armor · +8% Max Life', stats: { armorPct: 20, maxLifePct: 8 } },
+      { pieces: 4, label: '+12% All Res · +16% Melee/All Damage · +120% Thorns', stats: { resAll: 12, dmgPct: 16, thornsPct: 120 } },
+      { pieces: 5, label: 'Vanguard Bastion: +8% Damage Reduction · +16% Max Life · +24% Skill Damage', stats: { dmgReduce: 8, maxLifePct: 16, skillDmgPct: 24 } }
+    ]
+  },
+  {
+    id: 'windrunner_stalker',
+    name: 'Windrunner Stalker',
+    defenseClass: 'ev',
+    color: '#54d17a',
+    bases: ['ev_hood', 'ev_garb', 'ev_wraps', 'greaves_ev', 'ev_striders'],
+    tiers: [
+      { pieces: 2, label: '+24% Evasion · +10% Move Speed', stats: { evasionPct: 24, move: 10 } },
+      { pieces: 4, label: '+14% Attack Speed · +22% Crit Chance · +30% Crit Damage', stats: { haste: 14, crit: 22, critDmg: 30 } },
+      { pieces: 5, label: 'Gale Momentum: +12% Double-Hit · +22% Damage · +18% Dodge CDR', stats: { doubleHitChance: 12, dmgPct: 22, dodgeCd: 18 } }
+    ]
+  },
+  {
+    id: 'astral_silk',
+    name: 'Astral Silk Regalia',
+    defenseClass: 'es',
+    color: '#7fe0ff',
+    bases: ['es_circlet', 'es_vestment', 'es_silk', 'greaves_es', 'es_slippers'],
+    tiers: [
+      { pieces: 2, label: '+24% Energy Shield · +10% Cooldown Recovery', stats: { esPct: 24, cdr: 10 } },
+      { pieces: 4, label: '+24% Elemental Damage · +20% AoE', stats: { elem: 24, aoePct: 20 } },
+      { pieces: 5, label: 'Astral Confluence: +15% Elem Pen · +28% Skill Damage · +14% Speed', stats: { elemPen: 15, skillDmgPct: 28, haste: 14 } }
+    ]
+  },
+  {
+    id: 'brigandine_duelist',
+    name: 'Brigandine Duelist',
+    defenseClass: 'ar_ev',
+    color: '#f59e0b',
+    bases: ['hy_ar_ev_helm', 'hy_ar_ev_chest', 'hy_ar_ev_gloves', 'greaves_hybrid', 'hy_ar_ev_boots'],
+    tiers: [
+      { pieces: 2, label: '+16% Armor & Evasion · +10% Attack Speed', stats: { armorPct: 16, evasionPct: 16, haste: 10 } },
+      { pieces: 4, label: '+20% Damage · +35% Crit Damage · +10% All Res', stats: { dmgPct: 20, critDmg: 35, resAll: 10 } },
+      { pieces: 5, label: 'Duelist Riposte: +10% Double-Hit · +24% Bleed & Poison · +6% Damage Reduction', stats: { doubleHitChance: 10, bleedPct: 24, poisonPct: 24, dmgReduce: 6 } }
+    ]
+  },
+  {
+    id: 'templar_ward',
+    name: 'Templar Sanctified Ward',
+    defenseClass: 'ar_es',
+    color: '#fbbf24',
+    bases: ['hy_ar_es_helm', 'hy_ar_es_chest', 'hy_ar_es_gloves', 'greaves_ar_es', 'hy_ar_es_boots'],
+    tiers: [
+      { pieces: 2, label: '+18% Armor & Energy Shield · +2.0% Life Regen', stats: { armorPct: 18, esPct: 18, regenPct: 2 } },
+      { pieces: 4, label: '+14% All Res · +25% Minion & Aura Effect · +12% CDR', stats: { resAll: 14, minionDmgPct: 25, auraEffPct: 18, cdr: 12 } },
+      { pieces: 5, label: 'Sanctified Bulwark: +8% Damage Reduction · +24% Elemental & Skill Damage', stats: { dmgReduce: 8, elem: 24, skillDmgPct: 24 } }
+    ]
+  },
+  {
+    id: 'mirage_weave',
+    name: 'Mirage Shadowsilk',
+    defenseClass: 'ev_es',
+    color: '#c084fc',
+    bases: ['hy_ev_es_helm', 'hy_ev_es_chest', 'hy_ev_es_gloves', 'greaves_ev_es', 'hy_ev_es_boots'],
+    tiers: [
+      { pieces: 2, label: '+18% Evasion & Energy Shield · +15% Crit Chance', stats: { evasionPct: 18, esPct: 18, crit: 15 } },
+      { pieces: 4, label: '+40% Crit Damage · +20% Elemental & Poison · +10% Move Speed', stats: { critDmg: 40, elem: 20, poisonPct: 20, move: 10 } },
+      { pieces: 5, label: 'Phantom Veil: +16% Dodge CDR · +14% Elem Pen · +28% Skill Damage', stats: { dodgeCd: 16, elemPen: 14, skillDmgPct: 28 } }
+    ]
+  }
+];
+
+const _BASE_TO_SET_MAP: Record<string, BaseArmorSetDef> = {};
+BASE_ARMOR_SETS.forEach((setDef) => {
+  setDef.bases.forEach((b) => {
+    _BASE_TO_SET_MAP[b] = setDef;
+  });
+});
+
+export function getBaseArmorSetForItem(baseId: string): BaseArmorSetDef | null {
+  return _BASE_TO_SET_MAP[baseId] || null;
+}
+
+export function computeBaseArmorSetBonuses(gear: Record<string, any> | null | undefined): {
+  counts: Record<string, number>;
+  activeSets: { def: BaseArmorSetDef; count: number; activeTiers: BaseArmorSetTier[] }[];
+  totals: Record<string, number>;
+} {
+  const counts: Record<string, number> = {};
+  const armorSlots = ['helm', 'armor', 'gloves', 'greaves', 'boots'];
+  if (gear) {
+    armorSlots.forEach((sl) => {
+      const it = gear[sl];
+      if (!it || !it.base) return;
+      const setDef = _BASE_TO_SET_MAP[it.base];
+      if (setDef) {
+        counts[setDef.id] = (counts[setDef.id] || 0) + 1;
+      }
+    });
+  }
+  const totals: Record<string, number> = {};
+  const activeSets: { def: BaseArmorSetDef; count: number; activeTiers: BaseArmorSetTier[] }[] = [];
+  BASE_ARMOR_SETS.forEach((def) => {
+    const count = counts[def.id] || 0;
+    if (count > 0) {
+      const activeTiers = def.tiers.filter((t) => count >= t.pieces);
+      activeTiers.forEach((tier) => {
+        Object.keys(tier.stats).forEach((k) => {
+          totals[k] = (totals[k] || 0) + tier.stats[k];
+        });
+      });
+      activeSets.push({ def, count, activeTiers });
+    }
+  });
+  return { counts, activeSets, totals };
+}
+

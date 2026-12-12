@@ -131,6 +131,25 @@ import {
   type ClientTriumphStats
 } from './raidAndTriumphs';
 import {
+  QUEST_CATEGORY_META,
+  getAllActiveQuestDefs,
+  ensureQuestState,
+  hasSystemUnlock,
+  getCisternSagaProgress,
+  isQuestUnlockedByPrereq,
+  isQuestDiscovered,
+  isQuestClaimed,
+  getObjectiveProgress,
+  isQuestReadyToClaim,
+  getReadyQuests,
+  getTurnInReadyCount,
+  discoverQuest,
+  advanceQuestEvent,
+  type QuestDef,
+  type QuestVendorId,
+  type QuestEventPayload
+} from './questSystem';
+import {
   CISTERN_STAGE_LAYOUTS,
   getCisternStageLayout,
   snapToCisternWalkableFloor,
@@ -180,6 +199,9 @@ import {
   ES_BASE_RECHARGE_RATE,
   EXTRA_ITEM_BASES,
   EXTRA_UNIQUES,
+  BASE_ARMOR_SETS,
+  getBaseArmorSetForItem,
+  computeBaseArmorSetBonuses,
   type MinionArchetypeId,
   type CastOnGemId
 } from './summonerAndDefenses';
@@ -559,7 +581,8 @@ export function mountGearAndGrave(elements: {
     if (!hero || !ST) return '#eef4ff';
     const main = hero.gear?.main;
     const u = main?.u;
-    if (u === 'yamato' || (main && main.rar === 5)) return '#7fe0ff';
+    if (u === 'yamato') return '#38bdf8';
+    if (main && main.rar === 5) return '#ff5cd6';
     if (u === 'pyre') return '#ff7a3d';
     if (u === 'wave' || u === 'sky') return '#7fe0ff';
     if (u === 'viper' || u === 'plague') return '#8ee05a';
@@ -625,10 +648,11 @@ export function mountGearAndGrave(elements: {
     thick = 4,
     dur = 0.19,
     comboStep = 0,
-    isYamato = false
+    isYamato = false,
+    isThrust = false
   ) {
     if (slashes.length >= MAX_SLASHES) slashes.shift();
-    slashes.push({ x, y, r: reach, ang, col, thick, t: dur, maxT: dur, dir: P ? P.face : 1, comboStep, isYamato });
+    slashes.push({ x, y, r: reach, ang, col, thick, t: dur, maxT: dur, dir: P ? P.face : 1, comboStep, isYamato, isThrust });
   }
 
   /* ---------- Terraria-grade layered Web Audio SFX ---------- */
@@ -1481,17 +1505,18 @@ export function mountGearAndGrave(elements: {
     adaptiveScale: true,
     u: 'yamato',
     name: 'Yamato',
-    text: '✦ EXOTIC · DIMENSIONAL AUTHORITY: Automatically scales its item level, damage & affixes to the wielding hero (Lv 1 → Lv 100(P)). Every slash carves razor Spatial Fractures across range; every 3rd combo hit unleashes Judgment Cut End! +25% Dodge CDR, +35% Crit Damage & +25% AoE.'
+    text: '✦ EXOTIC · DIMENSIONAL AUTHORITY: Automatically scales its item level, base damage & affixes to the wielding hero (Lv 1 → Lv 100(P)), rivalling top 2H relics at endgame. 5-Hit Iaijutsu Combo: Hits 1–4 carve varied singular Spatial Slices across range; Hit 5 unleashes Judgment Cut End — a shattered multi-slash dimensional sphere! +25% Dodge CDR, +35% Crit Damage & +25% AoE.'
   };
   function computeYamatoScaledStats(heroLvl = 1, heroPrestige = 0) {
     const lv = clamp(Math.floor(heroLvl || 1), 1, MAX_LEVEL);
     const pr = lv >= MAX_LEVEL ? Math.max(0, Math.floor(heroPrestige || 0)) : 0;
     const effIlvl = lv >= MAX_LEVEL ? 100 + pr : lv;
-    const baseDmg = Math.round((15 + (lv - 1) * 2.72) * prestigeIlvlBonusMult(effIlvl));
-    const wPct = Math.round(18 + lv * 1.12);
-    const wHaste = Math.round(14 + lv * 0.24);
-    const wCritFlat = Math.round((1.0 + lv * 0.026) * 10) / 10;
-    const wCritDmg = Math.round(22 + lv * 1.08);
+    // Scales from strong Lv 1 starter (26) up to ~585 base + +210% wPct (~4,000+ dmg at Lv 100 +10)
+    const baseDmg = Math.round((26 + (lv - 1) * 5.65) * prestigeIlvlBonusMult(effIlvl));
+    const wPct = Math.round(28 + lv * 1.82);
+    const wHaste = Math.round(16 + lv * 0.28);
+    const wCritFlat = Math.round((1.5 + lv * 0.04) * 10) / 10;
+    const wCritDmg = Math.round(30 + lv * 1.55);
     return { effIlvl, baseDmg, wPct, wHaste, wCritFlat, wCritDmg };
   }
   function syncSingleExoticItem(it: any, heroLvl = 1, heroPrestige = 0) {
@@ -3365,6 +3390,7 @@ export function mountGearAndGrave(elements: {
     if (!c.yamatoQuest || typeof c.yamatoQuest !== 'object') {
       c.yamatoQuest = { stage: 0, pinnacleCount: 0, depthPeak: 0 };
     }
+    ensureQuestState(c);
     syncAdaptiveExotics(c);
     if (c.roomsForDraft === undefined) c.roomsForDraft = 0;
     if (c.trials === undefined) c.trials = 0;
@@ -6994,6 +7020,16 @@ export function mountGearAndGrave(elements: {
       s.brandPowerPct += 25;
       s.resAll += 22;
     }
+    // Connected 6-Archetype Base Armor Set Bonuses (2pc / 4pc / 5pc across Helm + Chest + Gloves + Greaves + Boots)
+    const baseArmorSetEval = computeBaseArmorSetBonuses(hero.gear);
+    s.baseArmorSets = baseArmorSetEval.activeSets;
+    Object.keys(baseArmorSetEval.totals).forEach((k) => {
+      if (typeof (s as any)[k] === 'number') {
+        (s as any)[k] += baseArmorSetEval.totals[k];
+      } else {
+        (s as any)[k] = baseArmorSetEval.totals[k];
+      }
+    });
     if (P && (P.salvoOverdriveT || 0) > 0) {
       s.haste += 32;
       s.chamberGainPct += 85;
@@ -7978,13 +8014,26 @@ export function mountGearAndGrave(elements: {
       let broke = 0;
       let sealed = 0;
       foes.forEach((f) => {
-        if (!f.dead && f.spiritShield && Math.hypot(f.x - P.x, f.y - P.y) < rad) {
-          f.spiritShield = false;
-          broke++;
-          say(f.x, f.y - f.h - 14, 'SPIRIT BARRIER SHATTERED!', '#9bf2ea');
-          burstParticles(f.x, f.y - f.h / 2, 16, '#9bf2ea', 60, 180, { altCol: '#ffffff', size: 2.6 });
-          if (mpClient.inRoom && f.netId) {
-            mpClient.emitEnemySpiritBreak(currentZoneId(), f.netId);
+        if (!f.dead && Math.hypot(f.x - P.x, f.y - P.y) < rad) {
+          let hitSoulEffect = false;
+          if (f.spiritShield) {
+            f.spiritShield = false;
+            hitSoulEffect = true;
+          }
+          if (f.etherealVeil) {
+            f.etherealVeil = false;
+            f.etherealVeilT = 0;
+            hitSoulEffect = true;
+          }
+          if (hitSoulEffect || f.type === 'boss' || f.rarity >= 2) {
+            f.soulSeverT = Math.max(f.soulSeverT || 0, 10.0);
+            broke++;
+            notifyQuestProgress({ type: 'soul_sever', amount: 1 });
+            say(f.x, f.y - f.h - 14, hitSoulEffect ? 'ETHEREAL VEIL SHATTERED (+35% DMG)!' : 'SOUL-SHATTERED (+35% DMG · 10s)', '#9bf2ea');
+            burstParticles(f.x, f.y - f.h / 2, 16, '#9bf2ea', 60, 180, { altCol: '#c084fc', size: 2.6 });
+            if (mpClient.inRoom && f.netId) {
+              mpClient.emitEnemySpiritBreak(currentZoneId(), f.netId);
+            }
           }
         }
       });
@@ -8237,31 +8286,26 @@ export function mountGearAndGrave(elements: {
     return { count, localInside };
   }
 
-  /** Strict human-only Still Water check with optional vertical elevation lock (used for Stage 4 State C catwalk). */
+  /** Strict human-only Still Water check with bounded pool standing box (width = 2*radius, height = 34px above pool surface). */
   function isLiveHumanInStillWater(
     cx: number,
     cy: number,
     radius: number,
-    strictVertical = false
+    _strictVertical = false
   ): { count: number; localInside: boolean } {
     let count = 0;
     let localInside = false;
-    const maxDy = strictVertical ? 54 : 88;
-    if (P && !P.downed && P.hp > 0) {
-      const dx = Math.abs(P.x - cx);
-      const dy = Math.abs(P.y - cy);
-      if (dx <= radius && dy <= maxDy) {
-        count++;
-        localInside = true;
-      }
+    const withinPoolBox = (px: number, py: number) =>
+      Math.abs(px - cx) <= radius && py >= cy - 34 && py <= cy + 20;
+    if (P && !P.downed && P.hp > 0 && withinPoolBox(P.x, P.y)) {
+      count++;
+      localInside = true;
     }
     if (mpClient.inRoom) {
       const zId = currentZoneId();
       Object.values(mpClient.remotePlayers).forEach((rp) => {
         if (!rp || rp.zoneId !== zId || rp.downed || (rp.hp || 0) <= 0) return;
-        const dx = Math.abs(rp.x - cx);
-        const dy = Math.abs(rp.y - cy);
-        if (dx <= radius && dy <= maxDy) count++;
+        if (withinPoolBox(rp.x, rp.y)) count++;
       });
     }
     return { count, localInside };
@@ -8658,20 +8702,50 @@ export function mountGearAndGrave(elements: {
     const rooms: { stage: number; segmentId: string; key: string; label: string }[] = Array.isArray(cr?.visitedRooms)
       ? cr.visitedRooms
       : [];
-    const curKey = `${cr?.stage || 1}:${cr?.segmentId || 'seg_gate'}`;
+    const curStage = cr?.stage || 1;
+    const curSeg = cr?.segmentId || 'seg_gate';
+    const curKey = `${curStage}:${curSeg}`;
     const curIdx = rooms.findIndex((r) => r.key === curKey);
-    const prevRoom = curIdx > 0 ? rooms[curIdx - 1] : null;
-    const nextVisitedRoom = curIdx >= 0 && curIdx < rooms.length - 1 ? rooms[curIdx + 1] : null;
     const doorsObj: Record<number, any> = cr?.unlockedDoors || {};
     const allDoors = Object.values(doorsObj);
     const localManifestedDoors = allDoors.filter((d: any) => d && d.hostKey === curKey);
     const unenteredDoor = allDoors.find((d: any) => d && !d.entered) || null;
+
+    // Exact bidirectional door linking:
+    // If this room is the entry segment of a stage reached through a Resonant Door (e.g. Stage 4a entered from Stage 1),
+    // leaving its West entrance door brings you directly back to THAT exact door's coordinates in its host room!
+    let prevRoom: { stage: number; segmentId: string; key: string; label: string; returnX?: number; returnY?: number } | null = null;
+    const entryDoor = doorsObj[curStage];
+    if (entryDoor && entryDoor.targetSegmentId === curSeg && entryDoor.hostKey && entryDoor.hostKey !== curKey) {
+      prevRoom = {
+        stage: entryDoor.hostStage,
+        segmentId: entryDoor.hostSegmentId,
+        key: entryDoor.hostKey,
+        label: entryDoor.hostLabel || cisternRoomShortLabel(entryDoor.hostStage, entryDoor.hostSegmentId),
+        returnX: entryDoor.x,
+        returnY: entryDoor.y
+      };
+    } else if (curIdx > 0) {
+      // Otherwise link to the previous segment within the same stage (or fallback to visitedRooms predecessor)
+      const sameStagePrev = rooms.slice(0, curIdx).reverse().find((r) => r.stage === curStage);
+      prevRoom = sameStagePrev || rooms[curIdx - 1];
+    }
+
+    // Forward visited link strictly within the same stage's subsequent segments (other stages use their manifested Resonant Doors!)
+    const nextVisitedRoom =
+      curIdx >= 0
+        ? rooms.slice(curIdx + 1).find((r) => r.stage === curStage) || null
+        : null;
+
     let resonanceDir: 'west' | 'east' | 'here' | null = null;
     if (unenteredDoor && curIdx >= 0) {
-      const hostIdx = rooms.findIndex((r) => r.key === unenteredDoor.hostKey);
-      if (hostIdx === curIdx) resonanceDir = 'here';
-      else if (hostIdx >= 0 && hostIdx < curIdx) resonanceDir = 'west';
-      else if (hostIdx > curIdx) resonanceDir = 'east';
+      if (unenteredDoor.hostKey === curKey) {
+        resonanceDir = 'here';
+      } else {
+        const hostIdx = rooms.findIndex((r) => r.key === unenteredDoor.hostKey);
+        if (hostIdx >= 0 && hostIdx < curIdx) resonanceDir = 'west';
+        else if (hostIdx > curIdx) resonanceDir = 'east';
+      }
     }
     return { rooms, curIdx, curKey, prevRoom, nextVisitedRoom, localManifestedDoors, unenteredDoor, resonanceDir };
   }
@@ -9085,6 +9159,7 @@ export function mountGearAndGrave(elements: {
       segmentId?: string;
       preserveBossHpRatio?: number;
       spawnXOverride?: number;
+      spawnYOverride?: number;
       spawnSide?: 'west' | 'east' | 'door';
     }
   ) {
@@ -9207,7 +9282,18 @@ export function mountGearAndGrave(elements: {
     cr.waterY = layout.floorY + 34;
     cr.drownT = 0;
     cr.addWave = 0;
+    cr.continuity = cr.continuity || {
+      wardenMastery: false,
+      galleryMastery: false,
+      spanMastery: false,
+      heartMastery: false,
+      sixthSymbolFound: false,
+      masteriesCompleted: 0
+    };
     cr.wardenPhase = 1;
+    cr.wardenState = 'sealed';
+    cr.wardenChains = [0, 0, 0];
+    cr.wardenChainBreaks = 0;
     cr.pillarsSpawned = false;
     cr.pillarWaveCount = 0;
     cr.pillarSeq = [];
@@ -9216,6 +9302,7 @@ export function mountGearAndGrave(elements: {
     cr.lastPillarBreakAt = -99;
     cr.conduitHeld = false;
     cr.galleryStageMistakes = 0;
+    cr.galleryEyesHostileT = 0;
     if (!returningToArena) {
       cr.instability = 0;
       cr.stagePeakInstab = 0;
@@ -9223,8 +9310,17 @@ export function mountGearAndGrave(elements: {
     }
     cr.floodActive = false;
     cr.crumbledCount = 0;
+    cr.spanCounterweightPulled = false;
+    cr.spanAnchorKilled = false;
     cr.heartPhase = 1;
     cr.heartPillarsDone = false;
+    cr.heartVeilSevered = false;
+    cr.heartVeilCd = 16;
+    cr.heartSilenceT = 0;
+    cr.heartSixthAltarAttuned = false;
+    cr.heartCollapsedWing = false;
+    cr.heartDrained = false;
+    cr.heartDomeClosed = false;
     cr.coresSpawned = false;
     cr.firstCoreDeadAt = null;
     cr.coresDead = 0;
@@ -9256,6 +9352,7 @@ export function mountGearAndGrave(elements: {
     let spawnY = layout.spawnY;
     if (opts?.spawnXOverride !== undefined) {
       spawnX = opts.spawnXOverride;
+      if (opts?.spawnYOverride !== undefined) spawnY = opts.spawnYOverride;
     } else if (opts?.spawnSide === 'east') {
       spawnX = Math.max(layout.spawnX + 80, layout.gateX - 78);
       spawnY = layout.gateY || layout.floorY;
@@ -9445,14 +9542,25 @@ export function mountGearAndGrave(elements: {
       }
       const allSyms = cisternSeededShuffle([...seq, ...decoys], stageSeed + 31);
       const spots = layout.statueSpots || [];
-      cr.statues = allSyms.map((sym, i) => ({
-        id: `st_${i}`,
-        x: spots[i]?.x || 1320 + i * 1100,
-        y: spots[i]?.y || curFloor,
-        sym,
-        activated: stageAlreadyCleared && seq.includes(sym),
-        whisperT: 0
-      }));
+      let wardenSilencedOne = false;
+      cr.statues = allSyms.map((sym, i) => {
+        const isGen = seq.includes(sym);
+        let silenced = false;
+        if (!isGen && cr.continuity?.wardenMastery && !wardenSilencedOne) {
+          silenced = true;
+          wardenSilencedOne = true;
+        }
+        return {
+          id: `st_${i}`,
+          x: spots[i]?.x || 1320 + i * 1100,
+          y: spots[i]?.y || curFloor,
+          sym,
+          isGenuine: isGen,
+          silencedByWarden: silenced,
+          activated: stageAlreadyCleared && isGen,
+          whisperT: 0
+        };
+      });
       cr.galleryNextIdx = stageAlreadyCleared ? 3 : 0;
       if (!stageAlreadyCleared) {
         spawnVanguardLine([1900, 3100, 4300, 5500, 6600], ['mirror_husk', 'drowned_acolyte']);
@@ -9503,8 +9611,13 @@ export function mountGearAndGrave(elements: {
         ...cr.spanPlats.map((sp: any) => ({ x: sp.x, y: sp.y, w: sp.w, h: sp.h, discovered: true, _isCrumbleSpan: true }))
       ];
       if (!stageAlreadyCleared && !segAlreadyCleared) {
-        (layout.huskSpots || []).forEach((hs) => {
-          spawnCisternEnemy('mirror_husk', hs.x, hs.y, depth);
+        (layout.huskSpots || []).forEach((hs, idx) => {
+          const h = spawnCisternEnemy('mirror_husk', hs.x, hs.y, depth);
+          if (h && idx < 2) {
+            h.isAnchorHusk = true;
+            h.name = 'Anchor Mirror Husk';
+            h.color = '#fbbf24';
+          }
         });
       }
     } else if (layout.stage === 6 && !layout.isBossSegment) {
@@ -9651,11 +9764,13 @@ export function mountGearAndGrave(elements: {
     }
 
     if (kind === 'room_nav') {
-      const [stStr, segStr, sideStr, doorStageStr] = String(id || '').split('|');
+      const [stStr, segStr, sideStr, doorStageStr, rxStr, ryStr] = String(id || '').split('|');
       const targetStage = Math.max(1, Math.min(6, Number(stStr) || 1));
       const targetSeg = segStr || getCisternStageLayout(targetStage).id;
       const spawnSide = (sideStr === 'east' || sideStr === 'door' ? sideStr : 'west') as 'west' | 'east' | 'door';
       const doorStage = Number(doorStageStr) || 0;
+      const rxNum = rxStr !== undefined && rxStr !== '' && Number.isFinite(Number(rxStr)) ? Number(rxStr) : undefined;
+      const ryNum = ryStr !== undefined && ryStr !== '' && Number.isFinite(Number(ryStr)) ? Number(ryStr) : undefined;
       if (doorStage > 0 && cr.unlockedDoors?.[doorStage]) {
         cr.unlockedDoors[doorStage].entered = true;
       }
@@ -9663,7 +9778,9 @@ export function mountGearAndGrave(elements: {
         segmentId: targetSeg,
         seed: cr.stageSeed,
         symbolSeq: cr.savedEchoSeq,
-        spawnSide
+        spawnSide,
+        spawnXOverride: rxNum,
+        spawnYOverride: ryNum
       });
       return;
     }
@@ -9715,8 +9832,23 @@ export function mountGearAndGrave(elements: {
         mpClient.emitRaidInteractResult('sym_dunk', id, token, true, nextIdx, byPlayerId);
         applyRaidInteractResult('sym_dunk', id, true, nextIdx, byPlayerId);
       } else {
-        mpClient.emitRaidInteractResult('sym_dunk', id, token, false, cr.pillarNextIdx || 0, byPlayerId);
-        triggerRaidWipe('Wrong Symbol dunked into Depository — Order broken!');
+        // Recoverable Multi-Step Failure: Mistakes 1-2 snap an Anchor Chain & surge; Mistake 3 collapses the Floodgate!
+        cr.wardenChainBreaks = (cr.wardenChainBreaks || 0) + 1;
+        cr.wardenChains = cr.wardenChains || [0, 0, 0];
+        const snapIdx = Math.min(2, cr.wardenChainBreaks - 1);
+        cr.wardenChains[snapIdx] = 100;
+        rel.carriedBy = null;
+        rel.timer = Math.max(rel.timer || 10, 12.0);
+        mpClient.emitRaidInteractResult('sym_dunk', id, token, false, cr.wardenChainBreaks, byPlayerId);
+        if (cr.wardenChainBreaks >= 3) {
+          triggerRaidWipe('All three anchor chains snapped — Floodgate collapses.');
+        } else {
+          sfx('boss_roar');
+          addShake(9, 0.45);
+          fx.push({ ring: [dep.x, dep.y - 24, 110], c: '#f87171', t: 0.45, maxT: 0.45 });
+          if (P && !sbFlags().godMode) damagePlayer(Math.max(12, Math.round(ST.maxLife * 0.16)), 'Anchor Chain Snap', false, 'phys', 1);
+          queueCisternWhisper('The iron groans — one chain yields.', 4.6, { id: `warden_chain_${cr.wardenChainBreaks}` });
+        }
       }
       return;
     }
@@ -9902,26 +10034,36 @@ export function mountGearAndGrave(elements: {
       say(P ? P.x : WW * 0.5, (P ? P.y : curFloor) - 46, 'REFRACTION CONDUIT SLAMMED — TWINS WING SHIELD SHATTERED!', '#54d17a');
     } else if (kind === 'statue') {
       const st = (cr.statues || []).find((x: any) => x.id === id);
-      if (st) {
+      if (st && !st.silencedByWarden) {
         if (success) {
           st.activated = true;
           cr.galleryNextIdx = nextIdx;
           sfx('parry');
-          say(st.x, st.y - 42, `ECHO ACCEPTED (${nextIdx}/3)!`, '#54d17a');
+          fx.push({ ring: [st.x, st.y - 44, 58], c: '#54d17a', t: 0.36, maxT: 0.36 });
           if (nextIdx >= 3) {
             cr.stageClear = true;
             cr.clearedStages = cr.clearedStages || {};
             cr.clearedStages[3] = true;
             cr.clearedSegments = cr.clearedSegments || {};
             cr.clearedSegments['3:seg_gallery'] = true;
+            if ((cr.galleryStageMistakes || 0) === 0 && !cr.continuity?.galleryMastery) {
+              cr.continuity = cr.continuity || {};
+              cr.continuity.galleryMastery = true;
+              cr.continuity.masteriesCompleted = (cr.continuity.masteriesCompleted || 0) + 1;
+              hero.brandFlux = (hero.brandFlux || 0) + 35;
+              notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
+              queueCisternWhisper('Every face remembered — the glass calms ahead.', 5.0, { id: 'gallery_mastery' });
+            }
             if (!cr.practice && (cr.galleryMistakes || 0) === 0) checkAccountTriumphs({ galleryZeroMistakes: true });
             manifestNextEncounterDoor(cr, 4);
           }
         } else {
           cr.galleryStageMistakes = nextIdx;
+          cr.galleryEyesHostileT = 4.5;
           sfx('hit');
+          addShake(6, 0.32);
           if (P && !sbFlags().godMode) P.hp = Math.max(1, P.hp - ST.maxLife * 0.14);
-          say(st.x, st.y - 42, `WRONG WHISPER (${nextIdx}/3) — MIRROR SENTINEL!`, '#ff5d6c');
+          queueCisternWhisper('Not every face remembers you.', 4.6, { id: `gallery_err_${nextIdx}` });
           if (mpClient.isPartyLeader()) {
             spawnCisternEnemy('mirror_husk', clamp(st.x + 56, 60, WW - 60), curFloor, 28);
           }
@@ -10089,13 +10231,16 @@ export function mountGearAndGrave(elements: {
 
       // Secret Mythic Questline ("The Severed Horizon") — Ultra-Rare Live Cistern Omen Discovery!
       hero.yamatoQuest = hero.yamatoQuest || { stage: 0, pinnacleCount: 0, depthPeak: 0 };
-      const omenChance = flawless ? 0.25 : 0.12;
+      const sixthBonus = cr.continuity?.sixthSymbolFound ? 0.14 : 0;
+      const omenChance = (flawless ? 0.25 : 0.12) + sixthBonus;
       if (hero.yamatoQuest.stage === 0 && Math.random() < omenChance) {
         hero.yamatoQuest.stage = 1;
+        discoverQuest(hero, 'discovery_severed_horizon');
         lootSummary.push('✦ MYTHIC OMEN: Severed Sheath Fragment discovered — show it to Torvald at Dry Harbor Forge...');
       } else if (hero.yamatoQuest.stage === 1) {
         hero.yamatoQuest.depthPeak = Math.max(hero.yamatoQuest.depthPeak || 0, 30);
       }
+      notifyQuestProgress({ type: 'raid_clear', amount: 1 });
 
       // Commit Triumphs & Vault Loot BEFORE celebratory recap can be dismissed!
       persist(true);
@@ -10273,25 +10418,52 @@ export function mountGearAndGrave(elements: {
     // === STAGE 2: THALASSAR, THE GATE WARDEN (70% & 35% Echo Waves -> 14s Symbol Relics -> Dunk in Order!) ===
     if (isWarden) {
       if (isCistern) {
+        // Warden 3 Spatial States: Sealed (100-70%) -> Breached (70-35%, side channels surge) -> Collapse (<35%, central floor cracks!)
+        const nextWState = hpPct <= 0.35 ? 'collapse' : hpPct <= 0.7 ? 'breached' : 'sealed';
+        if (st.wardenState !== nextWState) {
+          st.wardenState = nextWState;
+          addShake(8, 0.42);
+          if (nextWState === 'breached') {
+            sfx('water_surge');
+            queueCisternWhisper('The outer sluices breach.', 4.8, { id: 'warden_breach' });
+          } else if (nextWState === 'collapse') {
+            sfx('stone_iris');
+            queueCisternWhisper('The center stone gives way — hold the high iron.', 5.0, { id: 'warden_collapse' });
+          }
+        }
+        // Spatial hazards for Breached (side water surges) & Collapse (cracked central floor hazard)
+        if (P && !P.downed && !sbFlags().godMode) {
+          if (st.wardenState === 'breached' && (P.x < 1260 || P.x > WW - 1260) && P.y >= curFloor - 18) {
+            damagePlayer(Math.max(6, Math.round(ST.maxLife * 0.08 * dt)), 'Breached Sluice Surge', false, 'cold', 1);
+          } else if (st.wardenState === 'collapse' && P.x > 2500 && P.x < 3900 && P.y >= curFloor - 16) {
+            damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.10 * dt)), 'Collapsed Cistern Rift', false, 'cold', 1);
+          }
+        }
+        // Anchor Chain Tension drifts gently while conduit is unheld
+        st.wardenChains = st.wardenChains || [0, 0, 0];
+        const chainDrift = st.conduitHeld ? -8 : 2.2;
+        for (let ci = 0; ci < 3; ci++) {
+          if (st.wardenChains[ci] < 100) {
+            st.wardenChains[ci] = clamp(st.wardenChains[ci] + chainDrift * dt, 0, 96);
+          }
+        }
         if (st.wardenPhase === 1 && hpPct <= 0.7 && st.phaseTransitionT <= 0) {
           st.phaseTransitionT = 1.5;
           st.phaseTransitionMax = 1.5;
-          st.phaseTransitionLabel = 'FLOODGATE SEAL SHIFT — ECHO BEARERS EMERGING!';
+          st.phaseTransitionLabel = '';
           st.phaseTransitionPendingPhase = 2;
           boss.raidImmune = true;
           boss.phaseInvuln = 1.5;
-          say(boss.x, boss.y - boss.h - 22, 'FLOODGATE SHIFTING — WATCH THE SYMBOL ORDER!', '#38bdf8');
           sfx('boss_roar');
           return;
         }
         if (st.wardenPhase === 2 && !st.pillarsSpawned && hpPct <= 0.35 && st.phaseTransitionT <= 0) {
           st.phaseTransitionT = 1.5;
           st.phaseTransitionMax = 1.5;
-          st.phaseTransitionLabel = 'FINAL FLOODGATE SEAL — CATWALK COLLAPSE & ECHO WAVE II!';
+          st.phaseTransitionLabel = '';
           st.phaseTransitionPendingPhase = 3;
           boss.raidImmune = true;
           boss.phaseInvuln = 1.5;
-          say(boss.x, boss.y - boss.h - 22, 'FINAL SEAL ENGAGED — GRAB 14s SYMBOLS & DUNK IN ORDER!', '#fbbf24');
           sfx('boss_roar');
           return;
         }
@@ -10630,13 +10802,18 @@ export function mountGearAndGrave(elements: {
           }
         });
 
-        // Instability accumulation (Riptides & unstilled mirror basin)
+        // Instability accumulation (bounded 2D Riptide pool hitbox — jumping or standing on catwalks cleanly avoids it!)
         const inRip =
           P &&
           !P.downed &&
           P.x < 6560 &&
           Array.isArray(st.riptides) &&
-          st.riptides.some((rt: any) => Math.hypot(P.x - rt.x, (P.y - curFloor) * 0.45) <= rt.r);
+          st.riptides.some(
+            (rt: any) =>
+              Math.abs(P.x - rt.x) <= (rt.r || 92) &&
+              P.y >= curFloor - 30 &&
+              P.y <= curFloor + 18
+          );
 
         if (isHost) {
           if (st.stillWaterHeld) {
@@ -10754,7 +10931,12 @@ export function mountGearAndGrave(elements: {
           P &&
           !P.downed &&
           Array.isArray(st.riptides) &&
-          st.riptides.some((rt: any) => Math.hypot(P.x - rt.x, (P.y - curFloor) * 0.45) <= rt.r);
+          st.riptides.some(
+            (rt: any) =>
+              Math.abs(P.x - rt.x) <= (rt.r || 92) &&
+              P.y >= curFloor - 30 &&
+              P.y <= curFloor + 18
+          );
 
         if (swCheck.localInside) {
           st.instability = Math.max(0, (st.instability || 0) - 26 * dt);
@@ -10776,12 +10958,34 @@ export function mountGearAndGrave(elements: {
         }
       }
 
-      // Heart P2 High Floodwater Surge (forces players onto the elevated Sanctuary Islands!)
-      if (isHeart && st.floodActive) {
+      // Heart Form II (Drowned Heart): High Floodwater Surge + Soul-Severable Ethereal Core Pulse!
+      if (isHeart && st.floodActive && !st.heartDrained) {
         const targetWaterY = curFloor - 54;
         st.waterY = Math.max(targetWaterY, (st.waterY ?? curFloor + 26) - 20 * dt);
         if (P && !P.downed && P.y > st.waterY + 12 && !sbFlags().godMode) {
           damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.11 * dt)), 'Cistern Floodwater', false, 'cold', 1);
+        }
+      } else if (isHeart && st.heartDrained) {
+        st.waterY = Math.min(curFloor + 34, (st.waterY ?? curFloor - 54) + 46 * dt);
+      }
+      if (isHeart && isCistern && st.heartPhase === 2) {
+        if (boss.etherealVeil && (boss.soulSeverT || 0) > 0) {
+          // Player severed the Drowned Heart's Ethereal Veil in Soul Form!
+          boss.etherealVeil = false;
+          st.heartVeilSevered = true;
+          boss.hp = Math.max(boss.max * 0.31, boss.hp - boss.max * 0.06);
+          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 165], c: '#9bf2ea', t: 0.55, maxT: 0.55 });
+          sfx('parry');
+          queueCisternWhisper('The drowned veil splits cleanly.', 4.4, { id: 'heart_veil_severed' });
+        } else if (!boss.etherealVeil && (hero?.soulUnlocked || sandboxActive)) {
+          st.heartVeilCd = (st.heartVeilCd ?? 16) - dt;
+          if (st.heartVeilCd <= 0) {
+            st.heartVeilCd = 22;
+            boss.etherealVeil = true;
+            boss.etherealVeilT = 12.0;
+            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 130], c: '#c084fc', t: 0.5, maxT: 0.5 });
+            queueCisternWhisper('A drowned veil draws across the core.', 4.6, { id: 'heart_veil_up' });
+          }
         }
       }
     } else if (P && !(isTwins && isCistern && layout?.isBossSegment)) {
@@ -11061,12 +11265,30 @@ export function mountGearAndGrave(elements: {
       }
       return;
     }
+    if (e.isAnchorHusk && S.cisternRaid) {
+      S.cisternRaid.spanAnchorKilled = true;
+    }
     if (e.isAbyssalCore) {
       if (st.firstCoreDeadAt === null) st.firstCoreDeadAt = S.t;
       st.coresDead = (st.coresDead || 0) + 1;
       const elapsed = S.t - st.firstCoreDeadAt;
       const syncMax = S.cisternRaid ? 10.0 : 8.0;
-      say(e.x, e.y - 24, `ABYSSAL CORE ${st.coresDead}/3 (${elapsed.toFixed(1)}s / ${syncMax.toFixed(0)}s)`, '#f43f5e');
+      if (S.cisternRaid) {
+        // Form III Architectural Collapse: each Core death permanently mutates the Heart Sanctuary!
+        if (st.coresDead === 1) {
+          S.cisternRaid.heartCollapsedWing = true;
+          addShake(11, 0.55);
+          queueCisternWhisper('One rib gives way.', 4.2, { id: 'heart_core_1' });
+        } else if (st.coresDead === 2) {
+          S.cisternRaid.heartDrained = true;
+          sfx('water_surge');
+          queueCisternWhisper('The tide withdraws.', 4.2, { id: 'heart_core_2' });
+        } else if (st.coresDead >= 3) {
+          S.cisternRaid.heartDomeClosed = true;
+        }
+      } else {
+        say(e.x, e.y - 24, `ABYSSAL CORE ${st.coresDead}/3 (${elapsed.toFixed(1)}s / ${syncMax.toFixed(0)}s)`, '#f43f5e');
+      }
       if (st.coresDead >= 3) {
         if (S.cisternRaid) S.cisternRaid.coresSyncSec = Math.min(S.cisternRaid.coresSyncSec || 99, elapsed);
         if (!S.cisternRaid?.practice && elapsed <= 4.0) checkAccountTriumphs({ coresSyncSec: elapsed });
@@ -11080,7 +11302,9 @@ export function mountGearAndGrave(elements: {
           dropCd: 0,
           recoveryT: 24.0
         };
-        say(safePos.x, safePos.y - 44, 'ALL 3 CORES SHATTERED — CLAIM CORE RELIC [E] & CARRY TO EAST PEDESTAL!', '#fbbf24');
+        if (!S.cisternRaid) {
+          say(safePos.x, safePos.y - 44, 'ALL 3 CORES SHATTERED — CLAIM CORE RELIC [E] & CARRY TO EAST PEDESTAL!', '#fbbf24');
+        }
         sfx('lvl');
       }
     }
@@ -11217,7 +11441,7 @@ export function mountGearAndGrave(elements: {
         return;
       }
 
-      // 2. West Return Door (connects back to previous room — always returnable all the way to Stage 1!)
+      // 2. West Return Door (returns directly to the exact linked door coordinates if entered via Resonant Gate!)
       const backDoorX = 82;
       const backDoorY = layout.spawnY || curFloor;
       if (nav.prevRoom && Math.hypot(P.x - backDoorX, P.y - backDoorY) < 66) {
@@ -11225,7 +11449,10 @@ export function mountGearAndGrave(elements: {
           say(backDoorX, backDoorY - 64, 'RETURN SEALED — DEFEAT BOSS FIRST!', '#f87171');
           sfx('deny');
         } else {
-          const payload = `${nav.prevRoom.stage}|${nav.prevRoom.segmentId}|east|0`;
+          const payload =
+            typeof nav.prevRoom.returnX === 'number'
+              ? `${nav.prevRoom.stage}|${nav.prevRoom.segmentId}|door|0|${Math.round(nav.prevRoom.returnX)}|${Math.round(nav.prevRoom.returnY ?? curFloor)}`
+              : `${nav.prevRoom.stage}|${nav.prevRoom.segmentId}|east|0`;
           if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('room_nav', payload);
           else handleAuthoritativeRaidInteract('room_nav', payload, `rnav_back_${nav.prevRoom.key}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
         }
@@ -11331,13 +11558,25 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Mirror Husk gaze mechanic
+    // Mirror Husk gaze mechanic (regular husks lunge on gaze; Stage 5 Anchor Husks freeze on gaze & stalk when ignored!)
     foes.forEach((f) => {
       if (f.cisternBehavior === 'gaze_lunge' && !f.dead && !P.downed) {
         const dx = f.x - P.x;
         const dist = Math.hypot(dx, f.y - P.y);
         const playerLookingAt = (P.face > 0 && dx > 0) || (P.face < 0 && dx < 0);
-        if (dist < 205 && playerLookingAt) {
+        if (f.isAnchorHusk) {
+          if (dist < 320 && playerLookingAt) {
+            // Staring at an Anchor Husk freezes it into a living stone anchor!
+            f.vx *= 0.2;
+            f.stun = Math.max(f.stun || 0, 0.25);
+            f.gazeMeter = Math.min(1, (f.gazeMeter || 0) + dt * 1.4);
+          } else {
+            f.gazeMeter = Math.max(0, (f.gazeMeter || 0) - dt * 1.2);
+            if (dist < 420 && dist > 48) {
+              f.vx = (P.x > f.x ? 1 : -1) * 145;
+            }
+          }
+        } else if (dist < 205 && playerLookingAt) {
           f.gazeMeter = Math.min(1, (f.gazeMeter || 0) + dt * 1.15);
           if (f.gazeMeter >= 1) {
             f.gazeMeter = 0;
@@ -11400,6 +11639,13 @@ export function mountGearAndGrave(elements: {
         cr.clearedSegments = cr.clearedSegments || {};
         cr.clearedSegments['2:seg_arena'] = true;
         foes = foes.filter((f) => !f.isEchoPillar && !f.isTetherHealer);
+        if ((cr.wardenChainBreaks || 0) === 0 && cr.continuity && !cr.continuity.wardenMastery) {
+          cr.continuity.wardenMastery = true;
+          hero.brandFlux = (hero.brandFlux || 0) + 35;
+          notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
+          say(P.x, P.y - 68, 'WARDEN MASTERY! +35 Brand Flux', '#ffd166', true);
+          queueCisternWhisper('The iron holds — the gallery above remembers.', 5.2, { id: 'warden_mastery' });
+        }
         grantCisternMidBossSpoils('Thalassar, The Gate Warden', 2);
         manifestNextEncounterDoor(cr, 3);
       }
@@ -11407,12 +11653,26 @@ export function mountGearAndGrave(elements: {
         sfx('deny');
       }
     } else if (cr.stage === 3) {
-      // Stage III — The Whispering Gallery (8,000px, Echo Memory Stele + 6 Statues with 150px whisper radius)
+      // Stage III — The Whispering Gallery (8,000px, Echo Memory Stele + 6 Statues + Soul Form 6th Secret Symbol)
+      if ((cr.galleryEyesHostileT || 0) > 0) {
+        cr.galleryEyesHostileT = Math.max(0, (cr.galleryEyesHostileT || 0) - dt);
+      }
       if (layout.steleX && !P.downed && Math.abs(P.x - layout.steleX) < 64 && pressed.use) {
         if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('stele', 'stele_3');
         else handleAuthoritativeRaidInteract('stele', 'stele_3', `stl_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
       }
+      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=4120 — interactable only in Soul Form [R]
+      if (!P.downed && P.spectral && cr.continuity && !cr.continuity.sixthSymbolFound && Math.hypot(P.x - 4120, P.y - curFloor) < 72 && pressed.use) {
+        cr.continuity.sixthSymbolFound = true;
+        discoverQuest(hero, 'discovery_sixth_symbol');
+        notifyQuestProgress({ type: 'sixth_symbol', amount: 1 });
+        sfx('parry');
+        fx.push({ ring: [4120, curFloor - 48, 86], c: '#ff5cd6', t: 0.6, maxT: 0.6 });
+        say(4120, curFloor - 78, 'SIXTH GLYPH ATTUNED — SEVERED MIRROR!', '#ff5cd6', true);
+        queueCisternWhisper('A sixth glyph was carved for what escaped the glass.', 6.0, { id: 'sixth_symbol_found' });
+      }
       (cr.statues || []).forEach((stItem: any) => {
+        if (stItem.silencedByWarden) return;
         if (stItem.whisperT > 0) stItem.whisperT = Math.max(0, stItem.whisperT - dt);
         const near = !P.downed && Math.hypot(P.x - stItem.x, P.y - stItem.y) < 150;
         if (near && !stItem.activated) {
@@ -11421,7 +11681,7 @@ export function mountGearAndGrave(elements: {
         }
       });
       if (!cr.stageClear && !P.downed && pressed.use) {
-        const nearS = (cr.statues || []).find((st: any) => !st.activated && Math.hypot(P.x - st.x, P.y - st.y) < 58);
+        const nearS = (cr.statues || []).find((st: any) => !st.activated && !st.silencedByWarden && Math.hypot(P.x - st.x, P.y - st.y) < 58);
         if (nearS) {
           if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('statue', nearS.id);
           else handleAuthoritativeRaidInteract('statue', nearS.id, `st_${nearS.id}_${Math.round(cr.stageT * 100)}`, mpClient.localPlayerId || 'local');
@@ -11507,10 +11767,21 @@ export function mountGearAndGrave(elements: {
         sfx('deny');
       }
     } else if (cr.stage === 5) {
-      // Stage V — 3 Linked 5,200px Aqueduct Spans (stabilized when already cleared for smooth backtracking!)
+      // Stage V — 3 Linked 5,200px Aqueduct Spans (Counterweight Lever + Anchor Husks + stabilized when cleared!)
       const spanStabilized = Boolean(cr.clearedStages?.[5] || cr.clearedSegments?.[`5:${cr.segmentId}`]);
+      const cwLeverX = (layout.holdPlateX || 2600) - 240;
+      const cwLeverY = layout.holdPlateY || 344;
+      if (!cr.spanCounterweightPulled && !P.downed && Math.hypot(P.x - cwLeverX, P.y - cwLeverY) < 72 && pressed.use) {
+        cr.spanCounterweightPulled = true;
+        sfx('parry');
+        fx.push({ ring: [cwLeverX, cwLeverY - 24, 62], c: '#fbbf24', t: 0.45, maxT: 0.45 });
+        say(cwLeverX, cwLeverY - 46, 'COUNTERWEIGHT RELEASED!', '#fbbf24', true);
+      }
+
+      const livingAnchors = foes.filter((f) => f.isAnchorHusk && !f.dead);
       if (!spanStabilized) {
         (cr.spanPlats || []).forEach((sp: any) => {
+          const nearAnchor = livingAnchors.some((ah) => Math.abs(ah.x - (sp.x + sp.w * 0.5)) < 260);
           if (sp.state === 'solid') {
             const standingOn =
               !P.downed &&
@@ -11520,10 +11791,10 @@ export function mountGearAndGrave(elements: {
               Math.abs(P.y - sp.y) < 12;
             if (standingOn) {
               sp.state = 'cracking';
-              sp.t = sp.crumbleSec || 1.45;
+              sp.t = (sp.crumbleSec || 1.45) * (nearAnchor ? 2.0 : 1.0);
             }
           } else if (sp.state === 'cracking') {
-            sp.t -= dt;
+            sp.t -= dt * (nearAnchor ? 0.5 : 1.0);
             if (sp.t <= 0) {
               sp.state = 'gone';
               sp.t = 3.0;
@@ -11539,10 +11810,14 @@ export function mountGearAndGrave(elements: {
           }
         });
       }
-      // Rebuild PLATS preserving current moving-lift coordinates!
-      const staticAndMoving = PLATS.filter((p: any) => !p._isCrumbleSpan);
+      // Rebuild PLATS preserving current moving-lift coordinates + optional Counterweight Bridge!
+      const staticAndMoving = PLATS.filter((p: any) => !p._isCrumbleSpan && !p._isCwBridge);
+      const cwBridgePlats = cr.spanCounterweightPulled
+        ? [{ x: cwLeverX + 30, y: cwLeverY, w: 320, h: 12, discovered: true, _isCwBridge: true }]
+        : [];
       PLATS = [
         ...staticAndMoving,
+        ...cwBridgePlats,
         ...(cr.spanPlats || [])
           .filter((sp: any) => spanStabilized || sp.state !== 'gone')
           .map((sp: any) => ({ x: sp.x, y: sp.y, w: sp.w, h: sp.h, discovered: true, _isCrumbleSpan: true }))
@@ -11568,6 +11843,13 @@ export function mountGearAndGrave(elements: {
               cr.stageClear = true;
               cr.clearedStages = cr.clearedStages || {};
               cr.clearedStages[5] = true;
+              if (!cr.spanAnchorKilled && cr.continuity && !cr.continuity.spanMastery) {
+                cr.continuity.spanMastery = true;
+                hero.brandFlux = (hero.brandFlux || 0) + 35;
+                notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
+                say(P.x, P.y - 68, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
+                queueCisternWhisper('The stone remembers who spared its anchors.', 5.0, { id: 'span_mastery' });
+              }
               manifestNextEncounterDoor(cr, 6);
             }
           }
@@ -11596,6 +11878,12 @@ export function mountGearAndGrave(elements: {
             cr.stageClear = true;
             cr.clearedStages = cr.clearedStages || {};
             cr.clearedStages[5] = true;
+            if (!cr.spanAnchorKilled && cr.continuity && !cr.continuity.spanMastery) {
+              cr.continuity.spanMastery = true;
+              hero.brandFlux = (hero.brandFlux || 0) + 35;
+              notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
+              say(P.x, P.y - 68, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
+            }
             manifestNextEncounterDoor(cr, 6);
           } else {
             sfx('deny');
@@ -11609,11 +11897,38 @@ export function mountGearAndGrave(elements: {
         else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_6_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
       }
     } else if (cr.stage === 6 && layout.isBossSegment) {
+      // Secret 6th Symbol ("Severed Mirror") Altar at x=920 — attuning exposes the Heart to massive Soul Sever vulnerability!
+      if (cr.continuity?.sixthSymbolFound && !cr.heartSixthAltarAttuned && !P.downed && Math.hypot(P.x - 920, P.y - curFloor) < 72 && pressed.use) {
+        cr.heartSixthAltarAttuned = true;
+        sfx('parry');
+        fx.push({ ring: [920, curFloor - 48, 120], c: '#ff5cd6', t: 0.7, maxT: 0.7 });
+        if (boss) {
+          boss.soulSeverT = Math.max(boss.soulSeverT || 0, 18);
+          say(boss.x, boss.y - boss.h - 32, 'SEVERED MIRROR EXPOSED (+35% VULN)!', '#ff5cd6', true);
+        }
+        queueCisternWhisper('The severed glass answers the Heart.', 5.4, { id: 'heart_sixth_altar' });
+      }
       if (boss) {
         updateRaidMechanicShared(dt, boss, cr, true, false, false, false, false);
       } else if (cr.bossSpawned && cr.pullState === 'active' && !cr.stageClear) {
-        cr.stageClear = true;
-        completeCisternRaid(false);
+        // 1.8s Silence Beat upon killing The Heart of the Cistern before Vault of Echoes opens
+        if (!cr.heartSilenceT) {
+          cr.heartSilenceT = 1.8;
+          foes = foes.filter((f) => !f.isEchoPillar && !f.isTetherHealer && !f.isAbyssalCore);
+          queueCisternWhisper('The cistern stops breathing.', 2.6, { id: 'heart_silence_beat' });
+          if (cr.heartVeilSevered && (cr.coresSyncSec || 99) <= 5.5 && cr.continuity && !cr.continuity.heartMastery) {
+            cr.continuity.heartMastery = true;
+            hero.brandFlux = (hero.brandFlux || 0) + 50;
+            notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
+            say(P.x, P.y - 74, 'HEART MASTERY! +50 Brand Flux', '#ffd166', true);
+          }
+        } else {
+          cr.heartSilenceT -= dt;
+          if (cr.heartSilenceT <= 0) {
+            cr.stageClear = true;
+            completeCisternRaid(false);
+          }
+        }
       }
     }
   }
@@ -11912,15 +12227,17 @@ export function mountGearAndGrave(elements: {
         text(swLbl, sw.x, swY - 22, '#67e8f9', 'center');
       }
 
-      // Dark Riptides (Main Basin lower floor; submerged once State C flood rises)
+      // Dark Riptides (bounded 2D pool surface with crisp 30px height rim indicator so jump clearance is obvious!)
       if (!isTwinsArena || twinsState !== 'C') {
         (st.riptides || []).forEach((rt: any) => {
-          g.fillStyle = 'rgba(126, 34, 206, 0.34)';
+          g.fillStyle = 'rgba(126, 34, 206, 0.36)';
           g.fillRect(rt.x - rt.r, curFloor - 14, rt.r * 2, 14);
+          g.fillStyle = 'rgba(232, 121, 249, 0.14)';
+          g.fillRect(rt.x - rt.r, curFloor - 30, rt.r * 2, 16);
           g.strokeStyle = '#e879f9';
-          g.lineWidth = 1.5;
-          g.strokeRect(rt.x - rt.r, curFloor - 14, rt.r * 2, 14);
-          if (showHints) text('RIPTIDE (AVOID)', rt.x, curFloor - 18, '#f0abfc', 'center');
+          g.lineWidth = 1.6;
+          g.strokeRect(rt.x - rt.r, curFloor - 30, rt.r * 2, 30);
+          if (showHints) text('RIPTIDE (JUMP OVER)', rt.x, curFloor - 34, '#f0abfc', 'center');
         });
       }
       g.restore();
@@ -12035,17 +12352,71 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    // 4B. Stage 2 Warden — 3 Massive Anchor Chains & Spatial Breach / Collapse Visuals (diegetic, zero text)
+    if (cr && cr.stage === 2 && layout?.isBossSegment) {
+      const chainXs = [1920, 3200, 4480];
+      const chains = cr.wardenChains || [0, 0, 0];
+      g.save();
+      chainXs.forEach((cx, idx) => {
+        const tens = chains[idx] || 0;
+        const snapped = tens >= 100;
+        g.strokeStyle = snapped ? '#ef4444' : tens > 65 ? '#fbbf24' : '#8a6936';
+        g.lineWidth = snapped ? 2 : 4;
+        g.setLineDash(snapped ? [6, 8] : [10, 4]);
+        g.beginPath();
+        g.moveTo(cx, 0);
+        g.lineTo(cx, snapped ? curFloor - 180 : curFloor - 24);
+        g.stroke();
+      });
+      g.setLineDash([]);
+      if (cr.wardenState === 'breached') {
+        g.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        g.fillRect(0, curFloor - 18, 1260, 18);
+        g.fillRect(WW - 1260, curFloor - 18, 1260, 18);
+      } else if (cr.wardenState === 'collapse') {
+        g.fillStyle = 'rgba(239, 68, 68, 0.24)';
+        g.fillRect(2500, curFloor - 16, 1400, 16);
+        g.strokeStyle = '#fb923c';
+        g.lineWidth = 2;
+        g.strokeRect(2500, curFloor - 16, 1400, 16);
+      }
+      g.restore();
+    }
+
     if (cr && cr.stage === 3 && cr.statues) {
+      const hostileEyes = (cr.galleryEyesHostileT || 0) > 0;
       cr.statues.forEach((stItem: any) => {
         const sym = CISTERN_SYMBOLS[stItem.sym as CisternSymbolId];
-        box(stItem.x - 18, stItem.y - 12, 36, 12, '#132e3b');
-        box(stItem.x - 13, stItem.y - 56, 26, 44, stItem.activated ? '#164e63' : '#1e2f3a');
-        box(stItem.x - 9, stItem.y - 68, 18, 12, stItem.activated ? '#54d17a' : '#334e5e');
-        g.strokeStyle = stItem.activated ? '#54d17a' : '#8a6936';
+        const silenced = !!stItem.silencedByWarden;
+        const genuine = stItem.isGenuine !== false;
+        box(stItem.x - 18, stItem.y - 12, 36, 12, silenced ? '#0f172a' : '#132e3b');
+        box(stItem.x - 13, stItem.y - 56, 26, 44, silenced ? '#18181b' : stItem.activated ? '#164e63' : '#1e2f3a');
+        box(stItem.x - 9, stItem.y - 68, 18, 12, silenced ? '#27272a' : stItem.activated ? '#54d17a' : '#334e5e');
+        // Diegetic Statue Eyes + Water Reflection Clue (Genuine = clear silver-cyan pool + warm gold eyes; Deceptive = rippled violet-crimson distortion!)
+        if (!silenced) {
+          const eyeCol = hostileEyes ? '#ef4444' : genuine && (stItem.whisperT || 0) > 0 ? '#fde047' : stItem.activated ? '#54d17a' : '#64748b';
+          const eyeOff = hostileEyes && P ? Math.sign(P.x - stItem.x) * 2 : 0;
+          box(stItem.x - 5 + eyeOff, stItem.y - 64, 3, 2, eyeCol);
+          box(stItem.x + 2 + eyeOff, stItem.y - 64, 3, 2, eyeCol);
+          g.save();
+          if (genuine) {
+            g.fillStyle = 'rgba(103, 232, 249, 0.24)';
+            g.fillRect(stItem.x - 24, stItem.y - 2, 48, 5);
+          } else {
+            const jx = Math.sin(S.t * 9 + stItem.x) * 4;
+            g.fillStyle = 'rgba(192, 132, 252, 0.22)';
+            g.fillRect(stItem.x - 22 + jx, stItem.y - 2, 18, 4);
+            g.fillRect(stItem.x + 4 - jx, stItem.y - 2, 18, 4);
+          }
+          g.restore();
+        }
+        g.strokeStyle = silenced ? '#3f3f46' : stItem.activated ? '#54d17a' : '#8a6936';
         g.lineWidth = 1.5;
         g.strokeRect(stItem.x - 18, stItem.y - 12, 36, 12);
 
-        if (stItem.activated) {
+        if (silenced) {
+          // Cracked dark statue silenced by Stage 2 Warden Mastery continuity
+        } else if (stItem.activated) {
           drawCisternSymbolGlyph(g, stItem.sym as CisternSymbolId, stItem.x, stItem.y - 84, 20, 0.4, false);
           if (showHints) text(`${sym.name} · SEALED`, stItem.x, stItem.y - 98, '#54d17a', 'center');
         } else if ((stItem.whisperT || 0) > 0) {
@@ -12061,10 +12432,45 @@ export function mountGearAndGrave(elements: {
           text('? Approach to Hear Whisper', stItem.x, stItem.y - 76, '#94a3b8', 'center');
         }
       });
+
+      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=4120 — ONLY manifests when in Soul Form [R]!
+      if (P?.spectral || cr.continuity?.sixthSymbolFound) {
+        const sx6 = 4120;
+        const sy6 = curFloor;
+        const found6 = !!cr.continuity?.sixthSymbolFound;
+        const pulse6 = 0.55 + 0.45 * Math.sin(S.t * 6.4);
+        g.save();
+        g.fillStyle = found6 ? 'rgba(255, 92, 214, 0.16)' : `rgba(255, 92, 214, ${(0.22 + 0.18 * pulse6).toFixed(3)})`;
+        g.beginPath();
+        g.arc(sx6, sy6 - 48, 30, 0, Math.PI * 2);
+        g.fill();
+        drawCisternSymbolGlyph(g, 'fracture', sx6, sy6 - 48, 28, pulse6, false);
+        if (!found6 && P?.spectral && nearP(sx6, sy6, 72)) {
+          text(`[${label('use')}]`, sx6, sy6 - 84, '#ff5cd6', 'center');
+        }
+        g.restore();
+      }
     }
 
-    // 6. Stage 5 Crumbling Bridge warning callouts + Mid-Span Hold Plate
+    // 6. Stage 5 Crumbling Bridge warning callouts + Counterweight Cage Lever + Mid-Span Hold Plate
     if (cr && cr.stage === 5) {
+      const cwLeverX = (layout?.holdPlateX || 2600) - 240;
+      const cwLeverY = layout?.holdPlateY || 344;
+      const pulled = !!cr.spanCounterweightPulled;
+      box(cwLeverX - 10, cwLeverY - 30, 20, 30, pulled ? '#14532d' : '#2a1f0b');
+      box(cwLeverX - 4, cwLeverY - 40, 8, 12, pulled ? '#54d17a' : '#fbbf24');
+      if (!pulled && nearP(cwLeverX, cwLeverY, 72)) {
+        text(`[${label('use')}]`, cwLeverX, cwLeverY - 48, '#fbbf24', 'center');
+      }
+      if (pulled) {
+        g.save();
+        g.fillStyle = '#334155';
+        g.fillRect(cwLeverX + 30, cwLeverY, 320, 12);
+        g.strokeStyle = '#fbbf24';
+        g.lineWidth = 1.5;
+        g.strokeRect(cwLeverX + 30, cwLeverY, 320, 12);
+        g.restore();
+      }
       (cr.spanPlats || []).forEach((sp: any) => {
         if (sp.state === 'cracking') {
           text(`${Math.max(0, sp.t).toFixed(1)}s`, sp.x + sp.w / 2, sp.y - 7, '#fca5a5', 'center');
@@ -12090,6 +12496,48 @@ export function mountGearAndGrave(elements: {
         g.restore();
       }
       if (showHints) text('ABYSSAL CHASM — KEEP MOVING', WW * 0.5, curFloor - 6, '#38bdf8', 'center');
+    }
+
+    // 6B. Stage 6 Heart — 4 Form I Anchors, Form III Dome Beam & Secret 6th Symbol Altar!
+    if (cr && cr.stage === 6 && layout?.isBossSegment) {
+      if (activeBoss && (cr.heartPhase || 1) === 1) {
+        const anchors = [
+          [1400, 0],
+          [2400, 0],
+          [3800, 0],
+          [4800, 0]
+        ];
+        g.save();
+        g.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+        g.lineWidth = 2.5;
+        g.setLineDash([8, 6]);
+        anchors.forEach(([ax, ay]) => {
+          g.beginPath();
+          g.moveTo(ax, ay);
+          g.lineTo(activeBoss.x, activeBoss.y - activeBoss.h * 0.5);
+          g.stroke();
+        });
+        g.restore();
+      }
+      if (cr.heartDomeClosed && cr.sealingPedestal) {
+        g.save();
+        const dg = g.createLinearGradient(0, 0, 0, curFloor);
+        dg.addColorStop(0, 'rgba(251, 191, 36, 0.45)');
+        dg.addColorStop(1, 'rgba(251, 191, 36, 0.08)');
+        g.fillStyle = dg;
+        g.fillRect(cr.sealingPedestal.x - 36, 0, 72, curFloor);
+        g.restore();
+      }
+      if (cr.continuity?.sixthSymbolFound) {
+        const ax6 = 920;
+        const ay6 = curFloor;
+        const att = !!cr.heartSixthAltarAttuned;
+        box(ax6 - 18, ay6 - 24, 36, 24, att ? '#4a044e' : '#1e1b4b');
+        drawCisternSymbolGlyph(g, 'fracture', ax6, ay6 - 48, 26, att ? 1.0 : 0.65, false);
+        if (!att && nearP(ax6, ay6, 72)) {
+          text(`[${label('use')}]`, ax6, ay6 - 78, '#ff5cd6', 'center');
+        }
+      }
     }
 
     // 7. Echo Pillars (shape+color glyphs), Tether Construct beams, Twins Refraction Tether, Gaze meters, Core Relic
@@ -12738,6 +13186,20 @@ export function mountGearAndGrave(elements: {
     if (!hero) return;
     ensureCharShape(hero);
     S.closable = true;
+    if (!hasSystemUnlock(hero, 'npc_vaelis', sandboxActive)) {
+      show(
+        `<h1 style="color:#ffe066">✦ Broker Vaelis · Stall Shuttered</h1>` +
+          `<div class="endgame-banner">` +
+          `<b style="color:#ffd166">NPC Locked — Complete System Unlock Quest: "The Sunken Ledger"</b>` +
+          `<div class="endgame-milestones" style="margin-top:6px">Broker Vaelis refuses to open his Sanctum Quartermaster stall to unproven divers. Speak with Quartermaster Orin or check your Quest Journal: clear 2 Depth 12+ rooms and defeat 1 Essence Boss to summon Vaelis and unlock Astrolabes &amp; Crafting Vows!</div>` +
+          `</div>`,
+        [
+          ['Open "The Sunken Ledger" in Quests', () => openQuestJournalModal('active', () => openEndgameMerchantModal())],
+          ['Leave', closeMenu]
+        ]
+      );
+      return;
+    }
     const stockDepth = Math.max(20, hero.deep || 20, Math.round((hero.lvl || 80) / 5) + 4);
     if (!hero.endgameShop || !Array.isArray(hero.endgameShop) || !hero.endgameShop.length) {
       hero.endgameShop = [];
@@ -13890,6 +14352,28 @@ export function mountGearAndGrave(elements: {
             }
             persist();
           }
+        });
+      }
+    }
+
+    // Soul-Only Spirit Barrier Walls (Mortal bodies collide; Soul Form [R] phases right through to claim the Spirit Cache or drop the barrier!)
+    S.spiritWalls = [];
+    if (hero && (hero.soulUnlocked || sandboxActive) && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom) {
+      const wallRng = createSeededRng(`${activeZSeed}:${activeZId}:spiritWall`);
+      if (wallRng() < 0.55) {
+        const rightSide = wallRng() < 0.5;
+        const wx = rightSide ? WW - 142 : 126;
+        const wy = curFloor - 118;
+        const cacheX = rightSide ? WW - 68 : 54;
+        S.spiritWalls.push({
+          x: wx,
+          y: wy,
+          w: 18,
+          h: 118,
+          unlocked: false,
+          cacheX,
+          cacheY: curFloor,
+          cacheOpened: false
         });
       }
     }
@@ -17836,10 +18320,19 @@ export function mountGearAndGrave(elements: {
         return;
       }
     }
+    if (e.etherealVeil && !(e.soulSeverT > 0) && !ohk) {
+      if (S.t - (e.lastWardTxt || 0) > 0.45) {
+        e.lastWardTxt = S.t;
+        sfx('mirror_reject');
+        fx.push({ ring: [e.x, e.y - e.h * 0.5, 48], c: '#9bf2ea', t: 0.28, maxT: 0.28 });
+        say(e.x, e.y - e.h - 14, 'ETHEREAL VEIL · SEVER WITH SOUL FORM [R]!', '#9bf2ea', true);
+      }
+      return;
+    }
     if (e.spiritShield && !ohk) {
       if (S.t - (e.lastWardTxt || 0) > 0.45) {
         e.lastWardTxt = S.t;
-        say(e.x, e.y - e.h - 12, 'SPIRIT BARRIER! [R]+C', '#9bf2ea', true);
+        say(e.x, e.y - e.h - 12, 'SPIRIT BARRIER! [R] SOUL SEVER', '#9bf2ea', true);
       }
       return;
     }
@@ -17852,6 +18345,10 @@ export function mountGearAndGrave(elements: {
       return;
     }
     let finalAmt = Math.min(1e15, amt);
+    // Soul-Shattered vulnerability debuff (+35% damage taken while active!)
+    if (!ohk && (e.soulSeverT || 0) > 0) {
+      finalAmt *= 1.35;
+    }
     // Pass C1: Still Water Holder deals <= 25% damage across ALL local damage paths (!fromNet protects remote co-op DPS hits!)
     if (!ohk && !fromNet && P && P.raidStillWaterHolder && S.cisternRaid && (S.cisternRaid.stage === 4 || S.cisternRaid.stage === 6)) {
       finalAmt *= S.cisternRaid.stage === 4 ? 0.25 : 0.30;
@@ -19316,7 +19813,11 @@ export function mountGearAndGrave(elements: {
     const efStats = activeEndlessStats();
     const astS = S.astStats || null;
 
+    notifyQuestProgress({ type: 'enemy_kill', amount: 1, depth: d });
     // Flux Weaver Harbinger rare enemy & Boss Brand Flux + Unattuned Weapon Brand drops (post-2nd Ascendancy)
+    if (ctx.typeId === 'flux_harbinger') {
+      notifyQuestProgress({ type: 'flux_weaver_kill', amount: 1, depth: d });
+    }
     if (ctx.typeId === 'flux_harbinger' && brandsUnlocked()) {
       const fluxGain = ri(10, 20);
       hero.brandFlux = (hero.brandFlux || 0) + fluxGain;
@@ -19364,6 +19865,7 @@ export function mountGearAndGrave(elements: {
     }
 
     if (ctx.essenceBossId) {
+      notifyQuestProgress({ type: 'essence_kill', amount: 1, depth: d });
       const essGain = ctx.essenceReward || 25;
       hero.essenceBossesDefeated = hero.essenceBossesDefeated || {};
       if (!hero.essenceBossesDefeated[ctx.essenceBossId]) {
@@ -19385,6 +19887,20 @@ export function mountGearAndGrave(elements: {
     }
 
     if (ctx.boss) {
+      notifyQuestProgress({ type: 'boss_kill', amount: 1, depth: d });
+      notifyQuestProgress({ type: 'depth_clear', amount: 1, depth: d });
+      if (ctx.pinnacleBossId) {
+        notifyQuestProgress({ type: 'pinnacle_kill', amount: 1, depth: d });
+        notifyQuestProgress({ type: 'cistern_rite', amount: 1, depth: d });
+      }
+      if (ctx.reliquaryBossId && !S.cisternRaid) {
+        notifyQuestProgress({ type: 'reliquary_boss_kill', amount: 1, depth: d });
+        notifyQuestProgress({ type: 'cistern_rite', amount: 1, depth: d });
+      }
+      const clearedActNum = Math.min(7, Math.max(1, Math.ceil(d / 3)));
+      if (!S.cisternRaid && !S.trial) {
+        notifyQuestProgress({ type: 'act_clear', amount: 1, act: clearedActNum, depth: d });
+      }
       if (S.cisternRaid) {
         if (!ctx.isHost) {
           hero.bossKills = (hero.bossKills || 0) + 1;
@@ -21154,7 +21670,7 @@ export function mountGearAndGrave(elements: {
       if (joyAimBase) joyAimBase.classList.toggle('locked-fire', isLockedTarget);
       const aimLbl = touchPad.querySelector('#joy-aim .joy-lbl');
       if (aimLbl) {
-        const wantAim = P.spectral ? 'SOUL (NO ATK)' : isLockedTarget ? 'HOLD TO FIRE' : 'AIM · ATK';
+        const wantAim = P.spectral ? 'SOUL SEVER' : isLockedTarget ? 'HOLD TO FIRE' : 'AIM · ATK';
         if (aimLbl.textContent !== wantAim) aimLbl.textContent = wantAim;
       }
     }
@@ -21669,6 +22185,28 @@ export function mountGearAndGrave(elements: {
         if (!resolvedAny) break;
       }
     }
+    // Soul-Only Spirit Barrier Walls: Solid to mortal bodies, completely permeable in Soul Form [R]!
+    if (o === P && !P.spectral && Array.isArray(S?.spiritWalls) && S.spiritWalls.length) {
+      for (let wi = 0; wi < S.spiritWalls.length; wi++) {
+        const sw = S.spiritWalls[wi];
+        if (sw.unlocked) continue;
+        if (o.x + hw > sw.x && o.x - hw < sw.x + sw.w && o.y > sw.y && o.y - oh < sw.y + sw.h) {
+          const penL = o.x + hw - sw.x;
+          const penR = sw.x + sw.w - (o.x - hw);
+          if (penL <= penR) {
+            o.x = sw.x - hw;
+            if (o.vx > 0) o.vx = 0;
+          } else {
+            o.x = sw.x + sw.w + hw;
+            if (o.vx < 0) o.vx = 0;
+          }
+          if ((P.soulWallHintCd || 0) <= 0) {
+            P.soulWallHintCd = 2.0;
+            say(sw.x + sw.w / 2, sw.y - 10, 'SPIRIT WALL · PHASE THROUGH IN SOUL FORM [R]!', '#9bf2ea');
+          }
+        }
+      }
+    }
     let standPlat: any = null;
     if (!land && usePlats && o.vy >= 0 && !(o === P && P.dropT > 0)) {
       PLATS.forEach((p) => {
@@ -21791,13 +22329,45 @@ export function mountGearAndGrave(elements: {
   }
 
   function attack() {
-    // Disembodied Soul cannot perform weapon attacks — Soul Mode is for spirit barriers & puzzles!
+    // Disembodied Soul casts SOUL SEVER: non-lethal spirit slash that shatters Ethereal Veil & Spirit Shields and applies +35% Soul-Shattered debuff!
     if (P.spectral) {
-      P.cd = 0.25;
-      fx.push({ ring: [P.x, P.y - 10, 14], c: '#9bf2ea', t: 0.16, maxT: 0.16 });
-      if ((P.soulNoAtkWarnT || 0) <= 0) {
-        P.soulNoAtkWarnT = 2.2;
-        say(P.x, P.y - 30, 'Soul cannot attack — [R] / Mortal to snap back to body', '#9bf2ea');
+      P.cd = 0.55;
+      const sAng = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
+      P.face = Math.cos(sAng) >= 0 ? 1 : -1;
+      const sReach = 185;
+      const sx = P.x + Math.cos(sAng) * 56;
+      const sy = P.y - 12 + Math.sin(sAng) * 32;
+      sfx('parry');
+      fx.push({ ring: [sx, sy, 52], c: '#9bf2ea', t: 0.24, maxT: 0.24 });
+      fx.push({ beam: [P.x, P.y - 12, P.x + Math.cos(sAng) * sReach, P.y - 12 + Math.sin(sAng) * sReach, 6], c: '#c084fc', t: 0.2, maxT: 0.2 });
+      burstParticles(sx, sy, 10, '#9bf2ea', 40, 140, { grav: 0, altCol: '#c084fc', size: 2.4, life: 0.26 });
+      let severed = 0;
+      foes.forEach((e) => {
+        if (e.dead) return;
+        const dist = Math.hypot(e.x - P.x, e.y - e.h / 2 - (P.y - 12));
+        if (dist <= sReach + e.w * 0.5) {
+          const hadVeil = !!(e.etherealVeil || e.spiritShield);
+          e.etherealVeil = false;
+          e.etherealVeilT = 0;
+          e.spiritShield = false;
+          e.soulSeverT = 10.0;
+          severed++;
+          notifyQuestProgress({ type: 'soul_sever', amount: 1 });
+          fx.push({ ring: [e.x, e.y - e.h / 2, Math.max(38, e.w * 1.1)], c: '#c084fc', t: 0.34, maxT: 0.34 });
+          say(
+            e.x,
+            e.y - e.h - 14,
+            hadVeil ? 'VEIL SHATTERED · VULNERABLE (+35% DMG)!' : 'SOUL-SHATTERED (+35% DMG · 10s)',
+            '#9bf2ea'
+          );
+          if (mpClient.inRoom && e.netId) {
+            mpClient.emitEnemySpiritBreak(currentZoneId(), e.netId);
+          }
+        }
+      });
+      if (severed === 0 && (P.soulNoAtkWarnT || 0) <= 0) {
+        P.soulNoAtkWarnT = 2.6;
+        say(P.x, P.y - 30, 'SOUL SEVER — Shatters Ethereal Veils & applies +35% vulnerability! ([R] to return)', '#9bf2ea');
       }
       return;
     }
@@ -21811,24 +22381,30 @@ export function mountGearAndGrave(elements: {
       }
     }
     const basicSup = getBasicAttackSupportMods();
-    const effAtkCd = Math.max(0.004, ST.cd * (basicSup ? clamp(basicSup.cdMult, 0.72, 1.35) : 1));
+    const rawAtkCd = Math.max(0.004, ST.cd * (basicSup ? clamp(basicSup.cdMult, 0.72, 1.35) : 1));
+    const isYamato = hasU('yamato');
+    // Readable combo cadence floor across ALL weapons so combos speed up proportionally with APS
+    // while every individual step stays clearly visible; excess hyper-APS folds cleanly into hit damage!
+    const minComboCd = isYamato ? 0.08 : 0.068;
+    const effAtkCd = Math.max(minComboCd, rawAtkCd);
+    const apsOverflow = rawAtkCd < minComboCd ? minComboCd / rawAtkCd : 1;
     P.cd = effAtkCd;
     P.shotCount = (P.shotCount || 0) + 1;
 
-    // 3-step combo cadence scales naturally with attack speed
-    const comboStep = P.comboStep || 0;
+    // 5-step Iaijutsu combo cadence for YAMATO; 3-step combo cadence for standard weapons
+    const comboLen = isYamato ? 5 : 3;
+    const comboStep = (P.comboStep || 0) % comboLen;
     P.comboCurStep = comboStep;
-    P.comboStep = (comboStep + 1) % 3;
-    P.comboResetT = Math.max(0.75, effAtkCd * 2.4);
-    const swingDur = clamp(effAtkCd * 0.78, 0.08, 0.24);
+    P.comboStep = (comboStep + 1) % comboLen;
+    P.comboResetT = Math.max(isYamato ? 1.35 : 1.0, effAtkCd * (isYamato ? 3.4 : 2.8));
+    const swingDur = clamp(effAtkCd * 0.86, isYamato ? 0.072 : 0.06, 0.28);
     P.comboSwingDur = swingDur;
 
     const ang = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
     P.face = Math.cos(ang) >= 0 ? 1 : -1;
     const B = BASES[ST.weapon] || {};
-    const isYamato = hasU('yamato');
     const trCol = isYamato
-      ? '#7fe0ff'
+      ? '#38bdf8'
       : basicSup && basicSup.colors.length
       ? basicSup.colors[0]
       : weaponTrailColor();
@@ -21841,13 +22417,36 @@ export function mountGearAndGrave(elements: {
       const baseReach =
         (B.reach || 22) *
         (1 + (B.two ? ST.twoHandReachPct / 100 : 0) + (ST.aoePct + (basicSup ? basicSup.aoePct : 0)) * 0.003) *
-        (isYamato ? 1.28 : 1);
+        (isYamato ? 1.32 : 1);
       let reach = baseReach;
       let hitMult = 1.0;
       let coneHalf = 1.25;
       let extraCritDmg = 0;
 
-      if (comboStep === 1) {
+      if (isYamato) {
+        if (comboStep === 0) {
+          hitMult = 1.05;
+          reach = baseReach * 1.08;
+        } else if (comboStep === 1) {
+          hitMult = 1.14;
+          reach = baseReach * 1.18;
+          P.vx += Math.cos(ang) * 70;
+        } else if (comboStep === 2) {
+          hitMult = 1.2;
+          reach = baseReach * 1.25;
+          extraCritDmg = 12;
+        } else if (comboStep === 3) {
+          hitMult = 1.32;
+          reach = baseReach * 1.32;
+          extraCritDmg = 20;
+          P.vx += Math.cos(ang) * 85;
+        } else {
+          // Hit 5 (comboStep === 4): Judgment Cut End Finisher!
+          hitMult = 1.72;
+          reach = baseReach * 1.5;
+          extraCritDmg = 45;
+        }
+      } else if (comboStep === 1) {
         if (isHammer) {
           hitMult = 1.15;
           reach = baseReach * 1.1;
@@ -21860,7 +22459,7 @@ export function mountGearAndGrave(elements: {
           hitMult = 1.16;
           reach = baseReach * 1.26;
           coneHalf = 1.12;
-          P.vx += Math.cos(ang) * (isYamato ? 95 : 58);
+          P.vx += Math.cos(ang) * 58;
         }
       } else if (comboStep === 2) {
         if (isHammer) {
@@ -21873,39 +22472,62 @@ export function mountGearAndGrave(elements: {
           extraCritDmg = 28;
           P.vx += Math.cos(ang) * 90;
         } else {
-          // Choreographed Step 3: Heavy Overhead Cleave / Yamato Judgment Cut End
-          hitMult = isYamato ? 1.58 : 1.44;
-          reach = baseReach * (isYamato ? 1.38 : 1.24);
-          extraCritDmg = isYamato ? 35 : 22;
+          // Choreographed Step 3: Heavy Overhead Cleave
+          hitMult = 1.44;
+          reach = baseReach * 1.24;
+          extraCritDmg = 22;
         }
       }
 
+      const isFinisher = isYamato ? comboStep === 4 : comboStep === 2;
       P.swing = swingDur;
       P.reach = reach;
       P.swingAngle = ang;
       if (isYamato) {
-        sfx(comboStep === 2 ? 'yamato_jce' : 'yamato_cut');
+        sfx(isFinisher ? 'yamato_jce' : 'yamato_cut');
       } else {
-        sfx(B.two || comboStep === 2 ? 'heavy_swing' : 'swing');
+        sfx(B.two || isFinisher ? 'heavy_swing' : 'swing');
       }
 
-      const slashCol = isYamato ? (comboStep === 2 ? '#e0f7ff' : '#7fe0ff') : comboStep === 2 ? '#fde047' : trCol;
+      const slashCol = isYamato
+        ? isFinisher
+          ? '#7fe0ff'
+          : comboStep === 1
+            ? '#60a5fa'
+            : comboStep === 2
+              ? '#7fe0ff'
+              : comboStep === 3
+                ? '#e0f2fe'
+                : '#38bdf8'
+        : isFinisher
+          ? '#fde047'
+          : trCol;
+      const isYamatoThrust = isYamato && comboStep === 3;
       spawnSlash(
         P.x,
         P.y - 10,
         reach,
-        ang,
+        isYamato && comboStep === 1
+          ? ang - 0.28 * P.face
+          : isYamato && comboStep === 2
+            ? ang + 0.28 * P.face
+            : ang,
         slashCol,
-        (B.two ? 6.2 : 4.4) + (comboStep === 2 ? 2.2 : comboStep === 1 ? 0.6 : 0),
-        swingDur + 0.05,
-        comboStep,
         isYamato
+          ? isFinisher
+            ? 7.0
+            : 2.7 + comboStep * 0.22
+          : (B.two ? 6.2 : 4.4) + (isFinisher ? 2.6 : comboStep > 0 ? 0.8 : 0),
+        swingDur + (isFinisher ? 0.06 : 0.02),
+        comboStep,
+        isYamato,
+        isYamatoThrust
       );
-      if (comboStep === 1 && isDaggerFam) {
+      if (!isYamato && comboStep === 1 && isDaggerFam) {
         spawnSlash(P.x, P.y - 10, reach * 0.92, ang + 0.32 * P.face, '#ffffff', 3.2, swingDur + 0.03, 0, false);
-      } else if (comboStep === 2 && !isHammer && !isDaggerFam) {
-        // Secondary crisp inner-edge shock crescent on Step 3 overhead finisher
-        spawnSlash(P.x, P.y - 10, reach * 0.84, ang - 0.14 * P.face, isYamato ? '#38bdf8' : '#ffffff', 2.8, swingDur + 0.04, 2, isYamato);
+      } else if (isFinisher && !isHammer && !isDaggerFam) {
+        // Secondary crisp inner-edge shock crescent ONLY on finisher!
+        spawnSlash(P.x, P.y - 10, reach * 0.86, ang - 0.14 * P.face, isYamato ? '#38bdf8' : '#ffffff', 3.0, swingDur + 0.05, isYamato ? 4 : 2, isYamato);
       }
 
       if (mpClient.inRoom) {
@@ -21919,20 +22541,25 @@ export function mountGearAndGrave(elements: {
           reach
         });
       }
+      // Minimal crisp glints on Hits 1–4 for Yamato; full dramatic spark burst ONLY on Finisher / standard heavy swings!
       burstParticles(
         P.x + Math.cos(ang) * (reach * 0.6),
         P.y - 10 + Math.sin(ang) * (reach * 0.6),
-        (B.two ? 10 : 6) + comboStep * 2 + (isYamato ? 4 : 0),
+        isYamato
+          ? isFinisher
+            ? 14
+            : 2
+          : (B.two ? 10 : 6) + comboStep * 2,
         slashCol,
-        40,
-        145,
+        isYamato && !isFinisher ? 22 : 40,
+        isYamato && !isFinisher ? 72 : 145,
         {
           ang,
-          spread: isYamato ? 1.85 : 1.5,
-          grav: isYamato ? 12 : 60,
-          size: comboStep === 2 ? 2.8 : 2.2,
-          altCol: isYamato ? '#38bdf8' : '#ffffff',
-          life: 0.28
+          spread: isYamatoThrust ? 0.28 : isYamato && !isFinisher ? 0.65 : 1.5,
+          grav: isYamato ? 8 : 60,
+          size: isFinisher ? 2.8 : isYamato ? 1.4 : 2.2,
+          altCol: isYamato ? '#e0f2fe' : '#ffffff',
+          life: isYamato && !isFinisher ? 0.14 : 0.28
         }
       );
 
@@ -21942,53 +22569,63 @@ export function mountGearAndGrave(elements: {
           dist = Math.hypot(dx, dy),
           angTo = Math.atan2(dy, dx);
         if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < coneHalf)) {
-          strike(e, hitMult, false, false, basicSup, extraCritDmg);
-          if (comboStep === 1 && isDaggerFam && !e.dead) {
-            strike(e, hitMult, true, false, basicSup, extraCritDmg);
+          strike(e, hitMult * apsOverflow, false, false, basicSup, extraCritDmg);
+          if (!isYamato && comboStep === 1 && isDaggerFam && !e.dead) {
+            strike(e, hitMult * apsOverflow, true, false, basicSup, extraCritDmg);
           }
         }
       });
 
-      // YAMATO Exotic Spatial Dimension Cuts: Judgment Cut (Hits 1–2) & Judgment Cut End (Hit 3)
+      // YAMATO 5-Hit Electric-Blue Spatial Cuts:
+      // Hits 1–4: Small, clean singular blue spatial setup cuts — NO sphere, NO ring, NO screen shake!
+      // Hit 5 ONLY: JUDGMENT CUT END — massive shattered sapphire multi-slash dimensional sphere + shake!
       if (isYamato) {
-        if (comboStep < 2) {
-          const jcDist = reach * 1.38;
+        if (comboStep < 4) {
+          const sliceAngles = [0.02, -0.88, 0.88, Math.PI * 0.5];
+          const sliceDists = [1.05, 1.15, 1.12, 1.28];
+          const sliceRads = [0.28, 0.32, 0.34, 0.38];
+          const sliceCols = ['#38bdf8', '#60a5fa', '#7fe0ff', '#bae6fd'];
+          const sliceAng = ang + sliceAngles[comboStep] * P.face + (Math.random() - 0.5) * 0.08;
+          const jcDist = reach * sliceDists[comboStep];
           const jx = P.x + Math.cos(ang) * jcDist;
           const jy = P.y - 10 + Math.sin(ang) * jcDist * 0.65;
-          const jcRad = Math.max(30, reach * 0.85);
-          fx.push({ yamatoCut: [jx, jy, jcRad, comboStep === 1 ? 5 : 3, ang], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+          const jcRad = Math.max(15, reach * sliceRads[comboStep]);
+          fx.push({ yamatoCut: [jx, jy, jcRad, 1, sliceAng], c: sliceCols[comboStep], t: 0.14, maxT: 0.14 });
           foes.slice().forEach((e) => {
-            if (!e.dead && Math.hypot(e.x - jx, e.y - e.h / 2 - jy) < jcRad + e.w * 0.5) {
-              strike(e, 0.44, true, false, basicSup, 20);
+            if (!e.dead && Math.hypot(e.x - jx, e.y - e.h / 2 - jy) < Math.max(28, jcRad * 1.45) + e.w * 0.55) {
+              strike(e, (0.48 + comboStep * 0.06) * apsOverflow, true, false, basicSup, 22);
             }
           });
         } else {
-          // Hit 3: Judgment Cut End — shattered dimensional sphere ahead of the wielder
-          const jceX = P.x + Math.cos(ang) * (reach * 1.1);
+          // Hit 5 ONLY: Judgment Cut End — shattered blue multi-slash dimensional sphere ahead of the wielder
+          const jceX = P.x + Math.cos(ang) * (reach * 1.18);
           const jceY = P.y - 12 + Math.sin(ang) * (reach * 0.45);
-          const jceRad = Math.max(66, reach * 1.75);
-          fx.push({ yamatoCut: [jceX, jceY, jceRad, 9, ang], c: '#e0f7ff', t: 0.36, maxT: 0.36 });
-          fx.push({ ring: [jceX, jceY, jceRad], c: '#7fe0ff', t: 0.26, maxT: 0.26 });
-          burstParticles(jceX, jceY, 18, '#e0f7ff', 60, 210, { grav: 0, size: 2.5, altCol: '#38bdf8', life: 0.34 });
+          const jceRad = Math.max(82, reach * 1.98);
+          fx.push({ yamatoCut: [jceX, jceY, jceRad, 13, ang], c: '#38bdf8', t: 0.44, maxT: 0.44 });
+          fx.push({ ring: [jceX, jceY, jceRad], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
+          // Crisp hip-sheath click glint on wielder
+          fx.push({ star: [P.x - P.face * 5, P.y - 9, 13], c: '#e0f2fe', t: 0.18, maxT: 0.18 });
+          addShake(5.5, 0.2);
+          burstParticles(jceX, jceY, 24, '#38bdf8', 70, 235, { grav: 0, size: 2.7, altCol: '#e0f2fe', life: 0.38 });
           foes.slice().forEach((e) => {
             if (!e.dead && Math.hypot(e.x - jceX, e.y - e.h / 2 - jceY) < jceRad + e.w * 0.5) {
-              strike(e, 0.72, true, false, basicSup, 40);
+              strike(e, 0.95 * apsOverflow, true, false, basicSup, 55);
             }
           });
         }
       }
 
-      if (comboStep === 2 && isHammer) {
+      if (!isYamato && comboStep === 2 && isHammer) {
         // Hammer Step 3 Seismic Earth-Smash Wave
         const hx = P.x + Math.cos(ang) * (reach * 0.65);
         const hy = P.y - 6;
         fx.push({ ring: [hx, hy, reach * 1.25], c: '#fbbf24', t: 0.24, maxT: 0.24 });
-        blast(hx, hy, reach * 1.25, 0.55, '#fbbf24', undefined, basicSup);
-      } else if (comboStep === 2 && !isYamato) {
+        blast(hx, hy, reach * 1.25, 0.55 * apsOverflow, '#fbbf24', undefined, basicSup);
+      } else if (!isYamato && comboStep === 2) {
         fx.push({ ring: [P.x + Math.cos(ang) * (reach * 0.5), P.y - 10, reach * 0.9], c: trCol, t: 0.18, maxT: 0.18 });
       }
       if (hasU('wave') || hasU('tempusfang') || hasU('tidebreaker_sabre')) {
-        shoot(0, hasU('tempusfang') ? 0.72 : hasU('tidebreaker_sabre') ? 0.68 : 0.6, false, true, false, basicSup);
+        shoot(0, (hasU('tempusfang') ? 0.72 : hasU('tidebreaker_sabre') ? 0.68 : 0.6) * apsOverflow, false, true, false, basicSup);
         if (mpClient.inRoom) {
           mpClient.emitCombatAction({ zoneId: currentZoneId(), kind: 'shoot', wave: true, x: P.x, y: P.y - 10, ang, color: trCol, spd: 260 });
         }
@@ -22018,7 +22655,7 @@ export function mountGearAndGrave(elements: {
         if (gbType === 'shotgun') {
           const pellets = 7 + extraProj * 2;
           const spread = 0.62;
-          const blastMult = hasU('floodgate_breacher_gunblade') ? 0.68 : hasU('u_shotgunblade_1h') ? 0.62 : 0.56;
+          const blastMult = (hasU('floodgate_breacher_gunblade') ? 0.68 : hasU('u_shotgunblade_1h') ? 0.62 : 0.56) * apsOverflow;
           for (let pi = 0; pi < pellets; pi++) {
             const pa = ang + (pi - (pellets - 1) / 2) * (spread / Math.max(1, pellets - 1));
             shots.push({
@@ -22039,7 +22676,7 @@ export function mountGearAndGrave(elements: {
           }
           if (hasU('floodgate_breacher_gunblade')) {
             fx.push({ ring: [mx + Math.cos(ang) * 32, my + Math.sin(ang) * 32, 66], c: '#38bdf8', t: 0.24, maxT: 0.24 });
-            blast(mx + Math.cos(ang) * 32, my + Math.sin(ang) * 32, 66, 1.45, '#38bdf8', undefined, basicSup);
+            blast(mx + Math.cos(ang) * 32, my + Math.sin(ang) * 32, 66, 1.45 * apsOverflow, '#38bdf8', undefined, basicSup);
           }
         } else if (gbType === 'rifle') {
           const beamLen = 540;
@@ -22049,7 +22686,7 @@ export function mountGearAndGrave(elements: {
           fx.push({ beam: [mx, my, bx2, by2, hasU('u_rifleblade_rail') || isStorm ? 10 : 7], c: isStorm ? '#38bdf8' : hasU('u_rifleblade_rail') ? '#7fe0ff' : '#fde047', t: 0.24, maxT: 0.24 });
           fx.push({ beam: [mx, my, bx2, by2, 3], c: '#ffffff', t: 0.18, maxT: 0.18 });
           const dx = Math.cos(ang), dy = Math.sin(ang);
-          const railMult = isStorm ? 3.35 : hasU('u_rifleblade_rail') ? 3.2 : 2.65;
+          const railMult = (isStorm ? 3.35 : hasU('u_rifleblade_rail') ? 3.2 : 2.65) * apsOverflow;
           foes.slice().forEach((e) => {
             if (e.dead || e.born > 0) return;
             const rx = e.x - P.x, ry = e.y - e.h / 2 - (P.y - 10);
@@ -22074,7 +22711,7 @@ export function mountGearAndGrave(elements: {
               vy: Math.sin(sa) * 520,
               ang: sa,
               mine: true,
-              mult: isSalvo ? 1.95 : hasU('u_pistolblade_duelist') ? 1.85 : 2.25,
+              mult: (isSalvo ? 1.95 : hasU('u_pistolblade_duelist') ? 1.85 : 2.25) * apsOverflow,
               t: 0.95,
               hits: [],
               pierce: 3 + (ST.bonusPierce || 0) + (basicSup ? basicSup.pierce : 0),
@@ -22158,7 +22795,7 @@ export function mountGearAndGrave(elements: {
         const reach = (B.reach || 30) * (1 + (ST.aoePct + (basicSup ? basicSup.aoePct : 0)) * 0.003) * (comboStep === 1 ? 1.18 : comboStep === 2 ? 1.24 : 1);
         const bayBoost = (P.gunbladeNextBladeEmpower || 0) > 0 ? 1 + 0.35 * P.gunbladeNextBladeEmpower : 1;
         P.gunbladeNextBladeEmpower = 0;
-        const gbMult = (comboStep === 2 ? 1.32 : comboStep === 1 ? 1.12 : 1.02) * bayBoost;
+        const gbMult = (comboStep === 2 ? 1.32 : comboStep === 1 ? 1.12 : 1.02) * bayBoost * apsOverflow;
         P.swing = swingDur;
         P.reach = reach;
         P.swingAngle = ang;
@@ -22236,7 +22873,7 @@ export function mountGearAndGrave(elements: {
       fx.push({ ring: [mx, my, 8], c: '#c98aff', t: 0.12, maxT: 0.12 });
       burstParticles(mx, my, 4 + comboStep, '#c98aff', 25, 80, { ang, spread: 0.8, grav: 8, altCol: '#ffe066', life: 0.18, size: 1.8 });
       const total = (comboStep === 1 ? 2 : 1) + extraProj;
-      const cmdMult = (ST.sovereignBrand ? 0.15 : 0.28) * (comboStep === 2 ? 1.35 : comboStep === 1 ? 0.7 : 1);
+      const cmdMult = (ST.sovereignBrand ? 0.15 : 0.28) * (comboStep === 2 ? 1.35 : comboStep === 1 ? 0.7 : 1) * apsOverflow;
       const cmdPierce = (ST.sceptreMarkChain || 0) + (ST.bonusPierce || 0) + (basicSup ? basicSup.pierce : 0) + (comboStep === 2 ? 1 : 0);
       if (mpClient.inRoom) {
         mpClient.emitCombatAction({
@@ -22294,7 +22931,7 @@ export function mountGearAndGrave(elements: {
         magicSmall = true;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.16;
-          shoot(off, 0.85 * (comboStep === 2 ? 1.2 : 1), true, false, true, basicSup);
+          shoot(off, 0.85 * (comboStep === 2 ? 1.2 : 1) * apsOverflow, true, false, true, basicSup);
         }
       } else if (hasU('unmaking')) {
         const total = 3 + extraProj;
@@ -22303,14 +22940,14 @@ export function mountGearAndGrave(elements: {
         magicSmall = false;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * 0.14;
-          shoot(off, 0.96 * (comboStep === 2 ? 1.2 : 1), true, false, false, basicSup);
+          shoot(off, 0.96 * (comboStep === 2 ? 1.2 : 1) * apsOverflow, true, false, false, basicSup);
         }
       } else {
         const comboBonus = comboStep === 1 ? 1 : 0;
         const total = 1 + comboBonus + extraProj;
         magicCount = total;
         magicSpread = 0.15;
-        const shotMult = comboStep === 2 ? 1.32 : total > 1 ? 0.72 : 1;
+        const shotMult = (comboStep === 2 ? 1.32 : total > 1 ? 0.72 : 1) * apsOverflow;
         for (let i = 0; i < total; i++) {
           const off = (i - (total - 1) / 2) * magicSpread;
           shoot(off, shotMult, true, false, magicSmall, basicSup, comboStep === 2 ? 1 : 0);
@@ -22334,7 +22971,7 @@ export function mountGearAndGrave(elements: {
     } else if (hasU('split') || hasU('eclipsefeather')) {
       P.swing = swingDur;
       P.swingAngle = ang;
-      P.bowDrawMax = clamp(effAtkCd * 0.82, 0.08, 0.24);
+      P.bowDrawMax = clamp(effAtkCd * 0.82, 0.06, 0.24);
       P.bowDrawT = P.bowDrawMax;
       sfx('shoot');
       burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 9, trCol, 50, 130, { ang, spread: 1.05, grav: 40, life: 0.24 });
@@ -22342,7 +22979,7 @@ export function mountGearAndGrave(elements: {
       const sp = hasU('eclipsefeather') ? 0.11 : 0.13;
       for (let i = 0; i < total; i++) {
         const off = (i - (total - 1) / 2) * sp;
-        shoot(off, (hasU('eclipsefeather') ? 0.74 : 0.72) * (comboStep === 2 ? 1.22 : 1), false, false, false, basicSup);
+        shoot(off, (hasU('eclipsefeather') ? 0.74 : 0.72) * (comboStep === 2 ? 1.22 : 1) * apsOverflow, false, false, false, basicSup);
       }
       if (mpClient.inRoom) {
         mpClient.emitCombatAction({
@@ -22361,7 +22998,7 @@ export function mountGearAndGrave(elements: {
       P.swing = swingDur;
       P.swingAngle = ang;
       if (!usingXbow) {
-        P.bowDrawMax = clamp(effAtkCd * 0.82, 0.08, 0.24);
+        P.bowDrawMax = clamp(effAtkCd * 0.82, 0.06, 0.24);
         P.bowDrawT = P.bowDrawMax;
       }
       sfx('shoot');
@@ -22369,7 +23006,7 @@ export function mountGearAndGrave(elements: {
       const isRepeater = ST.weapon === 'repeater_crossbow';
       const baseShots = (isRepeater ? 2 : 1) + (comboStep === 1 ? 1 : 0);
       let arrowCount = baseShots + extraProj;
-      const comboMult = comboStep === 2 ? 1.38 : arrowCount > 1 ? (isRepeater ? 0.66 : 0.72) : 1;
+      const comboMult = (comboStep === 2 ? 1.38 : arrowCount > 1 ? (isRepeater ? 0.66 : 0.72) : 1) * apsOverflow;
       const comboPierceBonus = comboStep === 2 ? 1 : 0;
       if (arrowCount > 1) {
         const spreadStep = isRepeater ? 0.08 : 0.11;
@@ -22662,7 +23299,7 @@ export function mountGearAndGrave(elements: {
       P.y += P.standPlat.dy || 0;
     }
 
-    P.cd -= dt;
+    P.cd = Math.max(0, P.cd - dt);
     P.inv -= dt;
     P.roll -= dt;
     P.rollCd -= dt;
@@ -24051,20 +24688,12 @@ export function mountGearAndGrave(elements: {
     if (!uiOpen && pressed.parry && S.mode === 'run' && !P.downed && (sbFlags().noCooldowns || (P.parryCd || 0) <= 0)) {
       triggerParry();
     }
+    // Strictly ONE basic attack() per input pulse / frame across ALL weapons (no multi-fire combo dumping!)
     if (!uiOpen && (keys.attack || pressed.attack || mouse) && P.cd <= 0 && P.roll <= 0) {
       if (P.spectral) {
         if (pressed.attack) attack();
       } else {
-        let fired = 0;
-        const maxPerFrame = 8;
-        while (P.cd <= 0 && fired < maxPerFrame) {
-          const prevRem = Math.min(0, P.cd);
-          attack();
-          P.cd = Math.max(0.004, P.cd || ST.cd) + prevRem;
-          fired++;
-          if (P.reloadT > 0 || P.roll > 0) break;
-        }
-        if (P.cd < 0) P.cd = 0;
+        attack();
       }
     }
     const wasAir = !P.onGround && P.vy > 75;
@@ -24173,6 +24802,31 @@ export function mountGearAndGrave(elements: {
         dropOnFloor(makeItem(S.depth || 1, { minRarity: 2 }), rn.x, rn.y, true);
         persist();
         return;
+      }
+      // Spectral Form Spirit Wall Alcove Caches & Barrier Release
+      if (S.mode === 'run' && Array.isArray(S.spiritWalls) && S.spiritWalls.length) {
+        for (let wi = 0; wi < S.spiritWalls.length; wi++) {
+          const sw = S.spiritWalls[wi];
+          if (!sw.cacheOpened && Math.hypot(P.x - sw.cacheX, P.y - sw.cacheY) < 42) {
+            sw.cacheOpened = true;
+            sw.unlocked = true;
+            sfx('loot');
+            fx.push({ ring: [sw.cacheX, sw.cacheY - 14, 54], c: '#9bf2ea', t: 0.36, maxT: 0.36 });
+            dropOnFloor(makeItem(S.depth || 1, { minRarity: 3 }), sw.cacheX, sw.cacheY, true);
+            hero.shards = (hero.shards || 0) + ri(2, 4);
+            if (Math.random() < 0.45) {
+              const rel = makeSoulRelic();
+              hero.soulRelicBag = hero.soulRelicBag || [];
+              hero.soulRelicBag.push(rel);
+              say(sw.cacheX, sw.cacheY - 42, `SOUL CACHE OPENED! +${rel.name} & Barrier Dropped!`, '#9bf2ea');
+            } else {
+              say(sw.cacheX, sw.cacheY - 36, 'SOUL CACHE CLAIMED — SPIRIT WALL DISPELLED!', '#9bf2ea');
+            }
+            notifyQuestProgress({ type: 'soul_cache', amount: 1 });
+            persist();
+            return;
+          }
+        }
       }
       // Spectral Form Spirit Lever / Puzzle Activation!
       if (S.mode === 'run' && S.spiritPuzzles && S.spiritPuzzles.length) {
@@ -24738,6 +25392,31 @@ export function mountGearAndGrave(elements: {
         dy = tgt.y - 9 - (e.y - e.h / 2),
         dist = Math.hypot(dx, dy) || 1;
       e.cd -= dt * slow;
+      if ((e.soulSeverT || 0) > 0) e.soulSeverT = Math.max(0, e.soulSeverT - dt);
+      if ((e.etherealVeilT || 0) > 0) {
+        e.etherealVeilT = Math.max(0, e.etherealVeilT - dt);
+        if (e.etherealVeilT <= 0) e.etherealVeil = false;
+      }
+      // Boss Ethereal Veil Phase (at <=55% HP once per fight on non-raid bosses when Soul Form is unlocked!)
+      if (
+        e.type === 'boss' &&
+        !S.cisternRaid &&
+        !e.etherealVeilUsed &&
+        hero &&
+        (hero.soulUnlocked || sandboxActive) &&
+        e.max > 0 &&
+        e.hp / e.max <= 0.55 &&
+        !e.raidImmune &&
+        !e.raidMirrorShield
+      ) {
+        e.etherealVeilUsed = true;
+        e.etherealVeil = true;
+        e.etherealVeilT = 14.0;
+        e.soulSeverT = 0;
+        sfx('shrine');
+        fx.push({ ring: [e.x, e.y - e.h * 0.5, 92], c: '#9bf2ea', t: 0.45, maxT: 0.45 });
+        say(e.x, e.y - e.h - 22, 'ETHEREAL VEIL! SHIFT TO SOUL [R] & ATTACK TO SEVER!', '#9bf2ea');
+      }
 
       // Non-boss aggro & line-of-sight awareness across all party members in zone!
       const hasLOS = e.type === 'boss' ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, tgt.x, tgt.y - 10);
@@ -26895,14 +27574,14 @@ export function mountGearAndGrave(elements: {
       if (d.highlight || d.item.rar >= 4) {
         // Luminous loot filter highlight beam (tall pearlescent column for Exotic tier 5!)
         const isExotic = d.item.rar >= 5;
-        const beamH = isExotic ? 98 : d.item.rar === 4 ? 72 : 44;
-        const bCol = d.reason === 'Upgrade' && !isExotic ? '#54d17a' : isExotic ? '#7fe0ff' : d.item.rar === 4 ? '#ff9a47' : rc;
+        const beamH = isExotic ? 110 : d.item.rar === 4 ? 72 : 44;
+        const bCol = d.reason === 'Upgrade' && !isExotic ? '#54d17a' : isExotic ? '#ff5cd6' : d.item.rar === 4 ? '#ff9a47' : rc;
         g.save();
-        g.globalAlpha = (isExotic ? 0.36 : 0.26) + Math.sin(S.t * 6 + d.x) * 0.08;
+        g.globalAlpha = (isExotic ? 0.42 : 0.26) + Math.sin(S.t * 6 + d.x) * 0.08;
         g.fillStyle = bCol;
-        g.fillRect(Math.round(d.x - (isExotic ? 5 : 3)), Math.round(d.y - beamH), isExotic ? 10 : 6, beamH);
-        g.globalAlpha = isExotic ? 0.9 : 0.65;
-        g.fillStyle = isExotic ? '#ffffff' : bCol;
+        g.fillRect(Math.round(d.x - (isExotic ? 6 : 3)), Math.round(d.y - beamH), isExotic ? 12 : 6, beamH);
+        g.globalAlpha = isExotic ? 0.92 : 0.65;
+        g.fillStyle = isExotic ? '#ffd166' : bCol;
         g.fillRect(Math.round(d.x - 1), Math.round(d.y - beamH), 2, beamH);
         g.restore();
       }
@@ -27131,6 +27810,46 @@ export function mountGearAndGrave(elements: {
       text(`RESCUE ${rn.npc.name.toUpperCase()} [${label('use')}]`, rn.x, rn.y - 40, rn.needsSpirit ? '#9bf2ea' : rn.npc.color, 'center');
     }
 
+    // Spectral Form Spirit Barrier Walls & Hidden Spirit Caches
+    if (S.mode === 'run' && Array.isArray(S.spiritWalls) && S.spiritWalls.length) {
+      S.spiritWalls.forEach((sw: any) => {
+        const pulse = 0.5 + 0.5 * Math.sin(S.t * 4.5);
+        if (!sw.unlocked) {
+          g.save();
+          g.globalAlpha = P.spectral ? 0.24 : 0.72 + pulse * 0.18;
+          g.fillStyle = P.spectral ? '#38bdf8' : '#164e63';
+          g.fillRect(sw.x, sw.y, sw.w, sw.h);
+          g.strokeStyle = P.spectral ? '#9bf2ea' : '#c084fc';
+          g.lineWidth = P.spectral ? 1 : 2;
+          if (P.spectral) g.setLineDash([4, 4]);
+          g.strokeRect(sw.x, sw.y, sw.w, sw.h);
+          g.setLineDash([]);
+          // Vertical rune seams
+          g.fillStyle = '#9bf2ea';
+          for (let ry = sw.y + 12; ry < sw.y + sw.h - 10; ry += 18) {
+            g.fillRect(sw.x + sw.w / 2 - 2, ry, 4, 8);
+          }
+          g.restore();
+          if (Math.hypot(P.x - (sw.x + sw.w / 2), P.y - (sw.y + sw.h / 2)) < 115) {
+            text(P.spectral ? 'PHASE THROUGH' : 'SPIRIT WALL [R]', sw.x + sw.w / 2, sw.y - 8, '#9bf2ea', 'center');
+          }
+        }
+        if (!sw.cacheOpened) {
+          g.save();
+          g.globalAlpha = P.spectral ? 0.98 : 0.6;
+          box(sw.cacheX - 9, sw.cacheY - 14, 18, 14, '#1e1b4b');
+          box(sw.cacheX - 7, sw.cacheY - 11, 14, 4, '#9bf2ea');
+          g.strokeStyle = '#c084fc';
+          g.lineWidth = 1.4;
+          g.strokeRect(sw.cacheX - 9, sw.cacheY - 14, 18, 14);
+          g.restore();
+          if (Math.hypot(P.x - sw.cacheX, P.y - sw.cacheY) < 95) {
+            text(`SOUL CACHE [${label('use')}]`, sw.cacheX, sw.cacheY - 22, '#9bf2ea', 'center');
+          }
+        }
+      });
+    }
+
     // Spectral Form Spirit Levers / Puzzles
     if (S.mode === 'run' && S.spiritPuzzles && S.spiritPuzzles.length) {
       S.spiritPuzzles.forEach((sp: any) => {
@@ -27347,6 +28066,32 @@ export function mountGearAndGrave(elements: {
     }
 
     if (!(P.inv > 0 && Math.floor(S.t * 20) % 2)) drawHero();
+    // Live Combo Step Pips beneath hero (1–5 electric blue for Yamato; 1–3 gold for standard weapons)
+    if (P && !P.spectral && !P.downed && (P.comboResetT || 0) > 0) {
+      const isYCombo = hasU('yamato');
+      const cLen = isYCombo ? 5 : 3;
+      const cStepFilled = ((P.comboCurStep ?? 0) % cLen) + 1;
+      const pipW = 4;
+      const pipGap = 2;
+      const totalW = cLen * pipW + (cLen - 1) * pipGap;
+      const px0 = Math.round(P.x - totalW / 2);
+      const py0 = Math.round(P.y + 4);
+      for (let pi = 0; pi < cLen; pi++) {
+        const lit = pi < cStepFilled;
+        const isLast = pi === cLen - 1;
+        const fill = lit
+          ? isYCombo
+            ? isLast
+              ? '#e0f2fe'
+              : '#38bdf8'
+            : isLast
+              ? '#fde047'
+              : '#f59e0b'
+          : '#1e293b';
+        box(px0 + pi * (pipW + pipGap) - 1, py0 - 1, pipW + 2, 5, '#070b14');
+        box(px0 + pi * (pipW + pipGap), py0, pipW, 3, fill);
+      }
+    }
     if (P) {
       if (P.stormPylons && P.stormPylons.length) {
         P.stormPylons.forEach((pl: any) => {
@@ -27481,6 +28226,36 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
+    // Ethereal Veil & Soul-Shattered visual rings on enemies/bosses
+    foes.forEach((e) => {
+      if (e.dead) return;
+      if (e.etherealVeil && !(e.soulSeverT > 0)) {
+        const rad = Math.max(22, Math.max(e.w, e.h) * 0.68);
+        g.save();
+        g.strokeStyle = '#9bf2ea';
+        g.lineWidth = 2.2;
+        g.globalAlpha = 0.72 + 0.25 * Math.sin(S.t * 8);
+        g.setLineDash([6, 4]);
+        g.beginPath();
+        g.arc(e.x, e.y - e.h * 0.5, rad, 0, Math.PI * 2);
+        g.stroke();
+        g.setLineDash([]);
+        text('ETHEREAL VEIL [R]', e.x, e.y - e.h - 20, '#9bf2ea', 'center');
+        g.restore();
+      } else if ((e.soulSeverT || 0) > 0) {
+        const rad = Math.max(18, Math.max(e.w, e.h) * 0.55);
+        g.save();
+        g.strokeStyle = '#c084fc';
+        g.lineWidth = 1.6;
+        g.globalAlpha = 0.7;
+        g.beginPath();
+        g.arc(e.x, e.y - e.h * 0.5, rad, 0, Math.PI * 2);
+        g.stroke();
+        text(`SOUL-SHATTERED ${Math.ceil(e.soulSeverT)}s`, e.x, e.y - e.h - 18, '#d8b4fe', 'center');
+        g.restore();
+      }
+    });
+
     // World-space orbiting reticle for mobile/controller or active lock-on (PC uses free mouse-tracking crosshair below!)
     if (
       !P.spectral &&
@@ -27573,17 +28348,63 @@ export function mountGearAndGrave(elements: {
       const prog = clamp(sl.t / Math.max(0.01, sl.maxT), 0, 1);
       const sr = Math.max(8, sl.r || 16);
       const step = sl.comboStep || 0;
-      const sweepHalf = step === 2 ? 1.42 : step === 1 ? 1.24 : 1.18;
-      // Directional progression so the arc visibly slices forward/upward/overhead!
+      if (sl.isThrust) {
+        // Piercing electric-blue katana lunge-lance wave (Yamato Hit 4)
+        const len = sr * (1.28 - (1 - prog) * 0.16);
+        const w = Math.max(3, (sl.thick || 4) * 1.65 * prog);
+        g.save();
+        g.translate(sl.x, sl.y);
+        g.rotate(sl.ang);
+        g.globalAlpha = prog * 0.34;
+        g.fillStyle = sl.col;
+        g.beginPath();
+        g.moveTo(4, -w * 1.45);
+        g.lineTo(len * 1.08, 0);
+        g.lineTo(4, w * 1.45);
+        g.closePath();
+        g.fill();
+        g.globalAlpha = prog * 0.9;
+        g.fillStyle = sl.col;
+        g.beginPath();
+        g.moveTo(6, -w * 0.72);
+        g.lineTo(len, 0);
+        g.lineTo(6, w * 0.72);
+        g.closePath();
+        g.fill();
+        g.globalAlpha = prog;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(8, 0);
+        g.lineTo(len * 1.04, 0);
+        g.stroke();
+        g.restore();
+        return;
+      }
+      const isFinisherSlash = sl.isYamato ? step === 4 : step === 2;
+      const sweepHalf = sl.isYamato
+        ? step === 4
+          ? 1.52
+          : step === 0
+            ? 0.92
+            : step === 1
+              ? 1.15
+              : 1.24
+        : step === 2
+          ? 1.42
+          : step === 1
+            ? 1.24
+            : 1.18;
+      // Distinct directional sweeps for every combo step!
       const dir = (sl.dir || 1) * (step === 1 ? -1 : 1);
       const tailTrim = (1 - prog) * 0.55;
       const a1 = sl.ang - sweepHalf * dir + tailTrim * dir;
       const a2 = sl.ang + sweepHalf * dir;
-      const thick = Math.max(4, (sl.thick || 5) * (step === 2 ? 2.4 : 1.85));
-      drawTaperedCrescent(sl.x, sl.y, sr, thick, a1, a2, sl.col, prog, step === 2 || !!sl.isYamato);
-      if (step === 2 || sl.isYamato) {
-        // Secondary inner energy echo crescent for finisher / Yamato!
-        drawTaperedCrescent(sl.x, sl.y, sr * 0.78, thick * 0.55, a1, a2, '#ffffff', prog * 0.72, false);
+      const thick = Math.max(3.2, (sl.thick || 4.5) * (isFinisherSlash ? 2.4 : sl.isYamato ? 1.45 : 1.85));
+      drawTaperedCrescent(sl.x, sl.y, sr, thick, a1, a2, sl.col, prog, isFinisherSlash);
+      if (isFinisherSlash) {
+        // Secondary inner energy echo crescent ONLY on true finishers (Hit 5 for Yamato, Hit 3 for standard)!
+        drawTaperedCrescent(sl.x, sl.y, sr * 0.78, thick * 0.55, a1, a2, '#ffffff', prog * 0.78, false);
       }
     });
 
@@ -27719,45 +28540,72 @@ export function mountGearAndGrave(elements: {
         g.fillStyle = f.c;
         g.fillRect(Math.round(f.p[0] - sz / 2), Math.round(f.p[1] - sz / 2), Math.round(sz), Math.round(sz));
       } else if (f.yamatoCut) {
-        // YAMATO JUDGMENT CUT / JUDGMENT CUT END: Criss-crossing spatial fracture lines & glass-rift flash!
+        // YAMATO SPATIAL CUT (lines === 1, Hits 1–4) / JUDGMENT CUT END (lines > 1, Hit 5 ONLY):
+        // Crisp razor electric-blue spatial tear on Hits 1–4; shattered sapphire multi-slash dimensional sphere on Hit 5!
         const [cx, cy, rad, lines = 3, baseAng = 0] = f.yamatoCut;
         g.save();
-        // Dark indigo spatial distortion bubble
-        g.globalAlpha = alpha * 0.24;
-        g.fillStyle = '#1e1b4b';
-        g.beginPath();
-        g.arc(cx, cy, rad * (0.82 + (1 - alpha) * 0.28), 0, Math.PI * 2);
-        g.fill();
-        // Razor criss-crossing luminous cyan-white spatial slash lines
-        for (let k = 0; k < lines; k++) {
-          const a = baseAng + (k - (lines - 1) / 2) * 0.88 + Math.sin(k * 7.1) * 0.4;
-          const off = (k - (lines - 1) / 2) * (rad * 0.18);
-          const ox = cx - Math.sin(a) * off;
-          const oy = cy + Math.cos(a) * off;
-          const halfLen = rad * (1.05 + (k % 2) * 0.28);
-          g.globalAlpha = alpha * 0.55;
-          g.strokeStyle = '#38bdf8';
-          g.lineWidth = Math.max(1.5, 5.2 * alpha);
+        if (lines === 1) {
+          // Compact, crisp singular electric-blue spatial setup cut (Hits 1–4: shorter line, subtle alpha, zero burst!)
+          const halfLen = rad * (0.94 + (1 - alpha) * 0.1);
+          const dx = Math.cos(baseAng) * halfLen;
+          const dy = Math.sin(baseAng) * halfLen;
+          g.globalAlpha = alpha * 0.28;
+          g.strokeStyle = '#081a3d';
+          g.lineWidth = Math.max(1.2, 4.2 * alpha);
           g.beginPath();
-          g.moveTo(ox - Math.cos(a) * halfLen, oy - Math.sin(a) * halfLen);
-          g.lineTo(ox + Math.cos(a) * halfLen, oy + Math.sin(a) * halfLen);
+          g.moveTo(cx - dx, cy - dy);
+          g.lineTo(cx + dx, cy + dy);
           g.stroke();
+          g.globalAlpha = alpha * 0.72;
+          g.strokeStyle = f.c || '#38bdf8';
+          g.lineWidth = Math.max(0.9, 2.2 * alpha);
+          g.stroke();
+          g.globalAlpha = alpha * 0.85;
+          g.strokeStyle = '#e0f2fe';
+          g.lineWidth = Math.max(0.6, 1.0 * alpha);
+          g.stroke();
+        } else {
+          // Hit 5 ONLY — JUDGMENT CUT END: Dark sapphire glass-shatter bubble + cascading electric-blue rift slashes!
+          const curR = rad * (0.78 + (1 - alpha) * 0.36);
+          g.globalAlpha = alpha * 0.38;
+          g.fillStyle = '#07142b';
+          g.beginPath();
+          g.arc(cx, cy, curR, 0, Math.PI * 2);
+          g.fill();
+          g.globalAlpha = alpha * 0.72;
+          g.strokeStyle = '#7fe0ff';
+          g.lineWidth = Math.max(1.4, 3.0 * alpha);
+          g.stroke();
+          for (let k = 0; k < lines; k++) {
+            const a = baseAng + (k - (lines - 1) / 2) * 0.72 + Math.sin(k * 7.1) * 0.55;
+            const off = (k - (lines - 1) / 2) * (rad * 0.15);
+            const ox = cx - Math.sin(a) * off;
+            const oy = cy + Math.cos(a) * off;
+            const halfLen = rad * (1.05 + (k % 3) * 0.24);
+            g.globalAlpha = alpha * 0.78;
+            g.strokeStyle = k % 3 === 0 ? '#7fe0ff' : k % 2 === 0 ? '#38bdf8' : '#60a5fa';
+            g.lineWidth = Math.max(1.5, 5.4 * alpha);
+            g.beginPath();
+            g.moveTo(ox - Math.cos(a) * halfLen, oy - Math.sin(a) * halfLen);
+            g.lineTo(ox + Math.cos(a) * halfLen, oy + Math.sin(a) * halfLen);
+            g.stroke();
+            g.globalAlpha = alpha;
+            g.strokeStyle = '#ffffff';
+            g.lineWidth = Math.max(0.8, 1.9 * alpha);
+            g.stroke();
+          }
+          // Central shattered electric-blue star flash
+          const dSz = rad * 0.34 * alpha;
           g.globalAlpha = alpha;
-          g.strokeStyle = '#ffffff';
-          g.lineWidth = Math.max(0.8, 1.8 * alpha);
-          g.stroke();
+          g.fillStyle = '#e0f2fe';
+          g.beginPath();
+          g.moveTo(cx, cy - dSz);
+          g.lineTo(cx + dSz * 0.52, cy);
+          g.lineTo(cx, cy + dSz);
+          g.lineTo(cx - dSz * 0.52, cy);
+          g.closePath();
+          g.fill();
         }
-        // Central spatial fracture diamond flash
-        const dSz = rad * 0.26 * alpha;
-        g.globalAlpha = alpha;
-        g.fillStyle = '#e0f7ff';
-        g.beginPath();
-        g.moveTo(cx, cy - dSz);
-        g.lineTo(cx + dSz * 0.65, cy);
-        g.lineTo(cx, cy + dSz);
-        g.lineTo(cx - dSz * 0.65, cy);
-        g.closePath();
-        g.fill();
         g.restore();
       } else if (f.line) {
         g.strokeStyle = f.c;
@@ -29826,6 +30674,7 @@ export function mountGearAndGrave(elements: {
     | 'raids'
     | 'reliquary'
     | 'triumphs'
+    | 'quests'
     | 'map'
     | 'mp'
     | 'spite'
@@ -29965,6 +30814,15 @@ export function mountGearAndGrave(elements: {
       'reliquary',
       'Reliquary',
       () => openReliquaryAndCisternModal()
+    );
+    const readyQCount = hero ? getTurnInReadyCount(hero) : 0;
+    addTab(
+      left,
+      'quests',
+      'Quests',
+      () => openQuestJournalModal(),
+      readyQCount > 0 ? `${readyQCount}!` : undefined,
+      readyQCount > 0 ? 'nav-draft-pulse' : undefined
     );
     const triCountNav = Array.isArray(save?.triumphs) ? save.triumphs.length : 0;
     addTab(
@@ -33116,7 +33974,7 @@ export function mountGearAndGrave(elements: {
 
           const titleWrap = el('div', 'sandbox-unique-title');
           const badgeHtml = entry.isExotic
-            ? '<span class="sandbox-pinnacle-badge" style="background:rgba(56,189,248,0.22);border-color:#7fe0ff;color:#e0f7ff">EXOTIC</span>'
+            ? '<span class="sandbox-pinnacle-badge" style="background:rgba(255,92,214,0.24);border-color:#ff5cd6;color:#ffd166">EXOTIC</span>'
             : entry.isPinnacle
             ? '<span class="sandbox-pinnacle-badge">PINNACLE</span>'
             : '';
@@ -35744,6 +36602,21 @@ export function mountGearAndGrave(elements: {
     ensureCharShape(hero);
     hero.prestigeAlloc = hero.prestigeAlloc || {};
     S.closable = true;
+    if (!hasSystemUnlock(hero, 'prestige_ladder', sandboxActive)) {
+      show(
+        `<h2 style="color:#c084fc">✦ Prestige Base-Stat Allocator · Sealed</h2>` +
+          `<div class="endgame-banner">` +
+          `<b style="color:#ffd166">System Locked — Complete Quest: "Crown Beyond the Hundredth"</b>` +
+          `<div class="endgame-milestones" style="margin-top:6px">Mortal mastery ends at Level 100. Complete <b>Keys to the Five Thrones</b> and <b>Crown Beyond the Hundredth</b> (slay a Pinnacle Boss &amp; conquer Depth 20+) to ignite the Prestige Base-Stat Allocator and Crest Hunt Ladder!</div>` +
+          `</div>`,
+        [
+          ['Open Quest Journal', () => openQuestJournalModal('active', () => openPrestigeWebModal(onBack))],
+          ['Close', closeMenu]
+        ],
+        'prestige'
+      );
+      return;
+    }
     const totalPts = hero.prestige || 0;
     const spent = Object.values(hero.prestigeAlloc).reduce((acc: number, v: any) => acc + (Number(v) || 0), 0);
     const avail = Math.max(0, totalPts - spent);
@@ -36164,6 +37037,20 @@ export function mountGearAndGrave(elements: {
     const backFn = onBack || (() => worldMapMenu(undefined, 'pinnacle'));
 
     S.closable = true;
+    if (!hasSystemUnlock(hero, 'pinnacle_gates', sandboxActive)) {
+      show(
+        `<h2 style="color:${pb.color}">${pb.name} · Throne Seal Dormant</h2>` +
+          `<div class="endgame-banner">` +
+          `<b style="color:#ffd166">Pinnacle Boss Gates Locked — Complete Quest: "Keys to the Five Thrones"</b>` +
+          `<div class="endgame-milestones" style="margin-top:6px">The Five Pinnacle Sanctums reject untested challengers. Complete <b>Keys to the Five Thrones</b> in your Quest Journal (Clear Act VII, conquer 2 Depth 18+ rooms, and Soul-Sever 3 foes) to awaken all 5 Pinnacle Boss Gates and receive your first Pinnacle Key!</div>` +
+          `</div>`,
+        [
+          ['Open "Keys to the Five Thrones"', () => openQuestJournalModal('active', () => openPinnacleKeyAltar(pbId, onBack, chosenTier))],
+          ['Back', backFn]
+        ]
+      );
+      return;
+    }
     menu.innerHTML = '';
     menu.hidden = false;
     mouse = false;
@@ -38154,6 +39041,21 @@ export function mountGearAndGrave(elements: {
         });
         h += `</div>`;
       }
+    }
+    const baseSetDef = getBaseArmorSetForItem(it.base);
+    if (baseSetDef) {
+      const curEval = hero ? computeBaseArmorSetBonuses(hero.gear) : { counts: {} as Record<string, number> };
+      const eqCnt = curEval.counts[baseSetDef.id] || 0;
+      h +=
+        `<div style="margin-top:6px;padding:6px 8px;border:1px solid ${baseSetDef.color}66;border-radius:6px;background:rgba(15,23,42,0.72)">` +
+        `<div style="font-size:11px;font-weight:700;color:${baseSetDef.color}">✦ Armor Set: ${baseSetDef.name} (${eqCnt}/5)</div>` +
+        baseSetDef.tiers
+          .map((tier) => {
+            const active = eqCnt >= tier.pieces;
+            return `<div style="font-size:10.5px;margin-top:2px;color:${active ? '#86efac' : '#64748b'};font-weight:${active ? '700' : '400'}">${active ? '✓' : '·'} (${tier.pieces}pc) ${tier.label}</div>`;
+          })
+          .join('') +
+        `</div>`;
     }
     if (it.corrupted) {
       h += `<div style="margin-top:4px;font-size:11px;color:#ff5d6c;font-weight:700">CORRUPTED — Permanently locked against crafting, enhancing, or rune changes.</div>`;
@@ -41128,6 +42030,20 @@ export function mountGearAndGrave(elements: {
       hero.legendaryGems = hero.legendaryGems || {};
       hero.gemBag = hero.gemBag || [];
       hero.gemPower = hero.gemPower || 0;
+      if (!hasSystemUnlock(hero, 'legendary_gems', sandboxActive)) {
+        const lockBox = el(
+          'div',
+          'endgame-banner',
+          `<b style="color:#7fe0ff;font-size:15px">✦ Legendary Gems &amp; Resonance Vault · Sealed</b>` +
+            `<div class="endgame-milestones" style="margin-top:6px">Complete Scribe Lyra’s System Unlock Quest <b>"The Resonant Facets"</b> (Clear Act II &amp; defeat 2 Bosses) to awaken your 6 Resonance Sockets, receive your first Legendary Gem + 20 Gem Power, and unlock the Gem Vault permanently!</div>`
+        );
+        const goQ = btn('Open "The Resonant Facets" in Quests', () => openQuestJournalModal('active', () => { bagTab = 'gems'; bagMenu(); }));
+        goQ.className = 'primary-btn';
+        goQ.style.marginTop = '8px';
+        lockBox.appendChild(goQ);
+        menu.appendChild(lockBox);
+        return;
+      }
       const gEval = computeEquippedGemStats(hero.legendaryGems);
       const rTier = resonanceTierLabel(gEval.totalResonance);
 
@@ -42942,8 +43858,12 @@ export function mountGearAndGrave(elements: {
     persist();
     show(
       `<h2>Shop & Trainer · ${hero.gold}g · ${hero.shards} Soul Shards</h2><p class="dim">Buy gear, forging stones, runes, or unlock Active Skills with Soul Shards.</p>`,
-      [['Close', closeMenu]]
+      [
+        ['Quest Journal', () => openQuestJournalModal('active', () => shopMenu())],
+        ['Close', closeMenu]
+      ]
     );
+    appendVendorQuestBanner('orin', () => shopMenu());
     const cols = el('div', 'cols'),
       a = el('div', 'col', '<h3>Merchant</h3>'),
       b = el('div', 'col', '<h3>Sell from bag</h3>'),
@@ -43430,6 +44350,7 @@ export function mountGearAndGrave(elements: {
       topActs,
       'reliquary'
     );
+    appendVendorQuestBanner('reliquary', () => openReliquaryAndCisternModal(onBack));
 
     const gateBar = el('div', 'cust-row');
     if (!rq.gateUnlocked) {
@@ -43447,6 +44368,7 @@ export function mountGearAndGrave(elements: {
             noticeMsg = res.reason || 'Need 1 Reliquary Seal Key.';
           } else {
             sfx('parry');
+            notifyQuestProgress({ type: 'cistern_rite', amount: 1 });
             noticeMsg = 'Reliquary Gate unsealed! Challenge any boss or enter The Cistern Reliquary in the Raids tab.';
             persist(true);
           }
@@ -43532,6 +44454,341 @@ export function mountGearAndGrave(elements: {
       if (canFight) fightBtn.className = 'primary-btn';
       else fightBtn.disabled = true;
       card.appendChild(fightBtn);
+      grid.appendChild(card);
+    });
+    menu.appendChild(grid);
+  }
+
+  function notifyQuestProgress(ev: QuestEventPayload) {
+    if (!hero) return;
+    const newlyReady = advanceQuestEvent(hero, ev);
+    if (newlyReady.length > 0 && P) {
+      newlyReady.forEach((q, idx) => {
+        say(P.x, P.y - 72 - idx * 24, `✦ QUEST READY: ${q.title} (Claim in Quests)`, '#fde047');
+      });
+      sfx('loot');
+      persist();
+    }
+  }
+
+  function claimQuestReward(q: QuestDef): boolean {
+    if (!hero || !isQuestReadyToClaim(hero, q)) return false;
+    const qs = ensureQuestState(hero);
+    const rw = q.reward;
+    hero.craft = hero.craft || {};
+    if (rw.craftOrbs) {
+      Object.keys(rw.craftOrbs).forEach((ok) => {
+        hero.craft[ok] = (hero.craft[ok] || 0) + rw.craftOrbs![ok];
+      });
+    }
+    if (rw.brandFlux) hero.brandFlux = (hero.brandFlux || 0) + rw.brandFlux;
+    if (rw.unattunedBrands) {
+      hero.brandBag = hero.brandBag || [];
+      for (let i = 0; i < rw.unattunedBrands; i++) hero.brandBag.push(createUnattunedBrand());
+    }
+    if (rw.reliquaryKeys) {
+      hero.reliquary = ensureReliquaryState(hero.reliquary);
+      hero.reliquary.sealKeys += rw.reliquaryKeys;
+    }
+    if (rw.spite) {
+      save.spite = (save.spite || 0) + rw.spite;
+      save.totalSpite = (save.totalSpite || 0) + rw.spite;
+    }
+    if (rw.shards) hero.shards = (hero.shards || 0) + rw.shards;
+    if (rw.bonusSkillPts) {
+      const add = Math.min(MAX_BONUS_PTS - (hero.bonusPts || 0), rw.bonusSkillPts);
+      if (add > 0) {
+        hero.bonusPts = (hero.bonusPts || 0) + add;
+        hero.treePts = (hero.treePts || 0) + add;
+      }
+    }
+    if (rw.legendaryGem) {
+      hero.gemBag = hero.gemBag || [];
+      hero.gemBag.push(rollLegendaryGemDrop(Math.max(12, hero.deep || 12), true, true, 0.25));
+    }
+    if (rw.gemPower) {
+      hero.gemPower = (hero.gemPower || 0) + rw.gemPower;
+    }
+    if (rw.pinnacleKeyRandom) {
+      const keyPool = Object.values(PINNACLE_KEYS);
+      if (keyPool.length) {
+        const kDef = pick(keyPool);
+        hero.pinnacleKeys = hero.pinnacleKeys || {};
+        hero.pinnacleKeys[kDef.id] = (hero.pinnacleKeys[kDef.id] || 0) + 1;
+      }
+    }
+    if (rw.astrolabeTier) {
+      hero.astrolabes = hero.astrolabes || [];
+      hero.astrolabes.push(makeAstrolabe(Math.max(80, hero.lvl || 80), hero.prestige || 0, { tier: rw.astrolabeTier }));
+    }
+    if (rw.targetedUniqueSlot) {
+      const pool = UNIQUES.filter((u: any) => BASES[u.base]?.slot === rw.targetedUniqueSlot && !u.raidExclusive && u.u !== 'yamato');
+      const uDef = pool.length ? pick(pool) : null;
+      const it = makeItem(Math.max(hero.deep || 1, 12), uDef ? { forceUnique: uDef.u } : { minRarity: 4 });
+      const sz = itemSize(it);
+      const sp = findSpot(hero.bag, sz.w, sz.h);
+      if (sp) {
+        it.gx = sp.gx;
+        it.gy = sp.gy;
+        hero.bag.push(it);
+      } else {
+        save.stash = save.stash || [];
+        save.stash.push(it);
+      }
+    }
+    if (rw.unlockMasterworkStock) {
+      qs.masterworkStockUnlocked = true;
+    }
+    if (rw.systemUnlock) {
+      qs.unlocks = qs.unlocks || {};
+      qs.unlocks[rw.systemUnlock] = true;
+      if (P) {
+        say(P.x, P.y - 92, `✦ SYSTEM UNLOCKED: ${rw.systemUnlockLabel || rw.systemUnlock}!`, '#ffd166', true);
+        spawnLvlPulse('#ffd166');
+      }
+    }
+    if (q.repeatableWeekly) {
+      qs.weeklyClaimed[q.id] = true;
+    } else {
+      qs.claimed[q.id] = Date.now();
+    }
+    ST = stats();
+    sfx('lvl');
+    persist(true);
+    noticeMsg = rw.systemUnlock
+      ? `✦ UNLOCKED ${rw.systemUnlockLabel || rw.systemUnlock}! Claimed "${q.title}"`
+      : `✦ Claimed "${q.title}": ${rw.label}`;
+    return true;
+  }
+
+  function appendVendorQuestBanner(vendor: QuestVendorId, onRefresh: () => void) {
+    if (!hero) return;
+    const ready = getReadyQuests(hero, vendor);
+    if (!ready.length) return;
+    const box = el(
+      'div',
+      'item b4',
+      `<b style="color:#fde047">✦ Ready to Claim (${ready.length})</b>`
+    );
+    ready.forEach((q) => {
+      const row = el(
+        'div',
+        null,
+        `<div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">` +
+          `<div><b style="color:${q.color}">${q.title}</b><div class="dim" style="font-size:11px">Reward: ${q.reward.label}</div></div>` +
+          `</div>`
+      );
+      const cb = btn('✦ Claim Reward', () => {
+        if (claimQuestReward(q)) onRefresh();
+      });
+      cb.className = 'primary-btn';
+      row.firstElementChild?.appendChild(cb);
+      box.appendChild(row);
+    });
+    menu.appendChild(box);
+  }
+
+  let activeQuestTab: 'active' | 'saga' | 'ready' | 'weekly' | 'done' = 'active';
+  function openQuestJournalModal(tabOverride?: string, onBack?: () => void) {
+    if (!hero) return;
+    ensureCharShape(hero);
+    const qs = ensureQuestState(hero);
+    if (tabOverride === 'active' || tabOverride === 'saga' || tabOverride === 'ready' || tabOverride === 'weekly' || tabOverride === 'done') {
+      activeQuestTab = tabOverride;
+    }
+    const allQ = getAllActiveQuestDefs(qs.weeklySeed).filter((q) => isQuestDiscovered(hero, q));
+    const saga = getCisternSagaProgress(hero);
+    const readyList = allQ.filter((q) => isQuestReadyToClaim(hero, q));
+    const weeklyList = allQ.filter((q) => q.category === 'weekly');
+    const doneList = allQ.filter((q) => isQuestClaimed(hero, q));
+    const activeList = allQ.filter((q) => !isQuestClaimed(hero, q) && q.category !== 'weekly' && q.category !== 'raid_story');
+
+    S.closable = true;
+    const topActs: [string, () => void][] = [];
+    if (onBack) topActs.push(['Back', onBack]);
+    topActs.push(['Raids & Cistern', () => openRaidsModal(() => openQuestJournalModal(activeQuestTab, onBack))]);
+    topActs.push(['Triumphs & Titles', () => openTriumphsModal(() => openQuestJournalModal(activeQuestTab, onBack))]);
+    topActs.push(['Close', closeMenu]);
+
+    show(
+      `<h1>Quest Journal &amp; System Unlocks</h1>` +
+        `<div class="endgame-banner">` +
+        `System &amp; Harbor Contracts: <b>${activeList.length}</b> · ` +
+        `Cistern Saga: <b style="color:#c084fc">${saga.completedCount}/${saga.totalChapters} Chapters</b> · ` +
+        `Ready to Claim: <b style="color:#fde047">${readyList.length}</b> · ` +
+        `Weekly (${qs.weeklySeed}): <b style="color:#54d17a">${weeklyList.filter((q) => isQuestClaimed(hero, q)).length}/3</b>` +
+        `<div class="endgame-milestones">Complete System Unlock quests to awaken Legendary Gems, Broker Vaelis, Pinnacle Boss Gates, and the Prestige Ladder — and follow the 6-chapter Cistern Saga to unseal The Cistern Reliquary Raid!</div>` +
+        `</div>`,
+      topActs,
+      'quests'
+    );
+
+    const tabsRow = el('div', 'cust-row');
+    (
+      [
+        ['active', `Active & Unlocks (${activeList.length})`],
+        ['saga', `Cistern Saga (${saga.completedCount}/${saga.totalChapters})`],
+        ['ready', `Ready to Claim (${readyList.length})`],
+        ['weekly', `Weekly Board (${weeklyList.length})`],
+        ['done', `Completed (${doneList.length})`]
+      ] as [typeof activeQuestTab, string][]
+    ).forEach(([tid, lbl]) => {
+      const tb = btn(lbl, () => openQuestJournalModal(tid, onBack));
+      if (activeQuestTab === tid) tb.className = 'primary-btn';
+      tabsRow.appendChild(tb);
+    });
+    menu.appendChild(tabsRow);
+
+    if (activeQuestTab === 'saga') {
+      const sagaBanner = el(
+        'div',
+        'item b4',
+        `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">` +
+          `<div><b style="color:#c084fc;font-size:15px">✦ THE DROWNED ARCHITECTURE · 6-Chapter Cistern Raid Storyline</b>` +
+          `<div class="dim" style="font-size:11.5px;margin-top:3px">Uncover the hidden history of Dry Harbor’s submerged cathedral, forge the resonant keyframe with Torvald &amp; Lyra, and break the final seal to unlock <b>The Cistern Reliquary Raid</b> forever.</div></div>` +
+          `<b style="color:${saga.allDone ? '#54d17a' : '#ffd166'}">${saga.allDone ? '✓ RAID UNSEALED' : `Chapter ${Math.min(saga.totalChapters, saga.completedCount + 1)} / ${saga.totalChapters}`}</b>` +
+          `</div>`
+      );
+      menu.appendChild(sagaBanner);
+
+      saga.chapters.forEach((ch) => {
+        const claimed = isQuestClaimed(hero, ch);
+        const unlocked = isQuestUnlockedByPrereq(hero, ch);
+        const ready = isQuestReadyToClaim(hero, ch);
+        const statusBadge = claimed
+          ? `<span style="font-size:10.5px;color:#54d17a;font-weight:700">✓ CHAPTER COMPLETE</span>`
+          : ready
+            ? `<span style="font-size:10.5px;color:#fde047;font-weight:700">✦ READY TO CLAIM</span>`
+            : unlocked
+              ? `<span style="font-size:10.5px;color:#7fe0ff;font-weight:700">◆ CURRENT CHAPTER</span>`
+              : `<span style="font-size:10.5px;color:#64748b">🔒 LOCKED (Complete Ch. ${(ch.chapterNum || 1) - 1})</span>`;
+
+        const card = el('div', `item ${ready ? 'b4' : claimed ? '' : unlocked ? 'b5' : ''}`);
+        card.style.marginTop = '8px';
+        if (!unlocked && !claimed) card.style.opacity = '0.58';
+
+        const storyHtml = unlocked || claimed
+          ? (ch.storyParagraphs || [])
+              .map((p) => `<p style="margin:6px 0;font-size:12px;line-height:1.52;color:#dbe4f3">${p}</p>`)
+              .join('')
+          : `<p class="dim" style="margin:6px 0;font-size:11.5px;font-style:italic">Complete Chapter ${(ch.chapterNum || 1) - 1} to uncover this chronicle entry...</p>`;
+
+        const objHtml = unlocked
+          ? ch.objectives
+              .map((obj) => {
+                const cur = getObjectiveProgress(hero, ch, obj);
+                const pct = Math.min(100, Math.round((cur / Math.max(1, obj.target)) * 100));
+                const doneObj = cur >= obj.target || claimed;
+                return (
+                  `<div style="margin-top:5px;font-size:11.5px">` +
+                  `<div style="display:flex;justify-content:space-between;color:${doneObj ? '#86efac' : '#e2e8f0'}">` +
+                  `<span>${doneObj ? '✓' : '·'} ${obj.label}</span><b>${claimed ? obj.target : cur}/${obj.target}</b></div>` +
+                  `<div style="height:5px;background:#1e293b;border-radius:3px;overflow:hidden;margin-top:2px">` +
+                  `<div style="height:100%;width:${claimed ? 100 : pct}%;background:${doneObj ? '#54d17a' : ch.color}"></div></div></div>`
+                );
+              })
+              .join('')
+          : '';
+
+        card.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">` +
+          `<b style="color:${ch.color};font-size:13.5px">${ch.title}</b>` +
+          statusBadge +
+          `</div>` +
+          `<div class="dim" style="font-size:11px;margin-top:2px">Chronicle Contact: <b>${ch.vendorName}</b></div>` +
+          storyHtml +
+          (ch.lore && (unlocked || claimed) ? `<div class="dim" style="font-size:11px;font-style:italic;border-left:2px solid ${ch.color}88;padding-left:8px;margin:6px 0">${ch.lore}</div>` : '') +
+          objHtml +
+          `<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.18);font-size:11.5px;color:#fde047"><b>Chapter Reward:</b> ${ch.reward.label}</div>`;
+
+        if (ready) {
+          const cb = btn(ch.reward.systemUnlock ? '✦ Break Seal & Claim Finale Reward' : '✦ Complete Chapter & Advance Story', () => {
+            if (claimQuestReward(ch)) openQuestJournalModal('saga', onBack);
+          });
+          cb.className = 'primary-btn';
+          cb.style.marginTop = '8px';
+          card.appendChild(cb);
+        }
+        menu.appendChild(card);
+      });
+      return;
+    }
+
+    const shown =
+      activeQuestTab === 'ready'
+        ? readyList
+        : activeQuestTab === 'weekly'
+          ? weeklyList
+          : activeQuestTab === 'done'
+            ? doneList
+            : activeList;
+
+    if (!shown.length) {
+      menu.appendChild(
+        el(
+          'div',
+          'item',
+          `<span class="dim">${
+            activeQuestTab === 'ready'
+              ? 'No completed contracts waiting to be claimed right now.'
+              : activeQuestTab === 'done'
+                ? 'No contracts claimed yet — complete objectives in the Depths or Cistern Saga!'
+                : 'All visible contracts in this tab are complete! Check the Cistern Saga tab for the 6-chapter raid storyline.'
+          }</span>`
+        )
+      );
+      return;
+    }
+
+    const grid = el('div', 'essence-grid');
+    shown.forEach((q) => {
+      const catMeta = QUEST_CATEGORY_META[q.category];
+      const claimed = isQuestClaimed(hero, q);
+      const ready = isQuestReadyToClaim(hero, q);
+      const objHtml = q.objectives
+        .map((obj) => {
+          const cur = getObjectiveProgress(hero, q, obj);
+          const pct = Math.min(100, Math.round((cur / Math.max(1, obj.target)) * 100));
+          const doneObj = cur >= obj.target || claimed;
+          return (
+            `<div style="margin-top:4px;font-size:11px">` +
+            `<div style="display:flex;justify-content:space-between;color:${doneObj ? '#86efac' : '#cbd5e1'}">` +
+            `<span>${doneObj ? '✓' : '·'} ${obj.label}</span><b>${claimed ? obj.target : cur}/${obj.target}</b></div>` +
+            `<div style="height:4px;background:#1e293b;border-radius:3px;overflow:hidden;margin-top:2px">` +
+            `<div style="height:100%;width:${claimed ? 100 : pct}%;background:${doneObj ? '#54d17a' : q.color}"></div></div></div>`
+          );
+        })
+        .join('');
+      const unlockPill = q.reward.systemUnlockLabel
+        ? `<div style="margin:5px 0 4px;padding:4px 7px;border-radius:5px;background:rgba(255,209,102,0.12);border:1px solid rgba(255,209,102,0.45);font-size:11px;color:#ffd166"><b>✦ UNLOCKS:</b> ${q.reward.systemUnlockLabel}</div>`
+        : '';
+      const storyNote =
+        q.storyParagraphs && q.storyParagraphs.length
+          ? `<p style="margin:5px 0 4px;font-size:11.5px;line-height:1.45;color:#dbe4f3">${q.storyParagraphs[0]}</p>`
+          : `<p style="margin:5px 0 4px;font-size:11.5px;color:#e2e8f0">${q.summary}</p>`;
+      const card = el(
+        'div',
+        `item ${ready ? 'b4' : q.category === 'discovery' || q.category === 'unlock' ? 'b5' : ''}`,
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">` +
+          `<b style="color:${q.color}">${q.title}</b>` +
+          `<span style="font-size:10px;padding:1px 6px;border-radius:4px;border:1px solid ${catMeta.color}66;color:${catMeta.color}">${catMeta.label}</span>` +
+          `</div>` +
+          `<div class="dim" style="font-size:10.5px;margin-top:2px">Contact: <b>${q.vendorName}</b></div>` +
+          unlockPill +
+          storyNote +
+          (q.lore ? `<div class="dim" style="font-size:10.5px;font-style:italic;margin-bottom:4px">${q.lore}</div>` : '') +
+          objHtml +
+          `<div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(148,163,184,0.18);font-size:11px;color:#fde047"><b>Reward:</b> ${q.reward.label}</div>`
+      );
+      if (ready) {
+        const cb = btn(q.reward.systemUnlock ? '✦ Unlock System & Claim' : '✦ Claim Reward', () => {
+          if (claimQuestReward(q)) openQuestJournalModal(activeQuestTab, onBack);
+        });
+        cb.className = 'primary-btn';
+        card.appendChild(cb);
+      } else if (claimed) {
+        card.appendChild(el('div', null, `<span style="font-size:11px;color:#54d17a;font-weight:700">✓ CLAIMED</span>`));
+      }
       grid.appendChild(card);
     });
     menu.appendChild(grid);
@@ -43774,8 +45031,10 @@ export function mountGearAndGrave(elements: {
     // =========================================================================
     const partyCount = mpClient.inRoom ? Math.max(1, mpClient.playerCount) : 1;
     const isDuoReady = partyCount >= 2;
+    const raidSagaUnlocked = hasSystemUnlock(hero, 'cistern_raid', sandboxActive);
+    const sagaProg = getCisternSagaProgress(hero);
     const hasGateAccess = rq.gateUnlocked || sandboxActive || rq.sealKeys >= 1;
-    const canLaunchLiveRaid = (isDuoReady || sandboxActive) && hasGateAccess;
+    const canLaunchLiveRaid = raidSagaUnlocked && (isDuoReady || sandboxActive) && hasGateAccess;
 
     const cisternTriumphs = TRIUMPHS.filter((t) => t.category === 'cistern');
     const unlockedSet = new Set<string>(Array.isArray(save?.triumphs) ? save.triumphs : []);
@@ -43799,12 +45058,32 @@ export function mountGearAndGrave(elements: {
       'cistern-meta-strip',
       `<span>Seal Keys: <b style="color:#6ee7ff">${rq.sealKeys}</b></span>` +
         `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
+        `<span>Saga: <b style="color:${raidSagaUnlocked ? '#54d17a' : '#c084fc'}">${raidSagaUnlocked ? 'Unsealed' : `Ch. ${Math.min(sagaProg.totalChapters, sagaProg.completedCount + 1)}/${sagaProg.totalChapters}`}</b></span>` +
+        `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
         `<span>Gate: <b style="color:${rq.gateUnlocked ? '#54d17a' : '#fbbf24'}">${rq.gateUnlocked ? 'Unlocked' : 'Sealed (1 Key)'}</b></span>` +
         `<span class="cistern-meta-sep" aria-hidden="true">·</span>` +
         `<span>Relics: <b style="color:#fbbf24">${rq.relics.length}/5</b></span>`
     );
     fHeader.appendChild(metaStrip);
     flagship.appendChild(fHeader);
+
+    if (!raidSagaUnlocked) {
+      const curCh = sagaProg.currentChapter;
+      const sagaBox = el(
+        'div',
+        'endgame-banner',
+        `<b style="color:#c084fc">✦ SEALED BEHIND STORYLINE: "The Drowned Architecture" (Chapter ${Math.min(sagaProg.totalChapters, sagaProg.completedCount + 1)} of ${sagaProg.totalChapters})</b>` +
+          (curCh
+            ? `<div style="margin-top:4px;font-size:12px;color:#f1f5f9"><b>${curCh.title}</b> — ${curCh.summary}</div>` +
+              (curCh.lore ? `<div class="dim" style="font-size:11px;font-style:italic;margin-top:3px">${curCh.lore}</div>` : '')
+            : '')
+      );
+      const openSagaBtn = btn('✦ Open 6-Chapter Cistern Saga Chronicle', () => openQuestJournalModal('saga', () => openRaidsModal(onBack)));
+      openSagaBtn.className = 'primary-btn';
+      openSagaBtn.style.marginTop = '8px';
+      sagaBox.appendChild(openSagaBtn);
+      flagship.appendChild(sagaBox);
+    }
 
     // 4-Column Quantitative Summary Strip (Party Req · Best Time · Triumph Progress · Clears)
     const statStrip = el('div', 'cistern-stat-strip');
@@ -43852,17 +45131,23 @@ export function mountGearAndGrave(elements: {
 
     // Primary Action Bar: Big Enter Button + Gate / Party / Triumphs controls
     const actionsRow = el('div', 'cistern-flagship-actions');
-    const enterLabel = isDuoReady
-      ? rq.gateUnlocked || sandboxActive
-        ? `Enter The Cistern Reliquary (${partyCount} Players)`
-        : rq.sealKeys >= 1
-          ? `Unseal & Enter The Cistern Reliquary (1 Key · ${partyCount} Players)`
-          : 'Enter The Cistern Reliquary (Need 1 Seal Key)'
-      : sandboxActive
-        ? 'Enter The Cistern Reliquary (Sandbox Override)'
-        : 'Enter The Cistern Reliquary (Requires 2+ Players)';
+    const enterLabel = !raidSagaUnlocked
+      ? `Locked — Complete Cistern Saga (${sagaProg.completedCount}/${sagaProg.totalChapters})`
+      : isDuoReady
+        ? rq.gateUnlocked || sandboxActive
+          ? `Enter The Cistern Reliquary (${partyCount} Players)`
+          : rq.sealKeys >= 1
+            ? `Unseal & Enter The Cistern Reliquary (1 Key · ${partyCount} Players)`
+            : 'Enter The Cistern Reliquary (Need 1 Seal Key)'
+        : sandboxActive
+          ? 'Enter The Cistern Reliquary (Sandbox Override)'
+          : 'Enter The Cistern Reliquary (Requires 2+ Players)';
 
     const enterBtn = btn(enterLabel, () => {
+      if (!raidSagaUnlocked) {
+        openQuestJournalModal('saga', () => openRaidsModal(onBack));
+        return;
+      }
       if (!isDuoReady && !sandboxActive) {
         noticeMsg = 'Live Cistern Raid requires 2+ players in a Multiplayer Party. Form a party or launch Practice Mode below!';
         openRaidsModal(onBack);
@@ -43896,6 +45181,7 @@ export function mountGearAndGrave(elements: {
           if (!res.ok) noticeMsg = res.reason || 'Need 1 Reliquary Seal Key.';
           else {
             sfx('parry');
+            notifyQuestProgress({ type: 'cistern_rite', amount: 1 });
             noticeMsg = 'Reliquary Gate unsealed!';
             persist(true);
           }
@@ -43959,15 +45245,21 @@ export function mountGearAndGrave(elements: {
       `<h2 class="crest-hunts-heading">Crest Hunts · Prestige Boss Ladder</h2>` +
       `<p class="crest-hunts-sub">Farmable single-boss Prestige ladder (Level 100+). Each released 5-boss ladder sets the Prestige Soft Cap (+100 per ladder; currently P${pCap}) — past the soft cap, Prestige XP decays 10× per level (10%, 1%, 0.1%, 0.01%…). Earn permanent first-clear Prestige Pts and Crests for your 10-Slot Crest Vault.</p>`;
 
-    if (!prestigeReady) {
-      crestSec.appendChild(
-        el(
-          'div',
-          'endgame-banner',
-          `<b>Unlocks at Level ${MAX_LEVEL}</b> · Current Level: <b>${formatHeroLevelHTML(hero.lvl, hero.prestige)}</b>` +
-            `<div class="endgame-milestones">Reach Level ${MAX_LEVEL} to unlock Prestige Levels 100(X), Crest Hunt Tiers, and the 10-Slot Crest Vault.</div>`
-        )
+    const prestigeQuestUnlocked = hasSystemUnlock(hero, 'prestige_ladder', sandboxActive);
+    if (!prestigeReady || !prestigeQuestUnlocked) {
+      const pLock = el(
+        'div',
+        'endgame-banner',
+        `<b>${!prestigeQuestUnlocked ? 'Prestige Ladder Sealed — Complete Quest: "Crown Beyond the Hundredth"' : `Unlocks at Level ${MAX_LEVEL}`}</b> · Current Level: <b>${formatHeroLevelHTML(hero.lvl, hero.prestige)}</b>` +
+          `<div class="endgame-milestones">${!prestigeQuestUnlocked ? 'Complete "Keys to the Five Thrones" &amp; "Crown Beyond the Hundredth" in your Quest Journal (and reach Level 100) to unlock Prestige Levels 100(X), Crest Hunt Tiers, and the 10-Slot Crest Vault.' : `Reach Level ${MAX_LEVEL} to unlock Prestige Levels 100(X), Crest Hunt Tiers, and the 10-Slot Crest Vault.`}</div>`
       );
+      if (!prestigeQuestUnlocked) {
+        const qBtn = btn('Open Quest Journal', () => openQuestJournalModal('active', () => openRaidsModal(onBack)));
+        qBtn.className = 'primary-btn';
+        qBtn.style.marginTop = '8px';
+        pLock.appendChild(qBtn);
+      }
+      crestSec.appendChild(pLock);
       menu.appendChild(crestSec);
       return;
     }
@@ -44730,18 +46022,23 @@ export function mountGearAndGrave(elements: {
     ];
     const curCat = forgeCats.find((c) => c.id === activeCat) || forgeCats[0];
     const forgeBases = allForgeBaseKeys.filter((k) => curCat.filter(BASES[k]));
-    const rollCost = 90 + (hero.lvl || 1) * 10;
+    const mwUnlocked = !!ensureQuestState(hero).masterworkStockUnlocked;
+    const rollCost = Math.round((90 + (hero.lvl || 1) * 10) * (mwUnlocked ? 0.75 : 1));
 
     show(
       `<h1 style="color:${npc.color}">${npc.name} · ${npc.title}</h1>` +
         `<p class="dim"><i>"${npc.greeting}"</i></p>` +
-        `<p>Gold: <b style="color:var(--gold)">${hero.gold}g</b> · Shards: <b>${hero.shards}</b> · Full Masterwork Armory (Every Weapon, Armor, Off-Hand &amp; Accessory Base).</p>`,
+        `<p>Gold: <b style="color:var(--gold)">${hero.gold}g</b> · Shards: <b>${hero.shards}</b> · Full Masterwork Armory (Every Weapon, Armor, Off-Hand &amp; Accessory Base).` +
+        (mwUnlocked ? ` <b style="color:#54d17a">★ Masterwork Discount Active (-25%)</b>` : '') +
+        `</p>`,
       [
+        ['Quest Journal', () => openQuestJournalModal('active', () => openBlacksmithModal(activeCat))],
         ['Open Full Market & Selling', () => shopMenu()],
         ['Open Gear & Crafting', () => { bagTab = 'gear'; bagMenu(); }],
         ['Leave Forge', closeMenu]
       ]
     );
+    appendVendorQuestBanner('ironjaw', () => openBlacksmithModal(activeCat));
 
     // Secret Mythic Questline ("The Severed Horizon") — Hidden until Severed Sheath Fragment is found in a live Cistern Clear!
     const yq = hero.yamatoQuest;
@@ -44784,6 +46081,8 @@ export function mountGearAndGrave(elements: {
           yItem.gy = sp.gy;
           hero.bag.push(yItem);
           hero.yamatoQuest.stage = 4;
+          discoverQuest(hero, 'discovery_severed_horizon');
+          notifyQuestProgress({ type: 'yamato_quench', amount: 1 });
           sfx('yamato_jce');
           persist(true);
           noticeMsg = '✦ SPACE FRACTURED — EXOTIC KATANA YAMATO AWAKENED IN YOUR BAG!';
@@ -44883,6 +46182,7 @@ export function mountGearAndGrave(elements: {
         it.gx = sp.gx;
         it.gy = sp.gy;
         hero.bag.push(it);
+        notifyQuestProgress({ type: 'forge_craft', amount: 1 });
         sfx('loot');
         persist();
         noticeMsg = `Torvald forged ${it.name} (iLvl ${formatIlvl(it.ilvl)})!`;
@@ -44934,11 +46234,13 @@ export function mountGearAndGrave(elements: {
         `<p class="dim"><i>"${npc.greeting}"</i></p>` +
         `<p>Gold: <b style="color:var(--gold)">${hero.gold}g</b> · Shards: <b>${hero.shards}</b> · Linker Prisms: <b style="color:#7fe0ff">${hero.linkPrisms || 0}</b></p>`,
       [
+        ['Quest Journal', () => openQuestJournalModal('active', () => openScribeModal())],
         ['Open Skill & Support Socket Bench', () => { bagTab = 'skills'; bagMenu(); }],
         ['Open Full Skill Trainer', () => shopMenu()],
         ['Leave Lectern', closeMenu]
       ]
     );
+    appendVendorQuestBanner('lyra', () => openScribeModal());
 
     // Quick Linker Prism & Jewel Craft
     const utilRow = el('div', 'cust-row');

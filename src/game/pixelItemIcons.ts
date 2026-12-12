@@ -286,12 +286,71 @@ function drawPixelGloves(pc: PixelCanvas, baseCol: string, trimCol: string) {
   pc.px(12, 12, t.glint);
 }
 
-function drawPixelGreaves(pc: PixelCanvas, baseCol: string, trimCol: string) {
+function drawPixelGreaves(
+  pc: PixelCanvas,
+  baseCol: string,
+  trimCol: string,
+  style: 'plate' | 'stalker' | 'astral' | 'brigandine' | 'templar' | 'mirage' = 'plate',
+  accentCol?: string
+) {
   const b = makeRamp(baseCol);
   const t = makeRamp(trimCol);
-  pc.shadedPoly([[6, 4], [18, 4], [18, 12], [16, 20], [13, 20], [13, 11], [11, 11], [11, 20], [8, 20], [6, 12]], b);
-  pc.rect(7, 11, 3, 3, t.light);
-  pc.rect(14, 11, 3, 3, t.light);
+  const ac = makeRamp(accentCol || trimCol);
+  if (style === 'stalker') {
+    // Slim emerald leather & shadow-mesh greaves with angled shin straps
+    pc.shadedPoly([[7, 4], [17, 4], [17, 11], [15, 20], [13, 20], [13, 12], [11, 12], [11, 20], [9, 20], [7, 11]], b);
+    pc.hline(7, 5, 10, t.light);
+    pc.line(7, 9, 10, 13, t.mid, 1);
+    pc.line(16, 9, 13, 13, t.mid, 1);
+    pc.hline(8, 16, 3, ac.glint);
+    pc.hline(13, 16, 3, ac.glint);
+  } else if (style === 'astral') {
+    // Flowing royal-indigo silk cuisses with gold hem & arcane cyan thigh runes
+    pc.shadedPoly([[6, 4], [18, 4], [19, 14], [17, 20], [13, 20], [12, 13], [11, 20], [7, 20], [5, 14]], b);
+    pc.hline(6, 5, 12, '#f2c14e');
+    pc.vline(12, 5, 8, '#f2c14e');
+    pc.px(8, 10, t.glint);
+    pc.px(16, 10, t.glint);
+    pc.px(8, 14, ac.glint);
+    pc.px(16, 14, ac.glint);
+    pc.hline(7, 19, 4, '#f2c14e');
+    pc.hline(13, 19, 4, '#f2c14e');
+  } else if (style === 'brigandine') {
+    // Layered riveted bronze-leather brigandine cuisses with iron scale knee bands
+    pc.shadedPoly([[6, 4], [18, 4], [18, 12], [16, 20], [13, 20], [13, 11], [11, 11], [11, 20], [8, 20], [6, 12]], b);
+    pc.hline(6, 6, 12, '#cfd9f2');
+    pc.hline(7, 10, 4, t.light);
+    pc.hline(13, 10, 4, t.light);
+    pc.hline(8, 14, 3, '#cfd9f2');
+    pc.hline(13, 14, 3, '#cfd9f2');
+    pc.px(8, 8, '#f2c14e');
+    pc.px(15, 8, '#f2c14e');
+  } else if (style === 'templar') {
+    // Gilded steel-blue Templar greaves with radiant ward knee-shields & gold tasset trim
+    pc.shadedPoly([[5, 4], [19, 4], [18, 13], [16, 20], [13, 20], [13, 11], [11, 11], [11, 20], [8, 20], [6, 13]], b);
+    pc.hline(6, 5, 12, t.light);
+    pc.shadedRect(7, 10, 4, 4, t);
+    pc.shadedRect(13, 10, 4, 4, t);
+    pc.px(9, 12, ac.glint);
+    pc.px(15, 12, ac.glint);
+    pc.vline(12, 5, 6, t.glint);
+  } else if (style === 'mirage') {
+    // Midnight shadowsilk greaves with crescent amethyst knee-guards & cyan shimmer
+    pc.shadedPoly([[6, 4], [18, 4], [17, 12], [16, 20], [13, 20], [13, 12], [11, 12], [11, 20], [8, 20], [7, 12]], b);
+    pc.hline(7, 5, 10, t.light);
+    pc.shadedPoly([[7, 10], [10, 9], [10, 14], [7, 13]], t);
+    pc.shadedPoly([[17, 10], [14, 9], [14, 14], [17, 13]], t);
+    pc.px(8, 11, ac.glint);
+    pc.px(15, 11, ac.glint);
+    pc.px(9, 17, ac.light);
+    pc.px(14, 17, ac.light);
+  } else {
+    // Classic Heavy Iron Vanguard Plate Greaves with gold kneecap bosses
+    pc.shadedPoly([[6, 4], [18, 4], [18, 12], [16, 20], [13, 20], [13, 11], [11, 11], [11, 20], [8, 20], [6, 12]], b);
+    pc.rect(7, 11, 3, 3, t.light);
+    pc.rect(14, 11, 3, 3, t.light);
+    pc.hline(7, 5, 10, b.light);
+  }
 }
 
 function drawPixelBoots(pc: PixelCanvas, baseCol: string, trimCol: string, wingCol?: string) {
@@ -533,7 +592,7 @@ export function getPixelBaseSVGs(): Record<string, string> {
     helm: makePixelIcon((pc) => drawPixelHelm(pc, '#7b89b0', '#f2c14e', '#ff5d6c', 'great')),
     armor: makePixelIcon((pc) => drawPixelArmor(pc, '#637199', '#f2c14e', '#ffe066', 'plate')),
     gloves: makePixelIcon((pc) => drawPixelGloves(pc, '#6c799e', '#f2c14e')),
-    greaves: makePixelIcon((pc) => drawPixelGreaves(pc, '#637199', '#f2c14e')),
+    greaves: makePixelIcon((pc) => drawPixelGreaves(pc, '#637199', '#f2c14e', 'plate')),
     boots: makePixelIcon((pc) => drawPixelBoots(pc, '#6b4a33', '#f2c14e')),
     // Belts
     belt: makePixelIcon((pc) => drawPixelBelt(pc, '#7a4c2d', '#f2c14e')),
@@ -550,24 +609,29 @@ export function getPixelBaseSVGs(): Record<string, string> {
     es_circlet: makePixelIcon((pc) => drawPixelHelm(pc, '#c98aff', '#f2c14e', '#7fe0ff', 'circlet')),
     es_vestment: makePixelIcon((pc) => drawPixelArmor(pc, '#2c2463', '#f2c14e', '#7fe0ff', 'robe')),
     es_silk: makePixelIcon((pc) => drawPixelGloves(pc, '#3a2d70', '#7fe0ff')),
+    greaves_es: makePixelIcon((pc) => drawPixelGreaves(pc, '#2c2463', '#7fe0ff', 'astral', '#c98aff')),
     es_slippers: makePixelIcon((pc) => drawPixelBoots(pc, '#3a2d70', '#7fe0ff')),
     // Pure Evasion Armor
     ev_hood: makePixelIcon((pc) => drawPixelHelm(pc, '#234534', '#54d17a', '#a8f288', 'hood')),
     ev_garb: makePixelIcon((pc) => drawPixelArmor(pc, '#244233', '#54d17a', '#ffe066', 'leather')),
     ev_wraps: makePixelIcon((pc) => drawPixelGloves(pc, '#5e3e28', '#54d17a')),
+    greaves_ev: makePixelIcon((pc) => drawPixelGreaves(pc, '#244233', '#54d17a', 'stalker', '#a8f288')),
     ev_striders: makePixelIcon((pc) => drawPixelBoots(pc, '#2d4f3d', '#a8f288', '#a8f288')),
     // Hybrids
     hy_ar_ev_helm: makePixelIcon((pc) => drawPixelHelm(pc, '#576378', '#f2c14e', '#54d17a', 'great')),
     hy_ar_ev_chest: makePixelIcon((pc) => drawPixelArmor(pc, '#5c4d3e', '#54d17a', '#a8f288', 'hybrid')),
     hy_ar_ev_gloves: makePixelIcon((pc) => drawPixelGloves(pc, '#5c5042', '#54d17a')),
+    greaves_hybrid: makePixelIcon((pc) => drawPixelGreaves(pc, '#5c4d3e', '#54d17a', 'brigandine', '#f2c14e')),
     hy_ar_ev_boots: makePixelIcon((pc) => drawPixelBoots(pc, '#5c5042', '#54d17a')),
     hy_ar_es_helm: makePixelIcon((pc) => drawPixelHelm(pc, '#7383ab', '#f2c14e', '#7fe0ff', 'crown')),
     hy_ar_es_chest: makePixelIcon((pc) => drawPixelArmor(pc, '#6b7aa3', '#f2c14e', '#7fe0ff', 'plate')),
     hy_ar_es_gloves: makePixelIcon((pc) => drawPixelGloves(pc, '#6b7aa3', '#7fe0ff')),
+    greaves_ar_es: makePixelIcon((pc) => drawPixelGreaves(pc, '#6b7aa3', '#f2c14e', 'templar', '#7fe0ff')),
     hy_ar_es_boots: makePixelIcon((pc) => drawPixelBoots(pc, '#6b7aa3', '#7fe0ff')),
     hy_ev_es_helm: makePixelIcon((pc) => drawPixelHelm(pc, '#201b3b', '#c98aff', '#7fe0ff', 'mask')),
     hy_ev_es_chest: makePixelIcon((pc) => drawPixelArmor(pc, '#1e223d', '#c98aff', '#7fe0ff', 'robe')),
     hy_ev_es_gloves: makePixelIcon((pc) => drawPixelGloves(pc, '#231f40', '#7fe0ff')),
+    greaves_ev_es: makePixelIcon((pc) => drawPixelGreaves(pc, '#231f40', '#c98aff', 'mirage', '#7fe0ff')),
     hy_ev_es_boots: makePixelIcon((pc) => drawPixelBoots(pc, '#231f40', '#7fe0ff')),
     // Summoner Sceptres & Orbs
     sceptre_bone: makePixelIcon((pc) => drawPixelStaff(pc, '#cfc5ad', '#7fe0ff', '#eef4ff', false)),
@@ -675,7 +739,7 @@ export function getPixelUniqueSVGs(): Record<string, string> {
     refraction_aegis: makePixelIcon((pc) => drawPixelShield(pc, '#67e8f9', '#c084fc', '#ffffff')),
     heart_of_the_cistern_amulet: makePixelIcon((pc) => drawPixelAmulet(pc, '#fbbf24', '#38bdf8')),
     // Secret Mythic Exotic Katana: YAMATO
-    yamato: makePixelIcon((pc) => drawPixelKatana(pc, '#64748b', '#e0f7ff', '#f2c14e', '#38bdf8', true))
+    yamato: makePixelIcon((pc) => drawPixelKatana(pc, '#2e1065', '#fff0fa', '#ffd166', '#ff5cd6', true))
   };
   return _uniqueCache;
 }
@@ -910,7 +974,7 @@ export function drawGroundDropPixelIcon(
   t: number
 ) {
   const rar = item?.rar || 0;
-  const rc = ['#cbd5e1', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47', '#7fe0ff'][rar] || '#cbd5e1';
+  const rc = ['#cbd5e1', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47', '#ff5cd6'][rar] || '#cbd5e1';
   const base = String(item?.base || 'ring');
   const uId = String(item?.u || '');
   const fKind = base === 'flask' ? String(item?.flaskKind || 'life') : '';
@@ -918,7 +982,7 @@ export function drawGroundDropPixelIcon(
 
   const spr = getCachedSprite(key, 24, 24, (pc) => {
     if (uId === 'yamato' || base === 'katana') {
-      drawPixelKatana(pc, uId === 'yamato' ? '#64748b' : rc, '#e0f7ff', '#f2c14e', '#38bdf8', uId === 'yamato');
+      drawPixelKatana(pc, uId === 'yamato' ? '#2e1065' : rc, '#fff0fa', '#ffd166', '#ff5cd6', uId === 'yamato');
     } else if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
       if (uId === 'floodgate_breacher_gunblade') drawPixelGunblade(pc, '#38bdf8', '#0f293a', '#f2c14e', '#7dd3fc', 'shotgun');
       else if (uId === 'u_pistolblade_duelist') drawPixelGunblade(pc, '#f8fafc', '#94a3b8', '#f2c14e', '#7fe0ff', 'pistol');
@@ -963,7 +1027,12 @@ export function drawGroundDropPixelIcon(
     else if (base.includes('helm') || base.includes('hood') || base.includes('circlet')) drawPixelHelm(pc, rc, '#f2c14e', '#ffffff', base.includes('hood') ? 'hood' : base.includes('circlet') ? 'circlet' : 'great');
     else if (base.includes('boots') || base.includes('slippers') || base.includes('striders')) drawPixelBoots(pc, rc, '#f2c14e');
     else if (base.includes('gloves') || base.includes('wraps') || base.includes('silk')) drawPixelGloves(pc, rc, '#f2c14e');
-    else if (base.includes('greaves')) drawPixelGreaves(pc, rc, '#f2c14e');
+    else if (base === 'greaves_ev') drawPixelGreaves(pc, '#244233', '#54d17a', 'stalker', rc);
+    else if (base === 'greaves_es') drawPixelGreaves(pc, '#2c2463', '#7fe0ff', 'astral', rc);
+    else if (base === 'greaves_hybrid') drawPixelGreaves(pc, '#5c4d3e', '#54d17a', 'brigandine', rc);
+    else if (base === 'greaves_ar_es') drawPixelGreaves(pc, '#6b7aa3', '#f2c14e', 'templar', rc);
+    else if (base === 'greaves_ev_es') drawPixelGreaves(pc, '#231f40', '#c98aff', 'mirage', rc);
+    else if (base.includes('greaves')) drawPixelGreaves(pc, rc, '#f2c14e', 'plate');
     else if (base === 'amulet') drawPixelAmulet(pc, '#f2c14e', rc);
     else if (base === 'ring') drawPixelRing(pc, '#f2c14e', rc);
     else drawPixelArmor(pc, rc, '#f2c14e', '#ffffff', 'plate');

@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.8.1';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,59 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.8.1',
+    date: '2026-12-11',
+    title: 'Single-Step Combo Input Fix, Proportional Attack-Speed Combos & Live Combo Pips',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Live Combo Step Pips: Displays sleek pixel combo pips beneath your hero while chaining attacks (1–5 electric-blue pips for Yamato, 1–3 gold pips for all other weapons) so every step and finisher is readable at a glance.'
+      ],
+      changed: [
+        'Proportional Attack-Speed Combo Cadence (All Weapons): Removed the multi-fire per-frame while-loop and clamped idle cooldown decay to 0 so every tap advances strictly one combo step instead of dumping an entire string in one frame; attack speed scales swing speed proportionally up to a readable cadence floor while folding excess hyper-APS cleanly into hit damage (zero DPS loss).',
+        'Sleek Yamato Setup Cuts (Hits 1–4): Trimmed Hits 1–4 down to compact, lower-alpha singular blue spatial cuts with zero screen shake or burst, reserving the full Judgment Cut End sphere, shockwave, and shake exclusively for Hit 5.'
+      ]
+    }
+  },
+  {
+    version: '2.8.0',
+    date: '2026-12-11',
+    title: 'Yamato Electric-Blue 5-Hit Choreographed Combo, System-Unlocking Quests & 6-Chapter Cistern Raid Storyline',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Core System-Unlocking Quests: Added impactful progression quests that permanently unlock core game systems — "The Resonant Facets" (Legendary Gems & Resonance Vault), "The Sunken Ledger" (Broker Vaelis Sanctum Quartermaster NPC), "Keys to the Five Thrones" (All 5 Pinnacle Boss Gates), "Crown Beyond the Hundredth" (Prestige Base-Stat Allocator & Crest Hunt Ladder), and "Sparks of the Fractured Loom" (Weapon Brand Loom), with retroactive auto-unlock for veteran characters and Sandbox bypass.',
+        '"The Drowned Architecture" — 6-Chapter Storytelling Questline Unlocking The Cistern Reliquary Raid: Added a dedicated Cistern Saga Chronicle tab in the Quest Journal spanning 6 deeply written sequential chapters with Scribe Lyra, Torvald Ironjaw, and the Reliquary Keeper that culminate in breaking the final seal to permanently unlock The Cistern Reliquary Raid.'
+      ],
+      changed: [
+        'Yamato Electric-Blue Attack VFX & True 5-Hit Choreographed Combo: Restored Yamato’s attacks, blade aura, spatial slices, and Judgment Cut End to iconic electric/ice blue (while keeping Exotic rarity UI Mythic Magenta-Gold), removed the heavy burst from Hits 1–4, and choreographed 5 completely distinct weapon and slash animations (1: low quick-draw horizontal cut, 2: rising diagonal uppercut, 3: downward backhand cross-cut, 4: straight piercing lance-thrust, 5: Judgment Cut End sheath-click & shattered sapphire multi-slash sphere).'
+      ]
+    }
+  },
+  {
+    version: '2.7.0',
+    date: '2026-12-11',
+    title: 'Yamato 5-Hit Combo & Mythic Exotic Styling, Full Quest System, Expanded Soul Form, 6 Greaves + Armor Sets & Complete Cistern Raid Machine',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Full Quest System & Journal UI: Added a def-driven Quest Journal (Active, Ready to Claim, Weekly Board, Completed) with HUD ready-count badge, inline Dry Harbor vendor turn-in banners (Ironjaw, Scribe Lyra, Orin, Reliquary), Campaign Acts, Apex Bounties, Mythic Discoveries (Yamato & 6th Cistern Symbol), Cistern Raid Contracts, and a 3-contract rotating Weekly Board paying meaningful rewards (Skill Points, Brand Flux, Exalted Orbs, Reliquary Seal Keys, permanent -25% Forge discount).',
+        'Expanded Soul Form Mechanics: Added phaseable Spirit Barrier Walls protecting Soul Caches across dungeon rooms, a Soul Sever attack in Soul Form [R] that shatters boss Ethereal Veils / Spirit Shields and applies 10s +35% vulnerability, and Ethereal Veil boss phases.',
+        '6 Greaves Bases + Bespoke Pixel Icons & Connected 6-Archetype Base Armor Sets: Added Templar Gilded Greaves and Mirage Weave Greaves (6 total Greaves bases with unique inventory & ground-drop pixel sprites) and connected 2pc/4pc/5pc Base Armor Set Bonuses across Helm, Chest, Gloves, Greaves, and Boots.',
+        'Complete Cistern Raid "One Enormous Machine" Vision: Added the hidden 6th Secret Symbol (Severed Mirror — discovered in Stage III via Soul Form and attuned at Stage VI), Raid-Wide Continuity across encounters, optional Mastery Challenges (+Brand Flux), Stage II Warden 3-chain/3-state recoverable failure, Stage III genuine vs deceptive mirror reflections & hostile statue eyes, Stage V Counterweight Cage lever & gaze-frozen Anchor Mirror Husks, and Stage VI Heart 3-Form core mutations, Soul-Severable Veil, and 1.8s silence beat.'
+      ],
+      changed: [
+        'Yamato Buff, 5-Hit Dimensional Combo & Distinct Exotic Rarity Color: Buffed Yamato scaling to 4,000+ damage at Lv 100 (+10), upgraded attacks to a 5-hit combo (4 varied singular spatial slices culminating in a multi-slash Judgment Cut End sphere on Hit 5), and changed Exotic rarity styling from blue to unmistakable Mythic Magenta-Rose & Gold (#ff5cd6 / #ffd166).'
+      ],
+      fixed: [
+        'Cistern Stage IV Bounded Pool Hitboxes & Bidirectional Linked Doors: Bounded Riptide and Still Water pools strictly in both width and vertical height so jumping/ledges cleanly avoid Riptide instability, and linked Manifested Resonant Doors bidirectionally so leaving an encounter returns directly to the exact host room and doorway coordinates.'
+      ]
+    }
+  },
   {
     version: '2.6.0',
     date: '2026-12-11',

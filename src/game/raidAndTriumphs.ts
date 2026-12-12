@@ -2,7 +2,7 @@
 // GEAR & GRAVE — THE RELIQUARY OF ECHOES, CISTERN RELIQUARY RAID & TRIUMPHS
 // ============================================================================
 
-export type CisternSymbolId = 'crescent' | 'chalice' | 'eye' | 'bell' | 'crown';
+export type CisternSymbolId = 'crescent' | 'chalice' | 'eye' | 'bell' | 'crown' | 'fracture';
 
 export interface CisternSymbolDef {
   id: CisternSymbolId;
@@ -10,17 +10,21 @@ export interface CisternSymbolDef {
   glyph: string;
   color: string;
   glow: string;
+  behavior: string;
+  isSecret?: boolean;
 }
 
 export const CISTERN_SYMBOLS: Record<CisternSymbolId, CisternSymbolDef> = {
-  crescent: { id: 'crescent', name: 'Tide Crescent', glyph: '☽', color: '#6ee7ff', glow: '#22d3ee' },
-  chalice:  { id: 'chalice',  name: 'Sunken Chalice', glyph: '☤', color: '#a78bfa', glow: '#7c3aed' },
-  eye:      { id: 'eye',      name: 'Watcher Eye',    glyph: '◉', color: '#fbbf24', glow: '#d97706' },
-  bell:     { id: 'bell',     name: 'Toll Bell',      glyph: '⍾', color: '#f87171', glow: '#dc2626' },
-  crown:    { id: 'crown',    name: 'Drowned Crown',  glyph: '♛', color: '#34d399', glow: '#059669' },
+  crescent: { id: 'crescent', name: 'Tide Crescent', glyph: '☽', color: '#6ee7ff', glow: '#22d3ee', behavior: 'Shifts water currents' },
+  chalice:  { id: 'chalice',  name: 'Sunken Chalice', glyph: '☤', color: '#a78bfa', glow: '#7c3aed', behavior: 'Pools still water beneath' },
+  eye:      { id: 'eye',      name: 'Watcher Eye',    glyph: '◉', color: '#fbbf24', glow: '#d97706', behavior: 'Orients statues & mechanisms' },
+  bell:     { id: 'bell',     name: 'Toll Bell',      glyph: '⍾', color: '#f87171', glow: '#dc2626', behavior: 'Resonates stone structures' },
+  crown:    { id: 'crown',    name: 'Drowned Crown',  glyph: '♛', color: '#34d399', glow: '#059669', behavior: 'Harmonizes nearby symbols' },
+  fracture: { id: 'fracture', name: 'Severed Mirror', glyph: '❖', color: '#ff5cd6', glow: '#ffd166', behavior: 'Perceived only in Soul Form', isSecret: true },
 };
 
 export const CISTERN_SYMBOL_LIST: CisternSymbolId[] = ['crescent', 'chalice', 'eye', 'bell', 'crown'];
+export const CISTERN_SECRET_SYMBOL_ID: CisternSymbolId = 'fracture';
 
 export interface ReliquaryRelicDef {
   id: string;

@@ -1286,7 +1286,42 @@ export function drawCisternSymbolGlyph(
   g.strokeStyle = '#07131a';
   g.fillStyle = sym.color;
 
-  if (symId === 'crescent') {
+  if (symId === 'fracture') {
+    // 6th Secret Symbol — Severed Mirror (twin offset diamond halves split by a golden dimensional rift)
+    g.fillStyle = '#ff5cd6';
+    g.beginPath();
+    g.moveTo(-r * 0.14, -r * 0.9);
+    g.lineTo(-r * 0.88, -r * 0.04);
+    g.lineTo(-r * 0.14, r * 0.84);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#ffd166';
+    g.beginPath();
+    g.moveTo(r * 0.16, -r * 0.84);
+    g.lineTo(r * 0.9, r * 0.04);
+    g.lineTo(r * 0.16, r * 0.9);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = Math.max(1.2, size * 0.08);
+    g.beginPath();
+    g.moveTo(r * 0.24, -r * 0.92);
+    g.lineTo(-r * 0.24, r * 0.92);
+    g.stroke();
+  } else if (symId === 'crescent') {
+    if (pulse > 0.15 && !dim) {
+      // Diegetic current ripple beneath Crescent
+      g.strokeStyle = 'rgba(110, 231, 255, 0.5)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(-r * 1.1, r * 1.05);
+      g.quadraticCurveTo(0, r * (0.8 + pulse * 0.25), r * 1.1, r * 1.05);
+      g.stroke();
+      g.strokeStyle = '#07131a';
+      g.lineWidth = Math.max(1.5, size * 0.12);
+    }
     g.beginPath();
     g.arc(0, 0, r * 0.86, 0.35 * Math.PI, 1.65 * Math.PI, false);
     g.arc(r * 0.34, 0, r * 0.66, 1.52 * Math.PI, 0.48 * Math.PI, true);
@@ -1294,6 +1329,14 @@ export function drawCisternSymbolGlyph(
     g.fill();
     g.stroke();
   } else if (symId === 'chalice') {
+    if (pulse > 0.15 && !dim) {
+      // Diegetic still-water pool ellipse beneath Chalice
+      g.fillStyle = 'rgba(167, 139, 250, 0.32)';
+      g.beginPath();
+      g.ellipse(0, r * 1.08, r * 0.95, r * 0.26, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = sym.color;
+    }
     g.beginPath();
     g.moveTo(-r * 0.72, -r * 0.76);
     g.lineTo(r * 0.72, -r * 0.76);
@@ -1325,6 +1368,16 @@ export function drawCisternSymbolGlyph(
     g.fillStyle = '#ffffff';
     g.fillRect(-1, -Math.round(r * 0.22), 2, 2);
   } else if (symId === 'bell') {
+    if (pulse > 0.15 && !dim) {
+      // Diegetic resonant acoustic ring around Toll Bell
+      g.strokeStyle = 'rgba(248, 113, 113, 0.45)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(0, 0, r * (1.05 + pulse * 0.4), 0, Math.PI * 2);
+      g.stroke();
+      g.strokeStyle = '#07131a';
+      g.lineWidth = Math.max(1.5, size * 0.12);
+    }
     g.beginPath();
     g.moveTo(0, -r * 0.82);
     g.quadraticCurveTo(r * 0.58, -r * 0.68, r * 0.62, r * 0.24);

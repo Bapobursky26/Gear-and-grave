@@ -19,7 +19,7 @@ export const drawPinnacleBossPreview = drawPinnacleBossPreviewArt;
 function rarColors(it: any, fallbackBase = '#5d6685', fallbackTrim = '#f2c14e'): { base: string; trim: string; glow: string } {
   if (!it) return { base: fallbackBase, trim: fallbackTrim, glow: fallbackTrim };
   // Exotic & Unique bespoke palettes matching inventory pixelItemIcons.ts!
-  if (it.u === 'yamato') return { base: '#94a3b8', trim: '#f2c14e', glow: '#7fe0ff' };
+  if (it.u === 'yamato') return { base: '#e2e8f0', trim: '#f2c14e', glow: '#38bdf8' };
   if (it.u === 'glass') return { base: '#9e2438', trim: '#ff9aa8', glow: '#ffe066' };
   if (it.u === 'lensplate') return { base: '#2d4c7a', trim: '#7fe0ff', glow: '#d9a8ff' };
   if (it.u === 'last') return { base: '#b83244', trim: '#ffe066', glow: '#ffffff' };
@@ -58,7 +58,7 @@ function rarColors(it: any, fallbackBase = '#5d6685', fallbackTrim = '#f2c14e'):
   if (it.u === 'u_gunblade_salvo') return { base: '#fb7185', trim: '#ffe066', glow: '#ff9a47' };
   if (it.u === 'u_gunblade_stormbreaker') return { base: '#a5f3fc', trim: '#f2c14e', glow: '#e0f2fe' };
   if (it.u === 'u_gunblade_hellfire') return { base: '#ff5924', trim: '#fbbf24', glow: '#fef08a' };
-  if (it.rar === 5) return { base: '#7fe0ff', trim: '#f2c14e', glow: '#e0f7ff' };
+  if (it.rar === 5) return { base: '#ff5cd6', trim: '#ffd166', glow: '#ff9ef0' };
   if (it.rar === 4) return { base: '#d46a28', trim: '#ffe066', glow: '#ffb35c' };
   if (it.rar === 3) return { base: '#b89632', trim: '#fff2b0', glow: '#ffe57a' };
   if (it.rar === 2) return { base: '#3d63b8', trim: '#7fe0ff', glow: '#8cb8ff' };
@@ -1390,7 +1390,41 @@ export function drawDetailedHero(
         // Smooth ease-out curve for crisp, readable weapon follow-through
         const ease = 1 - Math.pow(1 - swProg, 2.4);
         const cStep = P.comboCurStep || 0;
-        if (cStep === 1) {
+        if (isYamato) {
+          // 5-Step Yamato Iaijutsu Choreography (5 completely distinct animations!):
+          // 0: Low hip quick-draw horizontal slash
+          // 1: Steep low-to-high rising diagonal uppercut
+          // 2: High-shoulder downward backhand cross-cut
+          // 3: Deep forward horizontal piercing lunge-thrust (straight blade!)
+          // 4: Judgment Cut End — blinding overhead arc into crisp hip-sheath click!
+          const lunge = Math.sin(swProg * Math.PI);
+          if (cStep === 0) {
+            thrustShiftX = Math.cos(aim) * lunge * 5.8;
+            thrustShiftY = Math.sin(aim) * lunge * 2.5 + 1.5 * (1 - ease);
+            aim += (-1.55 + ease * 2.85) * f;
+          } else if (cStep === 1) {
+            thrustShiftX = Math.cos(aim) * lunge * 6.4;
+            thrustShiftY = Math.sin(aim) * lunge * 4.0 - lunge * 4.2;
+            aim += (1.78 - ease * 3.35) * f;
+          } else if (cStep === 2) {
+            thrustShiftX = Math.cos(aim) * lunge * 7.2;
+            thrustShiftY = Math.sin(aim) * lunge * 4.6 + lunge * 2.4;
+            aim += (-1.85 + ease * 3.15) * f;
+          } else if (cStep === 3) {
+            // Pure horizontal piercing thrust straight along aim line!
+            const thrustCurve = swProg < 0.45 ? swProg / 0.45 : Math.max(0, 1 - (swProg - 0.45) / 0.55);
+            thrustShiftX = Math.cos(aim) * thrustCurve * 13.5;
+            thrustShiftY = Math.sin(aim) * thrustCurve * 11.0;
+            aim += (-0.06 + ease * 0.12) * f;
+          } else {
+            // Step 5 (cStep === 4): Judgment Cut End — rapid draw arc snapped cleanly back to the hip sheath!
+            const snap = swProg < 0.36 ? swProg / 0.36 : 1;
+            const sheath = swProg < 0.36 ? 0 : (swProg - 0.36) / 0.64;
+            thrustShiftX = Math.cos(aim) * (snap * 5.2 - sheath * 5.8);
+            thrustShiftY = -snap * 3.0 + sheath * 3.4;
+            aim += (-2.35 + snap * 4.35 - sheath * 1.4) * f;
+          }
+        } else if (cStep === 1) {
           // Step 2: Unmistakable reverse rising slash OR forward lunging pierce!
           if (wepBase === 'dagger' || wepBase === 'stiletto' || wepBase === 'kris' || wepBase === 'kukri' || gear.main?.u === 'harborneedle') {
             const jab = Math.sin(swProg * Math.PI);
@@ -1421,7 +1455,7 @@ export function drawDetailedHero(
         }
       }
     } else if (isYamato) {
-      // Idle Yamato scabbard-ready iaijutsu stance at hip with subtle astral shimmer
+      // Idle Yamato scabbard-ready iaijutsu stance at hip with subtle mythic magenta-gold shimmer
       g.save();
       g.strokeStyle = '#1e1b4b';
       g.lineWidth = 2.4;
@@ -1429,8 +1463,8 @@ export function drawDetailedHero(
       g.moveTo(x - f * 8, y - 7);
       g.lineTo(x + f * 5, y - 10);
       g.stroke();
-      g.strokeStyle = 'rgba(127, 224, 255, 0.75)';
-      g.lineWidth = 0.8;
+      g.strokeStyle = 'rgba(255, 92, 214, 0.85)';
+      g.lineWidth = 0.9;
       g.beginPath();
       g.moveTo(x - f * 7, y - 7.5);
       g.lineTo(x + f * 5, y - 10.5);
