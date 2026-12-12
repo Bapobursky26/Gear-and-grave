@@ -9,6 +9,7 @@
 import { ELEM_META, type ElementType } from './enemyDefs';
 import { ENEMY_MODIFIERS } from './draftSystem';
 import { makeRamp, getCachedSprite, blitSprite } from './pixelSpriteEngine';
+import { drawCisternEnemy } from './cisternEnemySprites';
 
 function drawDummySprite(g: CanvasRenderingContext2D, e: any) {
   const spr = getCachedSprite('enemy_dummy_v3', 44, 60, (pc) => {
@@ -566,6 +567,10 @@ function buildEnemyPixelSprite(
 export function drawDetailedEnemyArt(g: CanvasRenderingContext2D, e: any, t: number) {
   if (e.type === 'dummy') {
     drawDummySprite(g, e);
+    return;
+  }
+  if (e.cisternKind || String(e.spr || e.sprite || '').startsWith('cistern_')) {
+    drawCisternEnemy(g, e, t);
     return;
   }
   const x = Math.round(e.x);

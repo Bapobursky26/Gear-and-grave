@@ -22,7 +22,18 @@ export type MusicTrackId =
   | 'pinnacle_nyxara'
   | 'pinnacle_malakor'
   | 'pinnacle_aurelius'
-  | 'pinnacle_vexarion';
+  | 'pinnacle_vexarion'
+  | 'cistern_approach'
+  | 'cistern_explore'
+  | 'cistern_vista'
+  | 'cistern_seal'
+  | 'cistern_warden'
+  | 'cistern_twins'
+  | 'cistern_heart_p1'
+  | 'cistern_heart_p2'
+  | 'cistern_heart_p3'
+  | 'cistern_wipe'
+  | 'cistern_aftermath';
 
 type VoiceKind =
   | 'harp'
@@ -35,7 +46,16 @@ type VoiceKind =
   | 'strings'
   | 'void';
 
-type PercStyle = 'none' | 'soft_pulse' | 'anvil' | 'crystal_tick' | 'clockwork' | 'void_throb' | 'battle_drums';
+type PercStyle =
+  | 'none'
+  | 'soft_pulse'
+  | 'anvil'
+  | 'crystal_tick'
+  | 'clockwork'
+  | 'void_throb'
+  | 'battle_drums'
+  | 'brine_drip'
+  | 'cistern_drums';
 
 interface TrackSpec {
   id: MusicTrackId;
@@ -766,6 +786,525 @@ const TRACKS: Record<Exclude<MusicTrackId, 'silence'>, TrackSpec> = {
     echoMix: 0.4,
     echoTime: 0.75,
     intensity: 0.92
+  },
+
+  // ============================================================================
+  // THE CISTERN RELIQUARY — UNIFIED RAID SCORE FAMILY
+  // Signature 4-Note Cistern Brine Motif (Bell Interval):
+  //   D -> A -> Bb -> F  ([62, 69, 70, 65] / [74, 81, 82, 77])
+  //   Rising 5th, aching minor 2nd swell, falling 4th — woven through every stage,
+  //   vista swell, boss fight, key-shifted Heart phase, and D-Major Vault resolution.
+  // ============================================================================
+
+  // 1. Enter Reliquary / Stage I First Steps — low sub-drone, water drips, distant metal, ghost of the motif
+  cistern_approach: {
+    id: 'cistern_approach',
+    label: 'The Cistern — First Descent',
+    bpm: 56,
+    stepsPerBar: 8,
+    // Deep open fifths in D: D5 -> Bb(open) -> D5 -> A(sus4)
+    chords: [
+      [38, 45, 50],
+      [38, 45, 50],
+      [34, 41, 46],
+      [38, 45, 50],
+      [38, 45, 50],
+      [41, 48, 53],
+      [34, 41, 45],
+      [33, 40, 45]
+    ],
+    // Ultra-sparse ghost of the 4-note motif (D - A - Bb - F) emerging slowly from the dark
+    melodyA: [
+      62, null, null, null, null, null, null, null,
+      null, null, null, null, 69, null, null, null,
+      70, null, null, null, null, null, null, null,
+      null, null, 65, null, null, null, null, null
+    ],
+    melodyB: [
+      null, null, null, null, 62, null, null, null,
+      null, null, 69, null, null, null, null, null,
+      null, null, null, 70, null, null, 69, null,
+      null, null, null, null, 65, null, null, null
+    ],
+    padWave: 'sine',
+    padCutoff: 340,
+    padGain: 0.14,
+    leadVoice: 'bell',
+    leadGain: 0.085,
+    bassWave: 'sine',
+    bassGain: 0.18,
+    bassPattern: [1, 0, 0, 0, 0, 0, 0, 0],
+    perc: 'brine_drip',
+    percGain: 0.055,
+    echoMix: 0.62,
+    echoTime: 1.0,
+    intensity: 0.62
+  },
+
+  // 2. Between Encounters (Approach Halls, Whispering Gallery, Causeway, Collapsing Span)
+  cistern_explore: {
+    id: 'cistern_explore',
+    label: 'The Cistern — Echoes in Stone',
+    bpm: 72,
+    stepsPerBar: 8,
+    // Dm(add9) -> Bbmaj7 -> Gm9 -> Asus4 -> Dm -> Fmaj7 -> Bbmaj7 -> A7sus4
+    chords: [
+      [38, 45, 50, 53],
+      [46, 53, 57, 62],
+      [43, 50, 53, 58],
+      [45, 52, 57, 62],
+      [38, 45, 50, 57],
+      [41, 48, 53, 57],
+      [46, 53, 57, 62],
+      [45, 52, 57, 61]
+    ],
+    // Full 4-note Cistern motif (D -> A -> Bb -> F) enters clearly with cavernous scale
+    melodyA: [
+      74, null, null, 81, 82, null, null, 77,
+      74, null, null, null, 72, null, 69, null,
+      74, null, null, 81, 82, null, 81, null,
+      77, null, 76, null, 74, null, null, null
+    ],
+    melodyB: [
+      74, null, 81, null, 82, null, 84, null,
+      81, null, null, 77, 74, null, null, null,
+      70, null, 74, null, 77, null, 76, null,
+      73, null, null, 74, null, null, null, null
+    ],
+    arp: [
+      50, null, 57, null, 58, null, 53, null,
+      46, null, 53, null, 57, null, 53, null
+    ],
+    padWave: 'triangle',
+    padCutoff: 560,
+    padGain: 0.14,
+    leadVoice: 'bell',
+    leadGain: 0.13,
+    bassWave: 'triangle',
+    bassGain: 0.16,
+    bassPattern: [1, 0, 0, 0, 2, 0, 0, 0],
+    perc: 'brine_drip',
+    percGain: 0.06,
+    echoMix: 0.54,
+    echoTime: 0.75,
+    intensity: 0.76
+  },
+
+  // 3. Scripted Vista Swell — monumental theme peak players hum afterward
+  cistern_vista: {
+    id: 'cistern_vista',
+    label: 'The Cistern — Monumental Vista',
+    bpm: 68,
+    stepsPerBar: 8,
+    // Grand cathedral harmony beneath the full-octave Cistern motif
+    chords: [
+      [38, 45, 50, 57, 62],
+      [46, 53, 58, 62, 65],
+      [41, 48, 53, 60, 65],
+      [45, 52, 57, 61, 64],
+      [38, 45, 50, 57, 65],
+      [43, 50, 55, 58, 62],
+      [46, 53, 57, 62, 69],
+      [45, 52, 57, 64, 69]
+    ],
+    // Unmistakable soaring statement of D -> A -> Bb -> F -> E -> D
+    melodyA: [
+      74, null, 81, null, 82, null, 77, null,
+      76, null, 74, null, 81, null, null, null,
+      86, null, 81, null, 82, null, 77, null,
+      76, null, 73, null, 74, null, null, null
+    ],
+    melodyB: [
+      74, null, 81, null, 82, null, 86, null,
+      84, null, 81, null, 77, null, null, null,
+      74, null, 77, null, 82, null, 81, null,
+      76, null, 74, null, null, null, null, null
+    ],
+    arp: [
+      62, 69, 70, 65, 62, 69, 70, 65,
+      58, 65, 69, 62, 57, 64, 69, 61
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 780,
+    padGain: 0.16,
+    leadVoice: 'strings',
+    leadGain: 0.18,
+    bassWave: 'triangle',
+    bassGain: 0.18,
+    bassPattern: [1, 0, 0, 0, 2, 0, 3, 0],
+    perc: 'soft_pulse',
+    percGain: 0.08,
+    echoMix: 0.56,
+    echoTime: 0.75,
+    intensity: 0.92
+  },
+
+  // 4. Boss Seal / Stone Iris Closes — tight tension ostinato right before the drop
+  cistern_seal: {
+    id: 'cistern_seal',
+    label: 'The Cistern — Seal Closing',
+    bpm: 102,
+    stepsPerBar: 8,
+    chords: [
+      [38, 45, 50],
+      [38, 45, 50],
+      [38, 46, 53],
+      [33, 40, 45]
+    ],
+    melodyA: [
+      62, null, 69, null, 70, null, 69, null,
+      62, null, 69, null, 70, null, 65, null
+    ],
+    melodyB: [
+      74, null, 69, null, 70, null, 65, null,
+      62, null, 69, null, 70, null, 73, null
+    ],
+    arp: [50, 57, 58, 57, 50, 57, 58, 53],
+    padWave: 'sawtooth',
+    padCutoff: 440,
+    padGain: 0.11,
+    leadVoice: 'bell',
+    leadGain: 0.12,
+    bassWave: 'sawtooth',
+    bassGain: 0.17,
+    bassPattern: [1, 0, 1, 0, 1, 0, 2, 0],
+    perc: 'anvil',
+    percGain: 0.11,
+    echoMix: 0.34,
+    echoTime: 0.5,
+    intensity: 0.82
+  },
+
+  // 5. Stage II Boss — Thalassar, The Gate Warden (Iron Brass & Floodgate Anvils on the Cistern Motif)
+  cistern_warden: {
+    id: 'cistern_warden',
+    label: 'Thalassar, The Gate Warden',
+    bpm: 118,
+    stepsPerBar: 8,
+    // Heavy D Phrygian/Minor iron chords
+    chords: [
+      [38, 45, 50, 53],
+      [39, 46, 51, 55],
+      [34, 41, 46, 50],
+      [33, 40, 45, 49],
+      [38, 45, 50, 57],
+      [43, 50, 55, 58],
+      [34, 41, 46, 53],
+      [33, 40, 45, 52]
+    ],
+    // Cistern motif (D -> A -> Bb -> F) hammered on aggressive war brass
+    melodyA: [
+      62, null, 69, 69, 70, null, 65, null,
+      63, null, 65, 62, 57, null, null, null,
+      62, 65, 69, null, 70, null, 74, 70,
+      69, null, 65, null, 64, null, 61, null
+    ],
+    melodyB: [
+      74, null, 81, 81, 82, null, 77, null,
+      75, null, 74, 70, 69, null, 65, null,
+      67, 70, 74, null, 77, 76, 74, 70,
+      69, null, 73, null, 76, null, 73, null
+    ],
+    arp: [
+      50, 57, 58, 53, 50, 57, 58, 53,
+      51, 55, 58, 51, 46, 53, 57, 50
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 620,
+    padGain: 0.12,
+    leadVoice: 'brass',
+    leadGain: 0.17,
+    bassWave: 'sawtooth',
+    bassGain: 0.19,
+    bassPattern: [1, 0, 1, 1, 2, 0, 1, 3],
+    perc: 'anvil',
+    percGain: 0.16,
+    echoMix: 0.3,
+    echoTime: 0.5,
+    intensity: 0.92
+  },
+
+  // 6. Stage IV Boss — Vespera & Nyx, The Twin Refractions (Mirrored Glass Celesta & Counterpoint)
+  cistern_twins: {
+    id: 'cistern_twins',
+    label: 'Vespera & Nyx, Twin Refractions',
+    bpm: 130,
+    stepsPerBar: 8,
+    // Dm -> Bbmaj7 -> C#dim7 -> Dm -> Gm -> Eb -> Bb -> A7
+    chords: [
+      [38, 45, 50, 53],
+      [46, 53, 57, 62],
+      [49, 55, 58, 64],
+      [38, 45, 50, 57],
+      [43, 50, 55, 58],
+      [39, 46, 51, 55],
+      [46, 53, 58, 62],
+      [45, 52, 57, 61]
+    ],
+    // Cistern motif in high fractured glass, answered by its inverted reflection
+    melodyA: [
+      74, 81, 82, 77, 74, null, 81, 82,
+      81, 74, 73, 77, 74, null, 69, null,
+      74, 81, 82, 86, 84, 82, 81, 77,
+      76, 79, 81, 76, 73, null, 74, null
+    ],
+    melodyB: [
+      86, 81, 82, 77, 81, 82, 86, 89,
+      88, 86, 82, 81, 77, null, 74, null,
+      79, 82, 86, 82, 81, 77, 74, 70,
+      69, 73, 76, 81, 82, null, 81, null
+    ],
+    arp: [
+      62, 69, 70, 65, 69, 62, 65, 70,
+      58, 65, 69, 62, 65, 58, 62, 69
+    ],
+    padWave: 'triangle',
+    padCutoff: 1080,
+    padGain: 0.11,
+    leadVoice: 'celesta',
+    leadGain: 0.16,
+    bassWave: 'triangle',
+    bassGain: 0.17,
+    bassPattern: [1, 3, 1, 0, 2, 3, 1, 2],
+    perc: 'crystal_tick',
+    percGain: 0.15,
+    echoMix: 0.4,
+    echoTime: 0.375,
+    intensity: 0.92
+  },
+
+  // 7. Stage VI Final Boss — Heart of the Cistern Phase 1 (Chained Cathedral Cage, D Minor)
+  cistern_heart_p1: {
+    id: 'cistern_heart_p1',
+    label: 'The Heart of the Cistern — I. The Cage',
+    bpm: 120,
+    stepsPerBar: 8,
+    chords: [
+      [38, 45, 50, 53],
+      [46, 53, 58, 62],
+      [41, 48, 53, 57],
+      [45, 52, 57, 61],
+      [38, 45, 50, 57],
+      [43, 50, 55, 58],
+      [46, 53, 57, 62],
+      [45, 52, 57, 61]
+    ],
+    // Grand solemn organ + bell Cistern motif
+    melodyA: [
+      74, null, 81, null, 82, null, 77, 74,
+      70, null, 74, 77, 76, null, 73, null,
+      74, 77, 81, null, 82, null, 86, 81,
+      77, null, 76, 74, 73, null, 69, null
+    ],
+    melodyB: [
+      86, null, 81, 82, 84, null, 81, 77,
+      74, null, 77, 81, 82, null, 77, null,
+      74, 76, 77, 81, 82, 81, 77, 74,
+      73, null, 76, 81, 79, null, 76, null
+    ],
+    arp: [
+      50, 57, 58, 53, 50, 57, 62, 57,
+      46, 53, 58, 53, 45, 52, 57, 61
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 680,
+    padGain: 0.13,
+    leadVoice: 'organ',
+    leadGain: 0.16,
+    bassWave: 'sawtooth',
+    bassGain: 0.18,
+    bassPattern: [1, 0, 1, 2, 1, 0, 3, 2],
+    perc: 'cistern_drums',
+    percGain: 0.15,
+    echoMix: 0.38,
+    echoTime: 0.5,
+    intensity: 0.94
+  },
+
+  // 8. Stage VI Final Boss — Heart of the Cistern Phase 2 (Ruptured Abyssal Flood — KEY SHIFT UP TO F MINOR!)
+  cistern_heart_p2: {
+    id: 'cistern_heart_p2',
+    label: 'The Heart of the Cistern — II. The Rupture',
+    bpm: 128,
+    stepsPerBar: 8,
+    // Key change +3 semitones to F minor: Fm -> Db -> Bbm -> C7 -> Fm -> Eb -> Db -> C7
+    chords: [
+      [41, 48, 53, 56],
+      [49, 53, 56, 61],
+      [46, 53, 58, 61],
+      [48, 55, 60, 64],
+      [41, 48, 53, 60],
+      [51, 55, 58, 63],
+      [49, 53, 56, 61],
+      [48, 52, 55, 60]
+    ],
+    // Cistern motif transposed into F minor: F -> C -> Db -> Ab ([77, 84, 85, 80])!
+    melodyA: [
+      77, null, 84, 84, 85, null, 80, 77,
+      73, null, 77, 80, 79, null, 76, null,
+      77, 80, 84, null, 85, 87, 85, 80,
+      79, null, 77, 76, 72, null, 76, null
+    ],
+    melodyB: [
+      89, null, 84, 85, 87, null, 84, 80,
+      77, null, 80, 84, 85, null, 80, null,
+      77, 79, 80, 84, 85, 84, 80, 77,
+      76, 79, 84, null, 82, null, 79, null
+    ],
+    arp: [
+      53, 60, 61, 56, 53, 60, 65, 60,
+      49, 56, 61, 56, 48, 55, 60, 64
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 760,
+    padGain: 0.13,
+    leadVoice: 'void',
+    leadGain: 0.17,
+    bassWave: 'sawtooth',
+    bassGain: 0.2,
+    bassPattern: [1, 1, 0, 1, 2, 1, 3, 2],
+    perc: 'cistern_drums',
+    percGain: 0.17,
+    echoMix: 0.4,
+    echoTime: 0.5,
+    intensity: 0.96
+  },
+
+  // 9. Stage VI Final Boss — Heart of the Cistern Phase 3 (Blazing Singularity — KEY SHIFT UP TO G MINOR!)
+  cistern_heart_p3: {
+    id: 'cistern_heart_p3',
+    label: 'The Heart of the Cistern — III. Singularity',
+    bpm: 138,
+    stepsPerBar: 8,
+    // Key change +2 semitones to G minor: Gm -> Eb -> Cm -> D7 -> Gm -> F -> Eb -> D7
+    chords: [
+      [43, 50, 55, 58],
+      [51, 55, 58, 63],
+      [48, 55, 60, 63],
+      [50, 57, 62, 66],
+      [43, 50, 55, 62],
+      [41, 48, 53, 57],
+      [51, 55, 58, 63],
+      [50, 54, 57, 62]
+    ],
+    // Climax Cistern motif in G minor: G -> D -> Eb -> Bb ([79, 86, 87, 82])!
+    melodyA: [
+      79, 86, 87, null, 82, 79, 86, 87,
+      86, 82, 79, 75, 79, 82, 86, null,
+      79, 82, 86, 87, 91, null, 87, 86,
+      82, 81, 78, 81, 86, null, 81, null
+    ],
+    melodyB: [
+      91, 87, 86, 82, 86, 87, 91, 94,
+      93, 91, 87, 86, 82, null, 79, null,
+      82, 84, 86, 87, 89, 87, 86, 82,
+      81, 86, 90, 91, 86, null, 81, null
+    ],
+    arp: [
+      55, 62, 63, 58, 55, 62, 67, 62,
+      51, 58, 63, 58, 50, 57, 62, 66
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 960,
+    padGain: 0.14,
+    leadVoice: 'brass',
+    leadGain: 0.18,
+    bassWave: 'sawtooth',
+    bassGain: 0.2,
+    bassPattern: [1, 1, 2, 1, 3, 1, 2, 3],
+    perc: 'cistern_drums',
+    percGain: 0.19,
+    echoMix: 0.34,
+    echoTime: 0.375,
+    intensity: 1.0
+  },
+
+  // 10. Encounter Wipe — Hard cut into hollow negative space & single dying bell
+  cistern_wipe: {
+    id: 'cistern_wipe',
+    label: 'The Cistern — Still Water',
+    bpm: 50,
+    stepsPerBar: 8,
+    chords: [
+      [38, 45],
+      [38, 45],
+      [34, 41],
+      [38, 45]
+    ],
+    melodyA: [
+      null, null, null, null, null, null, null, null,
+      null, null, 62, null, null, null, null, null,
+      null, null, null, null, null, null, null, null,
+      null, null, null, null, 57, null, null, null
+    ],
+    melodyB: [
+      null, null, null, null, null, null, null, null,
+      null, null, null, null, 58, null, null, null,
+      null, null, null, null, null, null, null, null,
+      null, null, null, null, null, null, null, null
+    ],
+    padWave: 'sine',
+    padCutoff: 260,
+    padGain: 0.13,
+    leadVoice: 'bell',
+    leadGain: 0.075,
+    bassWave: 'sine',
+    bassGain: 0.14,
+    bassPattern: [1, 0, 0, 0, 0, 0, 0, 0],
+    perc: 'none',
+    percGain: 0,
+    echoMix: 0.65,
+    echoTime: 1.0,
+    intensity: 0.55
+  },
+
+  // 11. Clear / Vault of Echoes — Quiet D-Major resolution of the exact same 4-note Cistern motif!
+  cistern_aftermath: {
+    id: 'cistern_aftermath',
+    label: 'Vault of Echoes — The Cistern at Rest',
+    bpm: 62,
+    stepsPerBar: 8,
+    // Luminous Dmaj9 -> Gmaj7 -> Bm9 -> Asus2 -> Dmaj7 -> G6 -> Em9 -> Aadd9
+    chords: [
+      [50, 57, 62, 66],
+      [43, 50, 55, 59],
+      [47, 54, 59, 62],
+      [45, 52, 57, 64],
+      [50, 57, 62, 66],
+      [43, 50, 55, 62],
+      [40, 47, 52, 59],
+      [45, 52, 57, 61]
+    ],
+    // The 4-note Cistern motif resolved into radiant Major: D -> A -> B -> F# ([74, 81, 83, 78])!
+    melodyA: [
+      74, null, null, 81, 83, null, null, 78,
+      74, null, null, null, 76, null, 74, null,
+      74, null, null, 81, 83, null, 81, null,
+      78, null, 76, null, 74, null, null, null
+    ],
+    melodyB: [
+      86, null, null, 81, 83, null, 78, null,
+      76, null, 74, null, 71, null, null, null,
+      74, null, 78, null, 81, null, 78, null,
+      76, null, null, 74, null, null, null, null
+    ],
+    arp: [
+      62, null, 69, null, 71, null, 66, null,
+      55, null, 62, null, 66, null, 62, null
+    ],
+    padWave: 'sine',
+    padCutoff: 740,
+    padGain: 0.13,
+    leadVoice: 'celesta',
+    leadGain: 0.14,
+    bassWave: 'sine',
+    bassGain: 0.13,
+    bassPattern: [1, 0, 0, 0, 2, 0, 0, 0],
+    perc: 'none',
+    percGain: 0,
+    echoMix: 0.56,
+    echoTime: 0.75,
+    intensity: 0.78
   }
 };
 
@@ -801,6 +1340,7 @@ export class SoundtrackEngine {
   private hushed = false;
   private unlocked = false;
   private destroyed = false;
+  private dynamicIntensity = 0; // 0..1 smooth combat/phase intensity lift
 
   private timerId: number | null = null;
 
@@ -869,12 +1409,16 @@ export class SoundtrackEngine {
     }
   }
 
-  public setTrack(trackId: MusicTrackId): void {
+  public setTrack(trackId: MusicTrackId, opts?: { fadeSec?: number; hardCut?: boolean }): void {
     if (this.destroyed) return;
     if (trackId === this.desiredTrack) return;
     this.desiredTrack = trackId;
     if (!this.unlocked) return;
-    this.transitionTo(trackId);
+    this.transitionTo(trackId, opts);
+  }
+
+  public setDynamicIntensity(level: number): void {
+    this.dynamicIntensity = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0));
   }
 
   public getCurrentTrack(): MusicTrackId {
@@ -902,7 +1446,7 @@ export class SoundtrackEngine {
     }
   }
 
-  private transitionTo(trackId: MusicTrackId): void {
+  private transitionTo(trackId: MusicTrackId, opts?: { fadeSec?: number; hardCut?: boolean }): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.warmthFilter) return;
     if (ctx.state === 'suspended') {
@@ -910,9 +1454,16 @@ export class SoundtrackEngine {
     }
 
     const now = ctx.currentTime;
-    const fadeSec = 2.0;
+    const isCisternTrack = trackId.startsWith('cistern_');
+    const fadeSec = opts?.hardCut
+      ? 0.08
+      : typeof opts?.fadeSec === 'number'
+        ? Math.max(0.08, Math.min(5.0, opts.fadeSec))
+        : isCisternTrack
+          ? 2.8
+          : 2.0;
 
-    // Fade out existing active layer smoothly
+    // Fade out existing active layer smoothly (or hard-cut on wipe)
     if (this.active) {
       const old = this.active;
       old.fadingOut = true;
@@ -1057,12 +1608,12 @@ export class SoundtrackEngine {
       this.playBassNote(layer, bassMidi, t, stepDur * 1.7);
     }
 
-    // 3. Counter-arpeggio (gentle subtle motion, slightly varied velocity on odd cycles)
+    // 3. Counter-arpeggio (gentle subtle motion; blooms richer as dynamicIntensity rises)
     if (spec.arp && spec.arp.length > 0) {
       const arpIdx = (bar * spec.stepsPerBar + step) % spec.arp.length;
       const arpMidi = spec.arp[arpIdx];
       if (arpMidi !== null) {
-        const arpVel = layer.cycleIndex % 2 === 0 ? 0.048 : 0.038;
+        const arpVel = (layer.cycleIndex % 2 === 0 ? 0.048 : 0.038) * (1 + this.dynamicIntensity * 0.42);
         this.playVoice(layer, 'harp', arpMidi, t, stepDur * 1.65, arpVel);
       }
     }
@@ -1075,17 +1626,25 @@ export class SoundtrackEngine {
     const melMidi = phrase[melIdx];
     if (melMidi !== null) {
       // Every 4th cycle on ambient biomes, give the melody a quiet breathing bar for subtlety
-      const isAmbient = !spec.id.startsWith('boss_') && !spec.id.startsWith('pinnacle_');
+      const isAmbient =
+        !spec.id.startsWith('boss_') &&
+        !spec.id.startsWith('pinnacle_') &&
+        !spec.id.startsWith('cistern_warden') &&
+        !spec.id.startsWith('cistern_twins') &&
+        !spec.id.startsWith('cistern_heart') &&
+        spec.id !== 'cistern_vista' &&
+        spec.id !== 'cistern_seal';
       const quietBreath = isAmbient && layer.cycleIndex % 4 === 3 && bar % 2 === 1;
       if (!quietBreath) {
-        const humanVel = spec.leadGain * (0.86 + ((step * 17 + bar * 7) % 10) * 0.025);
+        const humanVel = spec.leadGain * (0.86 + ((step * 17 + bar * 7) % 10) * 0.025) * (1 + this.dynamicIntensity * 0.14);
         this.playVoice(layer, spec.leadVoice, melMidi, t, stepDur * 2.4, humanVel);
       }
     }
 
-    // 5. Subtle rhythmic percussion / pulse
+    // 5. Subtle rhythmic percussion / pulse (scales density cleanly with dynamicIntensity!)
     if (spec.perc !== 'none' && spec.percGain > 0) {
-      this.playPerc(layer, step, t, spec.perc, spec.percGain);
+      const dynPercGain = spec.percGain * (1 + this.dynamicIntensity * 0.35);
+      this.playPerc(layer, step, t, spec.perc, dynPercGain);
     }
   }
 
@@ -1357,6 +1916,47 @@ export class SoundtrackEngine {
       if (step === 0 || step === 3 || step === 4) hitKick(132, 42, 0.16, gain);
       if (step === 2 || step === 6) hitNoise(2100, 0.065, gain * 0.6);
       if (step % 2 === 1) hitNoise(4600, 0.022, gain * 0.26);
+    } else if (style === 'brine_drip') {
+      // Atmospheric sunken cistern water droplet pings + distant hollow hull thump
+      if (step === 0) hitKick(72, 34, 0.28, gain * 0.65);
+      if (step === 3 || step === 6) {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        const baseHz = step === 3 ? 1180 : 1480;
+        osc.frequency.setValueAtTime(baseHz, t);
+        osc.frequency.exponentialRampToValueAtTime(baseHz * 1.42, t + 0.055);
+        env.gain.setValueAtTime(gain * 0.42, t);
+        env.gain.exponentialRampToValueAtTime(0.0004, t + 0.08);
+        osc.connect(env);
+        env.connect(layer.echoDelay);
+        osc.start(t);
+        osc.stop(t + 0.09);
+      }
+    } else if (style === 'cistern_drums') {
+      // Deep cathedral war-drums + bronze clang; extra double-kick rolls kick in as dynamicIntensity climbs!
+      if (step === 0 || step === 4 || (this.dynamicIntensity > 0.35 && step === 3) || (this.dynamicIntensity > 0.68 && step === 6)) {
+        hitKick(124, 38, 0.19, gain * 1.05);
+      }
+      if (step === 2 || step === 6) {
+        hitNoise(1850, 0.075, gain * 0.62);
+      }
+      if (step === 2 && this.dynamicIntensity > 0.25) {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(660, t);
+        env.gain.setValueAtTime(gain * 0.38, t);
+        env.gain.exponentialRampToValueAtTime(0.0005, t + 0.12);
+        osc.connect(env);
+        env.connect(layer.echoDelay);
+        env.connect(layer.dryGain);
+        osc.start(t);
+        osc.stop(t + 0.14);
+      }
+      if (step % 2 === 1 && this.dynamicIntensity > 0.45) {
+        hitNoise(4200, 0.025, gain * 0.32);
+      }
     }
   }
 

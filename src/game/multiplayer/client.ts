@@ -1753,7 +1753,14 @@ export class MultiplayerClient {
     });
   }
 
-  public emitRaidWhisper(text: string, durationSec = 5, whisperId?: string, replace = false): void {
+  public emitRaidWhisper(
+    text: string,
+    durationSec = 5,
+    whisperId?: string,
+    replace = false,
+    source?: 'cistern' | 'boss',
+    speaker?: string
+  ): void {
     if (!this.connected || !this.inRoom || !this.isPartyLeader() || !text) return;
     this.send({
       type: 'raid:whisper',
@@ -1761,7 +1768,9 @@ export class MultiplayerClient {
       text: text.slice(0, 140),
       durationSec,
       whisperId: whisperId ? whisperId.slice(0, 48) : undefined,
-      replace
+      replace,
+      source: source === 'boss' ? 'boss' : 'cistern',
+      speaker: speaker ? speaker.slice(0, 36) : undefined
     });
   }
 

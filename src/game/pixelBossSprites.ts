@@ -633,70 +633,220 @@ function drawReliquaryWarden(
   f: number,
   phase: number
 ) {
-  const step = Math.sin(t * 3.6) * 2.5;
+  const step = Math.sin(t * 3.4) * 2.5;
   const immune = !!e.raidImmune;
+  const wind = e.wind || 0;
+  const isPreview = !!e._isPreview;
 
-  // Sluice-gate water vapor & floodgate barrier halo
-  if (immune || phase >= 2) {
+  // 1. Heavy taut anchor chains fusing Thalassar to the floodgate walls/ceiling
+  if (!isPreview) {
     g.save();
-    g.strokeStyle = immune ? 'rgba(56, 189, 248, 0.85)' : 'rgba(14, 165, 233, 0.45)';
-    g.lineWidth = immune ? 3 : 1.5;
-    g.beginPath();
-    g.arc(cx, cy - 34, immune ? 42 + Math.sin(t * 7) * 3 : 36, 0, Math.PI * 2);
-    g.stroke();
+    const chainSpreadX = 136;
+    const chainTopY = cy - 148;
+    // Left & right dorsal chains (Phase 2 snaps right chain; Phase 3 leaves both thrashing loose!)
+    const drawHeavyChain = (x1: number, y1: number, x2: number, y2: number, slack: number, col: string) => {
+      g.strokeStyle = col;
+      g.lineWidth = 3.2;
+      g.setLineDash([7, 4]);
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.quadraticCurveTo((x1 + x2) * 0.5, (y1 + y2) * 0.5 + slack, x2, y2);
+      g.stroke();
+      g.setLineDash([]);
+    };
+    if (phase === 1) {
+      drawHeavyChain(cx - 26, cy - 68, cx - chainSpreadX, chainTopY, 16, 'rgba(180, 140, 72, 0.72)');
+      drawHeavyChain(cx + 26, cy - 68, cx + chainSpreadX, chainTopY, 16, 'rgba(180, 140, 72, 0.72)');
+      drawHeavyChain(cx - 28, cy - 36, cx - chainSpreadX - 24, cy - 64, 22, 'rgba(100, 116, 139, 0.58)');
+      drawHeavyChain(cx + 28, cy - 36, cx + chainSpreadX + 24, cy - 64, 22, 'rgba(100, 116, 139, 0.58)');
+    } else if (phase === 2) {
+      // Left chains taut, right chain snapped & whipping live in the current
+      drawHeavyChain(cx - 26, cy - 68, cx - chainSpreadX, chainTopY, 12, 'rgba(212, 168, 79, 0.78)');
+      const whipX = cx + 62 + Math.sin(t * 7.5) * 24;
+      const whipY = cy - 18 + Math.cos(t * 6.2) * 16;
+      drawHeavyChain(cx + 26, cy - 64, whipX, whipY, 26, 'rgba(56, 189, 248, 0.78)');
+    } else {
+      // Phase 3: both massive chains sheared off and whipping violently with sparks
+      const wL = Math.sin(t * 8.4) * 26;
+      const wR = Math.cos(t * 8.8) * 26;
+      drawHeavyChain(cx - 24, cy - 66, cx - 72 + wL, cy - 16 + Math.abs(wL) * 0.5, 22, 'rgba(251, 191, 36, 0.85)');
+      drawHeavyChain(cx + 24, cy - 66, cx + 72 + wR, cy - 16 + Math.abs(wR) * 0.5, 22, 'rgba(56, 189, 248, 0.85)');
+    }
     g.restore();
   }
 
-  const bodySpr = getCachedSprite(`req_warden_v1_${phase}`, 108, 122, (pc) => {
-    const cx0 = 54;
-    const iron = makeRamp('#3d5166');
-    const rust = makeRamp('#6e4835');
-    const cyan = makeRamp(phase >= 2 ? '#38bdf8' : '#7fe0ff');
-    const brass = makeRamp('#c9973e');
+  // 2. Pressurized floodgate barrier & live steam vents (Phase 2+ blows armor & vents pressurized steam!)
+  g.save();
+  if (immune) {
+    const pulse = 54 + Math.sin(t * 7) * 4;
+    g.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+    g.lineWidth = 3.2;
+    g.beginPath();
+    g.arc(cx, cy - 46, pulse, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = 'rgba(224, 242, 254, 0.45)';
+    g.lineWidth = 1.4;
+    g.setLineDash([10, 6]);
+    g.beginPath();
+    g.arc(cx, cy - 46, pulse + 8, t * 1.4, t * 1.4 + Math.PI * 2);
+    g.stroke();
+    g.setLineDash([]);
+  }
+  if (phase >= 2) {
+    // Live venting steam/hydro plumes jetting out of blown armor seams
+    const jetCount = phase >= 3 ? 6 : 3;
+    for (let j = 0; j < jetCount; j++) {
+      const side = j % 2 === 0 ? -1 : 1;
+      const prog = ((t * 2.4 + j * 0.37) % 1);
+      const jx = cx + side * (22 + prog * 34);
+      const jy = cy - 78 - prog * 38;
+      g.fillStyle = phase >= 3
+        ? `rgba(251, 191, 36, ${(0.55 * (1 - prog)).toFixed(2)})`
+        : `rgba(125, 211, 252, ${(0.52 * (1 - prog)).toFixed(2)})`;
+      g.beginPath();
+      g.arc(jx, jy, 4 + prog * 7, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  g.restore();
 
-    // Heavy iron floodgate backplate & twin pressure pipes
-    pc.shadedRect(cx0 - 26, 20, 52, 56, iron);
-    pc.shadedRect(cx0 - 30, 12, 8, 30, brass);
-    pc.shadedRect(cx0 + 22, 12, 8, 30, brass);
-    // Barnacle-crusted iron pauldrons
-    pc.shadedEllipse(cx0 - 28, 42, 13, 11, rust);
-    pc.shadedEllipse(cx0 + 28, 42, 13, 11, rust);
-    // Armored pillar legs
-    pc.shadedRect(cx0 - 18, 76, 14, 34, iron);
-    pc.shadedRect(cx0 + 4, 76, 14, 34, iron);
-    pc.shadedRect(cx0 - 20, 102, 18, 10, rust);
-    pc.shadedRect(cx0 + 2, 102, 18, 10, rust);
-    // Torso vault door with glowing sluice-valve core
-    pc.shadedRect(cx0 - 20, 34, 40, 44, iron);
-    pc.shadedEllipse(cx0, 55, 11, 11, makeRamp('#0e1c2b'));
-    pc.shadedEllipse(cx0, 55, 7, 7, cyan);
-    pc.line(cx0 - 8, 55, cx0 + 8, 55, brass.light, 2);
-    pc.line(cx0, 47, cx0, 63, brass.light, 2);
-    // Diving-helm Great-Visor with 3 vertical sluice bars
-    pc.shadedEllipse(cx0, 24, 13, 13, brass);
-    pc.shadedRect(cx0 - 9, 20, 18, 8, makeRamp('#081421'));
-    pc.hline(cx0 - 7, 23, 14, cyan.glint);
-    pc.vline(cx0 - 3, 20, 8, brass.dark);
-    pc.vline(cx0 + 3, 20, 8, brass.dark);
+  // 3. Larger pixel-budget Warden sprite with TRUE phase silhouette transformations (164 x 156)
+  const bodySpr = getCachedSprite(`req_warden_v2_p${phase}`, 164, 156, (pc) => {
+    const cx0 = 82;
+    const iron = makeRamp('#33475b');
+    const darkIron = makeRamp('#1c2a38');
+    const rust = makeRamp('#6e4430');
+    const brass = makeRamp('#c9953b');
+    const hydro = makeRamp(phase >= 3 ? '#fbbf24' : '#38bdf8');
+    const brightCore = makeRamp(phase >= 3 ? '#fef08a' : '#bae6fd');
+
+    // Towering dorsal floodgate superstructure & pressure pistons fused to back
+    pc.shadedRect(cx0 - 38, 22, 76, 70, darkIron);
+    // Twin dorsal pressure stacks (intact in P1, right sheared in P2, both blown ragged in P3)
+    if (phase === 1) {
+      pc.shadedRect(cx0 - 44, 6, 12, 46, brass);
+      pc.shadedRect(cx0 + 32, 6, 12, 46, brass);
+      pc.shadedRect(cx0 - 47, 4, 18, 6, iron);
+      pc.shadedRect(cx0 + 29, 4, 18, 6, iron);
+    } else if (phase === 2) {
+      pc.shadedRect(cx0 - 44, 8, 12, 44, brass);
+      pc.shadedPoly([[cx0 + 32, 50], [cx0 + 44, 50], [cx0 + 45, 22], [cx0 + 38, 28], [cx0 + 31, 18]], brass);
+      pc.shadedEllipse(cx0 + 38, 24, 5, 5, hydro);
+    } else {
+      pc.shadedPoly([[cx0 - 44, 52], [cx0 - 32, 52], [cx0 - 30, 24], [cx0 - 38, 30], [cx0 - 45, 20]], rust);
+      pc.shadedPoly([[cx0 + 32, 52], [cx0 + 44, 52], [cx0 + 46, 20], [cx0 + 38, 30], [cx0 + 30, 24]], rust);
+      pc.shadedEllipse(cx0 - 38, 22, 6, 6, hydro);
+      pc.shadedEllipse(cx0 + 38, 22, 6, 6, hydro);
+    }
+
+    // Massive hydraulic pillar legs & riveted iron flood-boots
+    pc.shadedRect(cx0 - 28, 96, 20, 44, iron);
+    pc.shadedRect(cx0 + 8, 96, 20, 44, iron);
+    pc.shadedRect(cx0 - 32, 130, 26, 16, rust);
+    pc.shadedRect(cx0 + 6, 130, 26, 16, rust);
+    pc.shadedRect(cx0 - 26, 108, 16, 6, brass);
+    pc.shadedRect(cx0 + 10, 108, 16, 6, brass);
+
+    // Shoulder bulkhead pauldrons — visibly blown off across phases!
+    if (phase === 1) {
+      // Full monumental bolted iron floodgate shields on BOTH shoulders
+      pc.shadedPoly([[cx0 - 62, 42], [cx0 - 28, 30], [cx0 - 24, 72], [cx0 - 58, 76]], iron);
+      pc.shadedPoly([[cx0 + 62, 42], [cx0 + 28, 30], [cx0 + 24, 72], [cx0 + 58, 76]], iron);
+      pc.shadedRect(cx0 - 58, 48, 30, 5, brass);
+      pc.shadedRect(cx0 + 28, 48, 30, 5, brass);
+      pc.shadedRect(cx0 - 54, 62, 24, 4, rust);
+      pc.shadedRect(cx0 + 30, 62, 24, 4, rust);
+    } else if (phase === 2) {
+      // Left bulkhead intact; RIGHT bulkhead blasted away exposing glowing hydro-pistons & jagged steel ribs
+      pc.shadedPoly([[cx0 - 62, 42], [cx0 - 28, 30], [cx0 - 24, 72], [cx0 - 58, 76]], iron);
+      pc.shadedRect(cx0 - 58, 48, 30, 5, brass);
+      pc.shadedPoly([[cx0 + 28, 36], [cx0 + 50, 42], [cx0 + 44, 64], [cx0 + 26, 66]], darkIron);
+      pc.shadedRect(cx0 + 32, 44, 16, 5, hydro);
+      pc.shadedRect(cx0 + 30, 54, 14, 4, hydro);
+      pc.line(cx0 + 28, 36, cx0 + 54, 34, brass.light, 2);
+    } else {
+      // Phase 3: BOTH bulkheads blown off -> jagged splayed dynamo ribs & blazing vents!
+      pc.shadedPoly([[cx0 - 26, 36], [cx0 - 58, 28], [cx0 - 46, 50], [cx0 - 60, 66], [cx0 - 26, 68]], darkIron);
+      pc.shadedPoly([[cx0 + 26, 36], [cx0 + 58, 28], [cx0 + 46, 50], [cx0 + 60, 66], [cx0 + 26, 68]], darkIron);
+      pc.shadedRect(cx0 - 50, 42, 22, 6, hydro);
+      pc.shadedRect(cx0 + 28, 42, 22, 6, hydro);
+      pc.shadedRect(cx0 - 46, 56, 18, 5, brightCore);
+      pc.shadedRect(cx0 + 28, 56, 18, 5, brightCore);
+    }
+
+    // Torso Bulkhead Vault -> Cracked Open (P2) -> Exposed Roaring Hydro-Dynamo Core (P3)
+    if (phase === 1) {
+      pc.shadedRect(cx0 - 30, 42, 60, 58, iron);
+      pc.shadedEllipse(cx0, 70, 16, 16, darkIron);
+      pc.shadedEllipse(cx0, 70, 10, 10, hydro);
+      pc.line(cx0 - 14, 70, cx0 + 14, 70, brass.light, 3);
+      pc.line(cx0, 56, cx0, 84, brass.light, 3);
+    } else if (phase === 2) {
+      pc.shadedRect(cx0 - 30, 42, 60, 58, iron);
+      // Vault door cracked ajar with diagonal hydro-light fissure
+      pc.shadedPoly([[cx0 - 16, 48], [cx0 + 18, 52], [cx0 + 14, 92], [cx0 - 18, 86]], darkIron);
+      pc.shadedEllipse(cx0, 70, 14, 15, hydro);
+      pc.shadedEllipse(cx0, 70, 7, 8, brightCore);
+      pc.line(cx0 - 18, 52, cx0 + 20, 88, brass.light, 2);
+    } else {
+      // Phase 3: Chest vault sheared open -> bare hydro-dynamo furnace behind iron ribs
+      pc.shadedRect(cx0 - 32, 42, 64, 58, darkIron);
+      pc.shadedEllipse(cx0, 70, 23, 22, hydro);
+      pc.shadedEllipse(cx0, 70, 14, 14, brightCore);
+      pc.circle(cx0, 70, 7, '#ffffff');
+      // 3 jagged curved iron cage ribs across the blazing core
+      for (const ry of [54, 70, 86]) {
+        pc.shadedRect(cx0 - 30, ry - 2, 18, 4, iron);
+        pc.shadedRect(cx0 + 12, ry - 2, 18, 4, iron);
+      }
+    }
+
+    // Colossal Deep-Diving Floodgate Great-Helm (crown plates split apart in P3)
+    pc.shadedEllipse(cx0, 28, 18, 17, brass);
+    if (phase >= 3) {
+      pc.shadedPoly([[cx0 - 18, 18], [cx0 - 28, 4], [cx0 - 8, 14]], brass);
+      pc.shadedPoly([[cx0 + 18, 18], [cx0 + 28, 4], [cx0 + 8, 14]], brass);
+    }
+    pc.shadedRect(cx0 - 13, 22, 26, 11, makeRamp('#06111c'));
+    pc.hline(cx0 - 11, 27, 22, brightCore.glint);
+    pc.hline(cx0 - 10, 28, 20, hydro.light);
+    pc.vline(cx0 - 5, 22, 11, brass.dark);
+    pc.vline(cx0 + 5, 22, 11, brass.dark);
+
     pc.applyPixelBevel(0.22);
-    pc.autoOutline('#090b14');
+    pc.autoOutline('#080b12');
   });
-  blitSprite(g, bodySpr, cx, cy + step * 0.4, 0.58, f < 0, 0.5, 0.96);
+  blitSprite(g, bodySpr, cx, cy + step * 0.4, 0.64, f < 0, 0.5, 0.96);
 
-  // Colossal Floodgate Halberd / Sluice-Key Polearm
-  const wepSpr = getCachedSprite('req_warden_halberd', 42, 106, (pc) => {
-    const iron = makeRamp('#5e738c');
-    const cyan = makeRamp('#38bdf8');
+  // 4. Colossal Floodgate Cleaver-Halberd + Live Hydraulic Attack Overlay
+  const wepSpr = getCachedSprite(`req_warden_halberd_v2_p${phase}`, 58, 132, (pc) => {
+    const iron = makeRamp('#5a718a');
+    const glow = makeRamp(phase >= 3 ? '#fbbf24' : '#38bdf8');
     const brass = makeRamp('#d4a146');
-    pc.shadedRect(18, 10, 5, 90, makeRamp('#3b2b20'));
-    pc.shadedPoly([[20, 8], [38, 18], [34, 44], [20, 38]], iron);
-    pc.line(37, 18, 33, 42, cyan.glint, 2);
-    pc.shadedPoly([[18, 16], [5, 22], [18, 30]], brass);
-    pc.circle(20, 8, 4, cyan.light);
-    pc.autoOutline('#090b14');
+    pc.shadedRect(24, 12, 7, 114, makeRamp('#33241a'));
+    pc.shadedRect(22, 46, 11, 8, brass);
+    pc.shadedRect(22, 86, 11, 6, brass);
+    // Giant notched floodgate cleaver blade
+    pc.shadedPoly([[28, 10], [54, 22], [50, 58], [28, 48]], iron);
+    pc.line(52, 23, 48, 56, glow.glint, 3);
+    // Counter-hook fluke on rear of halberd
+    pc.shadedPoly([[24, 20], [6, 30], [14, 42], [24, 38]], brass);
+    pc.circle(27, 10, 5, glow.light);
+    pc.autoOutline('#080b12');
   });
-  const wAng = ((e.wind || 0) > 0 ? -1.1 : Math.sin(t * 2.8) * 0.16) * f;
-  blitSprite(g, wepSpr, cx + f * 24, cy - 28, 0.56, f < 0, 0.5, 0.72, wAng);
+  const wAng = (wind > 0 ? -1.25 - Math.sin(t * 22) * 0.08 : Math.sin(t * 2.6) * 0.16) * f;
+  blitSprite(g, wepSpr, cx + f * 34, cy - 38, 0.62, f < 0, 0.5, 0.72, wAng);
+
+  // Attack telegraph hydraulic arc when winding up
+  if (wind > 0) {
+    g.save();
+    g.strokeStyle = phase >= 3 ? 'rgba(251, 191, 36, 0.85)' : 'rgba(56, 189, 248, 0.85)';
+    g.lineWidth = 3.5;
+    g.beginPath();
+    g.arc(cx + f * 24, cy - 42, 46 + Math.sin(t * 24) * 5, f > 0 ? -1.4 : Math.PI - 0.6, f > 0 ? 0.6 : Math.PI + 1.4);
+    g.stroke();
+    g.restore();
+  }
 }
 
 function drawReliquaryTwins(
@@ -708,55 +858,162 @@ function drawReliquaryTwins(
   f: number,
   phase: number
 ) {
-  const hoverA = -5 + Math.sin(t * 3.4) * 4;
-  const hoverB = -5 + Math.cos(t * 3.4) * 4;
+  const hoverA = -7 + Math.sin(t * 3.2) * 4.5;
+  const hoverB = -7 + Math.cos(t * 3.2) * 4.5;
   const mirrored = !!e.raidMirrorShield;
+  const wind = e.wind || 0;
 
-  // Floating silver mirror frame & refraction prism between the twins
+  // 1. Phase 3 Fractured Mirror Starburst Halo & Live Refraction Prism Beams behind Twins
   g.save();
-  g.strokeStyle = mirrored ? 'rgba(192, 132, 252, 0.92)' : 'rgba(167, 139, 250, 0.5)';
-  g.lineWidth = mirrored ? 2.5 : 1.5;
+  if (phase >= 3) {
+    g.translate(cx, cy - 52);
+    g.rotate(t * 0.45);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rIn = 26;
+      const rOut = i % 2 === 0 ? 64 : 48;
+      g.fillStyle = i % 2 === 0 ? 'rgba(226, 232, 240, 0.24)' : 'rgba(232, 121, 249, 0.26)';
+      g.beginPath();
+      g.moveTo(Math.cos(a - 0.14) * rIn, Math.sin(a - 0.14) * rIn);
+      g.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+      g.lineTo(Math.cos(a + 0.14) * rIn, Math.sin(a + 0.14) * rIn);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      g.lineWidth = 1;
+      g.stroke();
+    }
+    g.restore();
+    g.save();
+  }
+
+  // Silver-obsidian mirror refraction plane linking Vespera & Nyx
+  g.strokeStyle = mirrored ? 'rgba(232, 121, 249, 0.94)' : 'rgba(148, 197, 232, 0.56)';
+  g.lineWidth = mirrored ? 3 : 1.8;
   g.beginPath();
-  g.ellipse(cx, cy - 36, 36, 20, 0, 0, Math.PI * 2);
+  g.ellipse(cx, cy - 46, 48, 22, 0, 0, Math.PI * 2);
   g.stroke();
+  if (mirrored || phase >= 2) {
+    // Live shimmering beam linking the twins through the center mirror prism
+    g.strokeStyle = mirrored ? 'rgba(103, 232, 249, 0.78)' : 'rgba(192, 132, 252, 0.52)';
+    g.lineWidth = mirrored ? 2.5 : 1.4;
+    g.beginPath();
+    g.moveTo(cx - 26 * f, cy - 52 + hoverA);
+    g.lineTo(cx, cy - 56 + Math.sin(t * 5) * 4);
+    g.lineTo(cx + 26 * f, cy - 52 + hoverB);
+    g.stroke();
+  }
   g.restore();
 
-  const buildTwin = (key: string, primary: string, trim: string, eyeCol: string) =>
-    getCachedSprite(`req_twin_${key}_v1`, 68, 98, (pc) => {
-      const cx0 = 34;
-      const robe = makeRamp(primary);
-      const silver = makeRamp(trim);
-      const skin = makeRamp('#dde6f7');
-      // Flowing ethereal mirror-silk mantle
-      pc.shadedPoly([[cx0 - 14, 34], [cx0 + 14, 34], [cx0 + 22, 86], [cx0, 94], [cx0 - 22, 86]], robe);
-      pc.shadedPoly([[cx0 - 8, 36], [cx0 + 8, 36], [cx0 + 11, 78], [cx0, 86], [cx0 - 11, 78]], silver);
-      // Mirror-shard shoulder halo
-      pc.shadedPoly([[cx0 - 26, 26], [cx0 - 12, 34], [cx0 - 18, 46]], silver);
-      pc.shadedPoly([[cx0 + 26, 26], [cx0 + 12, 34], [cx0 + 18, 46]], silver);
-      // Porcelain crescent mask & twin crown horns
-      pc.shadedEllipse(cx0, 22, 10, 12, skin);
-      pc.shadedPoly([[cx0 - 9, 14], [cx0 - 15, 4], [cx0 - 3, 12]], silver);
-      pc.shadedPoly([[cx0 + 9, 14], [cx0 + 15, 4], [cx0 + 3, 12]], silver);
-      pc.rect(cx0 - 6, 20, 4, 2, eyeCol);
-      pc.rect(cx0 + 2, 20, 4, 2, eyeCol);
-      pc.applyPixelBevel(0.18);
-      pc.autoOutline('#090b14');
-    });
+  // 2. VESPERA — Distinct Tall Lunar-Silver Sovereign (Asymmetrical Crescent Blade-Cloak & Mirror Greatsword)
+  const vesperaSpr = getCachedSprite(`req_twin_vespera_v2_p${phase}`, 92, 124, (pc) => {
+    const cx0 = 46;
+    const silver = makeRamp('#cbd5e1');
+    const mirror = makeRamp('#7dd3fc');
+    const indigo = makeRamp('#312e81');
+    const ivory = makeRamp('#f1f5f9');
 
-  const vespera = buildTwin('vespera', '#5b21b6', '#c084fc', '#6ee7ff');
-  const nyx = buildTwin('nyx', '#1e293b', '#e879f9', '#f43f5e');
-
-  blitSprite(g, vespera, cx - 16 * f, cy + hoverA, 0.56, f < 0, 0.5, 0.96);
-  blitSprite(g, nyx, cx + 16 * f, cy + hoverB, 0.56, f > 0, 0.5, 0.96);
-
-  // Orbiting Prism Crystal between Vespera & Nyx
-  const prismSpr = getCachedSprite(`req_twin_prism_${phase}`, 24, 32, (pc) => {
-    const p = makeRamp('#e879f9');
-    pc.shadedPoly([[12, 2], [21, 16], [12, 30], [3, 16]], p);
-    pc.vline(12, 5, 22, '#ffffff');
-    pc.autoOutline('#090b14');
+    // Asymmetrical sweeping crescent mirror-cloak flared dramatically to left
+    pc.shadedPoly([
+      [cx0 - 12, 36], [cx0 + 16, 38], [cx0 + 22, 108],
+      [cx0 - 4, 118], [cx0 - 38, 104], [cx0 - 30, 62]
+    ], indigo);
+    // Polished liquid-silver mirror panel down center
+    pc.shadedPoly([
+      [cx0 - 8, 38], [cx0 + 10, 38], [cx0 + 12, 98], [cx0 - 2, 110], [cx0 - 16, 94]
+    ], silver);
+    // Diagonal specular reflection bands across mirror mantle
+    pc.line(cx0 - 12, 54, cx0 + 10, 44, '#ffffff', 2);
+    pc.line(cx0 - 14, 78, cx0 + 10, 66, mirror.glint, 2);
+    // Tall sweeping crescent shoulder-wing (left side only — unmistakable silhouette!)
+    pc.shadedPoly([[cx0 - 14, 42], [cx0 - 42, 14], [cx0 - 34, 46], [cx0 - 18, 56]], mirror);
+    if (phase >= 2) {
+      // Phase 2+: Orbiting upper silver mirror shards flaring from crown
+      pc.shadedPoly([[cx0 + 18, 28], [cx0 + 38, 14], [cx0 + 28, 42]], silver);
+    }
+    // Regal porcelain crescent mask & sweeping lunar crown
+    pc.shadedEllipse(cx0, 26, 11, 13, ivory);
+    pc.shadedPoly([[cx0 - 12, 18], [cx0 - 22, 2], [cx0 - 4, 14]], mirror);
+    pc.shadedPoly([[cx0 + 12, 18], [cx0 + 22, 2], [cx0 + 4, 14]], mirror);
+    pc.rect(cx0 - 7, 24, 5, 2, '#38bdf8');
+    pc.rect(cx0 + 2, 24, 5, 2, '#38bdf8');
+    // Curved Silver Mirror-Greatsword held upright at right flank
+    pc.shadedPoly([[cx0 + 24, 8], [cx0 + 31, 18], [cx0 + 27, 84], [cx0 + 21, 84]], silver);
+    pc.vline(cx0 + 26, 14, 66, '#ffffff');
+    pc.shadedRect(cx0 + 18, 82, 14, 4, mirror);
+    pc.applyPixelBevel(0.18);
+    pc.autoOutline('#080b12');
   });
-  blitSprite(g, prismSpr, cx, cy - 42 + Math.sin(t * 5) * 4, 0.55, false, 0.5, 0.5);
+
+  // 3. NYX — Distinct Jagged Obsidian-Prism Wraith (Split Shard-Tails, Inverted Prism Mask & Twin Daggers)
+  const nyxSpr = getCachedSprite(`req_twin_nyx_v2_p${phase}`, 92, 124, (pc) => {
+    const cx0 = 46;
+    const obs = makeRamp('#1e1b2e');
+    const plum = makeRamp('#7e22ce');
+    const prism = makeRamp('#e879f9');
+    const rose = makeRamp('#f43f5e');
+
+    // Jagged split obsidian-glass coat tails (hollow inverted-V silhouette, opposite of Vespera!)
+    pc.shadedPoly([[cx0 - 18, 40], [cx0 - 4, 40], [cx0 - 14, 114], [cx0 - 34, 96]], obs);
+    pc.shadedPoly([[cx0 + 4, 40], [cx0 + 18, 40], [cx0 + 34, 96], [cx0 + 14, 114]], obs);
+    pc.shadedPoly([[cx0 - 12, 42], [cx0 + 12, 42], [cx0 + 8, 76], [cx0, 86], [cx0 - 8, 76]], plum);
+    // Razor prism edges along tails
+    pc.line(cx0 - 32, 95, cx0 - 15, 112, prism.glint, 2);
+    pc.line(cx0 + 32, 95, cx0 + 15, 112, prism.glint, 2);
+    // Floating jagged obsidian shard pauldrons & orbiting crown spikes
+    pc.shadedPoly([[cx0 - 36, 30], [cx0 - 16, 38], [cx0 - 24, 58]], prism);
+    pc.shadedPoly([[cx0 + 36, 30], [cx0 + 16, 38], [cx0 + 24, 58]], prism);
+    if (phase >= 2) {
+      pc.shadedPoly([[cx0, 2], [cx0 + 7, 14], [cx0, 22], [cx0 - 7, 14]], rose);
+    }
+    // Fractured inverted-diamond obsidian glass mask (completely different head shape!)
+    pc.shadedPoly([[cx0, 12], [cx0 + 14, 24], [cx0, 40], [cx0 - 14, 24]], obs);
+    pc.line(cx0 - 10, 24, cx0, 14, '#ffffff', 1);
+    pc.rect(cx0 - 7, 23, 5, 3, '#f43f5e');
+    pc.rect(cx0 + 2, 23, 5, 3, '#f43f5e');
+    // Twin jagged refraction daggers held wide
+    pc.shadedPoly([[cx0 - 38, 66], [cx0 - 16, 56], [cx0 - 22, 68]], rose);
+    pc.shadedPoly([[cx0 + 38, 66], [cx0 + 16, 56], [cx0 + 22, 68]], rose);
+    pc.applyPixelBevel(0.18);
+    pc.autoOutline('#080b12');
+  });
+
+  const sep = phase >= 3 ? 28 : 24;
+  // Phase 2+: Desynced translucent mirror reflection echoes lagging behind each twin!
+  if (phase >= 2) {
+    g.save();
+    g.globalAlpha = 0.28;
+    const echoOff = Math.sin(t * 4.8) * 14;
+    blitSprite(g, vesperaSpr, cx - sep * f - echoOff, cy + hoverA - 4, 0.58, f < 0, 0.5, 0.96);
+    blitSprite(g, nyxSpr, cx + sep * f + echoOff, cy + hoverB - 4, 0.58, f > 0, 0.5, 0.96);
+    g.restore();
+  }
+
+  blitSprite(g, vesperaSpr, cx - sep * f, cy + hoverA, 0.6, f < 0, 0.5, 0.96);
+  blitSprite(g, nyxSpr, cx + sep * f, cy + hoverB, 0.6, f > 0, 0.5, 0.96);
+
+  // Orbiting Center Refraction Prism Crystal
+  const prismSpr = getCachedSprite(`req_twin_prism_v2_${phase}`, 28, 38, (pc) => {
+    const p = makeRamp(phase >= 3 ? '#f43f5e' : '#e879f9');
+    pc.shadedPoly([[14, 2], [25, 19], [14, 36], [3, 19]], p);
+    pc.vline(14, 5, 28, '#ffffff');
+    pc.autoOutline('#080b12');
+  });
+  blitSprite(g, prismSpr, cx, cy - 54 + Math.sin(t * 5) * 5, 0.6, false, 0.5, 0.5);
+
+  // Attack-specific cross-refraction mirror slash overlay
+  if (wind > 0) {
+    g.save();
+    g.strokeStyle = 'rgba(232, 121, 249, 0.85)';
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(cx - 52, cy - 72);
+    g.lineTo(cx + 52, cy - 22);
+    g.moveTo(cx + 52, cy - 72);
+    g.lineTo(cx - 52, cy - 22);
+    g.stroke();
+    g.restore();
+  }
 }
 
 function drawReliquaryBellringer(
@@ -881,56 +1138,229 @@ function drawReliquaryHeart(
   f: number,
   phase: number
 ) {
-  const pulse = 1 + Math.sin(t * (phase >= 3 ? 8 : 4.5)) * 0.05;
-  const hover = -10 + Math.sin(t * 2.5) * 4;
+  const pulse = 1 + Math.sin(t * (phase >= 3 ? 8.5 : phase === 2 ? 5.2 : 3.6)) * (phase >= 3 ? 0.065 : 0.045);
+  const hover = -12 + Math.sin(t * 2.4) * 5;
+  const centerY = cy - 58 + hover;
+  const wind = e.wind || 0;
+  const isPreview = !!e._isPreview;
 
-  // Rotating bronze-and-abyssal astrolabe gyroscope rings behind the Heart
+  // 1. Phase-specific environmental & architectural attachments behind the Heart
   g.save();
-  g.translate(cx, cy - 42 + hover);
-  g.strokeStyle = phase >= 3 ? 'rgba(244, 63, 94, 0.85)' : 'rgba(251, 191, 36, 0.72)';
-  g.lineWidth = 3;
-  g.beginPath();
-  g.ellipse(0, 0, 44, 16, t * 0.9, 0, Math.PI * 2);
-  g.stroke();
-  g.strokeStyle = 'rgba(56, 189, 248, 0.7)';
-  g.lineWidth = 2.2;
-  g.beginPath();
-  g.ellipse(0, 0, 44, 16, -t * 1.1 + 1.1, 0, Math.PI * 2);
-  g.stroke();
+  if (phase === 1) {
+    // PHASE 1 — BOUND MASS: 4 taut bronze mooring chains anchoring the cathedral cage into the sanctuary walls
+    if (!isPreview) {
+      g.strokeStyle = 'rgba(212, 168, 79, 0.65)';
+      g.lineWidth = 3;
+      g.setLineDash([7, 4]);
+      for (const [dx, dy] of [[-142, -96], [142, -96], [-132, 34], [132, 34]]) {
+        g.beginPath();
+        g.moveTo(cx + (dx < 0 ? -34 : 34), centerY + (dy < 0 ? -24 : 20));
+        g.lineTo(cx + dx, centerY + dy);
+        g.stroke();
+      }
+      g.setLineDash([]);
+    }
+    // Slow bronze astrolabe seal ring
+    g.translate(cx, centerY);
+    g.strokeStyle = 'rgba(251, 191, 36, 0.68)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.ellipse(0, 0, 56, 20, t * 0.45, 0, Math.PI * 2);
+    g.stroke();
+  } else if (phase === 2) {
+    // PHASE 2 — DROWNED MASS: Weeping brine waterfalls & swaying abyssal tendrils pouring down from the ruptured organ
+    for (let s = -2; s <= 2; s++) {
+      const sx = cx + s * 16 + Math.sin(t * 3 + s) * 3;
+      const sy = centerY + 34;
+      const sg = g.createLinearGradient(sx, sy, sx, cy + 6);
+      sg.addColorStop(0, 'rgba(56, 189, 248, 0.72)');
+      sg.addColorStop(1, 'rgba(14, 116, 144, 0.08)');
+      g.fillStyle = sg;
+      g.fillRect(Math.round(sx - 3), Math.round(sy), 6, Math.max(12, Math.round(cy + 4 - sy)));
+    }
+    g.translate(cx, centerY);
+    g.strokeStyle = 'rgba(56, 189, 248, 0.74)';
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.ellipse(0, 0, 62, 24, -t * 0.9, 0, Math.PI * 2);
+    g.stroke();
+  } else {
+    // PHASE 3 — BLAZING SINGULARITY: Concentric crimson-gold gravitational rings & radiant sunburst aura
+    const rg = g.createRadialGradient(cx, centerY, 8, cx, centerY, 76);
+    rg.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
+    rg.addColorStop(0.45, 'rgba(244, 63, 94, 0.28)');
+    rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = rg;
+    g.beginPath();
+    g.arc(cx, centerY, 76, 0, Math.PI * 2);
+    g.fill();
+
+    g.translate(cx, centerY);
+    g.strokeStyle = 'rgba(244, 63, 94, 0.88)';
+    g.lineWidth = 3.2;
+    g.beginPath();
+    g.ellipse(0, 0, 64, 22, t * 1.15, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.ellipse(0, 0, 64, 22, -t * 1.35 + 1.05, 0, Math.PI * 2);
+    g.stroke();
+  }
   g.restore();
 
-  const bodySpr = getCachedSprite(`req_heart_v1_${phase}`, 124, 128, (pc) => {
-    const cx0 = 62;
-    const coreCol = phase >= 3 ? '#f43f5e' : phase === 2 ? '#38bdf8' : '#fbbf24';
-    const core = makeRamp(coreCol);
-    const obs = makeRamp('#1b2238');
-    const gold = makeRamp('#d4a146');
+  // 2. Monumental 176 x 168 Heart Sprite with 3 RADICALLY DIFFERENT PHASE SILHOUETTES
+  const bodySpr = getCachedSprite(`req_heart_v2_p${phase}`, 176, 168, (pc) => {
+    const cx0 = 88;
+    const stone = makeRamp('#263847');
+    const bronze = makeRamp('#c9953b');
+    const salt = makeRamp('#cbd5e1');
 
-    // Abyssal leviathan rib-cage carapace cradling the crystalline heart
-    for (let i = 0; i < 4; i++) {
-      const ry = 32 + i * 14;
-      pc.shadedPoly([[cx0 - 18, ry], [cx0 - 44 + i * 4, ry - 8], [cx0 - 38 + i * 4, ry + 6]], obs);
-      pc.shadedPoly([[cx0 + 18, ry], [cx0 + 44 - i * 4, ry - 8], [cx0 + 38 - i * 4, ry + 6]], obs);
+    if (phase === 1) {
+      // === PHASE 1: BOUND MASS (Chained Amber Core sealed inside a Gothic Bronze/Stone Cathedral Ribcage) ===
+      const amber = makeRamp('#f59e0b');
+      const warm = makeRamp('#fef3c7');
+      // Heavy gothic cathedral reliquary frame (tall pointed crown & iron bell-cage base)
+      pc.shadedPoly([[cx0, 8], [cx0 + 36, 40], [cx0 + 42, 114], [cx0, 148], [cx0 - 42, 114], [cx0 - 36, 40]], stone);
+      pc.shadedPoly([[cx0, 16], [cx0 + 28, 44], [cx0 + 32, 108], [cx0, 136], [cx0 - 32, 108], [cx0 - 28, 44]], makeRamp('#0b1520'));
+      // Pulsing bound amber heart suspended inside the vault ribs
+      pc.shadedPoly([[cx0, 34], [cx0 + 22, 62], [cx0 + 16, 102], [cx0, 120], [cx0 - 16, 102], [cx0 - 22, 62]], amber);
+      pc.shadedPoly([[cx0, 46], [cx0 + 11, 66], [cx0, 100], [cx0 - 11, 66]], warm);
+      // Heavy riveted bronze cathedral cage bars & locking bands across the heart
+      for (const ry of [48, 72, 96]) {
+        pc.shadedRect(cx0 - 38, ry, 76, 6, bronze);
+      }
+      pc.shadedRect(cx0 - 5, 22, 10, 114, bronze);
+      // Side buttress spires & mooring shackles
+      pc.shadedPoly([[cx0 - 42, 54], [cx0 - 60, 42], [cx0 - 54, 96], [cx0 - 40, 104]], stone);
+      pc.shadedPoly([[cx0 + 42, 54], [cx0 + 60, 42], [cx0 + 54, 96], [cx0 + 40, 104]], stone);
+      pc.shadedRect(cx0 - 60, 56, 16, 6, bronze);
+      pc.shadedRect(cx0 + 44, 56, 16, 6, bronze);
+      // Slit amber seal-eye peering behind bars
+      pc.shadedEllipse(cx0, 74, 5, 11, makeRamp('#090412'));
+      pc.vline(cx0, 67, 14, '#fef08a');
+    } else if (phase === 2) {
+      // === PHASE 2: DROWNED MASS (Shattered ribs burst outward, swollen weeping abyssal organ & tide tendrils) ===
+      const brine = makeRamp('#0ea5e9');
+      const glow = makeRamp('#7dd3fc');
+      const flesh = makeRamp('#164e63');
+      // Splayed shattered bone-and-stone cathedral ribs burst wide apart!
+      for (let i = 0; i < 4; i++) {
+        const ry = 32 + i * 20;
+        const spread = 66 - i * 4;
+        pc.shadedPoly([[cx0 - 22, ry + 6], [cx0 - spread, ry - 12], [cx0 - spread + 10, ry + 8]], salt);
+        pc.shadedPoly([[cx0 + 22, ry + 6], [cx0 + spread, ry - 12], [cx0 + spread - 10, ry + 8]], salt);
+      }
+      // Hanging organic abyssal tide-tendrils & ruptured bronze shards below
+      pc.shadedPoly([[cx0 - 28, 104], [cx0 - 38, 152], [cx0 - 18, 116]], flesh);
+      pc.shadedPoly([[cx0 + 28, 104], [cx0 + 38, 152], [cx0 + 18, 116]], flesh);
+      pc.shadedPoly([[cx0 - 12, 110], [cx0 - 16, 160], [cx0 - 2, 118]], brine);
+      pc.shadedPoly([[cx0 + 12, 110], [cx0 + 16, 160], [cx0 + 2, 118]], brine);
+      pc.shadedPoly([[cx0 - 5, 112], [cx0, 164], [cx0 + 5, 112]], glow);
+      // Swollen organic leviathan heart-organ bursting past broken ribs
+      pc.shadedEllipse(cx0, 76, 36, 42, flesh);
+      pc.shadedEllipse(cx0 - 10, 70, 20, 26, brine);
+      pc.shadedEllipse(cx0 + 12, 74, 18, 24, brine);
+      pc.shadedEllipse(cx0, 76, 16, 20, glow);
+      // Glowing arterial salt-brine veins
+      pc.line(cx0 - 26, 56, cx0 - 6, 74, '#e0f2fe', 2);
+      pc.line(cx0 + 26, 56, cx0 + 6, 74, '#e0f2fe', 2);
+      pc.line(cx0 - 20, 96, cx0, 80, '#e0f2fe', 2);
+      pc.line(cx0 + 20, 96, cx0, 80, '#e0f2fe', 2);
+      // Wide weeping abyssal eye
+      pc.shadedEllipse(cx0, 74, 11, 14, makeRamp('#061220'));
+      pc.shadedEllipse(cx0, 74, 5, 9, glow);
+      pc.circle(cx0, 74, 3, '#ffffff');
+    } else {
+      // === PHASE 3: BLAZING SINGULARITY (Shattered floating cathedral crown around a radiant crimson-gold Eye) ===
+      const crimson = makeRamp('#f43f5e');
+      const gold = makeRamp('#fbbf24');
+      const white = makeRamp('#fff7ed');
+      // Jagged levitating cathedral rubble halo framing the Singularity
+      pc.shadedPoly([[cx0, 4], [cx0 + 14, 24], [cx0 - 14, 24]], bronze);
+      pc.shadedPoly([[cx0 - 66, 46], [cx0 - 44, 36], [cx0 - 48, 66]], stone);
+      pc.shadedPoly([[cx0 + 66, 46], [cx0 + 44, 36], [cx0 + 48, 66]], stone);
+      pc.shadedPoly([[cx0 - 58, 114], [cx0 - 34, 102], [cx0 - 40, 134]], bronze);
+      pc.shadedPoly([[cx0 + 58, 114], [cx0 + 34, 102], [cx0 + 40, 134]], bronze);
+      pc.shadedPoly([[cx0, 162], [cx0 + 14, 132], [cx0 - 14, 132]], crimson);
+      // Starburst singularity corona spikes
+      pc.shadedPoly([[cx0, 22], [cx0 + 18, 56], [cx0 + 52, 74], [cx0 + 18, 92], [cx0, 128], [cx0 - 18, 92], [cx0 - 52, 74], [cx0 - 18, 56]], crimson);
+      pc.shadedPoly([[cx0, 34], [cx0 + 14, 60], [cx0 + 38, 74], [cx0 + 14, 88], [cx0, 114], [cx0 - 14, 88], [cx0 - 38, 74], [cx0 - 14, 60]], gold);
+      pc.shadedEllipse(cx0, 74, 22, 22, white);
+      // Piercing vertical abyssal singularity pupil
+      pc.shadedEllipse(cx0, 74, 7, 18, makeRamp('#090412'));
+      pc.vline(cx0, 60, 28, '#ffffff');
     }
-    // Hanging crystalline conduit tendrils
-    pc.shadedPoly([[cx0 - 14, 76], [cx0 - 8, 114], [cx0 - 2, 82]], obs);
-    pc.shadedPoly([[cx0 + 14, 76], [cx0 + 8, 114], [cx0 + 2, 82]], obs);
-    pc.shadedPoly([[cx0 - 5, 82], [cx0, 122], [cx0 + 5, 82]], core);
-
-    // Colossal faceted Abyssal Heart crystal
-    pc.shadedPoly([[cx0, 12], [cx0 + 24, 38], [cx0 + 18, 76], [cx0, 92], [cx0 - 18, 76], [cx0 - 24, 38]], core);
-    pc.shadedPoly([[cx0, 22], [cx0 + 12, 42], [cx0, 74], [cx0 - 12, 42]], makeRamp('#fff7ed'));
-    // Gilded sealing bands across the heart
-    pc.shadedRect(cx0 - 24, 44, 48, 5, gold);
-    pc.shadedRect(cx0 - 20, 62, 40, 4, gold);
-    // Central abyssal slit eye inside the core
-    pc.shadedEllipse(cx0, 52, 5, 10, makeRamp('#090412'));
-    pc.vline(cx0, 45, 14, '#ffffff');
 
     pc.applyPixelBevel(0.22);
-    pc.autoOutline('#090b14');
+    pc.autoOutline('#080b12');
   });
-  blitSprite(g, bodySpr, cx, cy + hover, 0.58 * pulse, f < 0, 0.5, 0.92);
+  blitSprite(g, bodySpr, cx, cy + hover, 0.64 * pulse, f < 0, 0.5, 0.92);
+
+  // 3. Phase 3 ONLY: 3 Distinct Orbiting Architectural Shards (Crown Monolith, Mirror Prism, Bronze Sluice Wheel)
+  if (phase >= 3) {
+    g.save();
+    for (let i = 0; i < 3; i++) {
+      const a = t * 1.45 + (i * Math.PI * 2) / 3;
+      const ox = Math.round(cx + Math.cos(a) * 62);
+      const oy = Math.round(centerY + Math.sin(a) * 28);
+      // Pulsing energy tether from shard to Singularity center
+      g.strokeStyle = i === 0 ? 'rgba(251, 191, 36, 0.55)' : i === 1 ? 'rgba(232, 121, 249, 0.55)' : 'rgba(56, 189, 248, 0.55)';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(cx, centerY);
+      g.lineTo(ox, oy);
+      g.stroke();
+
+      if (i === 0) {
+        // Shard 1: Carved Basalt Crown Monolith
+        g.fillStyle = '#1e293b';
+        g.fillRect(ox - 6, oy - 10, 12, 20);
+        g.strokeStyle = '#fbbf24';
+        g.lineWidth = 1.6;
+        g.strokeRect(ox - 6, oy - 10, 12, 20);
+        g.fillStyle = '#fef08a';
+        g.fillRect(ox - 2, oy - 6, 4, 12);
+      } else if (i === 1) {
+        // Shard 2: Fractured Silver Mirror Prism
+        g.fillStyle = '#e879f9';
+        g.beginPath();
+        g.moveTo(ox, oy - 11);
+        g.lineTo(ox + 8, oy);
+        g.lineTo(ox, oy + 11);
+        g.lineTo(ox - 8, oy);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.2;
+        g.stroke();
+      } else {
+        // Shard 3: Spoked Bronze Sluice Wheel
+        g.strokeStyle = '#d4a84f';
+        g.lineWidth = 2.4;
+        g.beginPath();
+        g.arc(ox, oy, 8, 0, Math.PI * 2);
+        g.stroke();
+        g.fillStyle = '#38bdf8';
+        g.beginPath();
+        g.arc(ox, oy, 3.5, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    g.restore();
+  }
+
+  // 4. Attack-specific surge telegraph overlay
+  if (wind > 0) {
+    g.save();
+    const r = 54 + Math.sin(t * 22) * 8;
+    g.strokeStyle = phase >= 3 ? 'rgba(244, 63, 94, 0.85)' : phase === 2 ? 'rgba(56, 189, 248, 0.85)' : 'rgba(251, 191, 36, 0.85)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(cx, centerY, r, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+  }
 }
 
 export function drawReliquaryBossArt(g: CanvasRenderingContext2D, e: any, t: number) {
@@ -942,9 +1372,9 @@ export function drawReliquaryBossArt(g: CanvasRenderingContext2D, e: any, t: num
   const phase = e.phase || (hpPct < 0.34 ? 3 : hpPct < 0.67 ? 2 : 1);
 
   g.save();
-  g.fillStyle = 'rgba(0,0,0,0.5)';
+  g.fillStyle = 'rgba(0,0,0,0.55)';
   g.beginPath();
-  g.ellipse(cx, cy, 42, 7.5, 0, 0, Math.PI * 2);
+  g.ellipse(cx, cy, 48, 8.5, 0, 0, Math.PI * 2);
   g.fill();
   g.restore();
 
@@ -983,7 +1413,7 @@ export function drawReliquaryBossPreview(canvas: HTMLCanvasElement, reliquaryBos
   ctx.fillRect(0, 0, w, h);
 
   ctx.save();
-  const scale = Math.min(w / 128, h / 116);
+  const scale = Math.min(w / 152, h / 138);
   ctx.scale(scale, scale);
   ctx.imageSmoothingEnabled = false;
   drawReliquaryBossArt(
@@ -997,6 +1427,7 @@ export function drawReliquaryBossPreview(canvas: HTMLCanvasElement, reliquaryBos
       phase: 1,
       wind: 0,
       reliquaryBossId,
+      _isPreview: true,
     },
     t
   );

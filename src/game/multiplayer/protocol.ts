@@ -530,6 +530,8 @@ export type ClientNetMessage =
       durationSec?: number;
       whisperId?: string;
       replace?: boolean;
+      source?: 'cistern' | 'boss';
+      speaker?: string;
     }
   | {
       type: 'raid:twins_state';
@@ -729,6 +731,8 @@ export type ServerNetMessage =
       durationSec?: number;
       whisperId?: string;
       replace?: boolean;
+      source?: 'cistern' | 'boss';
+      speaker?: string;
     }
   | {
       type: 'raid:twins_state';

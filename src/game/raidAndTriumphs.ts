@@ -206,62 +206,155 @@ export const RELIQUARY_BOSS_BY_ID: Record<string, ReliquaryBossDef> = Object.fro
   RELIQUARY_BOSSES.map(b => [b.id, b])
 );
 
+export type CisternEnemyKind =
+  | 'brine_cantor'
+  | 'looking_glass_husk'
+  | 'anchor_dredger'
+  | 'echo_bell_drone'
+  | 'salt_veined_sentinel'
+  | 'riptide_larva';
+
+export type CisternEnemyLegacyId =
+  | CisternEnemyKind
+  | 'drowned_acolyte'
+  | 'mirror_husk'
+  | 'cistern_dredger'
+  | 'echo_construct';
+
+export type CisternEnemyBehavior =
+  | 'brine_chant'
+  | 'gaze_freeze'
+  | 'anchor_dredge'
+  | 'bell_tether'
+  | 'wall_sentinel'
+  | 'basin_larva';
+
+export type CisternDeathFxKind = 'empty_water' | 'shatter_glass' | 'bronze_brine' | 'echo_shatter' | 'salt_burst' | 'brine_pop';
+
 export interface CisternEnemyDef {
-  id: 'drowned_acolyte' | 'mirror_husk' | 'cistern_dredger' | 'echo_construct';
+  id: CisternEnemyKind;
   name: string;
   hpMult: number;
   dmgMult: number;
   speed: number;
   w: number;
   h: number;
-  behavior: 'caster' | 'gaze_lunge' | 'heavy_slam' | 'tether_drone';
+  behavior: CisternEnemyBehavior;
+  aerial?: boolean;
+  elite?: boolean;
+  kbResist?: number;
+  elem: 'cold' | 'chaos' | 'phys' | 'light' | 'void';
+  color: string;
+  telegraphColor: string;
+  deathFx: CisternDeathFxKind;
   desc: string;
 }
 
-export const CISTERN_ENEMIES: Record<CisternEnemyDef['id'], CisternEnemyDef> = {
-  drowned_acolyte: {
-    id: 'drowned_acolyte',
-    name: 'Drowned Acolyte',
-    hpMult: 0.95,
-    dmgMult: 0.92,
+export function normalizeCisternEnemyKind(raw: string): CisternEnemyKind {
+  const k = String(raw || '').replace(/^cistern_/, '');
+  if (k === 'brine_cantor' || k === 'drowned_acolyte') return 'brine_cantor';
+  if (k === 'looking_glass_husk' || k === 'mirror_husk') return 'looking_glass_husk';
+  if (k === 'anchor_dredger' || k === 'dredger') return 'anchor_dredger';
+  if (k === 'echo_bell_drone' || k === 'echo_construct') return 'echo_bell_drone';
+  if (k === 'salt_veined_sentinel' || k === 'salt_sentinel') return 'salt_veined_sentinel';
+  if (k === 'riptide_larva' || k === 'larva') return 'riptide_larva';
+  return 'brine_cantor';
+}
+
+export const CISTERN_ENEMIES: Record<CisternEnemyKind, CisternEnemyDef> = {
+  brine_cantor: {
+    id: 'brine_cantor',
+    name: 'Brine Cantor',
+    hpMult: 1.0,
+    dmgMult: 0.96,
     speed: 62,
     w: 24,
-    h: 34,
-    behavior: 'caster',
-    desc: 'Chants brine bolts from mid-range and floods nearby ledges.',
+    h: 38,
+    behavior: 'brine_chant',
+    elem: 'cold',
+    color: '#22d3ee',
+    telegraphColor: '#38bdf8',
+    deathFx: 'empty_water',
+    desc: 'Robed, drowned-masked cantor with a staff of channels; chants until pressurized brine rises in a lane.',
   },
-  mirror_husk: {
-    id: 'mirror_husk',
-    name: 'Mirror Husk',
-    hpMult: 1.10,
-    dmgMult: 1.25,
-    speed: 96,
-    w: 26,
-    h: 36,
-    behavior: 'gaze_lunge',
-    desc: 'Stands eerily still until stared at too long, then lunges through glass.',
-  },
-  cistern_dredger: {
-    id: 'cistern_dredger',
-    name: 'Cistern Dredger',
-    hpMult: 1.75,
-    dmgMult: 1.30,
-    speed: 50,
-    w: 34,
-    h: 42,
-    behavior: 'heavy_slam',
-    desc: 'Armored anchor-hauler whose slam cracks stone and shoves divers into riptides.',
-  },
-  echo_construct: {
-    id: 'echo_construct',
-    name: 'Echo Construct',
+  looking_glass_husk: {
+    id: 'looking_glass_husk',
+    name: 'Looking-Glass Husk',
     hpMult: 1.15,
-    dmgMult: 1.05,
-    speed: 74,
+    dmgMult: 1.28,
+    speed: 104,
+    w: 24,
+    h: 38,
+    behavior: 'gaze_freeze',
+    elem: 'chaos',
+    color: '#e2e8f0',
+    telegraphColor: '#f43f5e',
+    deathFx: 'shatter_glass',
+    desc: 'Hollow mirrored humanoid with a cracked silver face. Freezes rigidly when aimed at; lunges violently when ignored.',
+  },
+  anchor_dredger: {
+    id: 'anchor_dredger',
+    name: 'Anchor Dredger',
+    hpMult: 1.85,
+    dmgMult: 1.32,
+    speed: 48,
+    w: 36,
+    h: 44,
+    behavior: 'anchor_dredge',
+    kbResist: 0.72,
+    elem: 'phys',
+    color: '#b48342',
+    telegraphColor: '#fbbf24',
+    deathFx: 'bronze_brine',
+    desc: 'Heavy oxidized bronze diving suit hauling a chain anchor; slams brine shockwaves and hooks divers toward pits.',
+  },
+  echo_bell_drone: {
+    id: 'echo_bell_drone',
+    name: 'Echo Bell-Drone',
+    hpMult: 1.12,
+    dmgMult: 1.02,
+    speed: 82,
     w: 28,
     h: 32,
-    behavior: 'tether_drone',
-    desc: 'Hovering glass automaton that channels harmonic shielding to nearby bosses.',
+    behavior: 'bell_tether',
+    aerial: true,
+    elem: 'light',
+    color: '#7dd3fc',
+    telegraphColor: '#c084fc',
+    deathFx: 'echo_shatter',
+    desc: 'Floating etched glass bell-oculus that tethers bosses and elites with harmonic healing until shattered.',
+  },
+  salt_veined_sentinel: {
+    id: 'salt_veined_sentinel',
+    name: 'Salt-Veined Sentinel',
+    hpMult: 2.35,
+    dmgMult: 1.42,
+    speed: 56,
+    w: 34,
+    h: 50,
+    behavior: 'wall_sentinel',
+    elite: true,
+    kbResist: 0.85,
+    elem: 'cold',
+    color: '#cbd5e1',
+    telegraphColor: '#e0f2fe',
+    deathFx: 'salt_burst',
+    desc: 'Tall carved gate-statue veined with glowing salt crystals that steps off the masonry wall to hold plates and cleave intruders.',
+  },
+  riptide_larva: {
+    id: 'riptide_larva',
+    name: 'Riptide Larva',
+    hpMult: 0.58,
+    dmgMult: 0.78,
+    speed: 92,
+    w: 26,
+    h: 14,
+    behavior: 'basin_larva',
+    elem: 'cold',
+    color: '#0ea5e9',
+    telegraphColor: '#2dd4bf',
+    deathFx: 'brine_pop',
+    desc: 'Low undulating bioluminescent brine worm hugging basin floors, leaving surging brine trails that force constant movement.',
   },
 };
 

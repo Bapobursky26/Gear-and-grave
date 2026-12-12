@@ -96,7 +96,7 @@ import {
   ENEMY_MODIFIERS,
   rollEnemyModifiers
 } from './draftSystem';
-import { drawDetailedHero, drawDetailedEnemy, drawPinnacleBoss, drawPinnacleBossPreview, drawHeroPreviewCanvas, drawNamedNpc, drawMinion } from './pixelArt';
+import { drawDetailedHero, drawDetailedEnemy, drawCisternEnemy, drawPinnacleBoss, drawPinnacleBossPreview, drawHeroPreviewCanvas, drawNamedNpc, drawMinion } from './pixelArt';
 import { drawReliquaryBossPreview } from './pixelBossSprites';
 import {
   RELIQUARY_BOSSES,
@@ -105,6 +105,7 @@ import {
   CISTERN_SYMBOLS,
   CISTERN_SYMBOL_LIST,
   CISTERN_ENEMIES,
+  normalizeCisternEnemyKind,
   CISTERN_RAID_STAGES,
   TRIUMPHS,
   TRIUMPH_BY_ID,
@@ -125,6 +126,8 @@ import {
   getTitleById,
   formatPlayerWithTitle,
   evaluateTriumphs,
+  type CisternEnemyKind,
+  type CisternEnemyLegacyId,
   type CisternSymbolId,
   type ReliquaryState,
   type TriumphCategory,
@@ -5005,7 +5008,7 @@ export function mountGearAndGrave(elements: {
         symbolId: e.symbolId || undefined,
         pillarOrder: typeof e.pillarOrder === 'number' ? e.pillarOrder : undefined,
         isRaidTether: e.isTetherHealer ? true : undefined,
-        isMirrorHusk: e.cisternBehavior === 'gaze_lunge' ? true : undefined
+        isMirrorHusk: e.cisternKind === 'looking_glass_husk' || e.cisternBehavior === 'gaze_freeze' ? true : undefined
       });
     }
     return out;
@@ -5029,22 +5032,26 @@ export function mountGearAndGrave(elements: {
       ? { ...(pb || sb || BOSSES[bKey] || BOSSES.gate), spr: rb ? rb.spr : (pb || sb || BOSSES[bKey] || BOSSES.gate).spr, name: ne.name || 'BOSS', color: ne.col || '#d9534f' }
       : undefined;
     const spr = ne.sprite || (rb ? rb.spr : pb ? pb.spr : sb ? sb.spr : def ? def.sprite : bDef?.spr || 'walker');
+    const isCisternGuest = !isBoss && (String(spr).startsWith('cistern_') || String(ne.defId || '').startsWith('cistern_') || Boolean(ne.isMirrorHusk));
+    const cisternKindGuest = isCisternGuest ? normalizeCisternEnemyKind(String(spr || ne.defId || 'brine_cantor')) : undefined;
     const el = (ne.elem || def?.elem || 'phys') as ElementType;
     return {
       netId: ne.id,
       isRemoteSynced: true,
-      type: isBoss ? 'boss' : def?.behavior || (ne.role as any) || 'walker',
+      type: isBoss ? 'boss' : isCisternGuest ? 'cistern' : def?.behavior || (ne.role as any) || 'walker',
       role: ne.role || def?.role || undefined,
-      defId: ne.defId || (def ? def.id : ne.t || 'crypt_shambler'),
+      defId: ne.defId || (cisternKindGuest ? 'cistern_' + cisternKindGuest : def ? def.id : ne.t || 'crypt_shambler'),
       kind: ne.bossId || undefined,
       bossDef: bDef,
       reliquaryBossId: rb ? rb.id : null,
       pinnacleBossId: pb ? pb.id : null,
       secretBossId: sb ? sb.id : null,
       essenceBossDef: eb,
-      sprite: spr,
-      spr,
-      name: ne.name || def?.name || 'Foe',
+      cisternKind: cisternKindGuest,
+      cisternBehavior: cisternKindGuest ? CISTERN_ENEMIES[cisternKindGuest].behavior : ne.isMirrorHusk ? 'gaze_freeze' : undefined,
+      sprite: cisternKindGuest ? 'cistern_' + cisternKindGuest : spr,
+      spr: cisternKindGuest ? 'cistern_' + cisternKindGuest : spr,
+      name: ne.name || (cisternKindGuest ? CISTERN_ENEMIES[cisternKindGuest].name : def?.name) || 'Foe',
       color: ne.col || def?.color || '#c9cde0',
       projColor: ne.projColor || def?.projColor || (el !== 'phys' ? ELEM_META[el]?.color : '#ff6b6b'),
       elem: el,
@@ -5077,10 +5084,10 @@ export function mountGearAndGrave(elements: {
       phaseInvuln: ne.phaseInvuln ? 0.5 : 0,
       spiritShield: !!ne.spiritShield,
       isEchoPillar: !!ne.isEchoPillar,
+      isRefractionCrystal: Boolean((ne as any).isRefractionCrystal || String(ne.id || '').includes('refrac')),
       symbolId: ne.symbolId || undefined,
       pillarOrder: typeof ne.pillarOrder === 'number' ? ne.pillarOrder : undefined,
-      isTetherHealer: !!ne.isRaidTether,
-      cisternBehavior: ne.isMirrorHusk ? 'gaze_lunge' : undefined
+      isTetherHealer: !!ne.isRaidTether
     };
   }
 
@@ -5143,6 +5150,10 @@ export function mountGearAndGrave(elements: {
           if (ne.sprite) {
             prev.sprite = ne.sprite;
             prev.spr = ne.sprite;
+            if (String(ne.sprite).startsWith('cistern_')) {
+              prev.cisternKind = normalizeCisternEnemyKind(ne.sprite);
+              prev.cisternBehavior = CISTERN_ENEMIES[prev.cisternKind as CisternEnemyKind].behavior;
+            }
           }
           if (ne.defId) prev.defId = ne.defId;
           prev.phaseInvuln = ne.phaseInvuln ? 0.5 : 0;
@@ -5151,7 +5162,10 @@ export function mountGearAndGrave(elements: {
           if (ne.symbolId) prev.symbolId = ne.symbolId;
           if (typeof ne.pillarOrder === 'number') prev.pillarOrder = ne.pillarOrder;
           if (ne.isRaidTether) prev.isTetherHealer = true;
-          if (ne.isMirrorHusk) prev.cisternBehavior = 'gaze_lunge';
+          if (ne.isMirrorHusk) {
+            prev.cisternKind = 'looking_glass_husk';
+            prev.cisternBehavior = 'gaze_freeze';
+          }
           nextFoes.push(prev);
         } else {
           nextFoes.push(buildGuestEnemyFromNet(ne, baseDmg));
@@ -5570,7 +5584,9 @@ export function mountGearAndGrave(elements: {
         queueCisternWhisper(msg.text, msg.durationSec || 5, {
           fromNet: true,
           id: msg.whisperId,
-          replace: Boolean(msg.replace)
+          replace: Boolean(msg.replace),
+          source: msg.source === 'boss' ? 'boss' : 'cistern',
+          speaker: msg.speaker
         });
       }
     } else if (msg.type === 'raid:twins_state') {
@@ -5595,12 +5611,12 @@ export function mountGearAndGrave(elements: {
           sfx('stone_iris');
           sfx('water_surge');
           addShake(9, 0.45);
-          if (P && P.x > 6560) {
-            P.x = 3300;
-            P.y = 368;
+          if (P && P.x > 3000) {
+            P.x = 1500;
+            P.y = 362;
             P.vx = 0;
             P.vy = 0;
-            fx.push({ ring: [3300, 352, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
+            fx.push({ ring: [1500, 346, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
           }
         }
       }
@@ -5608,6 +5624,8 @@ export function mountGearAndGrave(elements: {
       if (S && S.cisternRaid && S.cisternRaid.stage === msg.stage) {
         S.cisternRaid.pullState = 'countdown';
         S.cisternRaid.pullCountdown = msg.countdown;
+        S.cisternRaid.bossStareT = msg.countdown;
+        S.cisternRaid.bossIrisClosedAnim = Math.max(S.cisternRaid.bossIrisClosedAnim || 0, 0.05);
       }
     } else if (msg.type === 'raid:wipe') {
       if (S && S.cisternRaid) {
@@ -8135,24 +8153,73 @@ export function mountGearAndGrave(elements: {
     return seq;
   }
 
-  function spawnCisternEnemy(kind: keyof typeof CISTERN_ENEMIES, x: number, y: number, depthRef = 26) {
+  function spawnCisternEnemy(rawKind: CisternEnemyLegacyId, x: number, y: number, depthRef = 26) {
+    const kind: CisternEnemyKind = normalizeCisternEnemyKind(rawKind);
     const def = CISTERN_ENEMIES[kind];
-    const beforeLen = foes.length;
-    spawnFoe(kind === 'cistern_dredger' ? 'iron_bastion' : kind === 'drowned_acolyte' ? 'arc_channeler' : 'stalker', { x: clamp(x, 40, WW - 40), y }, 1);
-    const f: any = foes.length > beforeLen ? foes[foes.length - 1] : null;
-    if (!f) return null;
-    f.spr = kind;
-    f.name = def.name;
-    f.cisternKind = kind;
-    f.cisternBehavior = def.behavior;
-    f.w = def.w;
-    f.h = def.h;
-    f.max = Math.max(120, Math.round(f.max * def.hpMult * (1 + depthRef * 0.02)));
-    f.hp = f.max;
-    f.dmg = Math.max(10, Math.round(f.dmg * def.dmgMult));
-    f.spd = def.speed;
-    f.gazeMeter = 0;
-    f.aggro = true;
+    const d = Math.max(depthRef, S?.depth || 26);
+    const mpPartyScale = 1 + Math.max(0, mpClient.playerCount - 1) * 0.65;
+    const baseHp = 95 * hpScale(d) * def.hpMult * (1 + depthRef * 0.02) * mpPartyScale;
+    const baseDmg = 18 * dmgScale(d) * def.dmgMult;
+    const rarity: EnemyRarity = def.elite ? 2 : 1;
+    const defs = computeEnemyDefenses(d, false, rarity, def.elem);
+    const spawnX = clamp(x, 48, WW - 48);
+    const spawnY = def.aerial ? clamp(y - 68, 76, curFloor - 54) : y;
+    const clearPos = nudgeClearOfSolids(spawnX, spawnY, def.w * 0.5 + 2, def.h, { flyer: Boolean(def.aerial) });
+    const sprId = `cistern_${kind}`;
+    const f: any = {
+      netId: nextEnemyNetId(),
+      type: 'cistern',
+      role: def.aerial ? 'flyer' : def.elite ? 'elite' : 'raid',
+      defId: sprId,
+      cisternKind: kind,
+      cisternBehavior: def.behavior,
+      cisternDeathFx: def.deathFx,
+      telegraphColor: def.telegraphColor,
+      spr: sprId,
+      sprite: sprId,
+      name: def.name,
+      color: def.color,
+      projColor: def.telegraphColor,
+      elem: def.elem,
+      elemRatio: def.elem === 'phys' ? 0.25 : 0.72,
+      armorBonus: def.elite ? 0.18 : 0.06,
+      enemyArmorDr: defs.armorDr,
+      enemyElemRes: defs.elemRes,
+      kbResist: def.kbResist || (def.aerial ? 0.35 : 0.15),
+      spdMult: 1,
+      spd: def.speed,
+      rarity,
+      affixes: [],
+      mods: [],
+      res: null,
+      x: clearPos.x,
+      y: clearPos.y,
+      w: def.w,
+      h: def.h,
+      hp: Math.max(160, Math.round(baseHp)),
+      max: Math.max(160, Math.round(baseHp)),
+      dmg: Math.max(12, Math.round(baseDmg)),
+      vx: 0,
+      vy: 0,
+      face: -1,
+      cd: rnd(0.55, 1.2),
+      teleCd: rnd(1.4, 2.6),
+      st: {},
+      born: 0.25,
+      wind: 0,
+      dash: 0,
+      aggro: kind !== 'salt_veined_sentinel',
+      awakened: kind !== 'salt_veined_sentinel',
+      awakenAnim: kind === 'salt_veined_sentinel' ? 0 : 1,
+      homeX: clearPos.x,
+      homeY: clearPos.y,
+      patrolDir: Math.random() < 0.5 ? -1 : 1,
+      gazeMeter: 0,
+      gazeFrozen: false,
+      lungeCharge: 0,
+      seed: Math.random() * 100
+    };
+    foes.push(f);
     return f;
   }
 
@@ -8179,22 +8246,143 @@ export function mountGearAndGrave(elements: {
   // Practice-mode-only optional hints toggle (strictly OFF by default and never active in Live raids)
   let practiceHintsEnabled = false;
 
-  // Cistern-only bottom-left ominous messenger (max 1 visible at a time, ~5s fade in/out, no stacking)
-  let cisternWhisperActive: { text: string; duration: number; t: number; id?: string } | null = null;
-  let cisternWhisperQueue: { text: string; duration: number; id?: string }[] = [];
+  // Cistern-only bottom-left ominous messenger & rare boss voice lines (max 1 visible at a time, ~5s, no stacking)
+  let cisternWhisperActive: {
+    text: string;
+    duration: number;
+    t: number;
+    id?: string;
+    source?: 'cistern' | 'boss';
+    speaker?: string;
+  } | null = null;
+  let cisternWhisperQueue: {
+    text: string;
+    duration: number;
+    id?: string;
+    source?: 'cistern' | 'boss';
+    speaker?: string;
+  }[] = [];
+
+  // Rare, authored Cistern Boss voice lines (no instructions, 1 line at a time, host-synced via queueCisternWhisper)
+  const CISTERN_BOSS_LINES = {
+    warden: {
+      speaker: 'THALASSAR',
+      engage: 'Iron does not kneel to thieves.',
+      idle: 'Step past the mark, or drown on the sill.',
+      wrongOrder: 'That name was never yours.',
+      phase2: 'Let the outer sluices take your footing.',
+      phase3: 'Stand on broken iron, then.',
+      enrage: 'The cistern runs out of patience.',
+      wipe: 'Iron keeps what water cannot.'
+    },
+    twins: {
+      speaker: 'VESPERA & NYX',
+      engage: 'Stand in still glass… or break.',
+      idle: 'Your reflection already flinched.',
+      breakerWin: 'The reflection yields—for a breath.',
+      phase2: 'Two faces. Only one may bleed.',
+      phase3: 'Look down—the glass is rising.',
+      enrage: 'No more reflections. Only shards.',
+      wipe: 'Unstilled water breaks the mirror inward.'
+    },
+    heart: {
+      speaker: 'THE HEART',
+      engage: 'You climbed down to hear your own pulse.',
+      idle: 'Still your feet. The tide is climbing.',
+      phase2: 'What will not drown must stand still.',
+      phase3: 'Three voices. One grave.',
+      enrage: 'Every drop returns to the Heart.',
+      wipe: 'The cistern keeps what you could not.'
+    }
+  } as const;
+
+  function speakCisternBoss(
+    bossKey: keyof typeof CISTERN_BOSS_LINES,
+    lineKey: string,
+    opts?: { id?: string; replace?: boolean; duration?: number; fromNet?: boolean }
+  ) {
+    const entry = CISTERN_BOSS_LINES[bossKey] as Record<string, string>;
+    const line = entry?.[lineKey];
+    if (!line) return;
+    queueCisternWhisper(line, opts?.duration ?? 5.2, {
+      id: opts?.id || `boss_${bossKey}_${lineKey}`,
+      replace: opts?.replace,
+      fromNet: opts?.fromNet,
+      source: 'boss',
+      speaker: entry.speaker
+    });
+  }
+
+  // Subtle screen-edge brine/glass droplets triggered sparingly on heavy Cistern boss blows
+  let cisternScreenSpray: { x: number; y: number; r: number; vy: number; t: number; maxT: number; col: string }[] = [];
+  let lastCisternSprayAt = -99;
+
+  function spawnCisternScreenSpray(count = 7, col = '#7dd3fc') {
+    if (S.t - lastCisternSprayAt < 1.65) return;
+    lastCisternSprayAt = S.t;
+    for (let i = 0; i < count; i++) {
+      const side = Math.random() < 0.5 ? 0 : 1;
+      const edgeBand = side === 0 ? rnd(6, W * 0.24) : rnd(W * 0.76, W - 6);
+      const yPos = rnd(18, H - 36);
+      cisternScreenSpray.push({
+        x: edgeBand,
+        y: yPos,
+        r: rnd(1.8, 4.4),
+        vy: rnd(8, 22),
+        t: 0,
+        maxT: rnd(1.05, 1.75),
+        col
+      });
+    }
+    if (cisternScreenSpray.length > 18) {
+      cisternScreenSpray = cisternScreenSpray.slice(-18);
+    }
+  }
+
+  function updateCisternScreenSpray(dt: number) {
+    if (!cisternScreenSpray.length) return;
+    for (let i = cisternScreenSpray.length - 1; i >= 0; i--) {
+      const d = cisternScreenSpray[i];
+      d.t += dt;
+      d.y += d.vy * dt;
+      if (d.t >= d.maxT) cisternScreenSpray.splice(i, 1);
+    }
+  }
+
+  function drawCisternScreenSpray(g: CanvasRenderingContext2D) {
+    if (!cisternScreenSpray.length || !S?.cisternRaid) return;
+    g.save();
+    for (const d of cisternScreenSpray) {
+      const fadeIn = clamp(d.t / 0.08, 0, 1);
+      const fadeOut = clamp((d.maxT - d.t) / 0.65, 0, 1);
+      const a = Math.min(fadeIn, fadeOut) * 0.34;
+      if (a <= 0.01) continue;
+      g.globalAlpha = a;
+      g.fillStyle = d.col;
+      g.beginPath();
+      g.ellipse(d.x, d.y, d.r * 0.8, d.r * 1.35, 0, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = a * 0.85;
+      g.fillStyle = '#ffffff';
+      g.fillRect(Math.round(d.x - d.r * 0.25), Math.round(d.y - d.r * 0.55), 1, 1);
+    }
+    g.restore();
+  }
 
   function queueCisternWhisper(
     text: string,
     durationSec = 5,
-    opts?: { fromNet?: boolean; id?: string; replace?: boolean }
+    opts?: { fromNet?: boolean; id?: string; replace?: boolean; source?: 'cistern' | 'boss'; speaker?: string }
   ) {
     if (!S?.cisternRaid || !text) return;
     const clean = text.trim();
     if (!clean) return;
     const dur = clamp(durationSec || 5, 2.2, 8.5);
+    const src: 'cistern' | 'boss' = opts?.source === 'boss' ? 'boss' : 'cistern';
+    const spk = opts?.speaker ? opts.speaker.trim() : undefined;
     if (opts?.replace) {
       cisternWhisperQueue = [];
-      cisternWhisperActive = { text: clean, duration: dur, t: 0, id: opts.id };
+      cisternWhisperActive = { text: clean, duration: dur, t: 0, id: opts.id, source: src, speaker: spk };
     } else {
       const dupActive =
         cisternWhisperActive &&
@@ -8204,13 +8392,13 @@ export function mountGearAndGrave(elements: {
       );
       if (dupActive || dupQueued) return;
       if (!cisternWhisperActive) {
-        cisternWhisperActive = { text: clean, duration: dur, t: 0, id: opts?.id };
+        cisternWhisperActive = { text: clean, duration: dur, t: 0, id: opts?.id, source: src, speaker: spk };
       } else if (cisternWhisperQueue.length < 4) {
-        cisternWhisperQueue.push({ text: clean, duration: dur, id: opts?.id });
+        cisternWhisperQueue.push({ text: clean, duration: dur, id: opts?.id, source: src, speaker: spk });
       }
     }
     if (!opts?.fromNet && mpClient.inRoom && mpClient.isPartyLeader()) {
-      mpClient.emitRaidWhisper(clean, dur, opts?.id, Boolean(opts?.replace));
+      mpClient.emitRaidWhisper(clean, dur, opts?.id, Boolean(opts?.replace), src, spk);
     }
   }
 
@@ -8222,13 +8410,29 @@ export function mountGearAndGrave(elements: {
     }
     if (!cisternWhisperActive && cisternWhisperQueue.length > 0) {
       const next = cisternWhisperQueue.shift()!;
-      cisternWhisperActive = { text: next.text, duration: next.duration, t: 0, id: next.id };
+      cisternWhisperActive = {
+        text: next.text,
+        duration: next.duration,
+        t: 0,
+        id: next.id,
+        source: next.source,
+        speaker: next.speaker
+      };
     }
     if (cisternWhisperActive) {
       cisternWhisperActive.t += dt;
       if (cisternWhisperActive.t >= cisternWhisperActive.duration) {
         const next = cisternWhisperQueue.shift();
-        cisternWhisperActive = next ? { text: next.text, duration: next.duration, t: 0, id: next.id } : null;
+        cisternWhisperActive = next
+          ? {
+              text: next.text,
+              duration: next.duration,
+              t: 0,
+              id: next.id,
+              source: next.source,
+              speaker: next.speaker
+            }
+          : null;
       }
     }
   }
@@ -8236,29 +8440,43 @@ export function mountGearAndGrave(elements: {
   function drawCisternWhisper(g: CanvasRenderingContext2D) {
     if (!S?.cisternRaid || !cisternWhisperActive) return;
     const w = cisternWhisperActive;
-    const fadeIn = clamp(w.t / 0.45, 0, 1);
+    const fadeIn = clamp(w.t / 0.42, 0, 1);
     const fadeOut = clamp((w.duration - w.t) / 0.85, 0, 1);
     const alpha = Math.min(fadeIn, fadeOut);
     if (alpha <= 0.01) return;
 
+    const isBossVoice = w.source === 'boss';
     g.save();
     g.globalAlpha = alpha;
-    g.font = 'italic 9px Georgia, "Times New Roman", serif';
+    g.font = isBossVoice ? 'italic 9.5px Georgia, "Times New Roman", serif' : 'italic 9px Georgia, "Times New Roman", serif';
     g.textAlign = 'left';
-    const textW = Math.min(280, Math.ceil(g.measureText(w.text).width));
+    const textW = Math.min(300, Math.ceil(g.measureText(w.text).width));
     const wx = 10;
     const wy = H - 22;
-    const bg = g.createLinearGradient(wx - 4, wy - 10, wx + textW + 18, wy - 10);
-    bg.addColorStop(0, 'rgba(5, 11, 18, 0.72)');
-    bg.addColorStop(0.82, 'rgba(5, 11, 18, 0.46)');
+    const boxH = isBossVoice && w.speaker ? 25 : 16;
+    const boxY = isBossVoice && w.speaker ? wy - 19 : wy - 10;
+
+    const bg = g.createLinearGradient(wx - 4, boxY, wx + textW + 24, boxY);
+    bg.addColorStop(0, isBossVoice ? 'rgba(14, 8, 18, 0.84)' : 'rgba(5, 11, 18, 0.72)');
+    bg.addColorStop(0.82, isBossVoice ? 'rgba(14, 8, 18, 0.56)' : 'rgba(5, 11, 18, 0.46)');
     bg.addColorStop(1, 'rgba(5, 11, 18, 0)');
     g.fillStyle = bg;
-    g.fillRect(wx - 4, wy - 10, textW + 22, 16);
-    g.fillStyle = 'rgba(192, 132, 252, 0.45)';
-    g.fillRect(wx - 4, wy - 10, 1.5, 16);
-    g.fillStyle = 'rgba(2, 6, 12, 0.9)';
+    g.fillRect(wx - 4, boxY, textW + 28, boxH);
+
+    // Left bar accent: crimson-gold for Boss voice lines, muted violet for Cistern whispers
+    g.fillStyle = isBossVoice ? 'rgba(251, 191, 36, 0.82)' : 'rgba(192, 132, 252, 0.45)';
+    g.fillRect(wx - 4, boxY, isBossVoice ? 2 : 1.5, boxH);
+
+    if (isBossVoice && w.speaker) {
+      g.font = 'bold 6.5px monospace';
+      g.fillStyle = '#fbbf24';
+      g.fillText(w.speaker.toUpperCase(), wx + 2, wy - 11);
+      g.font = 'italic 9.5px Georgia, "Times New Roman", serif';
+    }
+
+    g.fillStyle = 'rgba(2, 6, 12, 0.92)';
     g.fillText(w.text, wx + 3, wy + 1);
-    g.fillStyle = '#dbe7f3';
+    g.fillStyle = isBossVoice ? '#f8fafc' : '#dbe7f3';
     g.fillText(w.text, wx + 2, wy);
     g.restore();
   }
@@ -8333,7 +8551,10 @@ export function mountGearAndGrave(elements: {
       const p: any = {
         id: 'echo_pillar_' + seqIdx + '_' + slotIdx,
         type: 'construct',
-        spr: 'echo_construct',
+        cisternKind: 'echo_bell_drone',
+        spr: 'cistern_echo_pillar',
+        sprite: 'cistern_echo_pillar',
+        cisternDeathFx: 'echo_shatter',
         name: `Echo Pillar (${symDef.name})`,
         x: spot.x,
         y: spot.y,
@@ -8374,7 +8595,10 @@ export function mountGearAndGrave(elements: {
       const core: any = {
         id: 'abyssal_core_' + i,
         type: 'construct',
-        spr: 'echo_construct',
+        cisternKind: 'echo_bell_drone',
+        spr: 'cistern_abyssal_core',
+        sprite: 'cistern_abyssal_core',
+        cisternDeathFx: 'shatter_glass',
         name: `Abyssal Core ${i + 1}`,
         x: cx,
         y: cy,
@@ -8482,20 +8706,27 @@ export function mountGearAndGrave(elements: {
       if (!opts?.fromNet && mpClient.inRoom && mpClient.isPartyLeader()) {
         mpClient.emitRaidWipe(reason, cr.stage, cr.wipes, wipeStats, Boolean(opts?.isDisconnectHalt));
       }
+      // Hard-cut music immediately into negative-space wipe drone!
+      musicEngine.setTrack('cistern_wipe', { hardCut: true });
       const isTwinsInstabWipe =
         cr.stage === 4 && /instability|unstilled|reflection|mirror/i.test(reason);
       if (isTwinsInstabWipe) {
         sfx('dissonance');
       }
-      const wipeWhisper = isTwinsInstabWipe
-        ? 'Unstilled water breaks the mirror inward.'
-        : layout.wipeFlavor;
-      if (wipeWhisper && !opts?.isDisconnectHalt) {
-        queueCisternWhisper(wipeWhisper, 5.2, {
-          fromNet: Boolean(opts?.fromNet),
-          id: `wipe_${cr.stage}_${cr.wipes}`,
-          replace: true
-        });
+      if (!opts?.isDisconnectHalt) {
+        if (cr.stage === 2 && layout.isBossSegment) {
+          speakCisternBoss('warden', 'wipe', { fromNet: Boolean(opts?.fromNet), id: `wipe_${cr.stage}_${cr.wipes}`, replace: true });
+        } else if (cr.stage === 4 && layout.isBossSegment) {
+          speakCisternBoss('twins', 'wipe', { fromNet: Boolean(opts?.fromNet), id: `wipe_${cr.stage}_${cr.wipes}`, replace: true });
+        } else if (cr.stage === 6 && layout.isBossSegment) {
+          speakCisternBoss('heart', 'wipe', { fromNet: Boolean(opts?.fromNet), id: `wipe_${cr.stage}_${cr.wipes}`, replace: true });
+        } else if (layout.wipeFlavor) {
+          queueCisternWhisper(layout.wipeFlavor, 5.2, {
+            fromNet: Boolean(opts?.fromNet),
+            id: `wipe_${cr.stage}_${cr.wipes}`,
+            replace: true
+          });
+        }
       }
       // Clear active hazards & freeze combat for the full 3.2-second Encounter Wipe Beat!
       shots = [];
@@ -8891,41 +9122,23 @@ export function mountGearAndGrave(elements: {
     const gy = sv.doorY;
     const maxHp = Math.round(720 * hpScale(depth) * 2.4 * (1 + Math.max(0, partySize - 1) * 0.6));
     const dmg = Math.round(28 * dmgScale(depth) * 1.45);
-    const guard: any = {
-      netId: `raid_vguard_${cr.stage}_${cr.segmentId}`,
-      type: 'mob',
-      kind: 'knight',
-      name: 'GILDED VAULT SENTINEL',
-      spr: 'boss_warden',
-      sprite: 'boss_warden',
-      color: '#fbbf24',
-      elem: 'light',
-      elemRatio: 0.65,
-      projColor: '#fde047',
-      rarity: 3,
-      affixes: ['armored', 'quick'],
-      mods: ['Gilded Aegis'],
-      w: 36,
-      h: 46,
-      x: gx,
-      y: gy,
-      vx: 0,
-      vy: 0,
-      hp: maxHp,
-      max: maxHp,
-      dmg,
-      spd: 92,
-      cd: 0.9,
-      aggro: true,
-      st: {},
-      born: 0,
-      isVaultGuardian: true
-    };
-    foes.push(guard);
-    spawnCisternEnemy('mirror_husk', clamp(gx - 90, 80, WW - 80), gy, depth);
-    fx.push({ ring: [gx, gy - 24, 96], c: '#fbbf24', t: 0.48, maxT: 0.48 });
+    const guard = spawnCisternEnemy('salt_veined_sentinel', gx, gy, depth);
+    if (guard) {
+      guard.netId = `raid_vguard_${cr.stage}_${cr.segmentId}`;
+      guard.name = 'GILDED SALT-VEINED SENTINEL';
+      guard.rarity = 3;
+      guard.hp = maxHp;
+      guard.max = maxHp;
+      guard.dmg = dmg;
+      guard.awakened = true;
+      guard.awakenAnim = 1;
+      guard.aggro = true;
+      guard.isVaultGuardian = true;
+    }
+    spawnCisternEnemy('looking_glass_husk', clamp(gx - 90, 80, WW - 80), gy, depth);
+    fx.push({ ring: [gx, gy - 24, 96], c: '#e0f2fe', t: 0.48, maxT: 0.48 });
     sfx('boss_roar');
-    say(gx, gy - 64, 'GILDED VAULT SENTINEL AWAKENED — SLAY IT TO UNSEAL THE TREASURY!', '#fbbf24');
+    say(gx, gy - 64, 'GILDED SALT-VEINED SENTINEL AWAKENED — SLAY IT TO UNSEAL THE TREASURY!', '#fbbf24');
   }
 
   function startCisternRaid(opts?: {
@@ -9044,6 +9257,14 @@ export function mountGearAndGrave(elements: {
       readyLockT: 0,
       pullState: 'active' as 'waiting' | 'countdown' | 'active',
       pullCountdown: 0,
+      seenVistas: {} as Record<string, boolean>,
+      vista: null as { id: string; t: number; dur: number; panX: number; panY: number; zoom: number; title?: string; whisper?: string; whisperSaid?: boolean } | null,
+      vistaSwellT: 0,
+      bossIdleThreatT: 0,
+      bossIdleLineSaid: false,
+      bossBreakerLineCd: 0,
+      bossStareT: 0,
+      bossIrisClosedAnim: 0,
       enrageSoft: false,
       phaseTransitionT: 0,
       phaseTransitionMax: 0,
@@ -9139,7 +9360,7 @@ export function mountGearAndGrave(elements: {
         symbolSeq: cr.savedEchoSeq,
         segmentId: 'seg_arena',
         preserveBossHpRatio: cr.savedBossHpRatio ?? 0.65,
-        spawnXOverride: 3300
+        spawnXOverride: 1500
       });
     }
   }
@@ -9161,10 +9382,20 @@ export function mountGearAndGrave(elements: {
       spawnXOverride?: number;
       spawnYOverride?: number;
       spawnSide?: 'west' | 'east' | 'door';
+      fromStream?: boolean;
     }
   ) {
     const cr = S?.cisternRaid;
     if (!cr || !hero) return;
+    const prevLayout = cr.stage ? getCisternStageLayout(cr.stage, cr.segmentId) : null;
+    const carryVx = opts?.fromStream && P ? clamp(P.vx || 0, -240, 240) : 0;
+    const carryFace = opts?.fromStream && P ? P.face || 1 : 1;
+    const streamSide: 'west' | 'east' | null =
+      opts?.fromStream && !opts?.isWipeReset
+        ? opts?.spawnSide === 'east'
+          ? 'east'
+          : 'west'
+        : null;
     const layout = getCisternStageLayout(stageNum, opts?.segmentId);
     const depth = 26 + stageNum;
     const stageSeed = opts?.seed || cr.stageSeed || Math.floor(Math.random() * 900_000_000) + 1000;
@@ -9175,7 +9406,7 @@ export function mountGearAndGrave(elements: {
     const stageAlreadyCleared = Boolean(cr.clearedStages?.[layout.stage]);
     const segAlreadyCleared = Boolean(cr.clearedSegments?.[segKey]);
 
-    // 1. Reset engine state cleanly WITHOUT calling startRun()!
+    // 1. Reset engine state cleanly WITHOUT calling startRun() or triggering black fades!
     persist();
     ensureCharShape(hero);
     clearAll();
@@ -9273,9 +9504,17 @@ export function mountGearAndGrave(elements: {
         }
       : null;
     cr.steleFlashedT = 0;
-    cr.holdPlateProgress = stageAlreadyCleared || segAlreadyCleared ? 4.0 : 0;
+    cr.holdPlateProgress = stageAlreadyCleared || segAlreadyCleared ? 1.5 : 0;
     cr.holdPlateCleared = stageAlreadyCleared || segAlreadyCleared;
     cr.heartPillarCycles = 0;
+    cr.twinsShatterT = 0;
+    cr.heartShatterT = 0;
+    cr.basinBreakProg = 0;
+    cr.basinCycleIdx = 0;
+    cr.basinExpireT = 16.0;
+    cr.basinMissed = 0;
+    cr.basinPressureCd = 1.6;
+    cr.breakerFatigueT = 0;
     if (!returningToArena && layout.id !== 'seg_wing') {
       cr.conduitSlammed = false;
     }
@@ -9357,30 +9596,94 @@ export function mountGearAndGrave(elements: {
       spawnX = Math.max(layout.spawnX + 80, layout.gateX - 78);
       spawnY = layout.gateY || layout.floorY;
     } else if (cr.visitedRooms.length > 1) {
-      spawnX = Math.max(150, layout.spawnX + 26);
+      spawnX = Math.max(116, layout.spawnX + 18);
     }
     resetPlayer(spawnX, spawnY);
     if (P) {
       if (opts?.spawnSide === 'east') P.face = -1;
+      else if (opts?.fromStream) P.face = carryFace;
+      if (opts?.fromStream && Math.abs(carryVx) > 10) {
+        P.vx = carryVx * 0.72;
+      }
       P.hp = ST.maxLife;
       P.es = ST.maxES || 0;
       P.inv = 1.2;
       P.downed = false;
       P.raidStillWaterHolder = false;
     }
+    // Seamless Cistern wing streaming state: stitched previous-wing tail + smooth camera glide (zero black fade!)
+    cr.streamGateCd = 0.95;
+    cr.bossIrisClosedAnim = 0;
+    cr.bossIdleThreatT = 0;
+    cr.bossIdleLineSaid = false;
+    cr.bossBreakerLineCd = 0;
+    cr.bossStareT = 0;
+    cr.seenVistas = cr.seenVistas || {};
+    cr.vista = null;
+    if (streamSide && prevLayout) {
+      cr.prevWingTail = {
+        side: streamSide,
+        palette: prevLayout.palette,
+        floorY: layout.floorY,
+        width: 560,
+        irisX: streamSide === 'west' ? 28 : WW - 28
+      };
+      cr.streamBlendT = 0.75;
+      cr.streamBlendMax = 0.75;
+      sfx('stone_iris');
+    } else {
+      cr.prevWingTail = null;
+      cr.streamBlendT = 0;
+      cr.streamBlendMax = 0;
+    }
+
+    // Scripted Breathtaking Vista Camera Beats (once per major transition per raid run; skipped on wipe resets / repeat clears!)
+    if (!opts?.isWipeReset && !stageAlreadyCleared && !returningToArena && opts?.spawnSide !== 'east') {
+      const tryVista = (id: string, targetX: number, targetY: number, zoomDelta: number, whisper: string) => {
+        if (cr.seenVistas[id]) return;
+        cr.seenVistas[id] = true;
+        cr.vista = {
+          id,
+          t: 0,
+          maxT: 3.4,
+          lockT: 1.6,
+          targetX,
+          targetY,
+          zoomDelta,
+          whisper,
+          whisperSent: false
+        };
+      };
+      if (layout.stage === 2 && layout.id === 'seg_approach') {
+        tryVista('vista_sluice', Math.min(WW - 360, spawnX + 540), curFloor - 115, -0.16, 'The floodgate wears a face older than the harbor.');
+      } else if (layout.stage === 3) {
+        tryVista('vista_gallery', Math.min(WW - 420, spawnX + 620), curFloor - 90, -0.15, 'Six stone mouths wait for what you carried down.');
+      } else if (layout.stage === 5 && layout.id === 'seg_span_1') {
+        tryVista('vista_span', Math.min(WW - 420, spawnX + 560), curFloor - 55, -0.17, 'No floor holds what refuses to move.');
+      } else if (layout.stage === 6 && layout.id === 'seg_outer') {
+        tryVista('vista_heart', Math.min(WW - 380, spawnX + 540), curFloor - 125, -0.18, 'At the bottom of every drain, something still beats.');
+      }
+    }
+
+    S.trans = null;
     closeMenu();
     if (!opts?.isWipeReset) {
       cisternWhisperActive = null;
       cisternWhisperQueue = [];
     }
 
-    S.chamberBanner = {
-      region: `${cr.practice ? 'PRACTICE · ' : ''}THE CISTERN RELIQUARY · STAGE ${layout.stage}/6${stageAlreadyCleared ? ' (CLEARED)' : ''}`,
-      chamber: layout.name,
-      act: cr.practice && cr.practiceHints ? layout.subtitle : '',
-      t: 3.1,
-      max: 3.1
-    };
+    // Only display full chamber banner on initial raid arrival or boss entry (never on every hallway crossing)
+    if (!opts?.fromStream || layout.isBossSegment) {
+      S.chamberBanner = {
+        region: `${cr.practice ? 'PRACTICE · ' : ''}THE CISTERN RELIQUARY · STAGE ${layout.stage}/6${stageAlreadyCleared ? ' (CLEARED)' : ''}`,
+        chamber: layout.name,
+        act: cr.practice && cr.practiceHints ? layout.subtitle : '',
+        t: layout.isBossSegment ? 2.4 : 2.8,
+        max: layout.isBossSegment ? 2.4 : 2.8
+      };
+    } else {
+      S.chamberBanner = null;
+    }
 
     const spawnStageBoss = (
       bossId: 'reliquary_warden' | 'reliquary_twins' | 'reliquary_heart',
@@ -9459,7 +9762,7 @@ export function mountGearAndGrave(elements: {
       return b;
     };
 
-    const spawnVanguardLine = (xs: number[], kindList: ('drowned_acolyte' | 'cistern_dredger' | 'mirror_husk' | 'echo_construct')[]) => {
+    const spawnVanguardLine = (xs: number[], kindList: CisternEnemyKind[]) => {
       xs.forEach((xPos, idx) => {
         spawnCisternEnemy(kindList[idx % kindList.length], clamp(xPos, 180, WW - 220), curFloor, depth);
       });
@@ -9475,7 +9778,8 @@ export function mountGearAndGrave(elements: {
       cr.brazierNextIdx = stageAlreadyCleared ? 3 : 0;
       cr.brazierFirstLit = stageAlreadyCleared;
       const alreadyClearedOnce = (hero.reliquary?.cisternClears || 0) >= 1;
-      cr.entryFreezeT = stageAlreadyCleared ? 0 : alreadyClearedOnce || opts?.isWipeReset ? 0.35 : 1.1;
+      // Never lock/freeze the player on hallway arrival — let them move immediately while braziers flash!
+      cr.entryFreezeT = 0;
       cr.flashPassDur = 3.75;
       cr.flashT = stageAlreadyCleared ? 0 : alreadyClearedOnce ? 3.75 : 7.5;
       const spots = layout.brazierSpots || [];
@@ -9489,20 +9793,32 @@ export function mountGearAndGrave(elements: {
         lit: stageAlreadyCleared
       }));
       if (!stageAlreadyCleared) {
-        spawnVanguardLine([980, 1680, 2440, 3180, 3960, 4680], ['drowned_acolyte', 'cistern_dredger']);
+        spawnVanguardLine([620, 1080, 1520, 2060, 2560, 2940], [
+          'brine_cantor',
+          'riptide_larva',
+          'anchor_dredger',
+          'brine_cantor',
+          'salt_veined_sentinel',
+          'anchor_dredger'
+        ]);
       }
     } else if (layout.stage === 2 && !layout.isBossSegment) {
-      // Stage II-A — Floodgate Approach Hall (4,200px)
+      // Stage II-A — Floodgate Approach Hall (compact 2,400px)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
           : cisternSeededShuffle([...CISTERN_SYMBOL_LIST], stageSeed + 19).slice(0, 3);
       cr.savedEchoSeq = seq;
       if (!stageAlreadyCleared && !segAlreadyCleared) {
-        spawnVanguardLine([720, 1280, 1860, 2420, 3040, 3560], ['cistern_dredger', 'drowned_acolyte', 'echo_construct']);
+        spawnVanguardLine([560, 980, 1420, 1860], [
+          'anchor_dredger',
+          'brine_cantor',
+          'echo_bell_drone',
+          'salt_veined_sentinel'
+        ]);
       }
     } else if (layout.stage === 2 && layout.isBossSegment) {
-      // Stage II-B — Thalassar, The Gate Warden (6,400px Grand Floodgate Chamber)
+      // Stage II-B — Thalassar, The Gate Warden (compact 3,400px Grand Floodgate Chamber)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -9513,9 +9829,9 @@ export function mountGearAndGrave(elements: {
       cr.symbolRelics = [];
       cr.depositories = (
         layout.depositorySpots || [
-          { x: 1920, y: curFloor },
-          { x: 3200, y: curFloor },
-          { x: 4480, y: curFloor }
+          { x: 1080, y: curFloor },
+          { x: 1700, y: curFloor },
+          { x: 2320, y: curFloor }
         ]
       ).map((sp, i) => ({
         id: `dep_${i}`,
@@ -9527,7 +9843,7 @@ export function mountGearAndGrave(elements: {
         spawnStageBoss('reliquary_warden', 'STAGE II', 'cold', ['charge', 'slam', 'pillars', 'ring']);
       }
     } else if (layout.stage === 3) {
-      // Stage III — The Whispering Gallery (8,000px Statue Nave, 6 statues: 3 true + 3 decoys, Echo Memory Stele!)
+      // Stage III — The Whispering Gallery (compact 4,200px Statue Nave, 6 statues: 3 true + 3 decoys)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -9552,7 +9868,7 @@ export function mountGearAndGrave(elements: {
         }
         return {
           id: `st_${i}`,
-          x: spots[i]?.x || 1320 + i * 1100,
+          x: spots[i]?.x || 720 + i * 580,
           y: spots[i]?.y || curFloor,
           sym,
           isGenuine: isGen,
@@ -9563,17 +9879,28 @@ export function mountGearAndGrave(elements: {
       });
       cr.galleryNextIdx = stageAlreadyCleared ? 3 : 0;
       if (!stageAlreadyCleared) {
-        spawnVanguardLine([1900, 3100, 4300, 5500, 6600], ['mirror_husk', 'drowned_acolyte']);
+        spawnVanguardLine([960, 1580, 2180, 2820, 3440], [
+          'looking_glass_husk',
+          'salt_veined_sentinel',
+          'brine_cantor',
+          'looking_glass_husk',
+          'echo_bell_drone'
+        ]);
       }
     } else if (layout.stage === 4 && layout.id === 'seg_causeway') {
-      // Stage IV-A — Mirror Entry Causeway (4,200px, teaching Still Water puddle)
-      cr.stillWater = { x: 1850, y: curFloor, r: 108, moveT: 99, targetX: 1850 };
-      cr.riptides = [{ x: 2850, r: 92, vx: 52 }];
+      // Stage IV-A — Mirror Entry Causeway (compact 2,200px)
+      cr.stillWater = { x: 960, y: curFloor, r: 92, moveT: 99, targetX: 960 };
+      cr.riptides = [{ x: 1520, r: 84, vx: 54 }];
       if (!stageAlreadyCleared && !segAlreadyCleared) {
-        spawnVanguardLine([820, 1520, 2320, 3120, 3620], ['mirror_husk', 'cistern_dredger']);
+        spawnVanguardLine([540, 960, 1380, 1780], [
+          'looking_glass_husk',
+          'riptide_larva',
+          'anchor_dredger',
+          'echo_bell_drone'
+        ]);
       }
     } else if (layout.stage === 4 && layout.isBossSegment) {
-      // Stage IV-B — Vespera & Nyx, The Twin Refractions (Mirror Basin + enclosed Side Reflection Wing)
+      // Stage IV-B — Vespera & Nyx, The Twin Refractions (compact 3,000px Main Mirror Basin + Side Reflection Wing)
       cr.twinsArenaState = 'A';
       cr.twinsIrisOpen = false;
       cr.twinsIrisAnim = 0;
@@ -9582,11 +9909,16 @@ export function mountGearAndGrave(elements: {
       cr.stillWaterGraceT = 0;
       cr.stillWaterHeld = false;
       cr.twinsPressureT = 9.0;
-      cr.stillWater = { x: 1020, y: curFloor, r: 112, moveT: 7.5, targetX: 1020 };
+      cr.twinsShatterT = 0;
+      cr.basinBreakProg = 0;
+      cr.basinCycleIdx = 0;
+      cr.basinExpireT = 16.0;
+      cr.basinMissed = 0;
+      cr.basinPressureCd = 1.6;
+      cr.stillWater = { x: 940, y: curFloor, r: 96, moveT: 99, targetX: 940 };
       cr.riptides = [
-        { x: 2450, r: 96, vx: 68 },
-        { x: 3850, r: 96, vx: -72 },
-        { x: 4920, r: 88, vx: 62 }
+        { x: 1460, r: 84, vx: 68 },
+        { x: 2380, r: 84, vx: -72 }
       ];
       if (!stageAlreadyCleared) {
         const b = spawnStageBoss('reliquary_twins', 'STAGE IV', 'chaos', ['charge', 'ring', 'volley', 'pillars']);
@@ -9597,10 +9929,10 @@ export function mountGearAndGrave(elements: {
         }
       }
     } else if (layout.stage === 4 && layout.isSideWing) {
-      // Legacy side wing fallback (Stage 4 Side Reflection Wing now lives inside seg_arena)
-      spawnVanguardLine([860, 1580, 2320, 3020, 3420], ['mirror_husk', 'echo_construct']);
+      // Legacy side wing fallback
+      spawnVanguardLine([620, 1180, 1760], ['looking_glass_husk', 'echo_bell_drone', 'riptide_larva']);
     } else if (layout.stage === 5) {
-      // Stage V — Multi-Span Crossing (seg_span1 -> seg_span2 -> seg_span3, 5,200px each)
+      // Stage V — Multi-Span Crossing (compact 3,200px each)
       cr.spanPlats = (layout.spanPlats || []).map((sp) => ({
         ...sp,
         state: 'solid' as const,
@@ -9612,26 +9944,35 @@ export function mountGearAndGrave(elements: {
       ];
       if (!stageAlreadyCleared && !segAlreadyCleared) {
         (layout.huskSpots || []).forEach((hs, idx) => {
-          const h = spawnCisternEnemy('mirror_husk', hs.x, hs.y, depth);
+          const h = spawnCisternEnemy('looking_glass_husk', hs.x, hs.y, depth);
           if (h && idx < 2) {
             h.isAnchorHusk = true;
-            h.name = 'Anchor Mirror Husk';
+            h.name = 'Anchor Looking-Glass Husk';
             h.color = '#fbbf24';
           }
         });
       }
     } else if (layout.stage === 6 && !layout.isBossSegment) {
-      // Stage VI-A — Outer Reliquary Ring (4,000px)
+      // Stage VI-A — Outer Reliquary Ring (compact 2,200px)
       if (!stageAlreadyCleared && !segAlreadyCleared) {
-        spawnVanguardLine([760, 1380, 2040, 2740, 3360], ['cistern_dredger', 'echo_construct', 'mirror_husk']);
+        spawnVanguardLine([540, 960, 1380, 1780], [
+          'salt_veined_sentinel',
+          'echo_bell_drone',
+          'anchor_dredger',
+          'brine_cantor'
+        ]);
       }
     } else if (layout.stage === 6 && layout.isBossSegment) {
-      // Stage VI-B — The Heart of the Cistern (6,200px Core Pit Sanctuary)
-      cr.stillWater = { x: 1480, r: 112, moveT: 7.5, targetX: 1480 };
+      // Stage VI-B — The Heart of the Cistern (compact 3,400px Core Pit Sanctuary)
+      cr.stillWater = { x: 880, y: curFloor, r: 96, moveT: 99, targetX: 880 };
+      cr.heartShatterT = 0;
+      cr.basinBreakProg = 0;
+      cr.basinCycleIdx = 0;
+      cr.basinExpireT = 16.0;
+      cr.basinMissed = 0;
       cr.riptides = [
-        { x: 2680, r: 98, vx: -72 },
-        { x: 4220, r: 94, vx: 66 },
-        { x: 5120, r: 86, vx: -58 }
+        { x: 1320, r: 86, vx: -68 },
+        { x: 2280, r: 86, vx: 66 }
       ];
       if (!stageAlreadyCleared) {
         spawnStageBoss('reliquary_heart', 'FINAL BOSS', 'chaos', ['charge', 'slam', 'pillars', 'ring', 'volley']);
@@ -9780,7 +10121,8 @@ export function mountGearAndGrave(elements: {
         symbolSeq: cr.savedEchoSeq,
         spawnSide,
         spawnXOverride: rxNum,
-        spawnYOverride: ryNum
+        spawnYOverride: ryNum,
+        fromStream: true
       });
       return;
     }
@@ -9797,17 +10139,28 @@ export function mountGearAndGrave(elements: {
       if (layout.nextSegmentId && id === layout.nextSegmentId) {
         cr.clearedSegments = cr.clearedSegments || {};
         cr.clearedSegments[`${cr.stage}:${cr.segmentId}`] = true;
-        loadCisternStage(cr.stage, { segmentId: layout.nextSegmentId, seed: cr.stageSeed, symbolSeq: cr.savedEchoSeq, spawnSide: 'west' });
+        loadCisternStage(cr.stage, { segmentId: layout.nextSegmentId, seed: cr.stageSeed, symbolSeq: cr.savedEchoSeq, spawnSide: 'west', fromStream: true });
       }
       return;
     }
 
     if (kind === 'pull' && cr.pullState === 'waiting') {
       cr.pullState = 'countdown';
-      cr.pullCountdown = 1.8;
-      mpClient.emitRaidPull(cr.stage, 1.8);
-      say(P ? P.x : 220, P ? P.y - 44 : 220, 'PULL SEAL BROKEN — ENGAGING!', '#fbbf24');
+      cr.pullCountdown = 2.0;
+      cr.bossStareT = 2.0;
+      cr.bossIrisClosedAnim = Math.max(cr.bossIrisClosedAnim || 0, 0.05);
+      mpClient.emitRaidPull(cr.stage, 2.0);
+      sfx('stone_iris');
       sfx('boss_roar');
+      addShake(6, 0.32);
+      if (cr.stage === 2) {
+        speakCisternBoss('warden', 'engage', { id: 'warden_engage', replace: true });
+      } else if (cr.stage === 4) {
+        sfx('glass_tone');
+        speakCisternBoss('twins', 'engage', { id: 'twins_engage', replace: true });
+      } else if (cr.stage === 6) {
+        speakCisternBoss('heart', 'engage', { id: 'heart_engage', replace: true });
+      }
       return;
     }
 
@@ -9847,7 +10200,7 @@ export function mountGearAndGrave(elements: {
           addShake(9, 0.45);
           fx.push({ ring: [dep.x, dep.y - 24, 110], c: '#f87171', t: 0.45, maxT: 0.45 });
           if (P && !sbFlags().godMode) damagePlayer(Math.max(12, Math.round(ST.maxLife * 0.16)), 'Anchor Chain Snap', false, 'phys', 1);
-          queueCisternWhisper('The iron groans — one chain yields.', 4.6, { id: `warden_chain_${cr.wardenChainBreaks}` });
+          speakCisternBoss('warden', 'wrongOrder', { id: `warden_wrong_${cr.wardenChainBreaks}`, replace: true });
         }
       }
       return;
@@ -9879,7 +10232,7 @@ export function mountGearAndGrave(elements: {
       }
       const nextStage = cr.stage + 1;
       if (cr.unlockedDoors?.[nextStage]) cr.unlockedDoors[nextStage].entered = true;
-      loadCisternStage(nextStage, { spawnSide: 'west' });
+      loadCisternStage(nextStage, { spawnSide: 'west', fromStream: true });
     }
   }
 
@@ -10001,8 +10354,8 @@ export function mountGearAndGrave(elements: {
         if (!mpClient.inRoom || mpClient.isPartyLeader()) {
           const sv = layout.sideVault;
           if (sv) {
-            spawnCisternEnemy('mirror_husk', clamp(sv.doorX - 240, 80, WW - 80), sv.doorY, 26 + cr.stage);
-            spawnCisternEnemy('drowned_acolyte', clamp(sv.doorX - 110, 80, WW - 80), sv.doorY, 26 + cr.stage);
+            spawnCisternEnemy('looking_glass_husk', clamp(sv.doorX - 240, 80, WW - 80), sv.doorY, 26 + cr.stage);
+            spawnCisternEnemy('brine_cantor', clamp(sv.doorX - 110, 80, WW - 80), sv.doorY, 26 + cr.stage);
           }
         }
         say(P ? P.x : WW * 0.5, (P ? P.y : curFloor) - 44, `OVERCHARGED SIGIL SEIZED — SPRINT TO VAULT DOOR (${vs.timer.toFixed(0)}s)!`, '#fde047');
@@ -10065,7 +10418,7 @@ export function mountGearAndGrave(elements: {
           if (P && !sbFlags().godMode) P.hp = Math.max(1, P.hp - ST.maxLife * 0.14);
           queueCisternWhisper('Not every face remembers you.', 4.6, { id: `gallery_err_${nextIdx}` });
           if (mpClient.isPartyLeader()) {
-            spawnCisternEnemy('mirror_husk', clamp(st.x + 56, 60, WW - 60), curFloor, 28);
+            spawnCisternEnemy('looking_glass_husk', clamp(st.x + 56, 60, WW - 60), curFloor, 28);
           }
         }
       }
@@ -10371,7 +10724,7 @@ export function mountGearAndGrave(elements: {
           if (isHost) {
             foes = foes.filter((f) => !f.isEchoPillar);
             spawnRaidEchoPillars(st.pillarSeq, boss.max, layout?.pillarSpots, (st.stageSeed || 100) + pending * 17);
-            const healer = spawnCisternEnemy('echo_construct', clamp(WW * 0.5, 220, WW - 220), curFloor - 110, 29);
+            const healer = spawnCisternEnemy('echo_bell_drone', clamp(WW * 0.5, 220, WW - 220), curFloor - 110, 29);
             if (healer) {
               healer.isTetherHealer = true;
               healer.name = 'Tether Construct (HEALER)';
@@ -10389,7 +10742,8 @@ export function mountGearAndGrave(elements: {
           boss.raidMirrorShield = true;
           fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 165], c: '#38bdf8', t: 0.65, maxT: 0.65 });
           burstParticles(boss.x, boss.y - boss.h * 0.5, 22, '#7fe0ff', 70, 210, { grav: 110, size: 3.2, altCol: '#ffffff', life: 0.55 });
-          queueCisternWhisper('What will not drown must stand still.', 5.4, { id: 'heart_p2_flood' });
+          speakCisternBoss('heart', 'phase2', { id: 'heart_p2_flood', replace: true });
+          spawnCisternScreenSpray(8, '#7dd3fc');
           addShake(9, 0.5);
           sfx('seal_open');
         } else if (isHeart && pending === 3) {
@@ -10407,7 +10761,7 @@ export function mountGearAndGrave(elements: {
           if (st.sealingPedestal) {
             fx.push({ ring: [st.sealingPedestal.x, st.sealingPedestal.y - 24, 120], c: '#fbbf24', t: 0.75, maxT: 0.75 });
           }
-          queueCisternWhisper('Three voices cannot become one.', 5.4, { id: 'heart_p3_shatter' });
+          speakCisternBoss('heart', 'phase3', { id: 'heart_p3_shatter', replace: true });
           addShake(11, 0.55);
           sfx('boss_roar');
         }
@@ -10425,17 +10779,18 @@ export function mountGearAndGrave(elements: {
           addShake(8, 0.42);
           if (nextWState === 'breached') {
             sfx('water_surge');
-            queueCisternWhisper('The outer sluices breach.', 4.8, { id: 'warden_breach' });
+            spawnCisternScreenSpray(8, '#38bdf8');
+            speakCisternBoss('warden', 'phase2', { id: 'warden_breach', replace: true });
           } else if (nextWState === 'collapse') {
             sfx('stone_iris');
-            queueCisternWhisper('The center stone gives way — hold the high iron.', 5.0, { id: 'warden_collapse' });
+            speakCisternBoss('warden', 'phase3', { id: 'warden_collapse', replace: true });
           }
         }
-        // Spatial hazards for Breached (side water surges) & Collapse (cracked central floor hazard)
+        // Spatial hazards for Breached (side water surges) & Collapse (cracked central floor hazard) — scaled to compact 3,400px chamber
         if (P && !P.downed && !sbFlags().godMode) {
-          if (st.wardenState === 'breached' && (P.x < 1260 || P.x > WW - 1260) && P.y >= curFloor - 18) {
+          if (st.wardenState === 'breached' && (P.x < 720 || P.x > WW - 720) && P.y >= curFloor - 18) {
             damagePlayer(Math.max(6, Math.round(ST.maxLife * 0.08 * dt)), 'Breached Sluice Surge', false, 'cold', 1);
-          } else if (st.wardenState === 'collapse' && P.x > 2500 && P.x < 3900 && P.y >= curFloor - 16) {
+          } else if (st.wardenState === 'collapse' && P.x > 1260 && P.x < 2140 && P.y >= curFloor - 16) {
             damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.10 * dt)), 'Collapsed Cistern Rift', false, 'cold', 1);
           }
         }
@@ -10592,7 +10947,7 @@ export function mountGearAndGrave(elements: {
       const irisTarget = st.twinsIrisOpen ? 1 : 0;
       st.twinsIrisAnim = (st.twinsIrisAnim || 0) + (irisTarget - (st.twinsIrisAnim || 0)) * Math.min(1, dt * 3.8);
 
-      // Handle 1.6s Architecture Shift Beat between Arena States A -> B -> C
+      // Handle 1.4s Architecture Shift Beat between Arena States A -> B -> C
       if ((st.twinsTransitionT || 0) > 0) {
         st.twinsTransitionT = Math.max(0, st.twinsTransitionT - dt);
         boss.raidImmune = true;
@@ -10612,229 +10967,275 @@ export function mountGearAndGrave(elements: {
         if (isHost && curState === 'A' && (hpPct <= 0.67 || st.twinsStateElapsed >= 115)) {
           st.twinsArenaState = 'B';
           st.twinsPendingState = 'B';
-          st.twinsTransitionT = 1.6;
-          st.twinsTransitionMax = 1.6;
+          st.twinsTransitionT = 1.4;
+          st.twinsTransitionMax = 1.4;
           st.twinsIrisOpen = true;
           st.arenaPhase = 2;
-          st.stillWater = { x: 8060, y: curFloor, r: 112, moveT: 8.0, targetX: 8060 };
-          st.stillWaterGraceT = 0;
-          st.stillWaterHeld = false;
+          st.twinsShatterT = 0;
+          st.basinBreakProg = 0;
+          st.basinExpireT = 16.0;
+          st.stillWater = { x: 2040, y: curFloor, r: 96, moveT: 99, targetX: 2040 };
           boss.raidMirrorShield = true;
           boss.raidImmune = true;
-          foes = foes.filter((f) => !f.isTwinsTether);
+          foes = foes.filter((f) => !f.isTwinsTether && !f.isRefractionCrystal);
           sfx('stone_iris');
           addShake(7, 0.4);
-          queueCisternWhisper('The second glass wakes.', 5.4, { id: 'twins_state_b' });
-          if (mpClient.inRoom) mpClient.emitRaidTwinsState('B', 1.6, 8060, curFloor, true);
+          speakCisternBoss('twins', 'phase2', { id: 'twins_state_b', replace: true });
+          if (mpClient.inRoom) mpClient.emitRaidTwinsState('B', 1.4, 2040, curFloor, true);
         } else if (isHost && curState === 'B' && (hpPct <= 0.34 || st.twinsStateElapsed >= 120)) {
           st.twinsArenaState = 'C';
           st.twinsPendingState = 'C';
-          st.twinsTransitionT = 1.6;
-          st.twinsTransitionMax = 1.6;
+          st.twinsTransitionT = 1.4;
+          st.twinsTransitionMax = 1.4;
           st.twinsIrisOpen = false;
           st.arenaPhase = 3;
           st.floodActive = true;
-          st.stillWater = { x: 1270, y: 254, r: 112, moveT: 8.5, targetX: 1270 };
-          st.stillWaterGraceT = 0;
-          st.stillWaterHeld = false;
+          st.twinsShatterT = 0;
+          st.basinBreakProg = 0;
+          st.basinExpireT = 16.0;
+          st.stillWater = { x: 1500, y: 258, r: 96, moveT: 99, targetX: 1500 };
           boss.raidMirrorShield = true;
           boss.raidImmune = true;
-          foes = foes.filter((f) => !f.isTwinsTether);
-          if (P && P.x > 6560) {
-            P.x = 3300;
-            P.y = 368;
+          foes = foes.filter((f) => !f.isTwinsTether && !f.isRefractionCrystal);
+          if (P && P.x > 3000) {
+            P.x = 1500;
+            P.y = 362;
             P.vx = 0;
             P.vy = 0;
-            fx.push({ ring: [3300, 352, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
+            fx.push({ ring: [1500, 346, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
           }
           sfx('stone_iris');
           sfx('water_surge');
+          spawnCisternScreenSpray(8, '#c084fc');
           addShake(9, 0.45);
-          queueCisternWhisper('The basin tilts; high glass answers.', 5.4, { id: 'twins_state_c' });
-          if (mpClient.inRoom) mpClient.emitRaidTwinsState('C', 1.6, 1270, 254, false);
+          speakCisternBoss('twins', 'phase3', { id: 'twins_state_c', replace: true });
+          if (mpClient.inRoom) mpClient.emitRaidTwinsState('C', 1.4, 1500, 258, false);
         }
       }
 
-      // State C Inverted Floor Hazard (flooded lower basin floor in Main Basin only; elevated platforms glow safe!)
+      // State C Inverted Floor Hazard (flooded lower basin floor in Main Basin 0..3000; elevated terraces/catwalks safe!)
       if (st.floodActive || st.twinsArenaState === 'C') {
         const targetWaterY = curFloor - 46;
         st.waterY = Math.max(targetWaterY, (st.waterY ?? curFloor + 26) - 24 * dt);
-        if (P && !P.downed && P.x < 6560 && P.y > st.waterY + 12 && !sbFlags().godMode) {
+        if (P && !P.downed && P.x < 3000 && P.y > st.waterY + 12 && !sbFlags().godMode) {
           damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.11 * dt)), 'Mirror Undercroft Surge', false, 'cold', 1);
-          if (isHost) {
-            st.instability = Math.min(100, (st.instability || 0) + 10 * dt);
+          if (isHost) st.instability = Math.min(100, (st.instability || 0) + 10 * dt);
+        }
+      }
+
+      // ========================================================================
+      // TRUE BONES TWINS LOOP: ACTIVE CONTESTED REFRACTION BASIN BREAKER (NO AFK PARKING!)
+      // 1. Twins raise Mirror Shield & ignite a glowing Refraction Basin Crystal (~1.5 dashes away).
+      // 2. Breaker shatters it in ~1.2s by EITHER channeling [E] OR striking the crystal directly!
+      // 3. While breaking, Twins actively fire aimed Mirror Lances at the Breaker.
+      // 4. Shattering drops Mirror Shield for a juicy 6.5s Shatter Burst Window (+35% bonus dmg!)
+      //    and immediately frees the Breaker to DPS (zero AFK holder penalty!).
+      // ========================================================================
+      const curState: 'A' | 'B' | 'C' = st.twinsArenaState || 'A';
+      if ((st.breakerFatigueT || 0) > 0) st.breakerFatigueT = Math.max(0, st.breakerFatigueT - dt);
+      if (P) P.raidStillWaterHolder = false; // Zero AFK holder damage penalty!
+
+      const twinsBasinSpots =
+        curState === 'C'
+          ? [
+              { x: 930, y: 258 },
+              { x: 1500, y: 258 },
+              { x: 2070, y: 258 }
+            ]
+          : curState === 'B'
+            ? [
+                { x: 960, y: curFloor },
+                { x: 2040, y: curFloor },
+                { x: 1500, y: 362 }
+              ]
+            : [
+                { x: 940, y: curFloor },
+                { x: 2060, y: curFloor },
+                { x: 1500, y: 362 }
+              ];
+
+      // Tick patrolling Riptides inside compact Main Basin (680..2780)
+      if (isHost && Array.isArray(st.riptides)) {
+        st.riptides.forEach((rt: any) => {
+          rt.x += (rt.vx || 56) * dt;
+          const minRt = 680;
+          const maxRt = 2780;
+          if (rt.x < minRt) { rt.x = minRt; rt.vx = Math.abs(rt.vx || 56); }
+          if (rt.x > maxRt) { rt.x = maxRt; rt.vx = -Math.abs(rt.vx || 56); }
+        });
+      }
+
+      if ((st.twinsShatterT || 0) > 0) {
+        // ACTIVE 6.5s SHATTER BURST WINDOW (+35% bonus damage, everyone free to DPS!)
+        st.twinsShatterT = Math.max(0, st.twinsShatterT - dt);
+        boss.raidMirrorShield = false;
+        st.stillWaterHeld = true;
+        if (isHost) {
+          st.instability = Math.max(0, (st.instability || 0) - 9 * dt);
+        }
+        if (st.twinsShatterT <= 0 && isHost) {
+          // Next cycle: reposition Refraction Basin so players rotate & never camp one spot
+          st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % twinsBasinSpots.length;
+          const nxt = twinsBasinSpots[st.basinCycleIdx];
+          st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+          st.basinBreakProg = 0;
+          st.basinExpireT = 16.0;
+          st.stillWaterHeld = false;
+          boss.raidMirrorShield = true;
+          fx.push({ ring: [nxt.x, nxt.y - 24, 68], c: '#67e8f9', t: 0.4, maxT: 0.4 });
+          sfx('glass_tone');
+        }
+      } else if ((st.twinsTransitionT || 0) <= 0 && st.stillWater) {
+        // MIRROR SHIELD UP -> ACTIVE CONTESTED REFRACTION CRYSTAL BREAK PHASE
+        boss.raidMirrorShield = true;
+        st.stillWaterHeld = false;
+        const sw = st.stillWater;
+        const swY = typeof sw.y === 'number' ? sw.y : curFloor;
+
+        // Ensure a targetable Refraction Crystal entity sits inside the active basin so attacks/skills crack it!
+        let crystal = foes.find((f) => f.isRefractionCrystal && !f.dead);
+        if (!crystal && isHost) {
+          crystal = {
+            netId: `refrac_crystal_${st.basinCycleIdx || 0}_${Math.round(S.t * 10)}`,
+            type: 'cistern',
+            cisternKind: 'echo_bell_drone',
+            isRefractionCrystal: true,
+            name: 'Refraction Basin Crystal',
+            color: '#67e8f9',
+            x: sw.x,
+            y: swY,
+            w: 36,
+            h: 54,
+            hp: 100,
+            max: 100,
+            dmg: 0,
+            vx: 0,
+            vy: 0,
+            cd: 99,
+            st: {},
+            born: 0,
+            dead: false
+          };
+          foes.push(crystal);
+        }
+        if (crystal) {
+          crystal.x = sw.x;
+          crystal.y = swY;
+          crystal.vx = 0;
+          crystal.vy = 0;
+          // Sync crystal HP bar with basinBreakProg
+          const progFromCrystal = clamp(1 - crystal.hp / Math.max(1, crystal.max), 0, 1);
+          if (progFromCrystal > (st.basinBreakProg || 0)) {
+            st.basinBreakProg = progFromCrystal;
+          }
+        }
+
+        // Fast 1.2s Break via [E] hold/tap near the basin (duo fatigue gives 70% speed nudge; solo always 100%)
+        const nearBasin = P && !P.downed && Math.hypot(P.x - sw.x, P.y - swY) <= 104;
+        const fatigueMult = st.duoActive && (st.breakerFatigueT || 0) > 0 ? 0.72 : 1.0;
+        if (nearBasin && (keys.use || pressed.use)) {
+          st.basinBreakProg = Math.min(1.0, (st.basinBreakProg || 0) + (dt / 1.15) * fatigueMult + (pressed.use ? 0.14 : 0));
+          if (crystal) crystal.hp = Math.max(1, Math.round(crystal.max * (1 - st.basinBreakProg)));
+          if (Math.random() < dt * 10) {
+            burstParticles(sw.x, swY - 26, 3, '#a5f3fc', 30, 95, { grav: 120, size: 2.2, life: 0.25, altCol: '#c084fc' });
+          }
+        }
+
+        // Active Boss Pressure on the Breaker while crystal is lit/contested!
+        if (isHost) {
+          st.basinPressureCd = (st.basinPressureCd ?? 1.5) - dt;
+          if (st.basinPressureCd <= 0 && P && !P.downed) {
+            st.basinPressureCd = nearBasin ? 1.35 : 2.2;
+            const ang = Math.atan2(P.y - 14 - (boss.y - boss.h * 0.5), P.x - boss.x);
+            for (let si = -1; si <= 1; si += 2) {
+              const a = ang + si * 0.13;
+              shots.push({
+                x: boss.x,
+                y: boss.y - boss.h * 0.5,
+                vx: Math.cos(a) * 205,
+                vy: Math.sin(a) * 205,
+                dmg: Math.round(boss.dmg * 0.85),
+                col: '#e879f9',
+                elem: 'chaos',
+                elemRatio: 0.85,
+                t: 2.2
+              });
+            }
+            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 48], c: '#e879f9', t: 0.25, maxT: 0.25 });
+          }
+        }
+
+        // SHATTER TRIGGER! Crystal broken via strikes OR [E] channel!
+        if ((st.basinBreakProg || 0) >= 1.0 || (crystal && crystal.hp <= 0)) {
+          if (crystal) {
+            crystal.dead = true;
+            crystal.hp = 0;
+          }
+          st.basinBreakProg = 0;
+          st.basinMissed = 0;
+          st.twinsShatterT = 6.5;
+          st.breakerFatigueT = 12.0;
+          boss.raidMirrorShield = false;
+          st.stillWaterHeld = true;
+          st.instability = Math.max(0, (st.instability || 0) - 36);
+          fx.push({ ring: [sw.x, swY - 26, 118], c: '#67e8f9', t: 0.45, maxT: 0.45 });
+          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 138], c: '#a5f3fc', t: 0.5, maxT: 0.5 });
+          burstParticles(sw.x, swY - 26, 22, '#67e8f9', 65, 220, { grav: 180, size: 2.8, life: 0.45, altCol: '#ffffff' });
+          addShake(6.5, 0.28);
+          sfx('parry');
+          say(boss.x, boss.y - boss.h - 20, 'MIRROR SHATTERED · +35% DMG (6.5s)!', '#67e8f9', true);
+          if (isHost && (st.bossBreakerLineCd || 0) <= 0) {
+            st.bossBreakerLineCd = 24;
+            speakCisternBoss('twins', 'breakerWin', { id: `twins_break_${Math.round(S.t)}` });
+          }
+        } else if (isHost) {
+          // 16s Refraction Cycle Timer -> recoverable Mirror Backlash on expiry (never an instant AFK wipe!)
+          st.basinExpireT = Math.max(0, (st.basinExpireT ?? 16.0) - dt);
+          if (st.basinExpireT <= 0) {
+            if (crystal) { crystal.dead = true; crystal.hp = 0; }
+            st.basinMissed = (st.basinMissed || 0) + 1;
+            st.instability = Math.min(100, (st.instability || 0) + 34);
+            st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % twinsBasinSpots.length;
+            const nxt = twinsBasinSpots[st.basinCycleIdx];
+            st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+            st.basinBreakProg = 0;
+            st.basinExpireT = 16.0;
+            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 150], c: '#f43f5e', t: 0.48, maxT: 0.48 });
+            addShake(8, 0.35);
+            sfx('dissonance');
+            if (P && !P.downed && !sbFlags().godMode) {
+              damagePlayer(Math.max(12, Math.round(ST.maxLife * 0.16)), 'Mirror Backlash', false, 'chaos', 0.85);
+            }
           }
         }
       }
 
-      // Active Still Water Drift, Living-Human Hold Check, <=0.3s Shield Return & Pressure Tether Add
-      const curState: 'A' | 'B' | 'C' = st.twinsArenaState || 'A';
-      if (st.stillWater) {
-        const swBounds =
-          curState === 'B'
-            ? { minX: 7860, maxX: 8260, y: curFloor, strictY: false }
-            : curState === 'C'
-              ? { minX: 1130, maxX: 1410, y: 254, strictY: true }
-              : { minX: 680, maxX: 1340, y: curFloor, strictY: false };
-
-        if (isHost) {
-          st.stillWater.y = swBounds.y;
-          st.stillWater.moveT -= dt;
-          if (st.stillWater.moveT <= 0) {
-            st.stillWater.moveT = 8.4;
-            st.stillWater.targetX = clamp(
-              swBounds.minX + Math.random() * (swBounds.maxX - swBounds.minX),
-              swBounds.minX,
-              swBounds.maxX
-            );
-          }
-          if (typeof st.stillWater.targetX === 'number') {
-            const diff = st.stillWater.targetX - st.stillWater.x;
-            st.stillWater.x = clamp(
-              st.stillWater.x + Math.sign(diff) * Math.min(Math.abs(diff), 72 * dt),
-              swBounds.minX,
-              swBounds.maxX
-            );
-          }
-          if (Array.isArray(st.riptides)) {
-            st.riptides.forEach((rt: any) => {
-              rt.x += (rt.vx || 48) * dt;
-              const minRt = 1680;
-              const maxRt = 6360;
-              if (rt.x < minRt) { rt.x = minRt; rt.vx = Math.abs(rt.vx || 48); }
-              if (rt.x > maxRt) { rt.x = maxRt; rt.vx = -Math.abs(rt.vx || 48); }
-            });
-          }
+      // Bounded 2D Riptide instability (jumping or standing on terraces cleanly avoids it!)
+      const inRip =
+        P &&
+        !P.downed &&
+        P.x < 3000 &&
+        Array.isArray(st.riptides) &&
+        st.riptides.some(
+          (rt: any) =>
+            Math.abs(P.x - rt.x) <= (rt.r || 84) &&
+            P.y >= curFloor - 30 &&
+            P.y <= curFloor + 18
+        );
+      if (isHost) {
+        if (inRip && !sbFlags().godMode) {
+          st.instability = Math.min(100, (st.instability || 0) + 24 * dt);
         }
-
-        const swY = typeof st.stillWater.y === 'number' ? st.stillWater.y : swBounds.y;
-        const swCheck = isLiveHumanInStillWater(st.stillWater.x, swY, st.stillWater.r || 112, swBounds.strictY);
-
-        // Local player damage cap (<=25% damage while inside active Still Water across ALL damage paths!)
-        if (P) P.raidStillWaterHolder = Boolean(swCheck.localInside);
-        if (swCheck.localInside && (st.stillHumCd || 0) <= 0) {
-          st.stillHumCd = 2.6;
-          sfx('still_hum');
-        }
-
-        // Host owns Mirror Shield suppression with <=0.3s return (0.25s grace) & forced-shield penalty from Tether adds
-        if (isHost) {
-          if ((st.twinsForcedShieldT || 0) > 0) {
-            st.twinsForcedShieldT = Math.max(0, st.twinsForcedShieldT - dt);
-            st.stillWaterGraceT = 0;
-            st.stillWaterHeld = false;
-            boss.raidMirrorShield = true;
-          } else if ((st.twinsTransitionT || 0) > 0) {
-            st.stillWaterHeld = false;
-            boss.raidMirrorShield = true;
-          } else if (swCheck.count > 0) {
-            st.stillWaterHoldSec = (st.stillWaterHoldSec || 0) + dt;
-            st.stillWaterGraceT = 0.25; // <= 0.3s shield return on leave!
-            st.stillWaterHeld = true;
-            boss.raidMirrorShield = false;
-          } else {
-            st.stillWaterGraceT = Math.max(0, (st.stillWaterGraceT || 0) - dt);
-            st.stillWaterHeld = false;
-            if (st.stillWaterGraceT <= 0) {
-              boss.raidMirrorShield = true;
-            }
-          }
-
-          // Cycle Pressure: while Mirror Shield is down, periodically spawn 1 Refraction Tether Add on the DPS player
-          if (!boss.raidMirrorShield && (st.twinsTransitionT || 0) <= 0) {
-            const liveTethers = foes.filter((f) => f.isTwinsTether && !f.dead);
-            if (liveTethers.length === 0) {
-              st.twinsPressureT = (st.twinsPressureT ?? 9.0) - dt;
-              if (st.twinsPressureT <= 0) {
-                st.twinsPressureT = 18.0;
-                // Pick DPS human in Main Basin (not inside Still Water), fallback near Twins
-                let spawnTx = clamp(boss.x - 190, 2200, 6200);
-                let spawnTy = curState === 'C' ? 368 : curFloor;
-                const candidates: { x: number; y: number }[] = [];
-                if (P && !P.downed && P.hp > 0 && P.x < 6560 && !swCheck.localInside) {
-                  candidates.push({ x: P.x, y: P.y });
-                }
-                if (mpClient.inRoom) {
-                  const zId = currentZoneId();
-                  Object.values(mpClient.remotePlayers).forEach((rp) => {
-                    if (!rp || rp.zoneId !== zId || rp.downed || (rp.hp || 0) <= 0 || rp.x >= 6560) return;
-                    const inSw = Math.abs(rp.x - st.stillWater.x) <= (st.stillWater.r || 112) && Math.abs(rp.y - swY) <= (swBounds.strictY ? 54 : 88);
-                    if (!inSw) candidates.push({ x: rp.x, y: rp.y });
-                  });
-                }
-                if (candidates.length > 0) {
-                  const tgt = candidates[Math.floor(Math.random() * candidates.length)];
-                  spawnTx = clamp(tgt.x + (tgt.x > boss.x ? -110 : 110), 1900, 6320);
-                  spawnTy = curState === 'C' ? Math.min(tgt.y, 380) : curFloor;
-                }
-                const tether = spawnCisternEnemy('echo_construct', spawnTx, spawnTy - 32, 30);
-                if (tether) {
-                  tether.isTwinsTether = true;
-                  tether.name = 'Refraction Tether';
-                  tether.color = '#e879f9';
-                  tether.max = Math.max(480, Math.round(boss.max * 0.045));
-                  tether.hp = tether.max;
-                  tether.tetherT = 0;
-                  tether.tetherMaxT = 13.0;
-                  fx.push({ ring: [spawnTx, spawnTy - 32, 64], c: '#e879f9', t: 0.35, maxT: 0.35 });
-                  sfx('shrine');
-                }
-              }
-            }
-          }
-        }
-
-        // Tick active Refraction Tether adds (escalates instability & snaps Mirror Shield back if ignored!)
-        foes.forEach((f) => {
-          if (!f.isTwinsTether || f.dead) return;
-          f.tetherT = (f.tetherT || 0) + dt;
-          if (isHost && f.tetherT >= (f.tetherMaxT || 13.0)) {
-            f.dead = true;
-            f.hp = 0;
-            st.twinsForcedShieldT = 4.5;
-            st.stillWaterGraceT = 0;
-            st.stillWaterHeld = false;
-            boss.raidMirrorShield = true;
-            st.instability = Math.min(100, (st.instability || 0) + 26);
-            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 118], c: '#e879f9', t: 0.42, maxT: 0.42 });
-            addShake(7, 0.32);
-            sfx('dissonance');
-          }
-        });
-
-        // Instability accumulation (bounded 2D Riptide pool hitbox — jumping or standing on catwalks cleanly avoids it!)
-        const inRip =
-          P &&
-          !P.downed &&
-          P.x < 6560 &&
-          Array.isArray(st.riptides) &&
-          st.riptides.some(
-            (rt: any) =>
-              Math.abs(P.x - rt.x) <= (rt.r || 92) &&
-              P.y >= curFloor - 30 &&
-              P.y <= curFloor + 18
-          );
-
-        if (isHost) {
-          if (st.stillWaterHeld) {
-            st.instability = Math.max(0, (st.instability || 0) - 18 * dt);
-          } else if (inRip && !sbFlags().godMode) {
-            st.instability = Math.min(100, (st.instability || 0) + 28 * dt);
-          } else if ((st.twinsTransitionT || 0) <= 0 && !sbFlags().godMode) {
-            const ambientRate = st.duoActive ? 6.8 : 4.2;
-            st.instability = Math.min(100, (st.instability || 0) + ambientRate * dt);
-          }
-          st.stagePeakInstab = Math.max(st.stagePeakInstab || 0, st.instability || 0);
-          st.twinsMaxInstability = Math.max(st.twinsMaxInstability || 0, st.instability || 0);
-          if (st.instability >= 100) {
-            triggerRaidWipe('Unstilled water breaks the mirror inward.');
-            return;
-          }
+        st.stagePeakInstab = Math.max(st.stagePeakInstab || 0, st.instability || 0);
+        st.twinsMaxInstability = Math.max(st.twinsMaxInstability || 0, st.instability || 0);
+        if (st.instability >= 100 || (st.basinMissed || 0) >= 3) {
+          triggerRaidWipe('Unstilled water breaks the mirror inward.');
+          return;
         }
       }
     }
 
-    // === HEART OF THE CISTERN P1: 2 WIDE ECHO PILLAR CYCLES (85% & 68%) & P1->P2 (52% HP) ===
+    // === HEART OF THE CISTERN P1: 2 ECHO PILLAR CYCLES (85% & 68%) & P1->P2 (52% HP) ===
     if (isHeart) {
       if (isCistern) {
         const cyclesDone = st.heartPillarCycles || 0;
@@ -10858,12 +11259,12 @@ export function mountGearAndGrave(elements: {
           sfx('boss_roar');
         }
         if (st.heartPhase === 1 && !st.pillarsSpawned && hpPct <= 0.52 && st.phaseTransitionT <= 0) {
-          st.phaseTransitionT = 2.2;
-          st.phaseTransitionMax = 2.2;
+          st.phaseTransitionT = 2.0;
+          st.phaseTransitionMax = 2.0;
           st.phaseTransitionLabel = '';
           st.phaseTransitionPendingPhase = 2;
           boss.raidImmune = true;
-          boss.phaseInvuln = 2.2;
+          boss.phaseInvuln = 2.0;
           fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 110], c: '#38bdf8', t: 0.7, maxT: 0.7 });
           addShake(6, 0.45);
           sfx('boss_roar');
@@ -10883,7 +11284,7 @@ export function mountGearAndGrave(elements: {
 
     if (st.pillarFlashT > 0) st.pillarFlashT = Math.max(0, st.pillarFlashT - dt);
 
-    // === STAGE 6 HEART P2 & STANDALONE TWINS: STILL WATER HOLD + MIRROR SHIELD + RIPTIDES ===
+    // === STAGE 6 HEART P2 & STANDALONE TWINS: ACTIVE REFRACTION CRYSTAL BREAK + FLOOD SURGE ===
     const legacyStillWaterActive =
       (isTwins && !isCistern) || (isHeart && (isCistern ? st.heartPhase === 2 : hpPct <= 0.42 && hpPct > 0.16));
     if (legacyStillWaterActive) {
@@ -10892,70 +11293,97 @@ export function mountGearAndGrave(elements: {
         st.floodActive = true;
         boss.raidMirrorShield = true;
       }
-      if (st.stillWater) {
-        const swMinX = 260;
-        const swMaxX = WW - 260;
-        if (isHost) {
-          st.stillWater.moveT -= dt;
-          if (st.stillWater.moveT <= 0) {
-            st.stillWater.moveT = 8.4;
-            st.stillWater.targetX = clamp(swMinX + Math.random() * (swMaxX - swMinX), swMinX, swMaxX);
-          }
-          if (typeof st.stillWater.targetX === 'number') {
-            const diff = st.stillWater.targetX - st.stillWater.x;
-            st.stillWater.x = clamp(st.stillWater.x + Math.sign(diff) * Math.min(Math.abs(diff), 88 * dt), swMinX, swMaxX);
-          }
-          if (Array.isArray(st.riptides)) {
-            st.riptides.forEach((rt: any) => {
-              rt.x += (rt.vx || 48) * dt;
-              const minRt = 180;
-              const maxRt = WW - 180;
-              if (rt.x < minRt) { rt.x = minRt; rt.vx = Math.abs(rt.vx || 48); }
-              if (rt.x > maxRt) { rt.x = maxRt; rt.vx = -Math.abs(rt.vx || 48); }
-              if (Math.abs(rt.x - st.stillWater.x) < 145) {
-                rt.vx = rt.x >= st.stillWater.x ? Math.abs(rt.vx || 52) : -Math.abs(rt.vx || 52);
-              }
-            });
-          }
-        }
-
-        const swCheck = isLiveHumanInRadius(st.stillWater.x, curFloor, st.stillWater.r || 112, true);
-        if (swCheck.count > 0) {
-          st.stillWaterHoldSec = (st.stillWaterHoldSec || 0) + dt;
+      if (isHeart && isCistern && st.stillWater) {
+        // Active Contested Refraction Basin Break in Heart P2 (zero AFK standing!)
+        const heartSpots = [
+          { x: 640, y: 378 },
+          { x: 2760, y: 378 },
+          { x: 1700, y: 268 }
+        ];
+        if ((st.heartShatterT || 0) > 0) {
+          st.heartShatterT = Math.max(0, st.heartShatterT - dt);
           boss.raidMirrorShield = false;
+          if (isHost) st.instability = Math.max(0, (st.instability || 0) - 10 * dt);
+          if (st.heartShatterT <= 0 && isHost) {
+            st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % heartSpots.length;
+            const nxt = heartSpots[st.basinCycleIdx];
+            st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+            st.basinBreakProg = 0;
+            st.basinExpireT = 16.0;
+            boss.raidMirrorShield = true;
+            sfx('glass_tone');
+          }
         } else {
           boss.raidMirrorShield = true;
+          const sw = st.stillWater;
+          const swY = typeof sw.y === 'number' ? sw.y : 378;
+          let crystal = foes.find((f) => f.isRefractionCrystal && !f.dead);
+          if (!crystal && isHost) {
+            crystal = {
+              netId: `heart_refrac_${st.basinCycleIdx || 0}_${Math.round(S.t * 10)}`,
+              type: 'cistern',
+              cisternKind: 'echo_bell_drone',
+              isRefractionCrystal: true,
+              name: 'Tide Veil Crystal',
+              color: '#38bdf8',
+              x: sw.x,
+              y: swY,
+              w: 36,
+              h: 54,
+              hp: 100,
+              max: 100,
+              dmg: 0,
+              vx: 0,
+              vy: 0,
+              cd: 99,
+              st: {},
+              born: 0,
+              dead: false
+            };
+            foes.push(crystal);
+          }
+          if (crystal) {
+            crystal.x = sw.x;
+            crystal.y = swY;
+            const progFromCrystal = clamp(1 - crystal.hp / Math.max(1, crystal.max), 0, 1);
+            if (progFromCrystal > (st.basinBreakProg || 0)) st.basinBreakProg = progFromCrystal;
+          }
+          const nearBasin = P && !P.downed && Math.hypot(P.x - sw.x, P.y - swY) <= 104;
+          if (nearBasin && (keys.use || pressed.use)) {
+            st.basinBreakProg = Math.min(1.0, (st.basinBreakProg || 0) + dt / 1.15 + (pressed.use ? 0.14 : 0));
+            if (crystal) crystal.hp = Math.max(1, Math.round(crystal.max * (1 - st.basinBreakProg)));
+          }
+          if ((st.basinBreakProg || 0) >= 1.0 || (crystal && crystal.hp <= 0)) {
+            if (crystal) { crystal.dead = true; crystal.hp = 0; }
+            st.basinBreakProg = 0;
+            st.heartShatterT = 6.5;
+            boss.raidMirrorShield = false;
+            st.instability = Math.max(0, (st.instability || 0) - 34);
+            fx.push({ ring: [sw.x, swY - 26, 118], c: '#38bdf8', t: 0.45, maxT: 0.45 });
+            sfx('parry');
+            say(boss.x, boss.y - boss.h - 20, 'TIDE VEIL SHATTERED · +30% DMG (6.5s)!', '#38bdf8', true);
+          } else if (isHost) {
+            st.basinExpireT = Math.max(0, (st.basinExpireT ?? 16.0) - dt);
+            if (st.basinExpireT <= 0) {
+              if (crystal) { crystal.dead = true; crystal.hp = 0; }
+              st.instability = Math.min(100, (st.instability || 0) + 34);
+              st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % heartSpots.length;
+              const nxt = heartSpots[st.basinCycleIdx];
+              st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+              st.basinBreakProg = 0;
+              st.basinExpireT = 16.0;
+              sfx('dissonance');
+            }
+          }
         }
-
-        const inRip =
-          P &&
-          !P.downed &&
-          Array.isArray(st.riptides) &&
-          st.riptides.some(
-            (rt: any) =>
-              Math.abs(P.x - rt.x) <= (rt.r || 92) &&
-              P.y >= curFloor - 30 &&
-              P.y <= curFloor + 18
-          );
-
-        if (swCheck.localInside) {
-          st.instability = Math.max(0, (st.instability || 0) - 26 * dt);
-        } else if (inRip && !sbFlags().godMode) {
-          st.instability = Math.min(100, (st.instability || 0) + 30 * dt);
-        } else if (isCistern && swCheck.count === 0 && !sbFlags().godMode) {
-          const ambientRate = st.duoActive ? 7.5 : 4.8;
-          st.instability = Math.min(100, (st.instability || 0) + ambientRate * dt);
-        } else {
-          st.instability = Math.max(0, (st.instability || 0) - 4.5 * dt);
-        }
-
-        if (isCistern) {
-          st.stagePeakInstab = Math.max(st.stagePeakInstab || 0, st.instability || 0);
-        }
-        if (st.instability >= 100 && isHost) {
+        if (isHost && st.instability >= 100) {
           triggerRaidWipe('Riptide Instability critical — reflection collapses');
           return;
         }
+      } else if (st.stillWater) {
+        // Standalone ladder fallback
+        const swCheck = isLiveHumanInRadius(st.stillWater.x, curFloor, st.stillWater.r || 112, true);
+        boss.raidMirrorShield = swCheck.count === 0;
       }
 
       // Heart Form II (Drowned Heart): High Floodwater Surge + Soul-Severable Ethereal Core Pulse!
@@ -10970,7 +11398,6 @@ export function mountGearAndGrave(elements: {
       }
       if (isHeart && isCistern && st.heartPhase === 2) {
         if (boss.etherealVeil && (boss.soulSeverT || 0) > 0) {
-          // Player severed the Drowned Heart's Ethereal Veil in Soul Form!
           boss.etherealVeil = false;
           st.heartVeilSevered = true;
           boss.hp = Math.max(boss.max * 0.31, boss.hp - boss.max * 0.06);
@@ -10994,7 +11421,7 @@ export function mountGearAndGrave(elements: {
 
     // Standalone Reliquary Boss 3: Bellringer
     if (isBellringer) {
-      st.requiemT = (st.requiemT ?? 12) - dt;
+      st.requiemT = (st.requiemT ?? 10) - dt;
       if (st.requiemT <= 0) {
         st.requiemChimes = (st.requiemChimes || 0) + 1;
         st.requiemT = 11.5;
@@ -11007,7 +11434,7 @@ export function mountGearAndGrave(elements: {
           st.requiemChimes = 0;
         } else {
           say(boss.x, boss.y - boss.h - 22, `REQUIEM TOLL ${st.requiemChimes}/3 — SHATTER CHIMES!`, '#fb923c');
-          const c1 = spawnCisternEnemy('echo_construct', clamp(boss.x - 110, 60, WW - 60), curFloor - 40, 28);
+          const c1 = spawnCisternEnemy('echo_bell_drone', clamp(boss.x - 110, 60, WW - 60), curFloor - 40, 28);
           if (c1) { c1.isResonantChime = true; c1.name = 'Resonant Chime'; }
         }
       }
@@ -11017,7 +11444,7 @@ export function mountGearAndGrave(elements: {
     if (isChoir) {
       const tethers = foes.filter((f) => f.isChoirTether && !f.dead);
       if (tethers.length < 3 && Math.random() < dt * 0.16) {
-        const c = spawnCisternEnemy('echo_construct', clamp(100 + Math.random() * (WW - 200), 60, WW - 60), curFloor - 50, 30);
+        const c = spawnCisternEnemy('echo_bell_drone', clamp(100 + Math.random() * (WW - 200), 60, WW - 60), curFloor - 50, 30);
         if (c) { c.isChoirTether = true; c.name = 'Choir Construct'; }
       }
       if (tethers.length > 0) {
@@ -11038,13 +11465,14 @@ export function mountGearAndGrave(elements: {
     const p3Threshold = isCistern ? 0.3 : 0.16;
     if (isHeart && hpPct <= p3Threshold && !st.coresSpawned && st.phaseTransitionT <= 0) {
       if (isCistern) {
-        st.phaseTransitionT = 2.4;
-        st.phaseTransitionMax = 2.4;
+        st.phaseTransitionT = 2.0;
+        st.phaseTransitionMax = 2.0;
         st.phaseTransitionLabel = '';
         st.phaseTransitionPendingPhase = 3;
         boss.raidImmune = true;
-        boss.phaseInvuln = 2.4;
+        boss.phaseInvuln = 2.0;
         boss.raidMirrorShield = false;
+        foes = foes.filter((f) => !f.isRefractionCrystal);
         fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 140], c: '#fbbf24', t: 0.75, maxT: 0.75 });
         burstParticles(boss.x, boss.y - boss.h * 0.5, 18, '#fbbf24', 35, 145, { grav: -30, size: 2.8, altCol: '#ffffff', life: 0.65 });
         addShake(7, 0.5);
@@ -11063,15 +11491,15 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Heart Phase 3 Active: 2,600px Orbiting Abyssal Cores + 10s Sync + Long Relic Carry to East Pedestal (x=5600)
+    // Heart Phase 3 Active: Compact 780px Orbiting Abyssal Cores + 10s Sync + Relic Carry to East Pedestal (x=3020)
     if (isHeart && st.coresSpawned) {
-      const orbitSpread = isCistern ? 1280 : 105;
+      const orbitSpread = isCistern ? 780 : 105;
       const orbitCenterX = isCistern ? WW * 0.5 : boss.x;
       const orbitCenterY = curFloor - 148;
       const syncWindow = isCistern ? 10.0 : 8.0;
       foes.forEach((f) => {
         if (f.isAbyssalCore && !f.dead) {
-          f.orbitAng = (f.orbitAng || 0) + dt * (isCistern ? 0.48 : 1.45);
+          f.orbitAng = (f.orbitAng || 0) + dt * (isCistern ? 0.56 : 1.45);
           f.x = clamp(orbitCenterX + Math.cos(f.orbitAng) * orbitSpread, 140, WW - 140);
           f.y = clamp(orbitCenterY + Math.sin(f.orbitAng) * 68, 96, curFloor - 62);
         }
@@ -11320,6 +11748,15 @@ export function mountGearAndGrave(elements: {
     if (cr.entryFreezeT > 0) cr.entryFreezeT = Math.max(0, cr.entryFreezeT - dt);
     if (cr.readyLockT > 0) cr.readyLockT = Math.max(0, cr.readyLockT - dt);
     if (cr.steleFlashedT > 0) cr.steleFlashedT = Math.max(0, cr.steleFlashedT - dt);
+    if ((cr.streamGateCd || 0) > 0) cr.streamGateCd = Math.max(0, cr.streamGateCd - dt);
+    if ((cr.streamBlendT || 0) > 0) cr.streamBlendT = Math.max(0, cr.streamBlendT - dt);
+    if (cr.prevWingTail) {
+      const farEnough =
+        cr.prevWingTail.side === 'west' ? P.x > 680 : P.x < WW - 680;
+      if (farEnough && (cr.streamBlendT || 0) <= 0) cr.prevWingTail = null;
+    }
+    const bossIrisTarget = layout.isBossSegment && cr.pullState !== 'waiting' && !cr.stageClear ? 1 : 0;
+    cr.bossIrisClosedAnim = (cr.bossIrisClosedAnim ?? 0) + (bossIrisTarget - (cr.bossIrisClosedAnim ?? 0)) * Math.min(1, dt * 5.5);
     cr.stageT += dt;
     if (cr.flashT > 0) cr.flashT = Math.max(0, cr.flashT - dt);
     if (!(cr.stage === 4 && layout.isBossSegment)) P.raidStillWaterHolder = false;
@@ -11426,6 +11863,24 @@ export function mountGearAndGrave(elements: {
       }
     }
 
+    // Seamless Walk-Through Threshold Streaming: walking cleanly through an open East segment/visited archway streams directly into the next wing!
+    if (!P.downed && !layout.isSideWing && !bossCombatLocked && (cr.streamGateCd || 0) <= 0) {
+      const walkingEast = (P.vx || 0) > 20 || P.face > 0;
+      const plateLocked = Boolean(cr.stage === 5 && layout.holdPlateX && !cr.holdPlateCleared);
+      if (walkingEast && !plateLocked && Math.abs(P.x - cr.gateX) < 30 && Math.abs(P.y - (cr.gateY || curFloor)) < 48) {
+        if (layout.nextSegmentId) {
+          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
+          else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_walk_${cr.stage}_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
+          return;
+        } else if (nav.nextVisitedRoom) {
+          const payload = `${nav.nextVisitedRoom.stage}|${nav.nextVisitedRoom.segmentId}|west|0`;
+          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('room_nav', payload);
+          else handleAuthoritativeRaidInteract('room_nav', payload, `rnav_walk_${nav.nextVisitedRoom.key}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
+          return;
+        }
+      }
+    }
+
     if (!P.downed && pressed.use && !layout.isSideWing) {
       // 1. Manifested Resonant Encounter Door(s) in THIS room!
       const hitDoor = nav.localManifestedDoors.find((d: any) => Math.hypot(P.x - d.x, P.y - d.y) < 68);
@@ -11492,10 +11947,34 @@ export function mountGearAndGrave(elements: {
       cr.stageClear = false;
     }
     if (boss && layout.isBossSegment && layout.pullLineX !== undefined) {
+      if ((cr.bossBreakerLineCd || 0) > 0) cr.bossBreakerLineCd = Math.max(0, cr.bossBreakerLineCd - dt);
       if (cr.pullState === 'waiting') {
         boss.raidWaitingPull = true;
         boss.vx = 0;
         boss.hp = boss.max;
+        // Idle Boss Threat if player stalls before the pull line (chain rattle / mirror crack / water climb)
+        cr.bossIdleThreatT = (cr.bossIdleThreatT || 0) + dt;
+        const firstTrigger = !cr.bossIdleLineSaid && cr.bossIdleThreatT >= 8.5;
+        const repeatTrigger = cr.bossIdleLineSaid && cr.bossIdleThreatT >= 14.0;
+        if (firstTrigger || repeatTrigger) {
+          cr.bossIdleThreatT = 0;
+          if (cr.stage === 2) {
+            addShake(3.2, 0.28);
+            sfx('stone_iris');
+            fx.push({ ring: [boss.x, boss.y - boss.h * 0.6, 84], c: '#fbbf24', t: 0.36, maxT: 0.36 });
+            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('warden', 'idle', { id: 'warden_idle' });
+          } else if (cr.stage === 4) {
+            sfx('glass_tone');
+            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 92], c: '#e879f9', t: 0.38, maxT: 0.38 });
+            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('twins', 'idle', { id: 'twins_idle' });
+          } else if (cr.stage === 6) {
+            addShake(3.8, 0.35);
+            sfx('water_surge');
+            fx.push({ ring: [boss.x, curFloor - 18, 118], c: '#38bdf8', t: 0.45, maxT: 0.45 });
+            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('heart', 'idle', { id: 'heart_idle' });
+          }
+          cr.bossIdleLineSaid = true;
+        }
         const crossed =
           P.x >= layout.pullLineX ||
           Math.abs(P.x - boss.x) < 280 ||
@@ -11515,25 +11994,26 @@ export function mountGearAndGrave(elements: {
       if (cr.pullState === 'countdown') {
         boss.raidWaitingPull = true;
         boss.vx = 0;
+        boss.face = P && P.x < boss.x ? -1 : 1;
         const prevSec = Math.ceil(cr.pullCountdown);
         cr.pullCountdown = Math.max(0, cr.pullCountdown - dt);
+        cr.bossStareT = cr.pullCountdown;
+        cr.bossIrisClosedAnim = Math.min(1, (cr.bossIrisClosedAnim || 0) + dt * 2.2);
         const nextSec = Math.ceil(cr.pullCountdown);
         if (nextSec !== prevSec && nextSec > 0) {
-          say(boss.x, boss.y - boss.h - 24, `ENGAGING IN ${nextSec}...`, '#fbbf24');
           sfx('step');
         }
         if (cr.pullCountdown <= 0) {
           cr.pullState = 'active';
+          cr.bossStareT = 0;
           boss.raidWaitingPull = false;
           if (cr.stage === 4) {
             sfx('glass_tone');
-            if (isHost) {
-              queueCisternWhisper('Only still glass will take a wound.', 5.4, { id: 'twins_engage' });
-            }
           } else {
             sfx('boss_roar');
           }
-          addShake(6, 0.3);
+          addShake(7.5, 0.34);
+          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 138], c: cr.stage === 4 ? '#c084fc' : '#fbbf24', t: 0.45, maxT: 0.45 });
         }
         return;
       }
@@ -11545,11 +12025,11 @@ export function mountGearAndGrave(elements: {
         boss.dmg = Math.round((boss.baseDmg || boss.dmg) * 1.35);
         boss.spdMult = 1.35;
         sfx('boss_roar');
-        addShake(6, 0.35);
-        if (cr.stage === 4 && isHost) {
-          queueCisternWhisper('The glass runs hot.', 4.8, { id: 'twins_enrage_soft' });
-        } else if (cr.practice && cr.practiceHints) {
-          say(boss.x, boss.y - boss.h - 28, 'SOFT ENRAGE — +35% BOSS DAMAGE & SPEED!', '#f87171');
+        addShake(7.5, 0.38);
+        if (isHost) {
+          if (cr.stage === 2) speakCisternBoss('warden', 'enrage', { id: 'warden_enrage', replace: true });
+          else if (cr.stage === 4) speakCisternBoss('twins', 'enrage', { id: 'twins_enrage', replace: true });
+          else if (cr.stage === 6) speakCisternBoss('heart', 'enrage', { id: 'heart_enrage', replace: true });
         }
       }
       if (layout.hardEnrageSec && cr.combatT >= layout.hardEnrageSec && isHost) {
@@ -11558,37 +12038,7 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Mirror Husk gaze mechanic (regular husks lunge on gaze; Stage 5 Anchor Husks freeze on gaze & stalk when ignored!)
-    foes.forEach((f) => {
-      if (f.cisternBehavior === 'gaze_lunge' && !f.dead && !P.downed) {
-        const dx = f.x - P.x;
-        const dist = Math.hypot(dx, f.y - P.y);
-        const playerLookingAt = (P.face > 0 && dx > 0) || (P.face < 0 && dx < 0);
-        if (f.isAnchorHusk) {
-          if (dist < 320 && playerLookingAt) {
-            // Staring at an Anchor Husk freezes it into a living stone anchor!
-            f.vx *= 0.2;
-            f.stun = Math.max(f.stun || 0, 0.25);
-            f.gazeMeter = Math.min(1, (f.gazeMeter || 0) + dt * 1.4);
-          } else {
-            f.gazeMeter = Math.max(0, (f.gazeMeter || 0) - dt * 1.2);
-            if (dist < 420 && dist > 48) {
-              f.vx = (P.x > f.x ? 1 : -1) * 145;
-            }
-          }
-        } else if (dist < 205 && playerLookingAt) {
-          f.gazeMeter = Math.min(1, (f.gazeMeter || 0) + dt * 1.15);
-          if (f.gazeMeter >= 1) {
-            f.gazeMeter = 0;
-            f.vx = (P.x > f.x ? 1 : -1) * 265;
-            f.vy = -125;
-            say(f.x, f.y - f.h - 10, 'MIRROR LUNGE!', '#c084fc', true);
-          }
-        } else {
-          f.gazeMeter = Math.max(0, (f.gazeMeter || 0) - dt * 0.75);
-        }
-      }
-    });
+    // Looking-Glass Husk gaze-freeze / unwatched-lunge AI runs inside the dedicated Cistern enemy loop below.
 
     if (cr.stage === 1) {
       // Stage I — The Drowned Gate (5,600px 2-tier cathedral, rising floodwater)
@@ -11628,8 +12078,9 @@ export function mountGearAndGrave(elements: {
       if (boss) {
         if (cr.addWave === 0 && boss.hp / Math.max(1, boss.max) < 0.85 && isHost) {
           cr.addWave = 1;
-          spawnCisternEnemy('drowned_acolyte', 1420, curFloor, 27);
-          spawnCisternEnemy('cistern_dredger', WW - 1420, curFloor, 27);
+          spawnCisternEnemy('brine_cantor', 780, curFloor, 27);
+          spawnCisternEnemy('anchor_dredger', WW - 780, curFloor, 27);
+          spawnCisternEnemy('riptide_larva', WW * 0.5 - 160, curFloor, 27);
         }
         updateRaidMechanicShared(dt, boss, cr, false, false, true, false, false);
       } else if (cr.bossSpawned && cr.pullState === 'active' && !cr.stageClear) {
@@ -11661,14 +12112,14 @@ export function mountGearAndGrave(elements: {
         if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('stele', 'stele_3');
         else handleAuthoritativeRaidInteract('stele', 'stele_3', `stl_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
       }
-      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=4120 — interactable only in Soul Form [R]
-      if (!P.downed && P.spectral && cr.continuity && !cr.continuity.sixthSymbolFound && Math.hypot(P.x - 4120, P.y - curFloor) < 72 && pressed.use) {
+      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=2160 — interactable only in Soul Form [R]
+      if (!P.downed && P.spectral && cr.continuity && !cr.continuity.sixthSymbolFound && Math.hypot(P.x - 2160, P.y - curFloor) < 72 && pressed.use) {
         cr.continuity.sixthSymbolFound = true;
         discoverQuest(hero, 'discovery_sixth_symbol');
         notifyQuestProgress({ type: 'sixth_symbol', amount: 1 });
         sfx('parry');
-        fx.push({ ring: [4120, curFloor - 48, 86], c: '#ff5cd6', t: 0.6, maxT: 0.6 });
-        say(4120, curFloor - 78, 'SIXTH GLYPH ATTUNED — SEVERED MIRROR!', '#ff5cd6', true);
+        fx.push({ ring: [2160, curFloor - 48, 86], c: '#ff5cd6', t: 0.6, maxT: 0.6 });
+        say(2160, curFloor - 78, 'SIXTH GLYPH ATTUNED — SEVERED MIRROR!', '#ff5cd6', true);
         queueCisternWhisper('A sixth glyph was carved for what escaped the glass.', 6.0, { id: 'sixth_symbol_found' });
       }
       (cr.statues || []).forEach((stItem: any) => {
@@ -11695,8 +12146,8 @@ export function mountGearAndGrave(elements: {
       if (Array.isArray(cr.riptides) && isHost) {
         cr.riptides.forEach((rt: any) => {
           rt.x += (rt.vx || 48) * dt;
-          if (rt.x < 2250) { rt.x = 2250; rt.vx = Math.abs(rt.vx || 48); }
-          if (rt.x > 3650) { rt.x = 3650; rt.vx = -Math.abs(rt.vx || 48); }
+          if (rt.x < 1100) { rt.x = 1100; rt.vx = Math.abs(rt.vx || 48); }
+          if (rt.x > 1860) { rt.x = 1860; rt.vx = -Math.abs(rt.vx || 48); }
         });
       }
       if (layout.nextSegmentId && Math.abs(P.x - cr.gateX) < 64 && pressed.use) {
@@ -11715,13 +12166,13 @@ export function mountGearAndGrave(elements: {
 
       if (boss) {
         updateRaidMechanicShared(dt, boss, cr, false, true, false, false, false);
-        // Stone Iris Doorway [E]: Main Basin (3300, 368) <-> Enclosed Side Reflection Wing (6840, curFloor)
+        // Stone Iris Doorway [E]: Main Basin (1500, 362) <-> Enclosed Side Reflection Wing (3260, curFloor)
         if (cr.twinsIrisOpen && !P.downed && pressed.use) {
-          const irisX = layout.wingPortalX || 3300;
-          const irisY = layout.wingPortalY || 368;
-          const wingEntryX = 6840;
+          const irisX = layout.wingPortalX || 1500;
+          const irisY = layout.wingPortalY || 362;
+          const wingEntryX = 3260;
           const wingEntryY = curFloor;
-          if (P.x < 6560 && Math.hypot(P.x - irisX, P.y - irisY) < 84) {
+          if (P.x < 3000 && Math.hypot(P.x - irisX, P.y - irisY) < 84) {
             P.x = wingEntryX;
             P.y = wingEntryY - 4;
             P.vx = 0;
@@ -11730,7 +12181,7 @@ export function mountGearAndGrave(elements: {
             fx.push({ ring: [wingEntryX, wingEntryY - 28, 56], c: '#c084fc', t: 0.36, maxT: 0.36 });
             forceEmitLocalMovement();
             return;
-          } else if (P.x >= 6600 && Math.hypot(P.x - wingEntryX, P.y - wingEntryY) < 84) {
+          } else if (P.x >= 3060 && Math.hypot(P.x - wingEntryX, P.y - wingEntryY) < 84) {
             P.x = irisX;
             P.y = irisY - 4;
             P.vx = 0;
@@ -11748,10 +12199,10 @@ export function mountGearAndGrave(elements: {
         cr.clearedSegments = cr.clearedSegments || {};
         cr.clearedSegments['4:seg_arena'] = true;
         cr.twinsIrisOpen = false;
-        foes = foes.filter((f) => !f.isTwinsTether);
-        if (P && P.x >= 6600) {
-          P.x = layout.wingPortalX || 3300;
-          P.y = (layout.wingPortalY || 368) - 4;
+        foes = foes.filter((f) => !f.isTwinsTether && !f.isRefractionCrystal);
+        if (P && P.x >= 3060) {
+          P.x = layout.wingPortalX || 1500;
+          P.y = (layout.wingPortalY || 362) - 4;
           P.vx = 0;
           P.vy = 0;
           forceEmitLocalMovement();
@@ -11767,9 +12218,9 @@ export function mountGearAndGrave(elements: {
         sfx('deny');
       }
     } else if (cr.stage === 5) {
-      // Stage V — 3 Linked 5,200px Aqueduct Spans (Counterweight Lever + Anchor Husks + stabilized when cleared!)
+      // Stage V — 3 Compact 3,200px Aqueduct Spans (Counterweight Lever + Anchor Husks + Active 1.5s Seal Break)
       const spanStabilized = Boolean(cr.clearedStages?.[5] || cr.clearedSegments?.[`5:${cr.segmentId}`]);
-      const cwLeverX = (layout.holdPlateX || 2600) - 240;
+      const cwLeverX = (layout.holdPlateX || 1580) - 210;
       const cwLeverY = layout.holdPlateY || 344;
       if (!cr.spanCounterweightPulled && !P.downed && Math.hypot(P.x - cwLeverX, P.y - cwLeverY) < 72 && pressed.use) {
         cr.spanCounterweightPulled = true;
@@ -11823,21 +12274,24 @@ export function mountGearAndGrave(elements: {
           .map((sp: any) => ({ x: sp.x, y: sp.y, w: sp.w, h: sp.h, discovered: true, _isCrumbleSpan: true }))
       ];
 
-      // Mid-Span 4.0s Hold Plate + Ambush
+      // Mid-Span Active 1.5s Seal Break under Ambush (step onto seal or channel [E] for rapid break — zero 4s AFK wait!)
       if (layout.holdPlateX && !cr.holdPlateCleared) {
         const onPlate = isLiveHumanInRadius(layout.holdPlateX, layout.holdPlateY || 344, 88, true).count > 0;
+        const activeUse = onPlate && (keys.use || pressed.use);
         if (onPlate) {
           const prev = cr.holdPlateProgress || 0;
-          cr.holdPlateProgress = Math.min(4.0, prev + dt);
-          if (prev < 1.5 && cr.holdPlateProgress >= 1.5 && isHost) {
-            spawnCisternEnemy('mirror_husk', layout.holdPlateX - 110, (layout.holdPlateY || 344) - 8, 30);
-            spawnCisternEnemy('drowned_acolyte', layout.holdPlateX + 110, (layout.holdPlateY || 344) - 8, 30);
+          const rate = activeUse ? 1.85 : 1.0;
+          cr.holdPlateProgress = Math.min(1.5, prev + dt * rate + (pressed.use ? 0.25 : 0));
+          if (prev < 0.5 && cr.holdPlateProgress >= 0.5 && isHost) {
+            spawnCisternEnemy('salt_veined_sentinel', layout.holdPlateX - 108, (layout.holdPlateY || 344) - 8, 30);
+            spawnCisternEnemy('echo_bell_drone', layout.holdPlateX + 108, (layout.holdPlateY || 344) - 62, 30);
             sfx('boss_roar');
           }
-          if (cr.holdPlateProgress >= 4.0) {
+          if (cr.holdPlateProgress >= 1.5) {
             cr.holdPlateCleared = true;
             cr.clearedSegments = cr.clearedSegments || {};
             cr.clearedSegments[`5:${cr.segmentId}`] = true;
+            fx.push({ ring: [layout.holdPlateX, (layout.holdPlateY || 344) - 18, 92], c: '#54d17a', t: 0.42, maxT: 0.42 });
             sfx('parry');
             if (!layout.nextSegmentId) {
               cr.stageClear = true;
@@ -11897,11 +12351,11 @@ export function mountGearAndGrave(elements: {
         else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_6_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
       }
     } else if (cr.stage === 6 && layout.isBossSegment) {
-      // Secret 6th Symbol ("Severed Mirror") Altar at x=920 — attuning exposes the Heart to massive Soul Sever vulnerability!
-      if (cr.continuity?.sixthSymbolFound && !cr.heartSixthAltarAttuned && !P.downed && Math.hypot(P.x - 920, P.y - curFloor) < 72 && pressed.use) {
+      // Secret 6th Symbol ("Severed Mirror") Altar at x=560 — attuning exposes the Heart to massive Soul Sever vulnerability!
+      if (cr.continuity?.sixthSymbolFound && !cr.heartSixthAltarAttuned && !P.downed && Math.hypot(P.x - 560, P.y - curFloor) < 72 && pressed.use) {
         cr.heartSixthAltarAttuned = true;
         sfx('parry');
-        fx.push({ ring: [920, curFloor - 48, 120], c: '#ff5cd6', t: 0.7, maxT: 0.7 });
+        fx.push({ ring: [560, curFloor - 48, 120], c: '#ff5cd6', t: 0.7, maxT: 0.7 });
         if (boss) {
           boss.soulSeverT = Math.max(boss.soulSeverT || 0, 18);
           say(boss.x, boss.y - boss.h - 32, 'SEVERED MIRROR EXPOSED (+35% VULN)!', '#ff5cd6', true);
@@ -12088,7 +12542,7 @@ export function mountGearAndGrave(elements: {
     // 1. Rising Floodwater overlay (Stage 1, Stage 4 State C main basin only, or Heart Phase 2)
     if ((cr && cr.stage === 1) || (st.floodActive && st.waterY < curFloor + 12)) {
       const wy = Math.round(st.waterY);
-      const floodMaxX = cr && cr.stage === 4 && layout?.isBossSegment ? 6560 : WW;
+      const floodMaxX = cr && cr.stage === 4 && layout?.isBossSegment ? 3000 : WW;
       g.fillStyle = layout ? layout.palette.waterTint : 'rgba(14, 116, 144, 0.45)';
       g.fillRect(0, wy, floodMaxX, WH - wy + 80);
       g.fillStyle = layout ? layout.palette.waterCrest : '#67e8f9';
@@ -12177,54 +12631,129 @@ export function mountGearAndGrave(elements: {
     if (showWaterRings && st.stillWater) {
       const sw = st.stillWater;
       const isTwinsArena = Boolean(cr && cr.stage === 4 && layout?.isBossSegment);
+      const isHeartP2 = Boolean(cr && cr.stage === 6 && layout?.isBossSegment && cr.heartPhase === 2);
       const twinsState: 'A' | 'B' | 'C' = isTwinsArena ? (cr.twinsArenaState || 'A') : 'A';
       const swY = typeof sw.y === 'number' ? sw.y : curFloor;
-      const held = Boolean(isTwinsArena ? cr.stillWaterHeld : P?.raidStillWaterHolder);
-      const pulse = 0.5 + 0.5 * Math.sin(S.t * (held ? 5.2 : 2.6));
+      const shatterActiveT = isTwinsArena ? (cr.twinsShatterT || 0) : isHeartP2 ? (cr.heartShatterT || 0) : 0;
+      const shattered = shatterActiveT > 0;
+      const breakProg = clamp(cr?.basinBreakProg || 0, 0, 1);
+      const expirePct = clamp((cr?.basinExpireT ?? 16) / 16, 0, 1);
+      const pulse = 0.5 + 0.5 * Math.sin(S.t * (shattered ? 7.2 : 3.6));
 
       g.save();
-      // In State B, show the main-basin West basin as visibly dimmed & cracked (dormant — no longer stills the glass)
+      // In State B, show the main-basin West basin as visibly dimmed & cracked (dormant)
       if (isTwinsArena && twinsState === 'B') {
-        const dormX = 1020;
-        const dormR = 112;
+        const dormX = 620;
+        const dormR = 96;
         g.fillStyle = 'rgba(30, 41, 59, 0.42)';
         g.fillRect(dormX - dormR, curFloor - 12, dormR * 2, 12);
         g.strokeStyle = 'rgba(100, 116, 139, 0.45)';
         g.lineWidth = 1;
         g.strokeRect(dormX - dormR, curFloor - 12, dormR * 2, 12);
-        // Subtle hairline dry cracks across dormant basin
         g.beginPath();
-        g.moveTo(dormX - 60, curFloor - 2);
-        g.lineTo(dormX - 24, curFloor - 9);
-        g.lineTo(dormX + 18, curFloor - 3);
-        g.lineTo(dormX + 54, curFloor - 10);
+        g.moveTo(dormX - 54, curFloor - 2);
+        g.lineTo(dormX - 20, curFloor - 9);
+        g.lineTo(dormX + 16, curFloor - 3);
+        g.lineTo(dormX + 48, curFloor - 10);
         g.stroke();
       }
 
-      // Active Still Water Basin (mirrors glass cleanly; breathing luminescent silver-teal rim when held)
-      const colH = twinsState === 'C' ? 96 : 138;
+      // Active Refraction Basin surface & upward light column
+      const colH = twinsState === 'C' ? 92 : 128;
       const colG = g.createLinearGradient(0, swY - colH, 0, swY);
       colG.addColorStop(0, 'rgba(103, 232, 249, 0)');
-      colG.addColorStop(1, held ? `rgba(165, 243, 252, ${(0.24 + 0.14 * pulse).toFixed(3)})` : 'rgba(103, 232, 249, 0.16)');
+      colG.addColorStop(
+        1,
+        shattered
+          ? `rgba(250, 204, 21, ${(0.20 + 0.14 * pulse).toFixed(3)})`
+          : `rgba(103, 232, 249, ${(0.18 + 0.12 * pulse).toFixed(3)})`
+      );
       g.fillStyle = colG;
       g.fillRect(sw.x - sw.r, swY - colH, sw.r * 2, colH - 6);
 
-      g.fillStyle = held ? `rgba(103, 232, 249, ${(0.30 + 0.12 * pulse).toFixed(3)})` : 'rgba(34, 211, 238, 0.22)';
-      g.fillRect(sw.x - sw.r, swY - 16, sw.r * 2, 16);
-      g.strokeStyle = held ? '#e0f2fe' : '#67e8f9';
-      g.lineWidth = held ? 2.5 : 1.75;
-      g.strokeRect(sw.x - sw.r, swY - 16, sw.r * 2, 16);
+      g.fillStyle = shattered ? 'rgba(250, 204, 21, 0.20)' : 'rgba(34, 211, 238, 0.24)';
+      g.fillRect(sw.x - sw.r, swY - 14, sw.r * 2, 14);
+      g.strokeStyle = shattered ? '#fde047' : '#67e8f9';
+      g.lineWidth = shattered ? 2.4 : 1.8;
+      g.strokeRect(sw.x - sw.r, swY - 14, sw.r * 2, 14);
 
-      // Subtle rising still-glass sheen ripples
-      g.fillStyle = held ? 'rgba(224, 242, 254, 0.72)' : 'rgba(165, 243, 252, 0.45)';
-      for (let ri = -2; ri <= 2; ri++) {
-        const rx = sw.x + ri * (sw.r * 0.36) + Math.sin(S.t * 2.1 + ri) * 6;
-        g.fillRect(Math.round(rx - 10), Math.round(swY - 15), 20, 1.5);
+      // Active Contested Refraction Crystal Prism (strike with weapons/skills OR channel [E] to shatter!)
+      if ((isTwinsArena || isHeartP2) && !shattered && cr?.pullState === 'active') {
+        const cx = sw.x;
+        const cy = swY - 34 + Math.sin(S.t * 4.2) * 3.5;
+        const crackShake = breakProg > 0 ? Math.sin(S.t * 36) * (breakProg * 2.5) : 0;
+        const px = cx + crackShake;
+
+        // Outer 16s expiry arc (turns amber/red when < 5s remain)
+        g.strokeStyle = expirePct < 0.32 ? '#f43f5e' : 'rgba(165, 243, 252, 0.55)';
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.arc(px, cy, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * expirePct);
+        g.stroke();
+
+        // Faceted Refraction Prism crystal body
+        g.fillStyle = '#0ea5e9';
+        g.beginPath();
+        g.moveTo(px, cy - 22);
+        g.lineTo(px + 15, cy);
+        g.lineTo(px, cy + 20);
+        g.lineTo(px - 15, cy);
+        g.closePath();
+        g.fill();
+        g.fillStyle = '#e0f2fe';
+        g.beginPath();
+        g.moveTo(px, cy - 20);
+        g.lineTo(px + 7, cy - 2);
+        g.lineTo(px, cy + 12);
+        g.lineTo(px - 4, cy - 2);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(px, cy - 22);
+        g.lineTo(px + 15, cy);
+        g.lineTo(px, cy + 20);
+        g.lineTo(px - 15, cy);
+        g.closePath();
+        g.stroke();
+
+        // Fracture fissures growing as crystal takes damage / [E] channeling
+        if (breakProg > 0.05) {
+          g.strokeStyle = '#fde047';
+          g.lineWidth = 1.6;
+          g.beginPath();
+          g.moveTo(px - 7, cy - 8);
+          g.lineTo(px + 3, cy);
+          g.lineTo(px - 5, cy + 9);
+          if (breakProg > 0.45) {
+            g.moveTo(px + 8, cy - 6);
+            g.lineTo(px - 2, cy + 2);
+            g.lineTo(px + 6, cy + 10);
+          }
+          g.stroke();
+        }
+
+        // Crisp fracture progress bar right above crystal
+        box(px - 28, cy - 34, 56, 5, '#0f172a');
+        box(px - 28, cy - 34, Math.round(56 * breakProg), 5, '#67e8f9');
+        if (nearP(sw.x, swY, 104)) {
+          text(`[${label('use')}]`, px, cy - 40, '#fde047', 'center');
+        }
+      } else if (shattered) {
+        // Shatter Burst Window active countdown ring above basin!
+        const burstPct = clamp(shatterActiveT / 6.5, 0, 1);
+        box(sw.x - 32, swY - 30, 64, 5, '#0f172a');
+        box(sw.x - 32, swY - 30, Math.round(64 * burstPct), 5, '#fde047');
       }
 
       if (showHints) {
-        const swLbl = isTwinsArena ? 'STILL WATER (HOLD · 25% HOLDER DMG)' : 'STILL WATER (HOLD TO DROP SHIELD)';
-        text(swLbl, sw.x, swY - 22, '#67e8f9', 'center');
+        const swLbl = shattered
+          ? `SHATTER BURST (${shatterActiveT.toFixed(1)}s · +${isTwinsArena ? 35 : 30}% DMG)`
+          : isTwinsArena || isHeartP2
+            ? 'REFRACTION CRYSTAL (STRIKE OR [E] TO SHATTER)'
+            : 'STILL WATER (DROP SHIELD)';
+        text(swLbl, sw.x, swY - 76, shattered ? '#fde047' : '#67e8f9', 'center');
       }
 
       // Dark Riptides (bounded 2D pool surface with crisp 30px height rim indicator so jump clearance is obvious!)
@@ -12243,7 +12772,7 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
-    // 3B. Stage 4 Stone Iris Doorways (Main Basin x=3300,y=368 <-> Enclosed Side Reflection Wing x=6840,y=curFloor)
+    // 3B. Stage 4 Stone Iris Doorways (Main Basin x=1500,y=362 <-> Enclosed Side Reflection Wing x=3260,y=curFloor)
     const activeBoss = foes.find((f) => f.type === 'boss' && !f.dead);
     if (cr && cr.stage === 4 && layout?.isBossSegment && layout.wingPortalX) {
       const irisAnim = clamp(cr.twinsIrisAnim ?? (cr.twinsIrisOpen ? 1 : 0), 0, 1);
@@ -12284,8 +12813,8 @@ export function mountGearAndGrave(elements: {
         }
         g.restore();
       };
-      drawStoneIris(layout.wingPortalX, layout.wingPortalY || 368);
-      drawStoneIris(6840, curFloor);
+      drawStoneIris(layout.wingPortalX, layout.wingPortalY || 362);
+      drawStoneIris(3260, curFloor);
     }
 
     // 3C. Stage 4 Twins Mirror Shield Prismatic Visual Aura (diegetic feedback, zero text)
@@ -12354,7 +12883,7 @@ export function mountGearAndGrave(elements: {
 
     // 4B. Stage 2 Warden — 3 Massive Anchor Chains & Spatial Breach / Collapse Visuals (diegetic, zero text)
     if (cr && cr.stage === 2 && layout?.isBossSegment) {
-      const chainXs = [1920, 3200, 4480];
+      const chainXs = [1080, 1700, 2320];
       const chains = cr.wardenChains || [0, 0, 0];
       g.save();
       chainXs.forEach((cx, idx) => {
@@ -12371,14 +12900,14 @@ export function mountGearAndGrave(elements: {
       g.setLineDash([]);
       if (cr.wardenState === 'breached') {
         g.fillStyle = 'rgba(56, 189, 248, 0.24)';
-        g.fillRect(0, curFloor - 18, 1260, 18);
-        g.fillRect(WW - 1260, curFloor - 18, 1260, 18);
+        g.fillRect(0, curFloor - 18, 720, 18);
+        g.fillRect(WW - 720, curFloor - 18, 720, 18);
       } else if (cr.wardenState === 'collapse') {
         g.fillStyle = 'rgba(239, 68, 68, 0.24)';
-        g.fillRect(2500, curFloor - 16, 1400, 16);
+        g.fillRect(1260, curFloor - 16, 880, 16);
         g.strokeStyle = '#fb923c';
         g.lineWidth = 2;
-        g.strokeRect(2500, curFloor - 16, 1400, 16);
+        g.strokeRect(1260, curFloor - 16, 880, 16);
       }
       g.restore();
     }
@@ -12433,9 +12962,9 @@ export function mountGearAndGrave(elements: {
         }
       });
 
-      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=4120 — ONLY manifests when in Soul Form [R]!
+      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=2160 — ONLY manifests when in Soul Form [R]!
       if (P?.spectral || cr.continuity?.sixthSymbolFound) {
-        const sx6 = 4120;
+        const sx6 = 2160;
         const sy6 = curFloor;
         const found6 = !!cr.continuity?.sixthSymbolFound;
         const pulse6 = 0.55 + 0.45 * Math.sin(S.t * 6.4);
@@ -12452,9 +12981,9 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // 6. Stage 5 Crumbling Bridge warning callouts + Counterweight Cage Lever + Mid-Span Hold Plate
+    // 6. Stage 5 Crumbling Bridge warning callouts + Counterweight Cage Lever + Mid-Span 1.5s Active Seal Break
     if (cr && cr.stage === 5) {
-      const cwLeverX = (layout?.holdPlateX || 2600) - 240;
+      const cwLeverX = (layout?.holdPlateX || 1580) - 210;
       const cwLeverY = layout?.holdPlateY || 344;
       const pulled = !!cr.spanCounterweightPulled;
       box(cwLeverX - 10, cwLeverY - 30, 20, 30, pulled ? '#14532d' : '#2a1f0b');
@@ -12480,7 +13009,7 @@ export function mountGearAndGrave(elements: {
         const hx = layout.holdPlateX;
         const hy = layout.holdPlateY || 344;
         const cleared = Boolean(cr.holdPlateCleared);
-        const prog = clamp((cr.holdPlateProgress || 0) / 4.0, 0, 1);
+        const prog = clamp((cr.holdPlateProgress || 0) / 1.5, 0, 1);
         g.save();
         g.fillStyle = cleared ? 'rgba(84, 209, 122, 0.28)' : 'rgba(56, 189, 248, 0.22)';
         g.fillRect(hx - 76, hy - 12, 152, 12);
@@ -12490,8 +13019,11 @@ export function mountGearAndGrave(elements: {
         if (!cleared && prog > 0) {
           box(hx - 74, hy - 20, Math.round(148 * prog), 5, '#fbbf24');
         }
+        if (!cleared && nearP(hx, hy, 88)) {
+          text(`[${label('use')}]`, hx, hy - 28, '#fde047', 'center');
+        }
         if (showHints) {
-          text(cleared ? 'MID-SPAN PLATE CHARGED ✓' : `HOLD PLATE (${(cr.holdPlateProgress || 0).toFixed(1)}s / 4.0s)`, hx, hy - 26, cleared ? '#54d17a' : '#fde047', 'center');
+          text(cleared ? 'SPAN SEAL BROKEN ✓' : `BREAK SEAL (${(cr.holdPlateProgress || 0).toFixed(1)}s / 1.5s)`, hx, hy - 38, cleared ? '#54d17a' : '#fde047', 'center');
         }
         g.restore();
       }
@@ -12502,10 +13034,10 @@ export function mountGearAndGrave(elements: {
     if (cr && cr.stage === 6 && layout?.isBossSegment) {
       if (activeBoss && (cr.heartPhase || 1) === 1) {
         const anchors = [
-          [1400, 0],
-          [2400, 0],
-          [3800, 0],
-          [4800, 0]
+          [760, 0],
+          [1340, 0],
+          [2060, 0],
+          [2640, 0]
         ];
         g.save();
         g.strokeStyle = 'rgba(251, 191, 36, 0.45)';
@@ -12529,7 +13061,7 @@ export function mountGearAndGrave(elements: {
         g.restore();
       }
       if (cr.continuity?.sixthSymbolFound) {
-        const ax6 = 920;
+        const ax6 = 560;
         const ay6 = curFloor;
         const att = !!cr.heartSixthAltarAttuned;
         box(ax6 - 18, ay6 - 24, 36, 24, att ? '#4a044e' : '#1e1b4b');
@@ -12578,9 +13110,15 @@ export function mountGearAndGrave(elements: {
         box(f.x - 16, f.y - f.h - 14, 32, 4, '#0f172a');
         box(f.x - 16, f.y - f.h - 14, Math.round(32 * remPct), 4, remPct < 0.3 ? '#f43f5e' : '#e879f9');
       }
-      if (f.cisternBehavior === 'gaze_lunge' && !f.dead && (f.gazeMeter || 0) > 0.08) {
+      if ((f.cisternBehavior === 'gaze_freeze' || f.cisternKind === 'looking_glass_husk') && !f.dead && ((f.lungeCharge || 0) > 0.12 || f.gazeFrozen)) {
         box(f.x - 16, f.y - f.h - 12, 32, 4, '#0f172a');
-        box(f.x - 16, f.y - f.h - 12, Math.round(32 * f.gazeMeter), 4, '#e879f9');
+        box(
+          f.x - 16,
+          f.y - f.h - 12,
+          Math.round(32 * (f.gazeFrozen ? 1 : f.lungeCharge || 0)),
+          4,
+          f.gazeFrozen ? '#7dd3fc' : '#f43f5e'
+        );
       }
     });
 
@@ -12795,9 +13333,16 @@ export function mountGearAndGrave(elements: {
         objText = `Gallery (${cr.galleryNextIdx}/3) · Mistakes ${cr.galleryStageMistakes || 0}/3`;
       } else if (cr.stage === 4 && layout.isBossSegment && !cr.stageClear) {
         const ts: 'A' | 'B' | 'C' = cr.twinsArenaState || 'A';
-        objText = ts === 'B' ? 'State B · Stone Iris -> Wing Water' : ts === 'C' ? 'State C · High West Water' : 'State A · West Water (25% Holder DMG)';
+        objText =
+          (cr.twinsShatterT || 0) > 0
+            ? `Shatter Burst (${(cr.twinsShatterT || 0).toFixed(1)}s · +35% DMG)`
+            : ts === 'B'
+              ? 'State B · Stone Iris -> Wing Crystal'
+              : ts === 'C'
+                ? 'State C · High West Crystal'
+                : 'State A · Break Refraction Crystal';
       } else if (cr.stage === 5) {
-        objText = cr.holdPlateCleared ? 'Mid Plate Charged' : `Hold Plate (${(cr.holdPlateProgress || 0).toFixed(1)}s/4s)`;
+        objText = cr.holdPlateCleared ? 'Span Seal Broken' : `Break Seal (${(cr.holdPlateProgress || 0).toFixed(1)}s/1.5s)`;
       } else if (cr.stage === 6 && cr.coresSpawned && cr.coresDead < 3) {
         objText = `Cores (${cr.coresDead}/3)`;
       }
@@ -12924,19 +13469,23 @@ export function mountGearAndGrave(elements: {
       drawCisternWhisper(g);
     }
 
-    // 6. Ultra-Compact Raid Enrage / Practice Chip (Bottom-Right corner)
+    // 6. Ultra-Compact Raid Attenuation / Enrage / Practice Chip (Bottom-Right corner)
     if (cr) {
-      const dbg = raidAttenuation.getLastDebug();
+      const dbg = raidAttenuation.getLastDebug(S.t);
       const attenPct = Math.round(dbg.scale * 100);
       const enrageRem =
         layout?.isBossSegment && layout?.hardEnrageSec && cr.pullState === 'active'
           ? Math.max(0, Math.round(layout.hardEnrageSec - (cr.combatT || 0)))
           : null;
-      const parts = [`ATT ${attenPct}%`];
+      const dpsTag =
+        layout?.isBossSegment && cr.pullState === 'active'
+          ? ` ${formatNum(Math.round(dbg.recentDps))}/${formatNum(Math.round(dbg.targetDps))}`
+          : '';
+      const parts = [`ATT ${attenPct}%${dpsTag}`];
       if (enrageRem !== null) parts.push(`ENR ${Math.floor(enrageRem / 60)}:${String(enrageRem % 60).padStart(2, '0')}`);
       if (cr.practice) parts.push(cr.practiceHints ? 'PRAC·H' : 'PRAC');
       const line = parts.join(' · ');
-      const rw = Math.min(120, Math.max(66, Math.ceil(g.measureText(line).width) + 12));
+      const rw = Math.min(220, Math.max(66, Math.ceil(g.measureText(line).width) + 12));
       box(W - rw - 6, H - 14, rw, 11, 'rgba(7, 24, 33, 0.88)');
       g.strokeStyle = attenPct < 100 ? 'rgba(251,191,36,0.55)' : 'rgba(110,231,255,0.35)';
       g.lineWidth = 1;
@@ -15268,8 +15817,8 @@ export function mountGearAndGrave(elements: {
         foes.slice().forEach((f) => {
           if (Math.hypot(f.x - (P.x + Math.cos(aimAng) * 18), f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
             if (f.type !== 'boss' && f.type !== 'dummy' && !isUnstoppableBoss(f)) {
-              f.st.stun = { t: Math.max(f.st.stun?.t || 0, 1.3) };
-              f.vx = (f.x >= P.x ? 1 : -1) * 160;
+              applyControlledStun(f, 1.3, true);
+              applyControlledKnockback(f, (f.x >= P.x ? 1 : -1) * 160);
             }
             strike(f, 1.0 * armorScale * multScale, true, false, sup);
           }
@@ -15283,7 +15832,9 @@ export function mountGearAndGrave(elements: {
         burstParticles(P.x, P.y - 10, 22, '#ff9a47', 65, 190, { grav: 60, altCol: '#ffe066', size: 3 });
         addShake(3.2, 0.15);
         foes.forEach((f) => {
-          if (f.type !== 'dummy' && !isUnstoppableBoss(f) && Math.abs(f.x - P.x) < rad) f.vx = (f.x > P.x ? 1 : -1) * 185;
+          if (f.type !== 'dummy' && !isUnstoppableBoss(f) && Math.abs(f.x - P.x) < rad) {
+            applyControlledKnockback(f, (f.x > P.x ? 1 : -1) * 185);
+          }
         });
       } else if (id === 'frost_lance') {
         const count = 1 + extraProj;
@@ -15962,7 +16513,7 @@ export function mountGearAndGrave(elements: {
           if (f.dead || f.born > 0) return;
           if (Math.hypot(f.x - P.x, f.y - P.y) < rad + f.w / 2) {
             f.sunderT = Math.max(f.sunderT || 0, 5.5);
-            if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.stun = { t: 1.6 };
+            if (f.type !== 'boss' && !isUnstoppableBoss(f)) applyControlledStun(f, 1.6, true);
             strike(f, 2.9 * multScale, true, false, sup);
           }
         });
@@ -17198,7 +17749,7 @@ export function mountGearAndGrave(elements: {
               fx.push({ ring: [fxX, P.y - 6, rad], c: '#f97316', t: 0.26, maxT: 0.26 });
               foes.slice().forEach((f) => {
                 if (!f.dead && f.born <= 0 && Math.hypot(f.x - fxX, f.y - P.y) < rad + f.w / 2) {
-                  if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.st.stun = { t: 0.65 };
+                  if (f.type !== 'boss' && !isUnstoppableBoss(f)) applyControlledStun(f, 0.65, true);
                   strike(f, 1.6 * multScale, false, false, sup);
                 }
               });
@@ -17240,7 +17791,7 @@ export function mountGearAndGrave(elements: {
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - (P.x + dir * 20), f.y - f.h / 2 - (P.y - 12)) < rad + f.w / 2) {
             f.sunderT = Math.max(f.sunderT || 0, 6.0);
-            if (f.type !== 'boss' && !isUnstoppableBoss(f)) f.vy = Math.min(f.vy || 0, -180);
+            if (f.type !== 'boss' && !isUnstoppableBoss(f)) applyControlledKnockback(f, 0, -180);
             strike(f, 1.55 * multScale, false, false, sup);
           }
         });
@@ -18229,6 +18780,56 @@ export function mountGearAndGrave(elements: {
   function isUnstoppableBoss(e: any) {
     return !!(e && (e.pinnacleBossId || e.raidBossDef || e.reliquaryBossId));
   }
+  function isCisternRaidEnemy(e: any) {
+    return Boolean(e && (e.type === 'cistern' || e.cisternKind || (S?.cisternRaid && (e.reliquaryBossId || e.type === 'boss'))));
+  }
+  function isCisternHeavyUnit(e: any) {
+    return Boolean(
+      e &&
+        (e.type === 'boss' ||
+          e.reliquaryBossId ||
+          e.cisternKind === 'anchor_dredger' ||
+          e.cisternKind === 'salt_veined_sentinel' ||
+          e.cisternKind === 'looking_glass_husk')
+    );
+  }
+  function hasCisternHyperArmor(e: any) {
+    if (!e) return false;
+    if (isUnstoppableBoss(e) || e.type === 'boss') return true;
+    const ck = e.cisternKind;
+    if (!ck) return false;
+    // Looking-Glass Husk gaze/lunge state overrides flinch, stun & knockback completely
+    if (ck === 'looking_glass_husk') return true;
+    if (ck === 'anchor_dredger') return (e.wind || 0) > 0 || (e.cisternChainT || 0) > 0;
+    if (ck === 'salt_veined_sentinel') return !e.awakened || (e.wind || 0) > 0;
+    if (ck === 'brine_cantor') return (e.cisternCastT || 0) > 0;
+    if (ck === 'riptide_larva') return (e.wind || 0) > 0;
+    return false;
+  }
+  function applyControlledStun(e: any, rawDur: number, isHeavyInterrupt = false) {
+    if (!e || e.dead || e.type === 'dummy' || isUnstoppableBoss(e)) return;
+    if (!e.st) e.st = {};
+    if (isCisternRaidEnemy(e)) {
+      // Raid enemies NEVER get stun-locked by normal hits, telegraphs have hyper-armor,
+      // and real CC skills/parries apply a brief capped stagger with a 3.5s immunity cooldown.
+      if (!isHeavyInterrupt || hasCisternHyperArmor(e) || (e.cisternStunImmunityT || 0) > 0) return;
+      const capDur = clamp(rawDur * 0.32, 0.34, 0.48);
+      e.st.stun = { t: Math.max(e.st.stun?.t || 0, capDur) };
+      e.cisternStunImmunityT = 3.5;
+      return;
+    }
+    e.st.stun = { t: Math.max(e.st.stun?.t || 0, rawDur) };
+  }
+  function applyControlledKnockback(e: any, vxImpulse: number, vyImpulse = 0) {
+    if (!e || e.dead || e.type === 'dummy' || isUnstoppableBoss(e)) return;
+    if (isCisternRaidEnemy(e)) {
+      if (isCisternHeavyUnit(e) || hasCisternHyperArmor(e)) return;
+      if (vxImpulse) e.vx = (e.vx || 0) * 0.5 + vxImpulse * 0.18;
+      return;
+    }
+    if (vxImpulse) e.vx = vxImpulse;
+    if (vyImpulse) e.vy = Math.min(e.vy || 0, vyImpulse);
+  }
   function hurt(e: any, amt: number, color?: string, sourceOrNet?: boolean | string, critTier = 0) {
     if (!e || e.dead) return;
     const fromNet = typeof sourceOrNet === 'boolean' ? sourceOrNet : false;
@@ -18344,14 +18945,29 @@ export function mountGearAndGrave(elements: {
       }
       return;
     }
+    // Active Contested Refraction Crystal (Stage 4 Twins & Stage 6 Heart P2): ~3-4 rhythmic strikes shatter it regardless of build DPS!
+    if (e.isRefractionCrystal) {
+      if (S.t - (e._refracHitAt || 0) < 0.16) return;
+      e._refracHitAt = S.t;
+      e.hitAt = S.t;
+      e.hp = Math.max(0, (e.hp || 100) - 32);
+      sfx('glass_tone');
+      fx.push({ ring: [e.x, e.y - 30, 34], c: '#67e8f9', t: 0.22, maxT: 0.22 });
+      burstParticles(e.x, e.y - 30, 10, '#a5f3fc', 45, 165, { grav: 210, size: 2.5, life: 0.34, altCol: '#ffffff' });
+      return;
+    }
     let finalAmt = Math.min(1e15, amt);
     // Soul-Shattered vulnerability debuff (+35% damage taken while active!)
     if (!ohk && (e.soulSeverT || 0) > 0) {
       finalAmt *= 1.35;
     }
-    // Pass C1: Still Water Holder deals <= 25% damage across ALL local damage paths (!fromNet protects remote co-op DPS hits!)
-    if (!ohk && !fromNet && P && P.raidStillWaterHolder && S.cisternRaid && (S.cisternRaid.stage === 4 || S.cisternRaid.stage === 6)) {
-      finalAmt *= S.cisternRaid.stage === 4 ? 0.25 : 0.30;
+    // Active Shatter Burst Window bonus damage (replaces old AFK Still-Water holder penalty!)
+    if (!ohk && S.cisternRaid) {
+      if (e.reliquaryBossId === 'reliquary_twins' && (S.cisternRaid.twinsShatterT || 0) > 0) {
+        finalAmt *= 1.35;
+      } else if (e.reliquaryBossId === 'reliquary_heart' && (S.cisternRaid.heartShatterT || 0) > 0) {
+        finalAmt *= 1.30;
+      }
     }
     // Stage 2 Cistern Sluice Conduit Plate barrier in Duo+: holding the Conduit Plate drops Echo Pillar barrier
     if (
@@ -18406,13 +19022,16 @@ export function mountGearAndGrave(elements: {
           const dmgFloor = isMinionHit ? DEPTH_DMG_FLOOR_MINION : DEPTH_DMG_FLOOR;
           finalAmt *= depthDamageScale(effDepth, finalAmt, dmgFloor);
         }
-      } else if (e.reliquaryBossId || e.type === 'boss') {
-        if (e.maxSingleHit && e.maxSingleHit > 0) {
-          finalAmt = Math.min(finalAmt, e.maxSingleHit);
-        }
+      } else if ((e.reliquaryBossId || e.type === 'boss') && !e.isEchoPillar && !e.isAbyssalCore && !e.isTwinsTether) {
+        // Raid Bosses use RaidAttenuationTracker exclusively (no hidden maxSingleHit cap; trash/adds stay 100% raw)
         const isMinionHit =
           typeof dmgSrcLabel === 'string' &&
           /minion|summon|skeleton|golem|wraith|spider|zombie|specter|turret|sentinel/i.test(dmgSrcLabel);
+        const isFinisher = Boolean(
+          S.cisternRaid.sealingPedestal?.sealed ||
+            (S.cisternRaid.twinsShatterT || 0) > 0 ||
+            (S.cisternRaid.heartShatterT || 0) > 0
+        );
         const att = raidAttenuation.apply({
           nowSec: S.t,
           rawDmg: finalAmt,
@@ -18421,7 +19040,7 @@ export function mountGearAndGrave(elements: {
           bossMaxHp: e.max,
           partySize: mpClient.inRoom ? Math.max(1, mpClient.playerCount) : 1,
           isMinion: isMinionHit,
-          isFinisherWindow: Boolean(S.cisternRaid.sealingPedestal?.sealed),
+          isFinisherWindow: isFinisher,
           isBossTarget: true
         });
         finalAmt = att.finalDmg;
@@ -18438,6 +19057,23 @@ export function mountGearAndGrave(elements: {
       e.hp -= finalAmt;
     }
     e.hitAt = S.t;
+    // Cistern Raid bespoke hit FX: brine spray / mirror glass slivers / salt shards (never generic orange sparks!)
+    if (e.cisternKind || e.reliquaryBossId || S.cisternRaid) {
+      const ck = e.cisternKind || (e.reliquaryBossId === 'reliquary_twins' ? 'looking_glass_husk' : e.reliquaryBossId === 'reliquary_warden' ? 'anchor_dredger' : 'brine_cantor');
+      if (ck === 'looking_glass_husk' || ck === 'echo_bell_drone') {
+        burstParticles(e.x, e.y - e.h * 0.5, 5, '#e2e8f0', 45, 130, { grav: 240, size: 2.2, life: 0.28, altCol: '#c084fc' });
+      } else if (ck === 'salt_veined_sentinel') {
+        burstParticles(e.x, e.y - e.h * 0.5, 5, '#e0f2fe', 35, 110, { grav: 320, size: 2.4, life: 0.3, altCol: '#94a3b8' });
+      } else if (ck === 'anchor_dredger') {
+        burstParticles(e.x, e.y - e.h * 0.5, 5, '#38bdf8', 40, 115, { grav: 260, size: 2.3, life: 0.3, altCol: '#d4a84f' });
+      } else {
+        burstParticles(e.x, e.y - e.h * 0.5, 5, '#38bdf8', 40, 125, { grav: 220, size: 2.2, life: 0.28, altCol: '#bae6fd' });
+      }
+      if (e.cisternKind === 'salt_veined_sentinel' && e.awakened === false) {
+        e.awakened = true;
+        e.aggro = true;
+      }
+    }
     // Trial 1 Mirror Boss splits into Ascendancy Path Fragments at 70% and 40% HP!
     if (e.isTrialMirror && !e.dead && e.hp > 0) {
       const hpPct = e.hp / Math.max(1, e.max);
@@ -18769,7 +19405,7 @@ export function mountGearAndGrave(elements: {
       burstParticles(hitX, hitY, critTier >= 2 ? 20 : 14, starCol, 75, 220, { ang: hitAng, spread: 1.8, altCol: trCol, size: critTier >= 2 ? 3.5 : 3 });
       if (critTier >= 2) say(hitX, hitY - 16, critTier === 3 ? 'APEX OVERCRIT!!!' : 'OVERCRIT!!', starCol);
       addShake(critTier >= 2 ? 4.2 : 3.0, 0.12);
-      if (!chained && !isUnstoppableBoss(e)) addHitStop(0.028);
+      if (!chained && !isUnstoppableBoss(e) && !isCisternRaidEnemy(e)) addHitStop(0.028);
       chargeCastOnMeter('cast_on_crit', chained ? 7 : 14);
     } else {
       burstParticles(hitX, hitY, 7, trCol, 45, 140, { ang: hitAng, spread: 1.5, altCol: '#ffffff', size: 2.2 });
@@ -19530,14 +20166,41 @@ export function mountGearAndGrave(elements: {
     spawnDeathBurst(e);
     const kCol = e.color || '#c9cde0';
     const kElemCol = e.elem && e.elem !== 'phys' ? ELEM_META[e.elem as ElementType]?.color || '#ffe066' : '#ffe066';
-    fx.push({ ring: [e.x, e.y - e.h / 2, bossFlag ? 72 : 24], c: kElemCol, t: bossFlag ? 0.42 : 0.22, maxT: bossFlag ? 0.42 : 0.22 });
-    burstParticles(e.x, e.y - e.h / 2, bossFlag ? 44 : rar >= 2 ? 22 : 12, kCol, 55, bossFlag ? 240 : 165, {
-      grav: 320,
-      size: bossFlag ? 4 : 3,
-      life: bossFlag ? 0.72 : 0.44,
-      altCol: kElemCol
-    });
-    burstParticles(e.x, e.y - e.h / 2, bossFlag ? 16 : 5, '#ffffff', 25, 95, { grav: -55, size: 2, life: 0.5 });
+    if (e.cisternKind || e.cisternDeathFx || e.reliquaryBossId || S.cisternRaid) {
+      const dfx = e.cisternDeathFx || (e.cisternKind ? CISTERN_ENEMIES[e.cisternKind as CisternEnemyKind]?.deathFx : 'empty_water');
+      const cyMid = e.y - e.h * 0.5;
+      if (dfx === 'shatter_glass' || dfx === 'echo_shatter') {
+        // Shattering silver-violet mirror shards + resonant acoustic glass chime ring
+        fx.push({ ring: [e.x, cyMid, bossFlag ? 84 : 42], c: dfx === 'echo_shatter' ? '#c084fc' : '#e2e8f0', t: 0.34, maxT: 0.34 });
+        fx.push({ ring: [e.x, cyMid, bossFlag ? 54 : 24], c: '#7dd3fc', t: 0.22, maxT: 0.22 });
+        burstParticles(e.x, cyMid, bossFlag ? 42 : 22, '#f8fafc', 75, 220, { grav: 360, size: 3.2, life: 0.54, altCol: '#c084fc' });
+        burstParticles(e.x, cyMid, 12, '#7dd3fc', 40, 145, { grav: 160, size: 2.2, life: 0.42, altCol: '#ffffff' });
+      } else if (dfx === 'salt_burst') {
+        // Crumbling limestone + pale crystalline salt eruption
+        fx.push({ ring: [e.x, cyMid, bossFlag ? 86 : 48], c: '#e0f2fe', t: 0.36, maxT: 0.36 });
+        burstParticles(e.x, cyMid, bossFlag ? 44 : 24, '#e0f2fe', 65, 210, { grav: 390, size: 3.6, life: 0.58, altCol: '#64748b' });
+        burstParticles(e.x, cyMid, 12, '#38bdf8', 30, 120, { grav: -35, size: 2.2, life: 0.52, altCol: '#ffffff' });
+      } else if (dfx === 'bronze_brine') {
+        // Oxidized bronze armor chunks + pressurized white steam + heavy brine splash
+        fx.push({ ring: [e.x, cyMid, bossFlag ? 88 : 44], c: '#fbbf24', t: 0.34, maxT: 0.34 });
+        burstParticles(e.x, cyMid, bossFlag ? 36 : 18, '#b48342', 60, 195, { grav: 410, size: 3.6, life: 0.56, altCol: '#38bdf8' });
+        burstParticles(e.x, cyMid, 16, '#e0f2fe', 25, 110, { grav: -75, size: 3.2, life: 0.52, altCol: '#bae6fd' });
+      } else {
+        // Empty Water Burst / Brine Pop (soaked teal-cyan droplets + foaming puddle ring)
+        fx.push({ ring: [e.x, e.y - 4, bossFlag ? 80 : 38], c: '#38bdf8', t: 0.32, maxT: 0.32 });
+        burstParticles(e.x, cyMid, bossFlag ? 40 : 20, '#38bdf8', 50, 185, { grav: 290, size: 3.0, life: 0.5, altCol: '#2dd4bf' });
+        burstParticles(e.x, cyMid, 10, '#e0f2fe', 30, 115, { grav: 120, size: 2.1, life: 0.44, altCol: '#bae6fd' });
+      }
+    } else {
+      fx.push({ ring: [e.x, e.y - e.h / 2, bossFlag ? 72 : 24], c: kElemCol, t: bossFlag ? 0.42 : 0.22, maxT: bossFlag ? 0.42 : 0.22 });
+      burstParticles(e.x, e.y - e.h / 2, bossFlag ? 44 : rar >= 2 ? 22 : 12, kCol, 55, bossFlag ? 240 : 165, {
+        grav: 320,
+        size: bossFlag ? 4 : 3,
+        life: bossFlag ? 0.72 : 0.44,
+        altCol: kElemCol
+      });
+      burstParticles(e.x, e.y - e.h / 2, bossFlag ? 16 : 5, '#ffffff', 25, 95, { grav: -55, size: 2, life: 0.5 });
+    }
     addShake(bossFlag ? 7.5 : rar >= 2 ? 3.4 : 1.8, bossFlag ? 0.35 : 0.12);
     if (bossFlag) addHitStop(0.065);
     S.kills++;
@@ -20766,8 +21429,8 @@ export function mountGearAndGrave(elements: {
       sfx('hit');
       if (src && !src.dead && src.type !== 'dummy' && Math.hypot(src.x - P.x, src.y - P.y) < 88) {
         if (!isUnstoppableBoss(src)) {
-          src.st.stun = { t: Math.max(src.st.stun?.t || 0, 0.75) };
-          src.vx = (src.x >= P.x ? 1 : -1) * 120;
+          applyControlledStun(src, 0.75, true);
+          applyControlledKnockback(src, (src.x >= P.x ? 1 : -1) * 120);
         }
         src.sunderT = Math.max(src.sunderT || 0, 4.0);
       }
@@ -21002,6 +21665,13 @@ export function mountGearAndGrave(elements: {
     if (isBossSrc) {
       P.grievousT = Math.max(P.grievousT || 0, 5.0);
       P.grievousPct = Math.max(P.grievousPct || 0, S.pinnacleBoss || S.astrolabe ? 0.52 : 0.40);
+      // Cistern Raid Boss Combat Aura: crisp heavy hit-stop + sparing edge brine/glass spray on heavy blows!
+      if (S.cisternRaid && remDmg >= ST.maxLife * 0.09) {
+        hitStopT = Math.max(hitStopT, 0.085);
+        addShake(6.5, 0.24);
+        const sprayCol = S.cisternRaid.stage === 4 ? '#c084fc' : S.cisternRaid.stage === 6 ? '#7dd3fc' : '#67e8f9';
+        spawnCisternScreenSpray(6, sprayCol);
+      }
     }
     // Defensive Legendary Gem Procs (Frozen Heart, Blessing of the Worthy, Spiteful Blood)
     const gFxDef = ST.gemStats && ST.gemStats.effects;
@@ -21868,16 +22538,96 @@ export function mountGearAndGrave(elements: {
 
   function syncMusicTrack() {
     let desired: MusicTrackId = 'hub';
+    let fadeOpts: { fadeSec?: number; hardCut?: boolean } | undefined;
+    let dynIntensity = 0;
+
     if (S.mode === 'title') {
       desired = 'title';
+    } else if (cisternRecap) {
+      desired = 'cistern_aftermath';
+      fadeOpts = { fadeSec: 3.2 };
     } else if (S.mode === 'hub' || S.mode === 'endgame_hub') {
       desired = 'hub';
+    } else if (S.mode === 'run' && S.cisternRaid) {
+      const cr = S.cisternRaid;
+      const layout = getCisternStageLayout(cr.stage, cr.segmentId);
+      const liveBoss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
+
+      if (cisternWipeBeat) {
+        desired = 'cistern_wipe';
+        fadeOpts = { hardCut: true };
+      } else if ((cr.heartSilenceT || 0) > 0) {
+        // 1.8s stillness after killing The Heart before Vault resolution blooms
+        desired = 'silence';
+        fadeOpts = { fadeSec: 0.45 };
+      } else if (cr.stage === 6 && cr.stageClear) {
+        desired = 'cistern_aftermath';
+        fadeOpts = { fadeSec: 3.4 };
+      } else if (cr.vista && cr.vista.t < cr.vista.maxT) {
+        desired = 'cistern_vista';
+        fadeOpts = { fadeSec: 1.5 };
+        dynIntensity = 0.5;
+      } else if (layout.isBossSegment && liveBoss) {
+        if (cr.pullState === 'waiting') {
+          // Quiet before the drop
+          desired = 'cistern_approach';
+          fadeOpts = { fadeSec: 2.6 };
+          dynIntensity = 0.1;
+        } else if (cr.pullState === 'countdown') {
+          // Stone Iris closes -> percussion + tension ostinato
+          desired = 'cistern_seal';
+          fadeOpts = { fadeSec: 0.45 };
+          dynIntensity = 0.55;
+        } else {
+          // Full boss combat themes with dynamic intensity & phase shifts
+          const prevTrack = musicEngine.getCurrentTrack();
+          const fromSeal = prevTrack === 'cistern_seal';
+          if (cr.stage === 2) {
+            desired = 'cistern_warden';
+            fadeOpts = { fadeSec: fromSeal ? 0.35 : 2.2 };
+            const pBoost = ((cr.wardenPhase || 1) - 1) * 0.28;
+            dynIntensity = clamp(pBoost + Math.min(0.32, (cr.combatT || 0) / 140) + (cr.enrageSoft ? 0.35 : 0), 0, 1);
+          } else if (cr.stage === 4) {
+            desired = 'cistern_twins';
+            fadeOpts = { fadeSec: fromSeal ? 0.35 : 2.2 };
+            const sBoost = cr.twinsArenaState === 'C' ? 0.56 : cr.twinsArenaState === 'B' ? 0.28 : 0;
+            dynIntensity = clamp(sBoost + Math.min(0.3, (cr.combatT || 0) / 140) + (cr.enrageSoft ? 0.35 : 0), 0, 1);
+          } else {
+            const hp = cr.heartPhase || 1;
+            desired = hp >= 3 ? 'cistern_heart_p3' : hp === 2 ? 'cistern_heart_p2' : 'cistern_heart_p1';
+            const isPhaseShift =
+              (prevTrack === 'cistern_heart_p1' && desired === 'cistern_heart_p2') ||
+              (prevTrack === 'cistern_heart_p2' && desired === 'cistern_heart_p3');
+            fadeOpts = { fadeSec: fromSeal || isPhaseShift ? 0.42 : 2.2 };
+            dynIntensity = clamp((hp - 1) * 0.34 + Math.min(0.28, (cr.combatT || 0) / 150) + (cr.enrageSoft ? 0.35 : 0), 0, 1);
+          }
+        }
+      } else if (cr.stage === 1 && !cr.brazierFirstLit && !cr.stageClear) {
+        // First steps in The Cistern: low drones, water, distant metal
+        desired = 'cistern_approach';
+        fadeOpts = { fadeSec: 3.0 };
+      } else {
+        // Between encounters: melody enters slowly with cavernous scale
+        desired = 'cistern_explore';
+        fadeOpts = { fadeSec: 3.2 };
+        dynIntensity = cr.stage === 5 ? 0.35 : 0.15;
+      }
     } else if (S.mode === 'run') {
+      const liveReliquaryBoss = S.reliquaryArena
+        ? foes.find((f) => f && !f.dead && f.reliquaryBossId)
+        : null;
       const livePinnacleId =
         S.pinnacleBoss ||
         (foes.find((f) => f && !f.dead && f.pinnacleBossId)?.pinnacleBossId as string | undefined) ||
         null;
-      if (livePinnacleId && PINNACLE_MUSIC_IDS[livePinnacleId]) {
+      if (liveReliquaryBoss?.reliquaryBossId === 'reliquary_warden') {
+        desired = 'cistern_warden';
+      } else if (liveReliquaryBoss?.reliquaryBossId === 'reliquary_twins') {
+        desired = 'cistern_twins';
+      } else if (liveReliquaryBoss?.reliquaryBossId === 'reliquary_heart') {
+        const hp = S.reliquaryArena?.heartPhase || 1;
+        desired = hp >= 3 ? 'cistern_heart_p3' : hp === 2 ? 'cistern_heart_p2' : 'cistern_heart_p1';
+      } else if (livePinnacleId && PINNACLE_MUSIC_IDS[livePinnacleId]) {
         desired = PINNACLE_MUSIC_IDS[livePinnacleId];
       } else if (S.boss || S.trial || S.secretBoss) {
         desired = 'boss_standard';
@@ -21885,7 +22635,8 @@ export function mountGearAndGrave(elements: {
         desired = BIOME_MUSIC_IDS[S.region] || 'whisperwood';
       }
     }
-    musicEngine.setTrack(desired);
+    musicEngine.setDynamicIntensity(dynIntensity);
+    musicEngine.setTrack(desired, fadeOpts);
     musicEngine.setConfig(settings.musicVolume, settings.musicEnabled, settings.muted, isHushActive());
   }
 
@@ -23232,8 +23983,32 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // Lock movement & attacks cleanly during Stage 1 teaching freeze (1.2s) and post-wipe ready lock (0.5s)
-    if (S.cisternRaid && ((S.cisternRaid.entryFreezeT || 0) > 0 || (S.cisternRaid.readyLockT || 0) > 0)) {
+    updateCisternScreenSpray(dt);
+
+    // Scripted Cistern Vista Camera Beat (brief 3.4s architectural breath — soft pause only for first 1.6s, skippable after 1.3s)
+    if (S.cisternRaid?.vista) {
+      const v = S.cisternRaid.vista;
+      v.t += dt;
+      if (!v.whisperSent && v.t >= 0.65) {
+        v.whisperSent = true;
+        queueCisternWhisper(v.whisper, 5.0, { id: v.id });
+      }
+      if (P) P.inv = Math.max(P.inv || 0, 0.35);
+      if (v.t >= 1.3 && (pressed.jump || pressed.dodge || pressed.attack)) {
+        v.lockT = 0;
+      }
+      if (v.t >= v.maxT) {
+        S.cisternRaid.vista = null;
+      }
+    }
+
+    // Lock movement & attacks cleanly during post-wipe ready lock (0.5s) or brief vista opening breath (1.6s)
+    if (
+      S.cisternRaid &&
+      ((S.cisternRaid.entryFreezeT || 0) > 0 ||
+        (S.cisternRaid.readyLockT || 0) > 0 ||
+        (S.cisternRaid.vista && S.cisternRaid.vista.t < S.cisternRaid.vista.lockT))
+    ) {
       uiOpen = true;
     }
 
@@ -25309,8 +26084,13 @@ export function mountGearAndGrave(elements: {
         delete s.freeze;
         e.freezeCount = (e.freezeCount || 0) + 1;
       }
+      if ((e.cisternStunImmunityT || 0) > 0) e.cisternStunImmunityT = Math.max(0, e.cisternStunImmunityT - dt);
+      const isCisternUnit = isCisternRaidEnemy(e);
       if (isUnstoppableBoss(e)) {
         // Bosses keep Chilled/Frozen debuffs for proc synergy, only ignore full stuns
+        if (s.stun) delete s.stun;
+      } else if (isCisternUnit && hasCisternHyperArmor(e)) {
+        // Active telegraphs, casts & Looking-Glass gaze state override stagger/stun completely
         if (s.stun) delete s.stun;
       }
       s.tick = (s.tick || 0) + dt;
@@ -25340,8 +26120,16 @@ export function mountGearAndGrave(elements: {
           return;
         }
       }
-      // Bosses can carry the Frozen debuff so shatter/frost synergies proc, but still move & attack!
-      if (e.type === 'dummy' || S.mode !== 'run' || (e.type !== 'boss' && !isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))) return;
+      // Bosses & Cistern Raid units keep Frozen debuff for shatter/proc synergy without getting perma-frozen.
+      // Raid units only briefly stagger on real CC interrupts when not hyper-armored (capped <=0.48s + 3.5s immunity).
+      if (
+        e.type === 'dummy' ||
+        S.mode !== 'run' ||
+        (isCisternUnit
+          ? !isUnstoppableBoss(e) && !hasCisternHyperArmor(e) && has(e, 'stun')
+          : e.type !== 'boss' && !isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))
+      )
+        return;
       if (isNetEnemyGuest()) {
         // Guard against 1-HP desynced ghosts: resync automatically and suppress phantom contact damage
         const guestGhostStuck = e.hp <= 1 && Boolean(e.guestLethalAt) && S.t - e.guestLethalAt > 0.12;
@@ -25531,6 +26319,250 @@ export function mountGearAndGrave(elements: {
           });
         }
       };
+
+      if (e.type === 'cistern' || e.cisternKind) {
+        // ====================================================================
+        // DEDICATED RAID-ONLY CISTERN ENEMY AI (6 UNIQUE MECHANICS)
+        // ====================================================================
+        const cKind: CisternEnemyKind = normalizeCisternEnemyKind(e.cisternKind || e.spr || 'brine_cantor');
+        const dirToTgt = dx >= 0 ? 1 : -1;
+        e.face = dirToTgt;
+        if (e.isEchoPillar || e.isAbyssalCore || e.isRefractionCrystal) {
+          e.vx = 0;
+          e.vy = 0;
+          return;
+        }
+
+        if (cKind === 'brine_cantor') {
+          // BRINE CANTOR: Mid-range chanter — raises a glowing pressurized brine lane along the floor!
+          if ((e.cisternCastT || 0) > 0) {
+            e.vx *= 0.65;
+            e.cisternCastT -= dt * slow;
+            if (e.cisternCastT <= 0) {
+              const lx = e.cisternLaneX ?? tgt.x;
+              const lw = e.cisternLaneW ?? 108;
+              const ly = e.cisternLaneY ?? e.y;
+              fx.push({ ring: [lx, ly - 16, lw * 0.55], c: '#38bdf8', t: 0.34, maxT: 0.34 });
+              burstParticles(lx, ly - 10, 16, '#38bdf8', 55, 195, { grav: 260, size: 2.8, life: 0.46, altCol: '#e0f2fe' });
+              if (!P.downed && Math.abs(P.x - lx) <= lw * 0.52 && Math.abs(P.y - ly) <= 44) {
+                damagePlayer(e.dmg * 1.18, e, true, 'cold', 0.85);
+              }
+              fireFoeShot(Math.atan2(dy, dx), 152, '#38bdf8', true, 'cold', 0.85);
+              e.cisternLaneX = undefined;
+              e.cisternLaneW = undefined;
+              e.cd = rnd(2.2, 2.9);
+            }
+          } else {
+            const idealDist = 175;
+            if (Math.abs(dx) < idealDist - 40) e.vx = -dirToTgt * (e.spd || 62) * 0.85 * slow;
+            else if (Math.abs(dx) > idealDist + 55) e.vx = dirToTgt * (e.spd || 62) * slow;
+            else e.vx *= 0.82;
+            if (e.cd <= 0 && dist < 340 && hasLOS) {
+              e.cisternCastMax = 1.05;
+              e.cisternCastT = 1.05;
+              e.cisternLaneX = clamp(tgt.x, 80, WW - 80);
+              e.cisternLaneW = 112;
+              e.cisternLaneY = Math.min(curFloor, tgt.y);
+            }
+          }
+          physics(e, dt, true);
+        } else if (cKind === 'looking_glass_husk') {
+          // LOOKING-GLASS HUSK: Freezes rigidly when aimed at/watched; lunges violently when ignored!
+          const toHuskX = e.x - P.x;
+          const aimVecX = P.aimX !== undefined ? P.aimX - P.x : P.face || 1;
+          const playerWatching =
+            !P.downed &&
+            Math.hypot(toHuskX, e.y - P.y) < 330 &&
+            ((aimVecX >= 0 && toHuskX > -12) || (aimVecX < 0 && toHuskX < 12) || (P.face > 0 && toHuskX > 0) || (P.face < 0 && toHuskX < 0));
+
+          if ((e.cisternLungeT || 0) > 0) {
+            e.cisternLungeT = Math.max(0, e.cisternLungeT - dt);
+            e.gazeFrozen = false;
+            physics(e, dt, true);
+          } else if (playerWatching) {
+            // Rigid mirror stasis while watched!
+            e.gazeFrozen = true;
+            e.vx *= 0.25;
+            e.lungeCharge = Math.max(0, (e.lungeCharge || 0) - dt * 1.1);
+            e.gazeMeter = Math.min(1, (e.gazeMeter || 0) + dt * 1.2);
+            physics(e, dt, true);
+          } else {
+            // Unwatched / ignored -> rapidly charges and lunges through glass!
+            e.gazeFrozen = false;
+            e.gazeMeter = Math.max(0, (e.gazeMeter || 0) - dt * 1.2);
+            if (dist < 430) {
+              e.lungeCharge = Math.min(1, (e.lungeCharge || 0) + dt * (e.isAnchorHusk ? 0.95 : 1.45));
+              e.vx = dirToTgt * (e.spd || 104) * (e.isAnchorHusk ? 1.15 : 1.05) * slow;
+              if (e.lungeCharge >= 1 && dist < 340) {
+                e.lungeCharge = 0;
+                e.cisternLungeT = 0.44;
+                e.vx = dirToTgt * 285;
+                e.vy = -128;
+                fx.push({ ring: [e.x, e.y - 20, 28], c: '#f43f5e', t: 0.22, maxT: 0.22 });
+                burstParticles(e.x, e.y - 18, 8, '#e2e8f0', 45, 140, { grav: 180, size: 2.1, life: 0.3, altCol: '#f43f5e' });
+              }
+            } else {
+              e.vx *= 0.8;
+              e.lungeCharge = Math.max(0, (e.lungeCharge || 0) - dt * 0.6);
+            }
+            physics(e, dt, true);
+          }
+        } else if (cKind === 'anchor_dredger') {
+          // ANCHOR DREDGER: Grounded bronze juggernaut — Anchor Slam brine wave + Hooked Chain Pull!
+          if ((e.cisternChainT || 0) > 0) e.cisternChainT = Math.max(0, e.cisternChainT - dt);
+          if (e.wind > 0) {
+            e.vx *= 0.7;
+            e.wind -= dt * slow;
+            if (e.cisternAct === 'chain_pull') {
+              e.cisternHookX = tgt.x;
+              e.cisternHookY = tgt.y - 14;
+            }
+            if (e.wind <= 0) {
+              if (e.cisternAct === 'anchor_slam') {
+                // Heavy anchor slam into stone/water -> shockwave + twin brine jets!
+                const impactX = e.x + dirToTgt * 24;
+                fx.push({ ring: [impactX, e.y - 6, 74], c: '#fbbf24', t: 0.34, maxT: 0.34 });
+                burstParticles(impactX, e.y - 6, 18, '#38bdf8', 60, 200, { grav: 320, size: 3.1, life: 0.48, altCol: '#fbbf24' });
+                addShake(4.2, 0.2);
+                if (!P.downed && Math.abs(P.x - impactX) < 76 && Math.abs(P.y - e.y) < 42) {
+                  damagePlayer(e.dmg * 1.28, e, false, 'phys', 0.35);
+                  P.vx = (P.x >= e.x ? 1 : -1) * 195;
+                  P.vy = -150;
+                }
+                fireFoeShot(0, 165, '#38bdf8', true, 'cold', 0.75);
+                fireFoeShot(Math.PI, 165, '#38bdf8', true, 'cold', 0.75);
+              } else if (e.cisternAct === 'chain_pull') {
+                // Hooked chain pull yanks the player toward the Dredger / nearby brine pits!
+                e.cisternChainT = 0.32;
+                const hx = e.cisternHookX ?? tgt.x;
+                const hy = e.cisternHookY ?? tgt.y - 14;
+                if (!P.downed && Math.hypot(P.x - hx, P.y - 14 - hy) < 72) {
+                  const pullDir = e.x > P.x ? 1 : -1;
+                  P.vx = pullDir * 275;
+                  P.vy = -115;
+                  damagePlayer(e.dmg * 0.78, e, false, 'phys', 0.2);
+                  fx.push({ ring: [P.x, P.y - 14, 34], c: '#fbbf24', t: 0.24, maxT: 0.24 });
+                }
+              }
+              e.cisternAct = null;
+              e.cd = rnd(2.1, 2.8);
+            }
+          } else {
+            e.vx = dirToTgt * (e.spd || 48) * slow;
+            if (e.cd <= 0 && hasLOS) {
+              if (dist < 105) {
+                e.cisternAct = 'anchor_slam';
+                e.wind = 0.85;
+              } else if (dist >= 115 && dist < 265) {
+                e.cisternAct = 'chain_pull';
+                e.cisternHookX = tgt.x;
+                e.cisternHookY = tgt.y - 14;
+                e.wind = 0.68;
+              }
+            }
+          }
+          physics(e, dt, true);
+        } else if (cKind === 'echo_bell_drone') {
+          // ECHO BELL-DRONE: Aerial glass bell — tethers boss/elites with harmonic heal until shattered!
+          if ((e.cisternChimeT || 0) > 0) e.cisternChimeT = Math.max(0, e.cisternChimeT - dt);
+          // Find boss or nearest elite/dredger/sentinel to tether
+          const tetherCand =
+            foes.find((o) => !o.dead && (o.type === 'boss' || o.reliquaryBossId)) ||
+            foes.find((o) => o !== e && !o.dead && (o.cisternKind === 'salt_veined_sentinel' || o.cisternKind === 'anchor_dredger') && Math.hypot(o.x - e.x, o.y - e.y) < 520) ||
+            null;
+          e.tetherTarget = tetherCand;
+          if (tetherCand) {
+            const hoverX = clamp(tetherCand.x + Math.sin(S.t * 1.4 + (e.seed || 0)) * 96, 60, WW - 60);
+            const hoverY = clamp(tetherCand.y - 98 + Math.cos(S.t * 2.1 + (e.seed || 0)) * 18, 72, curFloor - 66);
+            e.vx = clamp((hoverX - e.x) * 2.4, -120, 120);
+            e.vy = clamp((hoverY - e.y) * 2.4, -95, 95);
+            // Periodic gentle harmonic heal along tether (until players shatter the Bell-Drone!)
+            if (!tetherCand.raidImmune && tetherCand.hp < tetherCand.max) {
+              const healRate = tetherCand.type === 'boss' ? 0.0028 : 0.018;
+              tetherCand.hp = Math.min(tetherCand.max, tetherCand.hp + tetherCand.max * healRate * dt);
+            }
+          } else {
+            const desiredY = clamp(tgt.y - 94, 72, curFloor - 64);
+            e.vx = clamp((tgt.x - e.x) * 0.9, -92, 92);
+            e.vy = clamp((desiredY - e.y) * 2.0, -80, 80);
+          }
+          e.x = clamp(e.x + e.vx * dt, 44, WW - 44);
+          e.y = clamp(e.y + e.vy * dt, 62, curFloor - 46);
+          if (e.cd <= 0 && dist < 260 && hasLOS) {
+            e.cisternChimeT = 0.45;
+            fireFoeShot(Math.atan2(dy, dx), 148, '#c084fc', false, 'light', 0.85);
+            fx.push({ ring: [e.x, e.y - 16, 36], c: '#c084fc', t: 0.28, maxT: 0.28 });
+            e.cd = rnd(2.2, 3.0);
+          }
+        } else if (cKind === 'salt_veined_sentinel') {
+          // SALT-VEINED SENTINEL (ELITE): Dormant carved statue stepping off the wall to guard & cleave!
+          if (!e.awakened) {
+            e.vx = 0;
+            if (dist < 285 || e.hp < e.max) {
+              e.awakened = true;
+              e.aggro = true;
+              fx.push({ ring: [e.x, e.y - 28, 58], c: '#e0f2fe', t: 0.36, maxT: 0.36 });
+              burstParticles(e.x, e.y - 26, 16, '#cbd5e1', 40, 150, { grav: 340, size: 3.2, life: 0.48, altCol: '#e0f2fe' });
+              sfx('shrine');
+            }
+            physics(e, dt, true);
+          } else {
+            e.awakenAnim = Math.min(1, (e.awakenAnim || 0) + dt * 2.2);
+            if (e.wind > 0) {
+              e.vx *= 0.6;
+              e.wind -= dt * slow;
+              if (e.wind <= 0) {
+                // Crystalline Salt-Veined Halberd Ground Cleave!
+                const cleaveX = e.x + dirToTgt * 48;
+                fx.push({ ring: [cleaveX, e.y - 10, 62], c: '#e0f2fe', t: 0.32, maxT: 0.32 });
+                burstParticles(cleaveX, e.y - 10, 18, '#e0f2fe', 65, 190, { grav: 340, size: 3.2, life: 0.45, altCol: '#38bdf8' });
+                addShake(3.8, 0.18);
+                if (!P.downed && Math.abs(P.x - cleaveX) < 62 && Math.abs(P.y - e.y) < 46) {
+                  damagePlayer(e.dmg * 1.32, e, true, 'cold', 0.8);
+                }
+                pushEnemyHazard({ x: clamp(e.x + dirToTgt * 92, 48, WW - 48), y: e.y, t: 0.62, dmg: e.dmg * 0.95, elem: 'cold', elemRatio: 0.85, src: e });
+                e.cd = rnd(1.85, 2.45);
+              }
+            } else {
+              const leashHome = Math.abs(e.x - (e.homeX || e.x)) > 260;
+              e.vx = (leashHome ? (e.homeX > e.x ? 1 : -1) : dirToTgt) * (e.spd || 56) * slow;
+              if (e.cd <= 0 && dist < 118 && hasLOS) {
+                e.wind = 0.85;
+              }
+            }
+            physics(e, dt, true);
+          }
+        } else {
+          // RIPTIDE LARVA (TRASH): Low undulating basin eel-worm leaving bubbling brine hazards!
+          e.brineTrailCd = (e.brineTrailCd ?? 1.4) - dt;
+          if (e.wind > 0) {
+            e.vx *= 0.5;
+            e.wind -= dt * slow;
+            if (e.wind <= 0) {
+              e.vx = dirToTgt * 235;
+              e.dash = 0.36;
+              e.cd = rnd(1.5, 2.1);
+            }
+          } else if ((e.dash || 0) > 0) {
+            e.dash -= dt;
+          } else {
+            e.vx = dirToTgt * (e.spd || 92) * (0.8 + 0.35 * Math.sin(S.t * 6 + (e.seed || 0))) * slow;
+            if (e.cd <= 0 && dist < 145) {
+              e.wind = 0.42;
+            }
+          }
+          if (e.brineTrailCd <= 0 && dist < 340) {
+            e.brineTrailCd = 2.6;
+            pushEnemyHazard({ x: clamp(e.x, 48, WW - 48), y: e.y, t: 0.95, dmg: e.dmg * 0.85, elem: 'cold', elemRatio: 0.9, src: e });
+          }
+          physics(e, dt, true);
+        }
+
+        if (!e.dead && !P.downed && touching(P, e) && (cKind !== 'looking_glass_husk' || !e.gazeFrozen) && (cKind !== 'salt_veined_sentinel' || e.awakened)) {
+          damagePlayer(e.dmg * 0.82, e, e.elem === 'cold', e.elem || 'cold', e.elemRatio || 0.65);
+        }
+        return;
+      }
 
       if (e.type === 'swarm') {
         // Weak swarm packs: fast, jumpy, erratic flankers
@@ -26289,9 +27321,13 @@ export function mountGearAndGrave(elements: {
           }
           if (e.act === 'brood')
             for (let i = 0; i < 2 && foes.length < 7; i++) {
-              spawnFoe('flyer', { x: clamp(e.x + rnd(-55, 55), 35, WW - 35), y: curFloor - 64 }, 0, [], true);
-              const m = foes[foes.length - 1];
-              if (m) m.hp = m.max = m.max * 0.55;
+              if (S.cisternRaid) {
+                spawnCisternEnemy('riptide_larva', clamp(e.x + rnd(-70, 70), 48, WW - 48), curFloor, S.depth || 28);
+              } else {
+                spawnFoe('flyer', { x: clamp(e.x + rnd(-55, 55), 35, WW - 35), y: curFloor - 64 }, 0, [], true);
+                const m = foes[foes.length - 1];
+                if (m) m.hp = m.max = m.max * 0.55;
+              }
             }
           if (e.act === 'spray') for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, toP + i * 0.26, 158, 0.78);
           if (e.act === 'pillars') {
@@ -26576,7 +27612,7 @@ export function mountGearAndGrave(elements: {
       fx.push({ ring: [P.x, P.y - 10, 82], c: '#8fb4ff', t: 0.3, maxT: 0.3 });
       foes.slice().forEach((f) => {
         if (!f.dead && f.type !== 'dummy' && Math.hypot(f.x - P.x, f.y - P.y) < 92) {
-          if (!isUnstoppableBoss(f)) f.st.stun = { t: 1.8 };
+          if (!isUnstoppableBoss(f)) applyControlledStun(f, 1.8, true);
           strike(f, 1.55 + (ST.parryDmgPct || 0) / 100, true, false);
         }
       });
@@ -26591,7 +27627,7 @@ export function mountGearAndGrave(elements: {
       });
     }
     if (src && !src.dead && src.type !== 'dummy' && !reflectedProj) {
-      if (!isUnstoppableBoss(src)) src.st.stun = { t: 1.5 };
+      if (!isUnstoppableBoss(src)) applyControlledStun(src, 1.5, true);
       src.brittleT = Math.max(src.brittleT || 0, 6.0);
       src.sunderT = Math.max(src.sunderT || 0, 6.0);
       strike(src, 1.55 + (ST.parryDmgPct || 0) / 100, true, false);
@@ -26778,17 +27814,49 @@ export function mountGearAndGrave(elements: {
     const isCisternWorld = Boolean(S.mode === 'run' && S.cisternRaid);
     const cisternLayout = isCisternWorld ? getCisternStageLayout(S.cisternRaid.stage, S.cisternRaid.segmentId) : null;
     camZoom = isCisternWorld && cisternLayout?.cameraZoom ? cisternLayout.cameraZoom : 1;
+
+    // Scripted Cistern Vista Camera Composition (smooth pull-back zoom + slow pan onto landmark, then seamless ease back!)
+    if (isCisternWorld && S.cisternRaid?.vista && P) {
+      const v = S.cisternRaid.vista;
+      const p = clamp(v.t / Math.max(0.1, v.maxT), 0, 1);
+      // Smooth trapezoid envelope: ease in (0..0.24), hold (0.24..0.72), ease back (0.72..1.0)
+      const easeInOut = (u: number) => u * u * (3 - 2 * u);
+      const weight = p < 0.24 ? easeInOut(p / 0.24) : p > 0.72 ? easeInOut((1 - p) / 0.28) : 1;
+      focusX = P.x + (v.targetX - P.x) * weight;
+      focusY = P.y + (v.targetY - P.y) * weight;
+      camZoom = clamp(camZoom + v.zoomDelta * weight, 0.56, 1.0);
+    } else if (isCisternWorld && S.cisternRaid?.pullState === 'countdown' && P) {
+      // Boss Entry Stare framing: camera leans 36% toward the boss as the Stone Iris closes behind you
+      const stareBoss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
+      if (stareBoss) {
+        const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.0, 0, 1);
+        const w = sp < 0.25 ? sp / 0.25 : sp > 0.85 ? (1 - sp) / 0.15 : 1;
+        focusX = P.x + (stareBoss.x - P.x) * 0.38 * w;
+        focusY = P.y + (stareBoss.y - stareBoss.h * 0.45 - P.y) * 0.22 * w;
+      }
+    }
+
     const viewW = W / camZoom;
     const viewH = H / camZoom;
     let camMinX = 0;
     let camMaxX = Math.max(0, WW - viewW);
     if (isCisternWorld && S.cisternRaid?.stage === 4 && cisternLayout?.isBossSegment && P) {
-      if (P.x >= 6600) {
-        camMinX = 6680;
-        camMaxX = Math.max(6680, WW - viewW);
+      if (P.x >= 3060) {
+        camMinX = 3120;
+        camMaxX = Math.max(3120, WW - viewW);
       } else {
         camMinX = 0;
-        camMaxX = Math.max(0, 6560 - viewW);
+        camMaxX = Math.max(0, 3000 - viewW);
+      }
+    }
+    // Seamless Cistern wing-stream camera glide: ease across the stitched previous-wing masonry tail with zero hard jump cut!
+    if (isCisternWorld && (S.cisternRaid?.streamBlendT || 0) > 0 && S.cisternRaid?.prevWingTail) {
+      const blendFrac = clamp((S.cisternRaid.streamBlendT || 0) / 0.75, 0, 1);
+      const glidePad = Math.round(240 * blendFrac * blendFrac);
+      if (S.cisternRaid.prevWingTail.side === 'west') {
+        camMinX -= glidePad;
+      } else {
+        camMaxX += glidePad;
       }
     }
     cam = P ? Math.round(clamp(focusX - viewW / 2, camMinX, camMaxX)) + shakeOx : 0;
@@ -26862,8 +27930,56 @@ export function mountGearAndGrave(elements: {
     const biomeRain: RainId | 'hub' = rainDef ? rainDef.id : 'hub';
 
     if (isCisternWorld && cisternLayout) {
+      // Stitched previous-wing masonry tail during seamless segment streaming (eliminates abrupt cut/black void!)
+      const tail = S.cisternRaid?.prevWingTail;
+      if (tail) {
+        const tx = tail.side === 'west' ? -tail.width : WW;
+        const tPal = tail.palette || cisternLayout.palette;
+        const fy = tail.floorY || curFloor;
+        g.save();
+        g.fillStyle = tPal.bgMid;
+        g.fillRect(tx, 0, tail.width, WH);
+        g.fillStyle = tPal.stoneDark;
+        g.fillRect(tx, fy, tail.width, WH - fy + 40);
+        g.fillStyle = tPal.stoneMid;
+        g.fillRect(tx, fy, tail.width, 16);
+        g.fillStyle = tPal.stoneLight;
+        g.fillRect(tx, fy, tail.width, 3);
+        // Built vault ribs continuing across the wing threshold
+        for (let rx = tx + 48; rx < tx + tail.width; rx += 110) {
+          g.fillStyle = tPal.stoneDark;
+          g.fillRect(rx, 0, 20, fy);
+          g.fillStyle = tPal.stoneLight;
+          g.fillRect(rx + 2, 0, 3, fy);
+          g.fillStyle = tPal.bronze;
+          g.fillRect(rx - 4, fy - 42, 28, 6);
+        }
+        // Open stone threshold archway at x = 0 (or x = WW)
+        const archX = tail.side === 'west' ? 0 : WW;
+        g.fillStyle = '#0c1822';
+        g.fillRect(archX - 20, 0, 40, fy - 76);
+        g.strokeStyle = tPal.bronzeBright;
+        g.lineWidth = 2;
+        g.strokeRect(archX - 20, fy - 76, 40, 76);
+        g.restore();
+      }
       // Unique Cistern Reliquary World Architecture ONLY (zero recycled campaign floor tiles, shrubbery, or aqueduct cornice!)
       drawCisternStageArchitecture(g, cisternLayout, PLATS, SOLIDS, S.cisternRaid, S.t || 0);
+      // Boss Arena In-World Stone Iris Seal behind the player on pull (seals without any fade to black)
+      if (cisternLayout.isBossSegment && (S.cisternRaid?.bossIrisClosedAnim || 0) > 0.02) {
+        const anim = clamp(S.cisternRaid.bossIrisClosedAnim, 0, 1);
+        const ix = 46;
+        const iy = cisternLayout.floorY;
+        const leafH = Math.round(44 * anim);
+        g.save();
+        g.fillStyle = '#14222f';
+        g.fillRect(ix - 14, iy - 88, 28, leafH);
+        g.fillRect(ix - 14, iy - leafH, 28, leafH);
+        g.strokeStyle = anim > 0.85 ? '#f59e0b' : '#64748b';
+        g.lineWidth = 2;
+        g.strokeRect(ix - 14, iy - 88, 28, 88);
+        g.restore();
+      }
     } else {
       // Overhead ceiling cornice / hanging biome fixtures (so high rooms & suspended walkways feel anchored)
       if (S.mode === 'run') {
@@ -27654,6 +28770,34 @@ export function mountGearAndGrave(elements: {
           g.stroke();
           g.restore();
         }
+        // Cistern Boss Entry Stare Aura: ominous spotlight shaft, expanding pressure ring & piercing eye flare!
+        if (S.cisternRaid && S.cisternRaid.pullState === 'countdown' && e.reliquaryBossId) {
+          const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.0, 0, 1);
+          const glareCol = e.reliquaryBossId === 'reliquary_twins' ? '#e879f9' : e.reliquaryBossId === 'reliquary_heart' ? '#38bdf8' : '#fbbf24';
+          g.save();
+          // Vertical dim spotlight shaft behind boss
+          const shaftG = g.createLinearGradient(0, e.y - e.h - 150, 0, e.y);
+          shaftG.addColorStop(0, 'rgba(0,0,0,0)');
+          shaftG.addColorStop(1, e.reliquaryBossId === 'reliquary_twins' ? 'rgba(192,132,252,0.22)' : 'rgba(251,191,36,0.18)');
+          g.fillStyle = shaftG;
+          g.fillRect(Math.round(e.x - e.w * 0.9), Math.round(e.y - e.h - 150), Math.round(e.w * 1.8), Math.round(e.h + 150));
+          // Expanding confrontation ring
+          g.strokeStyle = glareCol;
+          g.globalAlpha = 0.75 * (1 - sp * 0.45);
+          g.lineWidth = 2.2;
+          g.beginPath();
+          g.arc(e.x, e.y - e.h * 0.52, Math.max(e.w, e.h) * 0.62 + sp * 46, 0, Math.PI * 2);
+          g.stroke();
+          // Piercing horizontal eye-flare glint
+          const eyeY = Math.round(e.y - e.h * 0.74);
+          const glintW = Math.round(14 + Math.sin(sp * Math.PI) * 32);
+          g.globalAlpha = 0.88;
+          g.fillStyle = glareCol;
+          g.fillRect(Math.round(e.x - glintW), eyeY - 1, glintW * 2, 2);
+          g.fillStyle = '#ffffff';
+          g.fillRect(Math.round(e.x - glintW * 0.45), eyeY - 1, Math.round(glintW * 0.9), 2);
+          g.restore();
+        }
         if (e.wind > 0) {
           const tCol = e.actColor || e.projColor || '#ffe066';
           const cx = e.x;
@@ -27681,16 +28825,30 @@ export function mountGearAndGrave(elements: {
           }
         }
       } else {
+        const isCisternFoe = Boolean(
+          e.cisternKind ||
+            e.isEchoPillar ||
+            e.isAbyssalCore ||
+            e.isRefractionCrystal ||
+            String(e.spr || e.sprite || '').startsWith('cistern_')
+        );
         try {
-          drawDetailedEnemy(g, e, S.t);
+          if (e.isRefractionCrystal) {
+            // Rendered as the bespoke faceted Refraction Basin Crystal prism in drawCisternWorld
+          } else if (isCisternFoe) {
+            drawCisternEnemy(g, e, S.t);
+          } else {
+            drawDetailedEnemy(g, e, S.t);
+          }
         } catch {
           box(e.x - e.w / 2, e.y - e.h, e.w, e.h, e.color || '#c9cde0');
         }
-        if (e.hitAt && S.t - e.hitAt < 0.06) {
-          g.fillStyle = 'rgba(255,255,255,0.45)';
+        if (!e.isRefractionCrystal && e.hitAt && S.t - e.hitAt < 0.06) {
+          g.fillStyle = isCisternFoe ? 'rgba(186,230,253,0.42)' : 'rgba(255,255,255,0.45)';
           g.fillRect(Math.round(e.x - e.w / 2), Math.round(e.y - e.h), e.w, e.h);
         }
-        if (e.wind > 0) {
+        // Cistern Raid enemies render their own bespoke attack telegraphs inside drawCisternEnemy (never generic yellow ! circles)
+        if (!isCisternFoe && e.wind > 0) {
           const cx = e.x;
           const cy = e.y - e.h / 2;
           const toP = Math.atan2(P.y - 10 - cy, P.x - cx);
@@ -29125,6 +30283,21 @@ export function mountGearAndGrave(elements: {
     }
 
     if (S.mode === 'run' && (S.cisternRaid || S.reliquaryArena)) {
+      drawCisternScreenSpray(g);
+      // Subtle cinematic letterbox framing during scripted Cistern Vista camera beats
+      if (S.cisternRaid?.vista) {
+        const v = S.cisternRaid.vista;
+        const p = clamp(v.t / Math.max(0.1, v.maxT), 0, 1);
+        const barFrac = p < 0.18 ? p / 0.18 : p > 0.78 ? (1 - p) / 0.22 : 1;
+        const barH = Math.round(16 * clamp(barFrac, 0, 1));
+        if (barH > 0) {
+          g.save();
+          g.fillStyle = 'rgba(2, 6, 12, 0.88)';
+          g.fillRect(0, 0, W, barH);
+          g.fillRect(0, H - barH, W, barH);
+          g.restore();
+        }
+      }
       drawCisternAndReliquaryHud(g);
     }
 
@@ -29869,7 +31042,7 @@ export function mountGearAndGrave(elements: {
     }
 
     // Hollow Knight-style fade-to-black curtain during room transitions
-    if (S.trans) {
+    if (S.trans && !S.cisternRaid) {
       const tr = S.trans;
       const alpha = tr.phase === 'out' ? clamp(tr.t / tr.dur, 0, 1) : clamp(1 - tr.t / tr.dur, 0, 1);
       g.save();

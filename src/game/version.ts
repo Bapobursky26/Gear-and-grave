@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.8.1';
+export const APP_VERSION = '2.11.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,51 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '2.11.0',
+    date: '2026-12-11',
+    title: 'Cistern Reliquary Atmosphere, Staged Raid Score, Scripted Vista Beats & Boss Aura / Voice Lines',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Staged Cistern Reliquary Soundtrack Family & Shared 4-Note Brine Motif: Composed 11 bespoke Cistern tracks (Approach, Explore, Vista Swell, Boss Seal, Thalassar, Vespera & Nyx, Heart Phases 1–3, Wipe Drone, and Vault Aftermath) woven around a single recurring 4-note brine motif that shifts keys across Heart phases and resolves in the Vault of Echoes — with smooth 2–4s crossfades, hard cuts strictly on wipe, and real-time combat intensity scaling.',
+        'Scripted Cistern Vista Camera Beats: Added four once-per-run architectural vista reveals across major raid transitions (Sluice Floodgate, Whispering Gallery, Collapsing Span, and The Heart Vault) featuring smooth camera pull-back and slight zoom-out, thin cinema letterbox bars, a sweeping Vista motif peak, and a single atmospheric whisper (skippable after 1.3s).',
+        'Boss Voice Lines, Entry Stare & Combat Aura: Added rare, authored voice lines for Thalassar, Vespera & Nyx, and The Heart of the Cistern across engagement, pre-pull stalling, wrong orders, Breaker shatters, phase transitions, soft enrage, and wipes (synced across co-op), paired with a 2.0s Boss Pull Entry Stare (closing Stone Iris, confrontation camera pan, eye-flare aura, tension ostinato), idle pre-pull threats, heavy boss hit-stop, and sparing screen-edge brine/glass spray on heavy impacts.'
+      ]
+    }
+  },
+  {
+    version: '2.10.0',
+    date: '2026-12-11',
+    title: 'Cistern Reliquary Combat, Streaming & Encounter Overhaul: Fixed Attenuation, Anti-Stun Hyper-Armor, Zero-Fade Wing Streaming & Compact Active Mechanics',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      changed: [
+        'Fixed Cistern Boss Damage Attenuation: Under-target DPS now deals a full 100% raw damage (scale = 1.00) with the hidden 3–4% boss single-hit cap removed; over-target burst now scales through a smooth, monotonic soft ceiling (floor 0.40) over a fast-recovering 1.5s post-scale rolling window with generous 9–10% anti-one-shot valves, 100% unattenuated raid adds/trash, and live ATT % + recent/target readout on the bottom-right Cistern HUD chip.',
+        'Raid Enemy Anti-Stun, Hyper-Armor & Knockback Immunity: Normal attacks never stun-lock or cancel Cistern enemy AI; true CC skills and parries apply a brief capped stagger (0.34–0.48s) followed by 3.5s stun immunity; Anchor Dredger, Salt-Veined Sentinel, Looking-Glass Husk, and all Cistern bosses ignore knockback; active telegraphs, casts, and Looking-Glass Husk gaze/lunge carry full hyper-armor; Frozen status remains for shatter/proc synergy without perma-freezing raid foes.',
+        'Seamless Zero-Black-Fade Cistern Wing Streaming: Removed black fade curtains, hallway entry freezes, and hallway title banners when crossing open Cistern wings — gates now stream directly into the next wing with stitched previous-wing masonry, smooth camera glide, carried player velocity, continuous audio bed, walk-through open East gates, and an in-world Stone Iris seal on boss pulls (black fades reserved strictly for wipes and true death).',
+        'Compacted Cistern Arenas & Active "True Bones" Encounter Rewrites: Tightened all Stage I–VI room widths to eliminate warehouse commutes, replaced Twins & Heart P2 AFK Still-Water parking and the 25% holder damage penalty with contested Refraction Basin Crystals (shatter via strikes or 1.2s [E] under Mirror Lance pressure for a 6.5s +35%/+30% Shatter Burst Window), shortened Stage V Mid-Span plates from 4.0s passive holds to 1.5s active Seal Breaks, and compacted Heart P3 Core Orbit to 780px.'
+      ]
+    }
+  },
+  {
+    version: '2.9.0',
+    date: '2026-12-11',
+    title: 'The Cistern Reliquary Raid-Exclusive Overhaul: 6 Bespoke Enemies, Built Crypt Architecture & Multi-Form Raid Bosses',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        '6 Raid-Only Cistern Enemies (Exclusive Art, AI, Telegraphs & Death FX): Replaced every campaign enemy remap inside The Cistern Reliquary with dedicated pixel-art foes — Brine Cantor (rising pressurized water lanes, empty water burst), Looking-Glass Husk (gaze-frozen mirror humanoid that lunges when ignored, glass shatter), Anchor Dredger (armored diving juggernaut with chain-pull & brine shockwave slam), Echo Bell-Drone (aerial etched glass bell tethering bosses/elites with harmonic heal beams), Salt-Veined Sentinel (carved limestone statue awakening off chamber walls with crystalline cleaves), and Riptide Larva (bioluminescent brine floor-wyrm leaving brine trails) — plus bespoke basalt Echo Pillars and 3 distinct Phase-3 Abyssal Core shards.',
+        'Built Crypt & Machine Stage Architecture: Eliminated floating platform-strip layouts across Stages I–VI, rebuilding every chamber with continuous solid ashlar stone terraces, recessed drainage culverts, vaulted stone aqueduct bridges, sunken brine basins, midground iron chains/cages/flood pipes, and chiaroscuro ceiling gloom.'
+      ],
+      changed: [
+        'Raid-Legend Boss Art & True Phase Silhouette Transformations: Redrew Thalassar (taut floodgate chains & bulkhead armor plates visibly blown off across phases to expose his hydro-dynamo core), Vespera & Nyx (distinct asymmetrical lunar-silver and obsidian-prism silhouettes, live desynced mirror echoes, and Phase 3 fractured starburst halo), and The Heart of the Cistern (3 radically distinct forms — P1 Chained Cathedral Reliquary Cage, P2 Ruptured Weeping Abyssal Mass, and P3 Blazing Singularity orbited by 3 distinct architectural shards).'
+      ]
+    }
+  },
   {
     version: '2.8.1',
     date: '2026-12-11',

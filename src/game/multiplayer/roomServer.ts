@@ -2129,9 +2129,11 @@ export class AuthoritativePartyHub {
       if (!text) return;
       const durationSec = Math.round(clampNum(msg.durationSec, 1.5, 10, 5) * 10) / 10;
       const whisperId = msg.whisperId ? sanitizeText(msg.whisperId, 48) : undefined;
+      const source = msg.source === 'boss' ? 'boss' : 'cistern';
+      const speaker = msg.speaker ? sanitizeText(msg.speaker, 36) : undefined;
       this.broadcast(
         roomId,
-        { type: 'raid:whisper', eventId: evId, text, durationSec, whisperId, replace: Boolean(msg.replace) },
+        { type: 'raid:whisper', eventId: evId, text, durationSec, whisperId, replace: Boolean(msg.replace), source, speaker },
         sender.playerId
       );
       return;

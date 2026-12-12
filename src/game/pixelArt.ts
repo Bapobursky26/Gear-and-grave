@@ -10,9 +10,11 @@
 import { RACES, normalizeAppearance, type RaceId, type HeroAppearance } from './racesAndAppearance';
 import { PixelCanvas, makeRamp, getCachedSprite, blitSprite } from './pixelSpriteEngine';
 import { drawDetailedEnemyArt } from './pixelEnemySprites';
+import { drawCisternEnemy as drawCisternEnemyArt } from './cisternEnemySprites';
 import { drawPinnacleBossArt, drawPinnacleBossPreview as drawPinnacleBossPreviewArt } from './pixelBossSprites';
 
 export const drawDetailedEnemy = drawDetailedEnemyArt;
+export const drawCisternEnemy = drawCisternEnemyArt;
 export const drawPinnacleBoss = drawPinnacleBossArt;
 export const drawPinnacleBossPreview = drawPinnacleBossPreviewArt;
 

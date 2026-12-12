@@ -9,12 +9,16 @@
 
 import { CISTERN_SYMBOLS, type CisternSymbolId } from './raidAndTriumphs';
 
+export type CisternPlatformArch = 'terrace' | 'step' | 'bridge' | 'catwalk' | 'remnant' | 'lift';
+
 export interface CisternPlatformDef {
   x: number;
   y: number;
   w: number;
   h: number;
   tier?: 'low' | 'mid' | 'high';
+  /** Architectural structure type — replaces generic floating platform strips */
+  arch?: CisternPlatformArch;
   safeFromFlood?: boolean;
   label?: string;
   /** Optional dynamic arena behavior */
@@ -24,6 +28,12 @@ export interface CisternPlatformDef {
   moveAmp?: number;
   moveSpeed?: number;
   movePhase?: number;
+}
+
+export interface CisternBasinDef {
+  x: number;
+  w: number;
+  depth?: number;
 }
 
 export interface CisternSolidDef {
@@ -119,6 +129,7 @@ export interface CisternSegmentDef {
   spanPlats?: CisternSpanDef[];
   huskSpots?: { x: number; y: number }[];
   geysers?: CisternGeyserDef[];
+  basins?: CisternBasinDef[];
   sideVault?: CisternSideVaultDef;
   platforms: CisternPlatformDef[];
   solids: CisternSolidDef[];
@@ -156,7 +167,7 @@ export interface CisternStageLayout extends CisternSegmentDef {
 }
 
 /* ============================================================================
-   DETERMINISTIC MULTI-SCREEN PLATFORM BUILDERS
+   DETERMINISTIC CRYPT MASONRY & AQUEDUCT BUILDERS
    ============================================================================ */
 
 function buildWalls(ww: number, wh: number): CisternSolidDef[] {
@@ -166,18 +177,6 @@ function buildWalls(ww: number, wh: number): CisternSolidDef[] {
   ];
 }
 
-function buildApproachPlatforms(ww: number, floorY: number, tiers = 2): CisternPlatformDef[] {
-  const plats: CisternPlatformDef[] = [];
-  for (let x = 260; x < ww - 420; x += 460) {
-    plats.push({ x, y: floorY - 76, w: 180, h: 12, tier: 'low' });
-    plats.push({ x: x + 210, y: floorY - 148, w: 200, h: 12, tier: 'mid', safeFromFlood: true });
-    if (tiers >= 2 && (Math.floor(x / 460) % 2 === 0)) {
-      plats.push({ x: x + 80, y: floorY - 224, w: 240, h: 12, tier: 'high', safeFromFlood: true });
-    }
-  }
-  return plats;
-}
-
 function buildSpanSegment(
   id: string,
   name: string,
@@ -185,100 +184,102 @@ function buildSpanSegment(
   difficulty: 1 | 2 | 3,
   nextSegmentId?: string
 ): CisternSegmentDef {
-  const ww = 5200;
+  const ww = 3200;
   const wh = 500;
   const floorY = 448;
   const spanPlats: CisternSpanDef[] = [];
   const platforms: CisternPlatformDef[] = [
-    // Entry abutment
-    { x: 0, y: 368, w: 260, h: 14, tier: 'low', safeFromFlood: true, label: 'SAFE LANDING' },
-    // Mid-span hold landing (ambush / checkpoint terrace)
-    { x: 2420, y: 344, w: 360, h: 14, tier: 'mid', safeFromFlood: true, label: 'MID-SPAN HOLD' },
-    // Far safe landing abutment
-    { x: 4880, y: 356, w: 320, h: 14, tier: 'low', safeFromFlood: true, label: nextSegmentId ? 'CHECKPOINT LANDING' : 'SANCTUM LANDING' }
+    // Entry stone aqueduct abutment (solid masonry into the abyss)
+    { x: 0, y: 368, w: 240, h: 16, tier: 'low', arch: 'terrace', safeFromFlood: true, label: 'SAFE LANDING' },
+    // Mid-span viaduct pier seal terrace (solid stone pier into abyss)
+    { x: 1420, y: 344, w: 320, h: 16, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'MID-SPAN SEAL' },
+    // Far sanctum stone abutment
+    { x: 2880, y: 356, w: 320, h: 16, tier: 'low', arch: 'terrace', safeFromFlood: true, label: nextSegmentId ? 'CHECKPOINT LANDING' : 'SANCTUM LANDING' }
   ];
   const huskSpots: { x: number; y: number }[] = [];
   const geysers: CisternGeyserDef[] = [];
 
   const crumbleSec = difficulty === 1 ? 1.55 : difficulty === 2 ? 1.4 : 1.28;
 
-  // First half: x = 310 -> 2360
-  let cx = 310;
+  // First half: x = 285 -> 1360
+  let cx = 285;
   let idx = 0;
-  while (cx < 2310) {
-    const waveY = 358 - Math.round(Math.sin(idx * 0.9 + difficulty) * 46) - (idx % 3 === 1 ? 26 : 0);
-    if (idx % 4 === 2) {
-      // Oscillating counterweight lift platform (hard vertical/horizontal timing!)
+  while (cx < 1330) {
+    const waveY = 358 - Math.round(Math.sin(idx * 0.95 + difficulty) * 44) - (idx % 3 === 1 ? 24 : 0);
+    if (idx % 3 === 2) {
+      // Oscillating bronze counterweight lift cage
       platforms.push({
         x: cx,
         y: waveY,
         w: 112,
-        h: 12,
+        h: 14,
         tier: 'mid',
+        arch: 'lift',
         safeFromFlood: true,
-        moveAxis: difficulty >= 2 && idx % 8 === 6 ? 'x' : 'y',
-        moveAmp: difficulty === 1 ? 38 : 54,
-        moveSpeed: 1.55 + difficulty * 0.3,
+        moveAxis: difficulty >= 2 && idx % 6 === 5 ? 'x' : 'y',
+        moveAmp: difficulty === 1 ? 38 : 52,
+        moveSpeed: 1.6 + difficulty * 0.28,
         movePhase: idx * 1.1
       });
     } else {
       const w = difficulty === 3 ? 104 : 114;
-      spanPlats.push({ x: cx, y: waveY, w, h: 12, crumbleSec });
+      spanPlats.push({ x: cx, y: waveY, w, h: 14, crumbleSec });
       if (idx % 3 === 1) {
         huskSpots.push({ x: cx + Math.round(w * 0.5), y: waveY - 2 });
       }
     }
-    if (idx % 3 === 0) {
-      geysers.push({ x: cx + 132, y: floorY - 6, h: 195 + difficulty * 18, period: 3.1 - difficulty * 0.25, phase: idx * 0.7 });
+    if (idx % 2 === 0) {
+      geysers.push({ x: cx + 130, y: floorY - 6, h: 195 + difficulty * 18, period: 3.0 - difficulty * 0.22, phase: idx * 0.7 });
     }
-    cx += 172 + (idx % 2) * 18;
+    cx += 170 + (idx % 2) * 16;
     idx++;
   }
 
-  // Upper secret key route above mid-span on Span 2
+  // Upper ruined aqueduct arch route above mid-span on Span 2
   let sideVault: CisternSideVaultDef | undefined;
   if (difficulty === 2) {
-    platforms.push({ x: 2220, y: 244, w: 150, h: 12, tier: 'high', safeFromFlood: true });
-    platforms.push({ x: 2450, y: 184, w: 260, h: 12, tier: 'high', safeFromFlood: true, label: 'HIDDEN SPAN VAULT' });
-    platforms.push({ x: 2780, y: 244, w: 150, h: 12, tier: 'high', safeFromFlood: true });
+    platforms.push({ x: 1240, y: 246, w: 150, h: 14, tier: 'high', arch: 'remnant', safeFromFlood: true });
+    platforms.push({ x: 1440, y: 186, w: 280, h: 14, tier: 'high', arch: 'bridge', safeFromFlood: true, label: 'HIDDEN SPAN VAULT' });
+    platforms.push({ x: 1760, y: 246, w: 150, h: 14, tier: 'high', arch: 'remnant', safeFromFlood: true });
     sideVault = {
-      doorX: 4930,
+      doorX: 2940,
       doorY: 356,
-      keyX: 2580,
-      keyY: 184,
+      keyX: 1580,
+      keyY: 186,
       kind: 'relic_shrine',
       label: 'Span Seal Key'
     };
   }
 
-  // Second half: x = 2850 -> 4820
-  cx = 2850;
-  while (cx < 4760) {
-    const waveY = 352 - Math.round(Math.cos(idx * 0.85 + difficulty) * 52) - (idx % 3 === 0 ? 22 : 0);
+  // Second half: x = 1800 -> 2820
+  cx = 1800;
+  while (cx < 2760) {
+    const waveY = 352 - Math.round(Math.cos(idx * 0.9 + difficulty) * 48) - (idx % 3 === 0 ? 20 : 0);
     if (idx % 3 === 1) {
       platforms.push({
         x: cx,
         y: waveY,
         w: 108,
-        h: 12,
+        h: 14,
         tier: 'high',
+        arch: 'lift',
         safeFromFlood: true,
         moveAxis: idx % 2 === 0 ? 'x' : 'y',
-        moveAmp: 46 + difficulty * 8,
-        moveSpeed: 1.7 + difficulty * 0.35,
+        moveAmp: 44 + difficulty * 8,
+        moveSpeed: 1.72 + difficulty * 0.32,
         movePhase: idx * 0.9
       });
     } else {
       const w = difficulty === 3 ? 98 : 110;
-      spanPlats.push({ x: cx, y: waveY, w, h: 12, crumbleSec });
+      spanPlats.push({ x: cx, y: waveY, w, h: 14, crumbleSec });
       if (idx % 2 === 0) {
         huskSpots.push({ x: cx + Math.round(w * 0.5), y: waveY - 2 });
       }
     }
     if (idx % 2 === 1) {
-      geysers.push({ x: cx + 128, y: floorY - 6, h: 210 + difficulty * 18, period: 2.8 - difficulty * 0.22, phase: idx * 0.55 });
+      geysers.push({ x: cx + 126, y: floorY - 6, h: 210 + difficulty * 18, period: 2.8 - difficulty * 0.2, phase: idx * 0.55 });
     }
-    cx += 176 + (idx % 2) * 16;
+    cx += 172 + (idx % 2) * 14;
     idx++;
   }
 
@@ -291,17 +292,17 @@ function buildSpanSegment(
     wh,
     floorY,
     hasFloorChasm: true,
-    chasmMinX: 256,
-    chasmMaxX: 4880,
+    chasmMinX: 236,
+    chasmMaxX: 2880,
     killPlaneY: 432,
-    spawnX: 110,
+    spawnX: 105,
     spawnY: 368,
     leashMinX: 44,
     leashMaxX: ww - 44,
-    gateX: 5040,
+    gateX: 3040,
     gateY: 356,
     portalLabel: nextSegmentId ? 'NEXT AQUEDUCT SPAN [E]' : 'ENTER HEART SANCTUARY [E]',
-    holdPlateX: 2600,
+    holdPlateX: 1580,
     holdPlateY: 344,
     spanPlats,
     huskSpots,
@@ -309,67 +310,67 @@ function buildSpanSegment(
     sideVault,
     platforms,
     solids: buildWalls(ww, wh),
-    cameraZoom: 0.76
+    cameraZoom: 0.78
   };
 }
 
 /* ============================================================================
-   STAGE DEFINITIONS — PIT-OF-HERESY SCALE LINKED MULTI-SCREEN ZONES
+   STAGE DEFINITIONS — COMPACT CRYPT MASONRY & BUILT STONE ARCHITECTURE
    ============================================================================ */
 
 const STAGE_1_MAIN: CisternSegmentDef = {
   id: 'seg_gate',
   name: 'Stage I — The Drowned Gate',
-  subtitle: '2-Tier Flooded Cathedral · Sluice Braziers & Hidden Key Vault',
-  ww: 5600,
-  wh: 560,
-  floorY: 504,
+  subtitle: 'Flooded Cathedral Terraces · Sluice Braziers & High Crown Vault',
+  ww: 3400,
+  wh: 540,
+  floorY: 486,
   hasFloorChasm: false,
-  killPlaneY: 600,
-  spawnX: 130,
-  spawnY: 504,
+  killPlaneY: 580,
+  spawnX: 110,
+  spawnY: 486,
   leashMinX: 44,
-  leashMaxX: 5556,
-  gateX: 5440,
-  gateY: 504,
+  leashMaxX: 3356,
+  gateX: 3260,
+  gateY: 486,
   brazierSpots: [
-    { x: 1180, y: 374 },
-    { x: 2800, y: 244 },
-    { x: 4420, y: 346 }
+    { x: 740, y: 360 },
+    { x: 1700, y: 242 },
+    { x: 2660, y: 346 }
+  ],
+  basins: [
+    { x: 960, w: 320, depth: 18 },
+    { x: 2120, w: 320, depth: 18 }
   ],
   sideVault: {
-    doorX: 5340,
-    doorY: 504,
-    keyX: 2800,
-    keyY: 134,
+    doorX: 3160,
+    doorY: 486,
+    keyX: 1700,
+    keyY: 136,
     kind: 'valve_lock',
     label: 'High Crown Sluice Key'
   },
   platforms: [
-    // Tier 1: Lower stepping aqueduct ledges across 5600px
-    { x: 240, y: 438, w: 200, h: 12, tier: 'low' },
-    { x: 560, y: 404, w: 220, h: 12, tier: 'low' },
-    { x: 960, y: 374, w: 420, h: 12, tier: 'mid', safeFromFlood: true, label: 'WEST SLUICE DAIS' },
-    { x: 1520, y: 396, w: 240, h: 12, tier: 'low' },
-    { x: 1900, y: 342, w: 260, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 2260, y: 294, w: 240, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 2560, y: 244, w: 480, h: 12, tier: 'high', safeFromFlood: true, label: 'CROWN SLUICE BALCONY' },
-    { x: 3120, y: 294, w: 240, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 3480, y: 344, w: 260, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 3860, y: 396, w: 240, h: 12, tier: 'low' },
-    { x: 4210, y: 346, w: 420, h: 12, tier: 'mid', safeFromFlood: true, label: 'EAST SLUICE DAIS' },
-    { x: 4760, y: 404, w: 220, h: 12, tier: 'low' },
-    { x: 5080, y: 438, w: 200, h: 12, tier: 'low' },
-    // Tier 2: High cathedral relief catwalks + Secret Side Vault high balcony
-    { x: 1080, y: 262, w: 300, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 1560, y: 226, w: 320, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 2040, y: 192, w: 320, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 2640, y: 134, w: 320, h: 12, tier: 'high', safeFromFlood: true, label: 'SECRET SLUICE VAULT' },
-    { x: 3240, y: 192, w: 320, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 3720, y: 226, w: 320, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 4220, y: 262, w: 300, h: 12, tier: 'high', safeFromFlood: true }
+    // West stepped cathedral bastion rising from floor to West Sluice Dais
+    { x: 240, y: 428, w: 260, h: 14, tier: 'low', arch: 'step' },
+    { x: 480, y: 360, w: 460, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'WEST SLUICE DAIS' },
+    // Vaulted stone aqueduct bridge spanning the West Brine Basin
+    { x: 960, y: 382, w: 320, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    // Central grand ziggurat rising to Crown Sluice Balcony (solid masonry down to floor)
+    { x: 1290, y: 316, w: 240, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 1490, y: 242, w: 420, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true, label: 'CROWN SLUICE BALCONY' },
+    { x: 1870, y: 316, w: 240, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    // Vaulted stone aqueduct bridge spanning the East Brine Basin
+    { x: 2120, y: 382, w: 320, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    // East stepped cathedral bastion rising to East Sluice Dais
+    { x: 2440, y: 346, w: 460, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'EAST SLUICE DAIS' },
+    { x: 2880, y: 416, w: 240, h: 14, tier: 'low', arch: 'step' },
+    // High choir-loft access catwalks + vaulted Crown Key Bridge
+    { x: 1240, y: 192, w: 240, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 1540, y: 136, w: 320, h: 14, tier: 'high', arch: 'bridge', safeFromFlood: true, label: 'SECRET SLUICE VAULT' },
+    { x: 1920, y: 192, w: 240, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true }
   ],
-  solids: buildWalls(5600, 560),
+  solids: buildWalls(3400, 540),
   cameraZoom: 0.78
 };
 
@@ -378,167 +379,197 @@ const STAGE_2_APPROACH: CisternSegmentDef = {
   name: 'Stage II-A — Floodgate Approach Hall',
   subtitle: 'Sluice Vanguard · Claim the Floodgate Key to Unseal Thalassar’s Arena',
   nextSegmentId: 'seg_arena',
-  ww: 4200,
+  ww: 2400,
   wh: 500,
   floorY: 446,
   hasFloorChasm: false,
   killPlaneY: 540,
-  spawnX: 120,
+  spawnX: 110,
   spawnY: 446,
   leashMinX: 44,
-  leashMaxX: 4156,
-  gateX: 4040,
+  leashMaxX: 2356,
+  gateX: 2260,
   gateY: 446,
   portalLabel: 'ENTER FLOODGATE ARENA [E]',
+  basins: [
+    { x: 640, w: 300, depth: 16 },
+    { x: 1460, w: 300, depth: 16 }
+  ],
   sideVault: {
-    doorX: 3940,
+    doorX: 2170,
     doorY: 446,
-    keyX: 2140,
-    keyY: 222,
+    keyX: 1200,
+    keyY: 224,
     kind: 'key_puzzle',
     label: 'Floodgate Seal Key'
   },
   platforms: [
-    ...buildApproachPlatforms(4200, 446, 2),
-    { x: 1960, y: 222, w: 360, h: 12, tier: 'high', safeFromFlood: true, label: 'APPROACH KEY SHRINE' }
+    { x: 260, y: 378, w: 320, h: 14, tier: 'low', arch: 'terrace' },
+    { x: 640, y: 342, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 960, y: 294, w: 220, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 1040, y: 224, w: 320, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true, label: 'APPROACH KEY SHRINE' },
+    { x: 1220, y: 294, w: 220, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 1460, y: 342, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 1800, y: 378, w: 300, h: 14, tier: 'low', arch: 'terrace' }
   ],
-  solids: buildWalls(4200, 500),
+  solids: buildWalls(2400, 500),
   cameraZoom: 0.78
 };
 
 const STAGE_2_ARENA: CisternSegmentDef = {
   id: 'seg_arena',
   name: 'Stage II — Thalassar, The Gate Warden',
-  subtitle: '6,400px Grand Floodgate Chamber · Evolving Sluice Lanes & Echo Depositories',
+  subtitle: 'Grand Floodgate Chamber · Evolving Sluice Lanes & Echo Depositories',
   isBossSegment: true,
-  ww: 6400,
+  ww: 3400,
   wh: 540,
   floorY: 486,
   hasFloorChasm: false,
   killPlaneY: 580,
-  spawnX: 180,
+  spawnX: 140,
   spawnY: 486,
-  pullLineX: 780,
-  bossSpawnX: 4850,
+  pullLineX: 520,
+  bossSpawnX: 2560,
   bossSpawnY: 486,
   leashMinX: 54,
-  leashMaxX: 6346,
-  gateX: 6220,
+  leashMaxX: 3346,
+  gateX: 3260,
   gateY: 486,
-  conduitPlateX: 3200,
+  conduitPlateX: 1700,
   conduitPlateY: 486,
   pillarSpots: [
-    { x: 1180, y: 344 },
-    { x: 3200, y: 266 },
-    { x: 5220, y: 344 }
+    { x: 720, y: 348 },
+    { x: 1700, y: 268 },
+    { x: 2680, y: 348 }
   ],
   depositorySpots: [
-    { x: 1920, y: 486 },
-    { x: 3200, y: 486 },
-    { x: 4480, y: 486 }
+    { x: 1080, y: 486 },
+    { x: 1700, y: 486 },
+    { x: 2320, y: 486 }
+  ],
+  basins: [
+    { x: 920, w: 360, depth: 16 },
+    { x: 2120, w: 360, depth: 16 }
   ],
   platforms: [
-    // West elevated bastion (safe when Phase 2 side sluices flood)
-    { x: 260, y: 416, w: 220, h: 12, tier: 'low' },
-    { x: 640, y: 374, w: 260, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 1000, y: 344, w: 380, h: 12, tier: 'mid', safeFromFlood: true, label: 'WEST ECHO DAIS' },
-    { x: 1480, y: 388, w: 260, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 1840, y: 332, w: 280, h: 12, tier: 'mid', safeFromFlood: true },
-    // Central high deck (collapses on Phase 3 <= 38% HP!)
-    { x: 2240, y: 294, w: 320, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 2960, y: 266, w: 480, h: 12, tier: 'high', safeFromFlood: true, label: 'CROWN FLOODGATE CATWALK', collapseAtPhase: 3 },
-    { x: 3840, y: 294, w: 320, h: 12, tier: 'mid', safeFromFlood: true },
-    // Permanent high side spans so players always have escape routes when center collapses
-    { x: 2560, y: 212, w: 300, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 3540, y: 212, w: 300, h: 12, tier: 'high', safeFromFlood: true },
-    // East elevated bastion
-    { x: 4280, y: 332, w: 280, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 4660, y: 388, w: 260, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 5020, y: 344, w: 380, h: 12, tier: 'mid', safeFromFlood: true, label: 'EAST ECHO DAIS' },
-    { x: 5500, y: 374, w: 260, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 5900, y: 416, w: 220, h: 12, tier: 'low' }
+    // West stepped floodgate bastion (solid stone masonry)
+    { x: 240, y: 416, w: 280, h: 14, tier: 'low', arch: 'step', safeFromFlood: true },
+    { x: 520, y: 348, w: 400, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'WEST ECHO DAIS' },
+    // West vaulted inner sluice bridge
+    { x: 980, y: 336, w: 360, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    // Central Crown Floodgate Catwalk (collapses on Phase 3 <= 38% HP!)
+    { x: 1440, y: 268, w: 520, h: 14, tier: 'high', arch: 'catwalk', safeFromFlood: true, label: 'CROWN FLOODGATE CATWALK', collapseAtPhase: 3 },
+    // Permanent high iron service catwalks flanking center collapse
+    { x: 1120, y: 212, w: 260, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 2020, y: 212, w: 260, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    // East vaulted inner sluice bridge
+    { x: 2060, y: 336, w: 360, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    // East stepped floodgate bastion
+    { x: 2480, y: 348, w: 400, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'EAST ECHO DAIS' },
+    { x: 2880, y: 416, w: 280, h: 14, tier: 'low', arch: 'step', safeFromFlood: true }
   ],
-  solids: buildWalls(6400, 540),
+  solids: buildWalls(3400, 540),
   cameraZoom: 0.76
 };
 
 const STAGE_3_MAIN: CisternSegmentDef = {
   id: 'seg_gallery',
   name: 'Stage III — The Whispering Gallery',
-  subtitle: '8,000px Statue Nave · Echo Memory Stele · 6 Statues (3 True + 3 Decoys)',
-  ww: 8000,
+  subtitle: 'Statue Nave · Echo Memory Stele · 6 Statues',
+  ww: 4200,
   wh: 480,
   floorY: 426,
   hasFloorChasm: false,
   killPlaneY: 520,
   spawnX: 110,
   spawnY: 426,
-  steleX: 300,
+  steleX: 260,
   leashMinX: 44,
-  leashMaxX: 7956,
-  gateX: 7820,
+  leashMaxX: 4156,
+  gateX: 4060,
   gateY: 426,
   statueSpots: [
-    { x: 1320, y: 426 },
-    { x: 2420, y: 426 },
-    { x: 3520, y: 426 },
-    { x: 4620, y: 426 },
-    { x: 5720, y: 426 },
-    { x: 6820, y: 426 }
+    { x: 720, y: 426 },
+    { x: 1300, y: 426 },
+    { x: 1880, y: 426 },
+    { x: 2460, y: 426 },
+    { x: 3040, y: 426 },
+    { x: 3620, y: 426 }
+  ],
+  basins: [
+    { x: 920, w: 260, depth: 16 },
+    { x: 2080, w: 260, depth: 16 },
+    { x: 3240, w: 260, depth: 16 }
   ],
   sideVault: {
-    doorX: 7700,
+    doorX: 3960,
     doorY: 426,
-    keyX: 4070,
-    keyY: 196,
+    keyX: 2160,
+    keyY: 202,
     kind: 'relic_shrine',
     label: 'Gallery Resonance Key'
   },
   geysers: [
-    { x: 1860, y: 420, h: 170, period: 3.4, phase: 0.2 },
-    { x: 2960, y: 420, h: 170, period: 3.1, phase: 1.4 },
-    { x: 4060, y: 420, h: 170, period: 3.2, phase: 2.3 },
-    { x: 5160, y: 420, h: 170, period: 3.0, phase: 0.8 },
-    { x: 6260, y: 420, h: 170, period: 2.9, phase: 1.9 }
+    { x: 1050, y: 420, h: 168, period: 3.3, phase: 0.2 },
+    { x: 1620, y: 420, h: 168, period: 3.1, phase: 1.4 },
+    { x: 2210, y: 420, h: 168, period: 3.2, phase: 2.3 },
+    { x: 2780, y: 420, h: 168, period: 3.0, phase: 0.8 },
+    { x: 3370, y: 420, h: 168, period: 2.9, phase: 1.9 }
   ],
   platforms: [
-    ...buildApproachPlatforms(7600, 426, 2),
-    { x: 3890, y: 196, w: 360, h: 12, tier: 'high', safeFromFlood: true, label: 'HIDDEN GALLERY VAULT' }
+    { x: 420, y: 348, w: 320, h: 14, tier: 'low', arch: 'terrace' },
+    { x: 900, y: 342, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 1440, y: 312, w: 320, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    { x: 1760, y: 248, w: 240, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 2000, y: 202, w: 320, h: 14, tier: 'high', arch: 'bridge', safeFromFlood: true, label: 'HIDDEN GALLERY VAULT' },
+    { x: 2320, y: 248, w: 240, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 2620, y: 312, w: 320, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    { x: 3200, y: 342, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 3560, y: 348, w: 320, h: 14, tier: 'low', arch: 'terrace' }
   ],
-  solids: buildWalls(8000, 480),
+  solids: buildWalls(4200, 480),
   cameraZoom: 0.78
 };
 
 const STAGE_4_CAUSEWAY: CisternSegmentDef = {
   id: 'seg_causeway',
   name: 'Stage IV-A — Mirror Entry Causeway',
-  subtitle: 'Still Water Training Basin · Mirror Husks & Basin Key Vault',
+  subtitle: 'Reflective Basalt Causeway · Looking-Glass Husks & Basin Key Vault',
   nextSegmentId: 'seg_arena',
-  ww: 4200,
+  ww: 2200,
   wh: 480,
   floorY: 426,
   hasFloorChasm: false,
   killPlaneY: 520,
-  spawnX: 120,
+  spawnX: 110,
   spawnY: 426,
   leashMinX: 44,
-  leashMaxX: 4156,
-  gateX: 4040,
+  leashMaxX: 2156,
+  gateX: 2060,
   gateY: 426,
   portalLabel: 'ENTER MIRROR BASIN [E]',
+  basins: [
+    { x: 540, w: 300, depth: 16 },
+    { x: 1360, w: 300, depth: 16 }
+  ],
   sideVault: {
-    doorX: 3940,
+    doorX: 1970,
     doorY: 426,
-    keyX: 2240,
-    keyY: 202,
+    keyX: 1100,
+    keyY: 208,
     kind: 'valve_lock',
     label: 'Basin Mirror Key'
   },
   platforms: [
-    ...buildApproachPlatforms(4200, 426, 2),
-    { x: 2060, y: 202, w: 360, h: 12, tier: 'high', safeFromFlood: true, label: 'CAUSEWAY KEY ALCOVE' }
+    { x: 240, y: 356, w: 260, h: 14, tier: 'low', arch: 'terrace' },
+    { x: 540, y: 332, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 860, y: 274, w: 220, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 940, y: 208, w: 320, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true, label: 'CAUSEWAY KEY ALCOVE' },
+    { x: 1120, y: 274, w: 220, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 1360, y: 332, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 1700, y: 356, w: 260, h: 14, tier: 'low', arch: 'terrace' }
   ],
-  solids: buildWalls(4200, 480),
+  solids: buildWalls(2200, 480),
   cameraZoom: 0.78
 };
 
@@ -547,60 +578,59 @@ const STAGE_4_ARENA: CisternSegmentDef = {
   name: 'Stage IV — Vespera & Nyx, The Twin Refractions',
   subtitle: 'The Mirror Basin',
   isBossSegment: true,
-  ww: 8500,
-  wh: 560,
-  floorY: 504,
+  ww: 4400,
+  wh: 540,
+  floorY: 486,
   hasFloorChasm: false,
-  killPlaneY: 600,
-  spawnX: 180,
-  spawnY: 504,
-  pullLineX: 1350,
-  bossSpawnX: 5420,
-  bossSpawnY: 504,
+  killPlaneY: 580,
+  spawnX: 140,
+  spawnY: 486,
+  pullLineX: 540,
+  bossSpawnX: 2180,
+  bossSpawnY: 486,
   leashMinX: 54,
-  leashMaxX: 6480,
-  gateX: 6420,
-  gateY: 504,
-  wingPortalX: 3300,
-  wingPortalY: 368,
+  leashMaxX: 2940,
+  gateX: 2880,
+  gateY: 486,
+  wingPortalX: 1500,
+  wingPortalY: 362,
+  basins: [
+    { x: 640, w: 460, depth: 18 },
+    { x: 1860, w: 460, depth: 18 }
+  ],
   geysers: [
-    // Side Reflection Wing geysers (x > 6680)
-    { x: 7220, y: 498, h: 175, period: 3.0, phase: 0.4 },
-    { x: 7600, y: 498, h: 175, period: 2.8, phase: 1.7 }
+    // Enclosed Side Reflection Wing geysers (x > 3120)
+    { x: 3540, y: 480, h: 170, period: 3.0, phase: 0.4 },
+    { x: 3920, y: 480, h: 170, period: 2.8, phase: 1.7 }
   ],
   platforms: [
-    // Main Mirror Basin (x = 0..6560) — elevated decks & catwalks (safe when State C floor floods)
-    { x: 240, y: 422, w: 280, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 600, y: 368, w: 540, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 840, y: 312, w: 240, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 1320, y: 396, w: 300, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 1760, y: 344, w: 340, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 2240, y: 304, w: 340, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 2720, y: 356, w: 320, h: 12, tier: 'mid', safeFromFlood: true },
-    // Center Stone Iris Dais
-    { x: 3100, y: 368, w: 400, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 3620, y: 356, w: 320, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 4060, y: 304, w: 340, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 4540, y: 344, w: 340, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 5020, y: 396, w: 300, h: 12, tier: 'low', safeFromFlood: true },
+    // West Basin Stepped Sanctuary
+    { x: 220, y: 416, w: 280, h: 14, tier: 'low', arch: 'step', safeFromFlood: true },
+    { x: 480, y: 360, w: 380, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true },
+    // West Mirror Arch toward Center Iris
+    { x: 920, y: 342, w: 340, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    // Center Stone Iris Dais (monumental solid octagonal masonry plinth)
+    { x: 1280, y: 362, w: 440, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true },
+    // East Mirror Arch toward East Refraction Terrace
+    { x: 1760, y: 342, w: 340, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
     // East Refraction Terrace
-    { x: 5400, y: 368, w: 560, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 6080, y: 422, w: 280, h: 12, tier: 'low', safeFromFlood: true },
-    // High State-C mirror catwalks
-    { x: 1020, y: 254, w: 500, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 2940, y: 238, w: 720, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 5100, y: 254, w: 420, h: 12, tier: 'high', safeFromFlood: true },
-    // Enclosed Side Reflection Wing (x = 6680..8500) — opened via Stone Iris in State B
-    { x: 6960, y: 416, w: 240, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 7320, y: 356, w: 260, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 7680, y: 416, w: 240, h: 12, tier: 'low', safeFromFlood: true }
+    { x: 2140, y: 360, w: 420, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true },
+    { x: 2560, y: 416, w: 260, h: 14, tier: 'low', arch: 'step', safeFromFlood: true },
+    // High State-C mirror iron-and-glass catwalks (gameplay-critical flood refuge & high Refraction Basin)
+    { x: 740, y: 258, w: 380, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 1260, y: 258, w: 480, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 1880, y: 258, w: 380, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    // Enclosed Side Reflection Wing (x = 3120..4400) — compact stepped obsidian masonry
+    { x: 3340, y: 406, w: 260, h: 14, tier: 'low', arch: 'step', safeFromFlood: true },
+    { x: 3620, y: 348, w: 320, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true },
+    { x: 3960, y: 406, w: 260, h: 14, tier: 'low', arch: 'step', safeFromFlood: true }
   ],
   solids: [
-    ...buildWalls(8500, 560),
-    // Full-height carved cistern wall separating Main Basin (0..6560) from Side Reflection Wing (6680..8500)
-    { x: 6560, y: 0, w: 120, h: 560, kind: 'wall' }
+    ...buildWalls(4400, 540),
+    // Full-height carved cistern wall separating Main Basin (0..3000) from Side Reflection Wing (3120..4400)
+    { x: 3000, y: 0, w: 120, h: 540, kind: 'wall' }
   ],
-  cameraZoom: 0.74
+  cameraZoom: 0.76
 };
 
 const STAGE_4_WING: CisternSegmentDef = {
@@ -609,37 +639,43 @@ const STAGE_4_WING: CisternSegmentDef = {
   subtitle: 'The Second Glass',
   isSideWing: true,
   returnSegmentId: 'seg_arena',
-  ww: 4000,
+  ww: 2400,
   wh: 480,
   floorY: 426,
   hasFloorChasm: false,
   killPlaneY: 520,
-  spawnX: 140,
+  spawnX: 120,
   spawnY: 426,
   leashMinX: 44,
-  leashMaxX: 3956,
-  conduitX: 3420,
+  leashMaxX: 2356,
+  conduitX: 1960,
   conduitY: 312,
-  gateX: 3780,
+  gateX: 2220,
   gateY: 426,
   portalLabel: '[E]',
+  basins: [
+    { x: 640, w: 300, depth: 16 },
+    { x: 1420, w: 300, depth: 16 }
+  ],
   geysers: [
-    { x: 1120, y: 420, h: 180, period: 2.9, phase: 0.3 },
-    { x: 2040, y: 420, h: 180, period: 2.7, phase: 1.5 },
-    { x: 2860, y: 420, h: 180, period: 2.5, phase: 0.9 }
+    { x: 780, y: 420, h: 175, period: 2.9, phase: 0.3 },
+    { x: 1560, y: 420, h: 175, period: 2.7, phase: 1.5 }
   ],
   platforms: [
-    ...buildApproachPlatforms(3600, 426, 2),
-    { x: 3200, y: 312, w: 440, h: 12, tier: 'high', safeFromFlood: true }
+    { x: 320, y: 356, w: 320, h: 14, tier: 'low', arch: 'terrace', safeFromFlood: true },
+    { x: 660, y: 332, w: 280, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 980, y: 308, w: 380, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true },
+    { x: 1440, y: 332, w: 280, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    { x: 1760, y: 312, w: 420, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true }
   ],
-  solids: buildWalls(4000, 480),
+  solids: buildWalls(2400, 480),
   cameraZoom: 0.78
 };
 
 const STAGE_5_SPAN_1 = buildSpanSegment(
   'seg_span1',
   'Stage V-A — First Aqueduct Span',
-  '5,200px Abyss Crossing · Crumbling Stones (1.55s) · Counterweight Lifts & Mid-Span Ambush',
+  'Abyss Crossing · Crumbling Stones · Counterweight Lifts & Mid-Span Seal',
   1,
   'seg_span2'
 );
@@ -647,7 +683,7 @@ const STAGE_5_SPAN_1 = buildSpanSegment(
 const STAGE_5_SPAN_2 = buildSpanSegment(
   'seg_span2',
   'Stage V-B — Central Viaduct Span',
-  '5,200px High Abyss · Gaze Husks · Brine Geysers & Upper Secret Vault Key',
+  'High Abyss · Looking-Glass Husks · Brine Geysers & Upper Secret Vault Key',
   2,
   'seg_span3'
 );
@@ -655,7 +691,7 @@ const STAGE_5_SPAN_2 = buildSpanSegment(
 const STAGE_5_SPAN_3 = buildSpanSegment(
   'seg_span3',
   'Stage V-C — Sanctum Keystone Span',
-  '5,200px Final Crossing · Rapid Crumble (1.28s) · Moving Lifts & Heart Gate',
+  'Final Crossing · Rapid Crumble · Moving Lifts & Heart Gate',
   3
 );
 
@@ -664,81 +700,94 @@ const STAGE_6_OUTER: CisternSegmentDef = {
   name: 'Stage VI-A — Outer Reliquary Ring',
   subtitle: 'Break the Golden Seal Shrine to Enter the Core Pit Sanctuary',
   nextSegmentId: 'seg_arena',
-  ww: 4000,
+  ww: 2200,
   wh: 500,
   floorY: 446,
   hasFloorChasm: false,
   killPlaneY: 540,
-  spawnX: 120,
+  spawnX: 110,
   spawnY: 446,
   leashMinX: 44,
-  leashMaxX: 3956,
-  gateX: 3840,
+  leashMaxX: 2156,
+  gateX: 2060,
   gateY: 446,
   portalLabel: 'ENTER CORE PIT SANCTUARY [E]',
+  basins: [
+    { x: 540, w: 300, depth: 16 },
+    { x: 1360, w: 300, depth: 16 }
+  ],
   sideVault: {
-    doorX: 3740,
+    doorX: 1970,
     doorY: 446,
-    keyX: 2040,
+    keyX: 1100,
     keyY: 214,
     kind: 'key_puzzle',
     label: 'Heart Sanctuary Seal Key'
   },
   platforms: [
-    ...buildApproachPlatforms(4000, 446, 2),
-    { x: 1860, y: 214, w: 360, h: 12, tier: 'high', safeFromFlood: true, label: 'OUTER SEAL SHRINE' }
+    { x: 240, y: 368, w: 280, h: 14, tier: 'low', arch: 'terrace' },
+    { x: 540, y: 340, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 860, y: 284, w: 220, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 940, y: 214, w: 320, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true, label: 'OUTER SEAL SHRINE' },
+    { x: 1120, y: 284, w: 220, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 1360, y: 340, w: 300, h: 14, tier: 'low', arch: 'bridge', safeFromFlood: true },
+    { x: 1700, y: 368, w: 260, h: 14, tier: 'low', arch: 'terrace' }
   ],
-  solids: buildWalls(4000, 500),
+  solids: buildWalls(2200, 500),
   cameraZoom: 0.78
 };
 
 const STAGE_6_ARENA: CisternSegmentDef = {
   id: 'seg_arena',
   name: 'Stage VI — The Heart of the Cistern',
-  subtitle: '6,200px Core Pit Sanctuary · Outer Echoes · Surge Islands · 2,600px Core Orbit & Relic Run',
+  subtitle: 'Core Pit Sanctuary · Stepped Sanctuary Plinths · Apex Dais & Relic Run',
   isBossSegment: true,
-  ww: 6200,
-  wh: 600,
-  floorY: 544,
+  ww: 3400,
+  wh: 580,
+  floorY: 524,
   hasFloorChasm: false,
-  killPlaneY: 640,
-  spawnX: 180,
-  spawnY: 544,
-  pullLineX: 820,
-  bossSpawnX: 3100,
-  bossSpawnY: 544,
+  killPlaneY: 620,
+  spawnX: 140,
+  spawnY: 524,
+  pullLineX: 520,
+  bossSpawnX: 1700,
+  bossSpawnY: 524,
   leashMinX: 54,
-  leashMaxX: 6146,
-  gateX: 6040,
-  gateY: 544,
-  pedestalX: 5600,
+  leashMaxX: 3346,
+  gateX: 3260,
+  gateY: 524,
+  pedestalX: 3020,
   pillarSpots: [
-    { x: 1120, y: 386 },
-    { x: 3100, y: 274 },
-    { x: 5080, y: 386 }
+    { x: 640, y: 378 },
+    { x: 1700, y: 268 },
+    { x: 2760, y: 378 }
+  ],
+  basins: [
+    { x: 860, w: 340, depth: 20 },
+    { x: 2200, w: 340, depth: 20 }
   ],
   platforms: [
-    // P2 Flood-Safe Sanctuary Islands spanning 6200px
-    { x: 260, y: 458, w: 260, h: 12, tier: 'low', safeFromFlood: true },
-    { x: 640, y: 408, w: 280, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 940, y: 386, w: 380, h: 12, tier: 'mid', safeFromFlood: true, label: 'WEST ECHO ISLAND' },
-    { x: 1460, y: 344, w: 340, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 1940, y: 308, w: 360, h: 12, tier: 'high', safeFromFlood: true, label: 'INNER SANCTUARY WEST' },
-    { x: 2440, y: 356, w: 300, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 2860, y: 274, w: 480, h: 12, tier: 'high', safeFromFlood: true, label: 'APEX HEART DAIS' },
-    { x: 3460, y: 356, w: 300, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 3900, y: 308, w: 360, h: 12, tier: 'high', safeFromFlood: true, label: 'INNER SANCTUARY EAST' },
-    { x: 4400, y: 344, w: 340, h: 12, tier: 'mid', safeFromFlood: true },
-    { x: 4880, y: 386, w: 380, h: 12, tier: 'mid', safeFromFlood: true, label: 'EAST ECHO ISLAND' },
-    { x: 5380, y: 422, w: 460, h: 12, tier: 'mid', safeFromFlood: true, label: 'SEALING PEDESTAL TERRACE' },
-    // High catwalk bridges for fast cross-arena traversal
-    { x: 1380, y: 224, w: 380, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 2260, y: 198, w: 460, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 3480, y: 198, w: 460, h: 12, tier: 'high', safeFromFlood: true },
-    { x: 4440, y: 224, w: 380, h: 12, tier: 'high', safeFromFlood: true }
+    // West stepped core-pit plinths (safe during P2 flood surges)
+    { x: 220, y: 448, w: 240, h: 14, tier: 'low', arch: 'step', safeFromFlood: true },
+    { x: 460, y: 378, w: 360, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'WEST ECHO ISLAND' },
+    // West vaulted sanctuary span & inner dais
+    { x: 860, y: 338, w: 340, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    { x: 1220, y: 332, w: 260, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    // Central Apex Heart Dais (monumental tiered altar masonry)
+    { x: 1460, y: 268, w: 480, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true, label: 'APEX HEART DAIS' },
+    // East inner dais & vaulted span
+    { x: 1920, y: 332, w: 260, h: 14, tier: 'mid', arch: 'step', safeFromFlood: true },
+    { x: 2200, y: 338, w: 340, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    // East stepped core-pit plinths & Sealing Pedestal Terrace
+    { x: 2580, y: 378, w: 360, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'EAST ECHO ISLAND' },
+    { x: 2920, y: 422, w: 360, h: 14, tier: 'mid', arch: 'terrace', safeFromFlood: true, label: 'SEALING PEDESTAL TERRACE' },
+    // High iron relic catwalks (gameplay-critical Phase 3 orbiting core chases)
+    { x: 760, y: 212, w: 320, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 1380, y: 192, w: 640, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true },
+    { x: 2320, y: 212, w: 320, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true }
   ],
-  solids: buildWalls(6200, 600),
-  cameraZoom: 0.74
+  solids: buildWalls(3400, 580),
+  cameraZoom: 0.76
 };
 
 export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLayout> = {
@@ -1097,22 +1146,24 @@ export interface RaidAttenuationResult {
 
 interface DamageSample {
   t: number;
-  rawDmg: number;
+  postDmg: number;
 }
 
 /**
- * Local per-client Hardened Adaptive Raid Attenuation tracker.
- * - Rolling 2.5s damage window so endgame builds stay rewarded (monotonic)
- *   while Raid Bosses always survive long enough for every forced-travel phase & mechanic.
- * - Tighter per-frame safety valve (2.0%–2.6% max HP/frame) eliminates 1-frame nuke skips.
- * - NEVER called outside The Cistern Reliquary raid.
+ * Local per-client Adaptive Raid Boss Attenuation tracker.
+ * - Under target DPS => scale = 1.00 (100% full damage, no per-hit crush).
+ * - Over target DPS => gentle monotonic soft ceiling: max(0.40, 1 / (over ^ 0.35)).
+ * - Rolling 1.5s window over post-scale damage so dropping DPS recovers to 1.00 rapidly.
+ * - Anti-one-shot safety valve stays generous (~9-10% boss max HP) under 1.25x target,
+ *   tightening to ~5.5-6% only when clearly exceeding 1.25x target DPS.
+ * - Non-boss adds (isBossTarget = false) ALWAYS take 100% unattenuated damage.
  */
 export class RaidAttenuationTracker {
-  private readonly windowSec = 2.5;
+  private readonly windowSec = 1.5;
   private samples: DamageSample[] = [];
   private lastScale = 1.0;
   private lastRecentDps = 0;
-  private lastTargetDps = 155_000;
+  private lastTargetDps = 265_000;
   private frameStamp = -1;
   private frameBossDmg = new Map<string, number>();
 
@@ -1124,7 +1175,24 @@ export class RaidAttenuationTracker {
     this.frameBossDmg.clear();
   }
 
-  public getLastDebug(): { scale: number; recentDps: number; targetDps: number } {
+  public getLastDebug(nowSec?: number): { scale: number; recentDps: number; targetDps: number } {
+    if (typeof nowSec === 'number' && this.samples.length > 0) {
+      const cutoff = nowSec - this.windowSec;
+      while (this.samples.length > 0 && this.samples[0].t < cutoff) {
+        this.samples.shift();
+      }
+      if (this.samples.length === 0) {
+        this.lastRecentDps = 0;
+        this.lastScale = 1.0;
+      } else {
+        let sum = 0;
+        for (let i = 0; i < this.samples.length; i++) sum += this.samples[i].postDmg;
+        this.lastRecentDps = sum / this.windowSec;
+        if (this.lastRecentDps <= this.lastTargetDps) {
+          this.lastScale = 1.0;
+        }
+      }
+    }
     return {
       scale: this.lastScale,
       recentDps: this.lastRecentDps,
@@ -1159,34 +1227,56 @@ export class RaidAttenuationTracker {
       return { finalDmg: 0, scale: this.lastScale, recentDps: this.lastRecentDps, targetDps: this.lastTargetDps, clampedBySafetyValve: false };
     }
 
+    // Non-boss trash/adds/tethers/pillars NEVER receive raid boss attenuation
+    if (!isBossTarget) {
+      return {
+        finalDmg: rawDmg,
+        scale: 1.0,
+        recentDps: this.lastRecentDps,
+        targetDps: this.lastTargetDps,
+        clampedBySafetyValve: false
+      };
+    }
+
     const cutoff = nowSec - this.windowSec;
     while (this.samples.length > 0 && this.samples[0].t < cutoff) {
       this.samples.shift();
     }
 
-    this.samples.push({ t: nowSec, rawDmg });
     let sum = 0;
-    for (let i = 0; i < this.samples.length; i++) sum += this.samples[i].rawDmg;
+    for (let i = 0; i < this.samples.length; i++) sum += this.samples[i].postDmg;
     const recentDps = sum / this.windowSec;
 
-    const soloTarget = RAID_BOSS_TARGET_DPS[bossId] || 185_000;
+    const soloTarget = RAID_BOSS_TARGET_DPS[bossId] || 265_000;
     const effParty = Math.max(1, Math.min(4, Math.round(partySize || 1)));
     const targetDps = soloTarget * (1 + (effParty - 1) * 0.7);
 
-    // Balanced raid-only attenuation curve (0.48 exponent, 0.32 / 0.38 floors — gentle compression while preserving encounter pacing)
-    const floor = isMinion ? 0.38 : 0.32;
+    // Under target DPS => strictly 1.00 (zero attenuation).
+    // Over target DPS => gentle monotonic ceiling (0.35 exponent, >= 0.40 floor).
+    const floor = isMinion ? 0.44 : 0.40;
     let scale = 1.0;
     if (recentDps > targetDps) {
       const over = recentDps / targetDps;
-      scale = Math.max(floor, 1 / Math.pow(over, 0.48));
+      scale = Math.max(floor, 1 / Math.pow(over, 0.35));
     }
 
     let finalDmg = rawDmg * scale;
     let clampedBySafetyValve = false;
 
-    if (isBossTarget && bossMaxHp > 0) {
+    if (bossMaxHp > 0) {
       const isHeart = bossId === 'reliquary_heart';
-      const maxHitPct = isFinisherWindow ? 0.05 : isHeart ? 0.032 : 0.04;
+      const clearlyOverTarget = recentDps > targetDps * 1.25;
+      const maxHitPct = clearlyOverTarget
+        ? isFinisherWindow
+          ? 0.08
+          : isHeart
+            ? 0.055
+            : 0.06
+        : isFinisherWindow
+          ? 0.12
+          : isHeart
+            ? 0.09
+            : 0.10;
       const cap = Math.max(1, bossMaxHp * maxHitPct);
 
       const bucket = Math.floor(nowSec * 60);
@@ -1203,14 +1293,18 @@ export class RaidAttenuationTracker {
       this.frameBossDmg.set(bossEntityId, alreadyThisFrame + finalDmg);
     }
 
+    // Record post-scale damage so dropping DPS lets recentDps & scale recover smoothly to 1.00
+    this.samples.push({ t: nowSec, postDmg: Math.max(0, finalDmg) });
+    const updatedDps = (sum + Math.max(0, finalDmg)) / this.windowSec;
+
     this.lastScale = scale;
-    this.lastRecentDps = recentDps;
+    this.lastRecentDps = updatedDps;
     this.lastTargetDps = targetDps;
 
     return {
       finalDmg: Math.max(0, finalDmg),
       scale,
-      recentDps,
+      recentDps: updatedDps,
       targetDps,
       clampedBySafetyValve
     };
@@ -1409,7 +1503,7 @@ export function drawCisternSymbolGlyph(
 }
 
 /* ============================================================================
-   BESPOKE CISTERN RELIQUARY ARCHITECTURE & VISUALS RENDERER
+   BESPOKE CISTERN RELIQUARY CRYPT & MACHINE ARCHITECTURE RENDERER
    ============================================================================ */
 
 export function drawCisternStageBackdrop(
@@ -1423,151 +1517,238 @@ export function drawCisternStageBackdrop(
 ): void {
   const pal = layout.palette;
 
+  // 1. Deep abyssal crypt gradient (darker upper vault for dramatic chiaroscuro)
   const grad = g.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, pal.bgTop);
-  grad.addColorStop(0.58, pal.bgMid);
+  grad.addColorStop(0, '#02060a');
+  grad.addColorStop(0.28, pal.bgTop);
+  grad.addColorStop(0.68, pal.bgMid);
   grad.addColorStop(1, pal.bgBot);
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
 
-  // Far parallax cathedral cistern arches (monumental scale)
-  const archSpan = 160;
-  const parallaxX = Math.floor(cam * 0.2);
+  // 2. Far-parallax monumental receding cathedral columns & ribbed stone vaults (0.18x)
+  const archSpan = 176;
+  const parallaxX = Math.floor(cam * 0.18);
   const startIdx = Math.floor(parallaxX / archSpan) - 1;
   const endIdx = startIdx + Math.ceil(W / archSpan) + 3;
 
   for (let i = startIdx; i <= endIdx; i++) {
-    const ax = i * archSpan - parallaxX;
+    const ax = Math.round(i * archSpan - parallaxX);
+    // Monumental fluted column body
     g.fillStyle = pal.stoneDark;
-    g.fillRect(Math.round(ax), 0, 24, H);
+    g.fillRect(ax, 0, 30, H);
     g.fillStyle = pal.stoneMid;
-    g.fillRect(Math.round(ax + 3), 0, 16, H);
+    g.fillRect(ax + 4, 0, 18, H);
+    // Fluted vertical relief shadows
+    g.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    g.fillRect(ax + 8, 0, 3, H);
+    g.fillRect(ax + 16, 0, 3, H);
+    // Oxidized bronze capital & tie-bands
     g.fillStyle = pal.bronze + '88';
-    g.fillRect(Math.round(ax + 1), 46 - Math.round(camY * 0.14), 22, 3);
-    g.fillRect(Math.round(ax + 1), 138 - Math.round(camY * 0.14), 22, 3);
+    g.fillRect(ax - 2, 52 - Math.round(camY * 0.12), 34, 4);
+    g.fillRect(ax + 1, 146 - Math.round(camY * 0.12), 28, 3);
+    g.fillRect(ax + 1, 248 - Math.round(camY * 0.12), 28, 3);
 
-    g.strokeStyle = pal.stoneLight + '66';
-    g.lineWidth = 6;
+    // Pointed gothic crypt vault arch between columns
+    const midX = ax + archSpan * 0.5 + 15;
+    const archY = 92 - camY * 0.14;
+    g.strokeStyle = pal.stoneLight + '55';
+    g.lineWidth = 7;
     g.beginPath();
-    g.arc(ax + archSpan * 0.5 + 12, 86 - camY * 0.16, archSpan * 0.48, Math.PI, 0, false);
+    g.arc(midX, archY, archSpan * 0.48, Math.PI, 0, false);
+    g.stroke();
+    g.strokeStyle = pal.bronze + '33';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(midX, archY, archSpan * 0.44, Math.PI, 0, false);
     g.stroke();
 
+    // Recessed carved stone rose / Cistern glyph relief in alternating bays
     if (((i % 2) + 2) % 2 === 0) {
-      const rx = ax + archSpan * 0.5 + 12;
-      const ry = 88 - camY * 0.16;
-      const pulse = 0.28 + 0.16 * Math.sin(t * 1.8 + i * 1.3);
+      const rx = midX;
+      const ry = 98 - camY * 0.14;
+      const pulse = 0.22 + 0.14 * Math.sin(t * 1.6 + i * 1.3);
+      g.strokeStyle = pal.stoneLight + '40';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(rx, ry, 20, 0, Math.PI * 2);
+      g.stroke();
       g.strokeStyle = pal.glyphGlow;
       g.globalAlpha = pulse;
       g.lineWidth = 1.2;
       g.beginPath();
-      g.arc(rx, ry, 15, 0, Math.PI * 2);
+      g.arc(rx, ry, 13, 0, Math.PI * 2);
       g.stroke();
       g.beginPath();
-      g.moveTo(rx, ry - 10);
-      g.lineTo(rx + 9, ry);
-      g.lineTo(rx, ry + 10);
-      g.lineTo(rx - 9, ry);
+      g.moveTo(rx, ry - 9);
+      g.lineTo(rx + 8, ry);
+      g.lineTo(rx, ry + 9);
+      g.lineTo(rx - 8, ry);
       g.closePath();
       g.stroke();
       g.globalAlpha = 1;
     }
 
-    // Pass B: Stage-specific monumental far-parallax silhouettes
+    // Stage-specific monumental far-parallax silhouettes
     if (layout.stage === 1 && ((i % 2) + 2) % 2 === 1) {
-      // Colossal drowned cathedral statue silhouette holding a pouring urn
-      const sx = Math.round(ax + archSpan * 0.5 + 10);
-      const sy = Math.round(H * 0.34 - camY * 0.12);
-      g.fillStyle = 'rgba(4, 14, 22, 0.52)';
+      // Colossal drowned cathedral urn-bearer statue silhouette weeping into the basin
+      const sx = Math.round(midX);
+      const sy = Math.round(H * 0.34 - camY * 0.1);
+      g.fillStyle = 'rgba(3, 11, 18, 0.65)';
       g.beginPath();
-      g.arc(sx, sy - 26, 13, 0, Math.PI * 2); // bowed hood
+      g.arc(sx, sy - 26, 14, 0, Math.PI * 2);
       g.fill();
-      g.fillRect(sx - 20, sy - 14, 40, H - sy + 20); // draped torso/robe
+      g.fillRect(sx - 22, sy - 14, 44, H - sy + 24);
+      g.fillStyle = pal.bronze + '44';
+      g.fillRect(sx - 12, sy + 2, 24, 12);
       g.fillStyle = 'rgba(125, 211, 252, 0.14)';
-      g.fillRect(sx - 2, sy + 12, 4, H - sy); // falling tear-stream from urn
+      g.fillRect(sx - 2, sy + 14, 4, H - sy);
+    } else if (layout.stage === 2 && ((i % 2) + 2) % 2 === 1) {
+      // Giant vertical bronze sluice-pressure cylinders & valve wheels
+      const px = Math.round(midX);
+      g.fillStyle = 'rgba(10, 22, 30, 0.72)';
+      g.fillRect(px - 14, 0, 28, H);
+      g.fillStyle = pal.bronze + '44';
+      g.fillRect(px - 18, 120 - Math.round(camY * 0.12), 36, 7);
+      g.fillRect(px - 18, 220 - Math.round(camY * 0.12), 36, 7);
     } else if (layout.stage === 3) {
-      // Soaring endless nave with carved whispering stone faces between arches
-      const fx = Math.round(ax + archSpan * 0.5 + 12);
-      const fy2 = Math.round(132 - camY * 0.14);
-      g.fillStyle = 'rgba(9, 18, 28, 0.62)';
+      // Carved whispering stone relief faces recessed into the nave wall
+      const fx = Math.round(midX);
+      const fy2 = Math.round(138 - camY * 0.12);
+      g.fillStyle = 'rgba(7, 15, 23, 0.72)';
       g.beginPath();
-      g.ellipse(fx, fy2, 16, 26, 0, 0, Math.PI * 2);
+      g.ellipse(fx, fy2, 17, 28, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = 'rgba(167, 139, 250, 0.18)';
+      g.strokeStyle = pal.stoneLight + '38';
+      g.lineWidth = 1.5;
+      g.stroke();
+      g.fillStyle = 'rgba(167, 139, 250, 0.22)';
       g.fillRect(fx - 7, fy2 - 6, 4, 2);
       g.fillRect(fx + 3, fy2 - 6, 4, 2);
-      g.fillRect(fx - 4, fy2 + 8, 8, 3); // open whispering mouth
+      g.fillRect(fx - 4, fy2 + 8, 8, 3);
+    } else if (layout.stage === 4 && ((i % 2) + 2) % 2 === 1) {
+      // Towering fractured silver-glass cathedral lancet windows
+      const mx = Math.round(midX);
+      g.fillStyle = 'rgba(192, 132, 252, 0.06)';
+      g.fillRect(mx - 18, 48 - Math.round(camY * 0.12), 36, H - 60);
+      g.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+      g.lineWidth = 1.5;
+      g.strokeRect(mx - 18, 48 - Math.round(camY * 0.12), 36, H - 60);
     } else if (layout.stage === 5) {
-      // Swaying hanging iron cages suspended from distant broken aqueduct arches over the void
-      const cx2 = Math.round(ax + archSpan * 0.5 + 12);
-      const sway = Math.sin(t * 1.15 + i * 1.7) * 5;
-      const chainLen = 68 + (((i * 29) % 44) + 44) % 44;
-      g.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-      g.lineWidth = 1.2;
+      // Distant receding aqueduct piers descending into black abyss + swaying iron gibbet cages
+      const cx2 = Math.round(midX);
+      const sway = Math.sin(t * 1.1 + i * 1.7) * 5;
+      const chainLen = 64 + (((i * 29) % 46) + 46) % 46;
+      g.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      g.lineWidth = 1.3;
       g.beginPath();
       g.moveTo(cx2, 0);
       g.lineTo(cx2 + sway, chainLen);
       g.stroke();
-      g.strokeStyle = 'rgba(100, 116, 139, 0.34)';
-      g.strokeRect(Math.round(cx2 + sway - 9), chainLen, 18, 26);
+      g.strokeStyle = 'rgba(100, 116, 139, 0.4)';
+      g.strokeRect(Math.round(cx2 + sway - 10), chainLen, 20, 28);
       g.beginPath();
-      g.moveTo(cx2 + sway - 3, chainLen);
-      g.lineTo(cx2 + sway - 3, chainLen + 26);
-      g.moveTo(cx2 + sway + 3, chainLen);
-      g.lineTo(cx2 + sway + 3, chainLen + 26);
+      g.moveTo(cx2 + sway - 4, chainLen);
+      g.lineTo(cx2 + sway - 4, chainLen + 28);
+      g.moveTo(cx2 + sway + 4, chainLen);
+      g.lineTo(cx2 + sway + 4, chainLen + 28);
       g.stroke();
     }
   }
 
+  // 3. Mid-parallax industrial crypt layer (0.34x): overhead bronze flood-pipes & hanging iron chains
+  const pipeY = 38 - Math.round(camY * 0.2);
+  g.fillStyle = 'rgba(12, 24, 32, 0.72)';
+  g.fillRect(0, pipeY, W, 11);
+  g.fillStyle = pal.bronze + '55';
+  g.fillRect(0, pipeY + 1, W, 2);
+  const chainSpan = 132;
+  const midPar = Math.floor(cam * 0.34);
+  const cStart = Math.floor(midPar / chainSpan) - 1;
+  const cEnd = cStart + Math.ceil(W / chainSpan) + 2;
+  for (let i = cStart; i <= cEnd; i++) {
+    const cx = Math.round(i * chainSpan - midPar);
+    // Pipe flange collar
+    g.fillStyle = pal.bronze + '77';
+    g.fillRect(cx - 4, pipeY - 2, 8, 15);
+    // Swaying heavy iron chain hanging into the crypt gloom
+    const len = 54 + (((i * 43) % 72) + 72) % 72;
+    const sway = Math.sin(t * 0.85 + i * 1.4) * 3.5;
+    g.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    g.lineWidth = 2;
+    g.setLineDash([5, 3]);
+    g.beginPath();
+    g.moveTo(cx, pipeY + 11);
+    g.lineTo(cx + sway, pipeY + 11 + len);
+    g.stroke();
+    g.setLineDash([]);
+    // Heavy iron hook / anchor ring at chain tip
+    if (((i % 3) + 3) % 3 === 0) {
+      g.strokeStyle = pal.bronze + '66';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.arc(cx + sway, pipeY + 16 + len, 5, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
+
+  // 4. Stage 6 Heart cathedral ribbed dome & golden abyssal halo
   if (layout.stage === 6) {
     const hx = W * 0.5 - (cam - layout.ww * 0.35) * 0.08;
     const hy = H * 0.4;
-    const glowR = 92 + Math.sin(t * 2.4) * 12;
+    const glowR = 104 + Math.sin(t * 2.4) * 14;
     const rg = g.createRadialGradient(hx, hy, 8, hx, hy, glowR);
-    rg.addColorStop(0, 'rgba(251, 191, 36, 0.3)');
+    rg.addColorStop(0, 'rgba(251, 191, 36, 0.34)');
     rg.addColorStop(0.5, 'rgba(56, 189, 248, 0.16)');
     rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
     g.fillStyle = rg;
     g.beginPath();
     g.arc(hx, hy, glowR, 0, Math.PI * 2);
     g.fill();
-    // Vast ribbed bone-and-salt cathedral dome overhead in parallax
-    g.strokeStyle = 'rgba(226, 232, 240, 0.12)';
-    g.lineWidth = 5;
+    g.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+    g.lineWidth = 6;
     for (let rib = 0; rib < 4; rib++) {
       g.beginPath();
-      g.arc(hx, H * 0.88, 135 + rib * 48, Math.PI * 1.06, Math.PI * 1.94, false);
+      g.arc(hx, H * 0.88, 138 + rib * 50, Math.PI * 1.05, Math.PI * 1.95, false);
       g.stroke();
     }
-  } else if (layout.stage === 3) {
-    g.fillStyle = 'rgba(2, 8, 14, 0.58)';
-    g.fillRect(0, 0, W, 28);
   } else if (layout.stage === 5) {
-    const voidG = g.createLinearGradient(0, H * 0.52, 0, H);
+    const voidG = g.createLinearGradient(0, H * 0.5, 0, H);
     voidG.addColorStop(0, 'rgba(0,0,0,0)');
-    voidG.addColorStop(1, 'rgba(0,0,0,0.96)');
+    voidG.addColorStop(1, 'rgba(0,0,0,0.97)');
     g.fillStyle = voidG;
-    g.fillRect(0, Math.floor(H * 0.52), W, Math.ceil(H * 0.48));
+    g.fillRect(0, Math.floor(H * 0.5), W, Math.ceil(H * 0.5));
   }
 
+  // 5. Chiaroscuro ceiling gloom — monumental columns fade into unreachable darkness overhead
+  const ceilGloom = g.createLinearGradient(0, 0, 0, H * 0.42);
+  ceilGloom.addColorStop(0, 'rgba(1, 4, 8, 0.88)');
+  ceilGloom.addColorStop(0.55, 'rgba(2, 7, 12, 0.42)');
+  ceilGloom.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  g.fillStyle = ceilGloom;
+  g.fillRect(0, 0, W, Math.ceil(H * 0.42));
+
+  // 6. Drifting salt / brine echo motes
   g.fillStyle = pal.glyphGlow;
-  for (let m = 0; m < 22; m++) {
+  for (let m = 0; m < 24; m++) {
     const mx = (((m * 89 + t * (4 + (m % 3) * 2) - cam * 0.3) % (W + 20)) + W + 20) % (W + 20) - 10;
     const my = (((m * 57 - t * (5 + (m % 4)) + Math.sin(t + m) * 8) % H) + H) % H;
-    g.globalAlpha = 0.16 + (m % 3) * 0.08;
+    g.globalAlpha = 0.15 + (m % 3) * 0.08;
     g.fillRect(Math.round(mx), Math.round(my), 2, 2);
   }
   g.globalAlpha = 1;
 
-  const fogG = g.createLinearGradient(0, H * 0.48, 0, H);
+  // 7. Ground-hugging brine mist
+  const fogG = g.createLinearGradient(0, H * 0.52, 0, H);
   fogG.addColorStop(0, 'rgba(0,0,0,0)');
   fogG.addColorStop(1, pal.fogColor);
   g.globalAlpha = pal.fogAlpha;
   g.fillStyle = fogG;
-  g.fillRect(0, Math.floor(H * 0.48), W, Math.ceil(H * 0.52));
+  g.fillRect(0, Math.floor(H * 0.52), W, Math.ceil(H * 0.48));
   g.globalAlpha = 1;
 }
 
-/** Draw world-space Cistern masonry floors, walls, platforms, moving lifts, geysers & dynamic arena states */
+/** Draw world-space Cistern built stone masonry, vaulted bridges, midground crypt props, brine basins & lighting */
 export function drawCisternStageArchitecture(
   g: CanvasRenderingContext2D,
   layout: CisternStageLayout,
@@ -1582,144 +1763,227 @@ export function drawCisternStageArchitecture(
   const fy = layout.floorY;
   const arenaPhase = cr?.arenaPhase || 1;
 
-  // Overhead carved stone cornice & bronze ceiling trim
+  // 1. Heavy carved overhead stone cornice, bronze lintel & jagged iron sluice teeth
+  g.fillStyle = '#040a0f';
+  g.fillRect(0, 0, ww, 16);
   g.fillStyle = pal.stoneDark;
-  g.fillRect(0, 0, ww, 14);
+  g.fillRect(0, 14, ww, 6);
   g.fillStyle = pal.bronze;
-  g.fillRect(0, 13, ww, 2);
+  g.fillRect(0, 19, ww, 2);
+  // Repeating sluice-gate iron teeth & hanging drainage pipes along ceiling
+  for (let tx = 180; tx < ww - 180; tx += 360) {
+    g.fillStyle = pal.stoneDark;
+    g.beginPath();
+    g.moveTo(tx - 16, 21);
+    g.lineTo(tx + 16, 21);
+    g.lineTo(tx + 10, 34);
+    g.lineTo(tx - 10, 34);
+    g.closePath();
+    g.fill();
+    g.fillStyle = pal.bronze + '88';
+    g.fillRect(tx - 12, 21, 24, 2);
+    // Occasional hanging bronze flood-pipe or iron chain behind the path
+    if (((tx / 360) | 0) % 2 === 0) {
+      g.fillStyle = '#09161f';
+      g.fillRect(tx - 6, 34, 12, 48);
+      g.fillStyle = pal.bronze + '99';
+      g.fillRect(tx - 8, 78, 16, 5);
+      // Dripping brine bead from pipe mouth
+      const dropY = 84 + ((t * 58 + tx) % Math.max(60, fy - 110));
+      g.fillStyle = 'rgba(125, 211, 252, 0.32)';
+      g.fillRect(tx - 1, Math.round(dropY), 2, 10);
+    } else {
+      const sway = Math.sin(t * 1.1 + tx * 0.01) * 4;
+      g.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      g.lineWidth = 2.2;
+      g.setLineDash([6, 4]);
+      g.beginPath();
+      g.moveTo(tx, 34);
+      g.lineTo(tx + sway, 128);
+      g.stroke();
+      g.setLineDash([]);
+      // Hanging iron cage silhouette in gloom
+      g.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+      g.lineWidth = 1.4;
+      g.strokeRect(Math.round(tx + sway - 11), 128, 22, 30);
+      g.beginPath();
+      g.moveTo(tx + sway - 4, 128);
+      g.lineTo(tx + sway - 4, 158);
+      g.moveTo(tx + sway + 4, 128);
+      g.lineTo(tx + sway + 4, 158);
+      g.stroke();
+    }
+  }
 
-  // Stage-specific world-space architectural props BEHIND entities
+  // 2. Midground carved stone wall plinths & relief alcoves anchoring the chamber depth
+  if (!layout.hasFloorChasm) {
+    for (let px = 380; px < ww - 320; px += 760) {
+      // Recessed gothic wall buttress with plinth base
+      g.fillStyle = 'rgba(6, 14, 20, 0.56)';
+      g.fillRect(px - 26, 22, 52, fy - 22);
+      g.fillStyle = pal.stoneDark;
+      g.fillRect(px - 32, fy - 34, 64, 34);
+      g.fillStyle = pal.stoneMid;
+      g.fillRect(px - 28, fy - 30, 56, 4);
+      g.fillStyle = pal.bronze + '66';
+      g.fillRect(px - 30, fy - 35, 60, 2);
+      // Carved stone relief glyph tablet set into buttress
+      g.strokeStyle = pal.stoneLight + '44';
+      g.lineWidth = 1.5;
+      g.strokeRect(px - 16, fy - 118, 32, 68);
+      g.strokeStyle = pal.glyphGlow + '33';
+      g.beginPath();
+      g.moveTo(px, fy - 104);
+      g.lineTo(px + 9, fy - 84);
+      g.lineTo(px, fy - 64);
+      g.lineTo(px - 9, fy - 84);
+      g.closePath();
+      g.stroke();
+    }
+  }
+
+  // 3. Stage-specific monumental world-space props BEHIND entities
   if (layout.stage === 1) {
     for (let gx = 420; gx < ww - 200; gx += 1160) {
-      g.fillStyle = '#07141b';
-      g.fillRect(gx, 48, 72, fy - 48);
+      g.fillStyle = '#061118';
+      g.fillRect(gx, 48, 78, fy - 48);
       g.strokeStyle = pal.bronze;
       g.lineWidth = 3;
-      g.strokeRect(gx + 1, 49, 70, fy - 50);
+      g.strokeRect(gx + 1, 49, 76, fy - 50);
+      // Sluice gate iron portcullis bars
       for (let gy = 72; gy < fy - 12; gy += 28) {
         g.fillStyle = pal.stoneLight;
-        g.fillRect(gx + 8, gy, 56, 5);
+        g.fillRect(gx + 8, gy, 62, 5);
       }
-      g.fillStyle = 'rgba(125, 211, 252, 0.25)';
+      g.fillStyle = 'rgba(125, 211, 252, 0.28)';
       for (let d = 0; d < 4; d++) {
-        const dx = gx + 14 + d * 14;
-        const dy = 74 + ((t * 62 + d * 47) % Math.max(40, fy - 96));
-        g.fillRect(dx, Math.round(dy), 2, 20);
+        const dx = gx + 16 + d * 15;
+        const dy = 74 + ((t * 64 + d * 47) % Math.max(40, fy - 96));
+        g.fillRect(dx, Math.round(dy), 2, 22);
       }
     }
   } else if (layout.stage === 2 && layout.isBossSegment) {
     // Giant Iron Floodgate God-Mask + Heavy Anchor Chains + Outer Side Sluice Channels
-    const doorX = ww * 0.5 - 165;
-    g.fillStyle = '#08151d';
-    g.fillRect(doorX, 52, 330, fy - 52);
+    const doorX = ww * 0.5 - 175;
+    g.fillStyle = '#071219';
+    g.fillRect(doorX, 46, 350, fy - 46);
     g.strokeStyle = pal.bronze;
     g.lineWidth = 4;
-    g.strokeRect(doorX, 52, 330, fy - 52);
+    g.strokeRect(doorX, 46, 350, fy - 46);
     // Colossal Iron Floodgate God-Mask embossed on the sluice door
     const gmx = ww * 0.5;
     const gmy = 166;
-    g.fillStyle = '#132530';
+    g.fillStyle = '#11222d';
     g.beginPath();
-    g.moveTo(gmx - 68, gmy - 54);
-    g.lineTo(gmx + 68, gmy - 54);
-    g.lineTo(gmx + 52, gmy + 58);
-    g.lineTo(gmx, gmy + 78);
-    g.lineTo(gmx - 52, gmy + 58);
+    g.moveTo(gmx - 74, gmy - 56);
+    g.lineTo(gmx + 74, gmy - 56);
+    g.lineTo(gmx + 56, gmy + 60);
+    g.lineTo(gmx, gmy + 82);
+    g.lineTo(gmx - 56, gmy + 60);
     g.closePath();
     g.fill();
-    g.strokeStyle = pal.bronzeBright + 'aa';
+    g.strokeStyle = pal.bronzeBright + 'bb';
     g.lineWidth = 2.5;
     g.stroke();
     // Glowing slotted god-mask eyes
     const eyeGlow = arenaPhase >= 2 ? '#fbbf24' : '#38bdf8';
     g.fillStyle = eyeGlow;
-    g.fillRect(gmx - 38, gmy - 14, 24, 6);
-    g.fillRect(gmx + 14, gmy - 14, 24, 6);
+    g.fillRect(gmx - 40, gmy - 14, 26, 6);
+    g.fillRect(gmx + 14, gmy - 14, 26, 6);
     // Rotating bronze lock-wheel crown
-    g.strokeStyle = pal.bronzeBright + '88';
+    g.strokeStyle = pal.bronzeBright + '99';
     g.lineWidth = 3;
     g.beginPath();
-    g.arc(gmx, gmy + 26, 26, 0, Math.PI * 2);
+    g.arc(gmx, gmy + 26, 28, 0, Math.PI * 2);
     g.stroke();
     for (let s = 0; s < 6; s++) {
-      const a = (s * Math.PI) / 3 + t * (arenaPhase >= 2 ? 0.65 : 0.14);
+      const a = (s * Math.PI) / 3 + t * (arenaPhase >= 2 ? 0.68 : 0.14);
       g.beginPath();
       g.moveTo(gmx, gmy + 26);
-      g.lineTo(gmx + Math.cos(a) * 26, gmy + 26 + Math.sin(a) * 26);
+      g.lineTo(gmx + Math.cos(a) * 28, gmy + 26 + Math.sin(a) * 28);
       g.stroke();
     }
     // Heavy vertical anchor chains flanking the floodgate
-    for (const cxChain of [doorX - 38, doorX + 368]) {
-      g.strokeStyle = pal.bronze + '99';
-      g.lineWidth = 4;
-      g.setLineDash([7, 5]);
+    for (const cxChain of [doorX - 40, doorX + 390]) {
+      g.strokeStyle = pal.bronze + 'aa';
+      g.lineWidth = 5;
+      g.setLineDash([8, 5]);
       g.beginPath();
-      g.moveTo(cxChain, 14);
+      g.moveTo(cxChain, 20);
       g.lineTo(cxChain, fy);
       g.stroke();
       g.setLineDash([]);
     }
     // Carved stone deposit alcoves set directly into the masonry behind depositories
     for (const dep of cr?.depositories || []) {
-      g.fillStyle = '#09161e';
-      g.fillRect(Math.round(dep.x - 24), Math.round(dep.y - 68), 48, 68);
+      g.fillStyle = '#08141c';
+      g.fillRect(Math.round(dep.x - 26), Math.round(dep.y - 72), 52, 72);
       g.strokeStyle = pal.bronze;
       g.lineWidth = 2;
-      g.strokeRect(Math.round(dep.x - 24), Math.round(dep.y - 68), 48, 68);
+      g.strokeRect(Math.round(dep.x - 26), Math.round(dep.y - 72), 52, 72);
+      // Warm focused glow inside alcove
+      const dg = g.createRadialGradient(dep.x, dep.y - 34, 4, dep.x, dep.y - 34, 52);
+      dg.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+      dg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = dg;
+      g.fillRect(Math.round(dep.x - 54), Math.round(dep.y - 86), 108, 86);
     }
-    // Phase 2+ open side sluice waterfalls on outer thirds!
+    // Phase 2+ open side sluice waterfalls on outer thirds
     if (arenaPhase >= 2) {
       const sluices = [40, ww - 1640];
       for (const sx of sluices) {
-        g.fillStyle = 'rgba(14, 116, 144, 0.28)';
+        g.fillStyle = 'rgba(14, 116, 144, 0.3)';
         g.fillRect(sx, fy - 86, 1600, 86);
-        g.fillStyle = 'rgba(125, 211, 252, 0.55)';
+        g.fillStyle = 'rgba(125, 211, 252, 0.58)';
         g.fillRect(sx, fy - 86, 1600, 4);
       }
     }
   } else if (layout.stage === 3) {
-    g.fillStyle = '#040d13';
+    g.fillStyle = '#030a0f';
     g.fillRect(0, 0, ww, 30);
     g.fillStyle = pal.bronze;
     g.fillRect(0, 30, ww, 2);
+    // Focused cold gallery light shafts strictly illuminating the 6 Whispering Statues
     for (const sp of layout.statueSpots || []) {
       const cone = g.createLinearGradient(sp.x, 32, sp.x, fy);
-      cone.addColorStop(0, 'rgba(167, 139, 250, 0.24)');
+      cone.addColorStop(0, 'rgba(167, 139, 250, 0.28)');
       cone.addColorStop(1, 'rgba(56, 189, 248, 0.04)');
       g.fillStyle = cone;
       g.beginPath();
       g.moveTo(sp.x - 22, 32);
       g.lineTo(sp.x + 22, 32);
-      g.lineTo(sp.x + 76, fy);
-      g.lineTo(sp.x - 76, fy);
+      g.lineTo(sp.x + 82, fy);
+      g.lineTo(sp.x - 82, fy);
       g.closePath();
       g.fill();
     }
   } else if (layout.stage === 4) {
     for (let mx = 480; mx < ww - 300; mx += 920) {
-      // Monumental arched silver mirror monoliths
-      g.fillStyle = 'rgba(148, 197, 232, 0.11)';
-      g.fillRect(mx - 44, 62, 88, fy - 62);
-      g.strokeStyle = 'rgba(192, 132, 252, 0.42)';
+      // Monumental arched silver mirror monoliths framed in obsidian stone
+      g.fillStyle = '#071019';
+      g.fillRect(mx - 50, 56, 100, fy - 56);
+      g.fillStyle = 'rgba(186, 230, 253, 0.13)';
+      g.fillRect(mx - 42, 64, 84, fy - 64);
+      g.strokeStyle = 'rgba(192, 132, 252, 0.48)';
       g.lineWidth = 2.5;
-      g.strokeRect(mx - 44, 62, 88, fy - 62);
-      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.strokeRect(mx - 42, 64, 84, fy - 64);
+      // Diagonal mirror specular reflections
+      g.strokeStyle = 'rgba(255,255,255,0.22)';
+      g.lineWidth = 2;
       g.beginPath();
-      g.moveTo(mx - 30, 120);
+      g.moveTo(mx - 30, 126);
       g.lineTo(mx + 28, 84);
-      g.moveTo(mx - 26, 210);
-      g.lineTo(mx + 32, 174);
+      g.moveTo(mx - 26, 224);
+      g.lineTo(mx + 32, 182);
       g.stroke();
     }
-    // Stage 4 Mirror Basin: Zone Divider Markers & Sunken Mirror Floor Basins
     if (layout.isBossSegment) {
       g.fillStyle = 'rgba(56, 189, 248, 0.08)';
       g.fillRect(40, fy - 120, 1960, 120);
       g.fillStyle = 'rgba(232, 121, 249, 0.08)';
       g.fillRect(4400, fy - 120, 2160, 120);
-      // Cycle C sunken mirror floor flood!
       if (arenaPhase >= 3) {
-        g.fillStyle = 'rgba(59, 7, 100, 0.52)';
+        g.fillStyle = 'rgba(59, 7, 100, 0.54)';
         g.fillRect(32, fy - 78, ww - 64, 78);
         g.fillStyle = '#e879f9';
         g.fillRect(32, fy - 78, ww - 64, 4);
@@ -1729,25 +1993,38 @@ export function drawCisternStageArchitecture(
     const cx = ww * 0.5;
     const hPhase = cr?.heartPhase || 1;
     const closingAmt = cr?.coreRelic?.carried ? 0.55 + Math.sin(t * 2.2) * 0.08 : hPhase >= 3 ? 0.28 : 0;
-    // Vast ribbed bone-and-salt cathedral dome enclosing the Heart!
     for (let rib = 0; rib < 7; rib++) {
       const rRad = 180 + rib * 58 - closingAmt * 42;
-      g.strokeStyle = rib % 2 === 0 ? 'rgba(226, 232, 240, 0.24)' : 'rgba(240, 196, 92, 0.26)';
-      g.lineWidth = rib % 2 === 0 ? 5 : 3;
+      g.strokeStyle = rib % 2 === 0 ? 'rgba(226, 232, 240, 0.26)' : 'rgba(240, 196, 92, 0.28)';
+      g.lineWidth = rib % 2 === 0 ? 5.5 : 3;
       g.beginPath();
       g.arc(cx, fy - 150, Math.max(90, rRad), Math.PI * (0.98 + closingAmt * 0.14), Math.PI * (2.02 - closingAmt * 0.14), false);
       g.stroke();
     }
-    // Salt-encrusted cathedral buttress pillars flanking the central Heart
     for (let px = 600; px < ww - 400; px += 960) {
       g.fillStyle = 'rgba(226, 232, 240, 0.09)';
-      g.fillRect(px - 18, 22, 36, fy - 22);
-      g.fillStyle = 'rgba(251, 191, 36, 0.16)';
-      g.fillRect(px - 20, fy - 42, 40, 42);
+      g.fillRect(px - 20, 22, 40, fy - 22);
+      g.fillStyle = 'rgba(251, 191, 36, 0.18)';
+      g.fillRect(px - 22, fy - 44, 44, 44);
     }
   }
 
-  // Solid boundary walls
+  // 4. Focused chiaroscuro warm pools around braziers & glyph pools around gate/conduits
+  if (layout.brazierSpots?.length) {
+    for (const bs of layout.brazierSpots) {
+      const flicker = 0.86 + Math.sin(t * 7 + bs.x) * 0.14;
+      const bg = g.createRadialGradient(bs.x, bs.y - 26, 8, bs.x, bs.y - 26, 155 * flicker);
+      bg.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+      bg.addColorStop(0.5, 'rgba(234, 88, 12, 0.08)');
+      bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = bg;
+      g.beginPath();
+      g.arc(bs.x, bs.y - 26, 155 * flicker, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  // 5. Solid boundary walls
   for (const s of solids) {
     g.fillStyle = pal.stoneDark;
     g.fillRect(Math.round(s.x), Math.round(s.y), Math.round(s.w), Math.round(s.h));
@@ -1758,101 +2035,35 @@ export function drawCisternStageArchitecture(
     g.fillRect(Math.round(edgeX), Math.round(s.y), 3, Math.round(s.h));
   }
 
-  // Main Ground Floor or Stage 5 Void Chasm
-  if (layout.hasFloorChasm) {
-    const leftW = layout.chasmMinX || 256;
-    const rightX = layout.chasmMaxX || ww - 320;
-    drawCisternMasonryBlock(g, 0, 368, leftW, wh - 368 + 70, pal);
-    drawCisternMasonryBlock(g, rightX, 356, ww - rightX, wh - 356 + 70, pal);
+  // 6. Built Stone Terraces, Vaulted Bridges, Minimal Catwalks, Broken Remnants, Lifts & Crumbling Keystones
+  // Draw taller/solid terraces & steps back-to-front (higher y last) so stepped ziggurats overlap cleanly!
+  const sortedPlats = [...plats].sort((a, b) => {
+    const aSolid = (a.arch === 'terrace' || a.arch === 'step') ? 0 : a.arch === 'bridge' ? 1 : 2;
+    const bSolid = (b.arch === 'terrace' || b.arch === 'step') ? 0 : b.arch === 'bridge' ? 1 : 2;
+    if (aSolid !== bSolid) return aSolid - bSolid;
+    return (a.y || 0) - (b.y || 0);
+  });
 
-    g.fillStyle = '#010306';
-    g.fillRect(leftW, 396, rightX - leftW, wh - 396 + 70);
-    const vg = g.createLinearGradient(0, 390, 0, 460);
-    vg.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
-    vg.addColorStop(1, 'rgba(0, 0, 0, 0.96)');
-    g.fillStyle = vg;
-    g.fillRect(leftW, 390, rightX - leftW, 70);
-  } else {
-    drawCisternMasonryBlock(g, 0, fy, ww, wh - fy + 80, pal);
-    // Shallow reflective floor water plane (Stages 1, 3, 4, 6) with subtle animated mirror shimmer!
-    const isMirrorStage = layout.stage === 4;
-    const sheenAlpha = isMirrorStage ? 0.42 : layout.stage === 1 || layout.stage === 3 ? 0.28 : 0.18;
-    g.fillStyle = isMirrorStage ? `rgba(192, 132, 252, ${sheenAlpha})` : `rgba(125, 211, 252, ${sheenAlpha})`;
-    g.fillRect(32, fy, ww - 64, isMirrorStage ? 5 : 4);
-    g.fillStyle = isMirrorStage ? 'rgba(224, 242, 254, 0.28)' : 'rgba(186, 230, 253, 0.16)';
-    for (let rx = 64 + Math.round((t * 22) % 90); rx < ww - 90; rx += 90) {
-      g.fillRect(rx, fy + 1, 26, 1);
-    }
-  }
-
-  // Brine Geysers (periodic hazardous vertical steam jets!)
-  if (layout.geysers?.length) {
-    for (const gz of layout.geysers) {
-      const cyc = ((t + gz.phase) % gz.period) / gz.period;
-      // Vent nozzle
-      g.fillStyle = pal.bronze;
-      g.fillRect(Math.round(gz.x - 10), Math.round(gz.y - 6), 20, 8);
-      if (cyc > 0.62 && cyc < 0.78) {
-        // Telegraph warning bubbles
-        g.fillStyle = 'rgba(251, 191, 36, 0.55)';
-        g.fillRect(Math.round(gz.x - 12), Math.round(gz.y - 16), 24, 10);
-      } else if (cyc >= 0.78) {
-        // Erupting pressurized brine pillar
-        const jetGrad = g.createLinearGradient(gz.x, gz.y, gz.x, gz.y - gz.h);
-        jetGrad.addColorStop(0, 'rgba(125, 211, 252, 0.85)');
-        jetGrad.addColorStop(0.65, 'rgba(56, 189, 248, 0.55)');
-        jetGrad.addColorStop(1, 'rgba(224, 242, 254, 0.15)');
-        g.fillStyle = jetGrad;
-        g.fillRect(Math.round(gz.x - 14), Math.round(gz.y - gz.h), 28, gz.h);
-      }
-    }
-  }
-
-  // Bespoke Bronze-Trimmed Cistern Platforms, Crumbling Stones & Oscillating Counterweight Lifts
-  for (const p of plats) {
+  for (const p of sortedPlats) {
     if (p.collapsed) continue;
     const px = Math.round(p.x);
     const py = Math.round(p.y);
     const pw = Math.round(p.w);
-    const ph = Math.max(8, Math.round(p.h || 12));
+    const ph = Math.max(10, Math.round(p.h || 14));
+    const arch: CisternPlatformArch | undefined = p.arch || (p.moveAxis ? 'lift' : undefined);
 
     const spanInfo =
       layout.stage === 5 && Array.isArray(cr?.spanPlats)
         ? cr.spanPlats.find((sp: any) => Math.abs(sp.x - p.x) < 2 && Math.abs(sp.y - p.y) < 2)
         : null;
 
-    if (p.moveAxis) {
-      // Counterweight bronze chain suspended from ceiling
-      g.strokeStyle = pal.bronzeBright + '77';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.moveTo(px + 10, 14);
-      g.lineTo(px + 10, py);
-      g.moveTo(px + pw - 10, 14);
-      g.lineTo(px + pw - 10, py);
-      g.stroke();
-    } else if (!layout.hasFloorChasm && py < fy - 6 && !p.collapseAtPhase) {
-      const supH = fy - (py + ph);
-      if (supH > 4) {
-        const pillars = pw >= 150 ? [px + 16, px + pw - 22] : [px + Math.round(pw * 0.5) - 3];
-        for (const sx of pillars) {
-          g.fillStyle = pal.stoneDark;
-          g.fillRect(sx, py + ph, 6, supH);
-          g.fillStyle = pal.stoneMid;
-          g.fillRect(sx + 1, py + ph, 3, supH);
-          g.fillStyle = pal.bronze + '77';
-          g.fillRect(sx - 1, py + ph, 8, 3);
-        }
-      }
-    }
-
-    const shakeX = spanInfo && spanInfo.state === 'cracking' ? Math.round(Math.sin(t * 48) * 2.5) : 0;
-    const isTwinsStateCSafe =
+    const isTwinsStateCSafe: boolean = Boolean(
       layout.stage === 4 &&
       layout.isBossSegment &&
       cr?.twinsArenaState === 'C' &&
-      Boolean(p.safeFromFlood) &&
-      px < 6560;
+      p.safeFromFlood &&
+      px < 6560
+    );
     const safePulse = isTwinsStateCSafe ? 0.52 + 0.32 * Math.sin(t * 3.1 + px * 0.008) : 0;
 
     if (isTwinsStateCSafe) {
@@ -1865,29 +2076,28 @@ export function drawCisternStageArchitecture(
       g.restore();
     }
 
-    g.fillStyle = spanInfo && spanInfo.state === 'cracking' ? '#451a1f' : p.moveAxis ? '#1d3748' : pal.stoneMid;
-    g.fillRect(px + shakeX, py, pw, ph);
-    g.fillStyle =
-      spanInfo && spanInfo.state === 'cracking'
-        ? '#f87171'
-        : isTwinsStateCSafe
-          ? `rgba(165, 243, 252, ${(0.72 + 0.25 * safePulse).toFixed(3)})`
-          : p.moveAxis
-            ? '#fbbf24'
-            : pal.stoneLight;
-    g.fillRect(px + shakeX, py, pw, 3);
-    g.strokeStyle =
-      spanInfo && spanInfo.state === 'cracking'
-        ? '#fca5a5'
-        : isTwinsStateCSafe
-          ? '#67e8f9'
-          : pal.bronze;
-    g.lineWidth = 1;
-    g.strokeRect(px + shakeX + 0.5, py + 0.5, pw - 1, ph - 1);
-
-    g.fillStyle = spanInfo && spanInfo.state === 'cracking' ? '#fef08a' : isTwinsStateCSafe ? '#a5f3fc' : pal.glyphGlow + 'aa';
-    for (let rx = px + 14; rx < px + pw - 12; rx += 28) {
-      g.fillRect(rx + shakeX, py + 4, 4, 2);
+    if (spanInfo) {
+      // Stage 5 fractured aqueduct keystone slab
+      const cracking = spanInfo.state === 'cracking';
+      const shakeX = cracking ? Math.round(Math.sin(t * 48) * 2.5) : 0;
+      drawCisternKeystoneSpan(g, px + shakeX, py, pw, ph, pal, cracking);
+    } else if (arch === 'lift' || p.moveAxis) {
+      // Oscillating bronze counterweight hoist platform
+      drawCisternCounterweightLift(g, px, py, pw, ph, pal, t);
+    } else if (arch === 'terrace' || arch === 'step') {
+      // Built solid ashlar masonry terrace/step grounded all the way into floorY (or chasm abyss)
+      const bottomY = layout.hasFloorChasm ? wh + 60 : fy + 2;
+      drawCisternTerraceMasonry(g, px, py, pw, Math.max(ph, bottomY - py), pal, arch === 'terrace', isTwinsStateCSafe, safePulse, t);
+    } else if (arch === 'bridge') {
+      // Vaulted stone aqueduct bridge with heavy carved piers
+      const bottomY = layout.hasFloorChasm ? wh + 40 : fy + 2;
+      drawCisternVaultedBridge(g, px, py, pw, bottomY - py, pal, isTwinsStateCSafe, safePulse);
+    } else if (arch === 'remnant') {
+      // Broken carved stone remnant ledge with jagged masonry underside
+      drawCisternBrokenRemnant(g, px, py, pw, ph, pal);
+    } else {
+      // Gameplay-critical riveted iron/bronze service catwalk
+      drawCisternIronCatwalk(g, px, py, pw, ph, pal, Boolean(p.collapseAtPhase), isTwinsStateCSafe, safePulse);
     }
 
     // Practice-hints-only platform labels (strictly hidden in live raid play!)
@@ -1896,16 +2106,437 @@ export function drawCisternStageArchitecture(
       g.font = 'bold 8px monospace';
       g.textAlign = 'center';
       g.fillStyle = 'rgba(226, 232, 240, 0.58)';
-      g.fillText(p.label, px + pw * 0.5, py - 5);
+      g.fillText(p.label, px + pw * 0.5, py - 6);
       g.restore();
     }
   }
 
-  // Stage 4 Masonry Divider Wall between Main Mirror Basin (0..6560) and Side Reflection Wing (6680..8500)
+  // 7. Main Ground Floor, Sunken Brine Basins, Reflective Water Plane or Stage 5 Abyss Chasm
+  if (layout.hasFloorChasm) {
+    const leftW = layout.chasmMinX || 256;
+    const rightX = layout.chasmMaxX || ww - 320;
+    drawCisternMasonryBlock(g, 0, 368, leftW, wh - 368 + 70, pal);
+    drawCisternMasonryBlock(g, rightX, 356, ww - rightX, wh - 356 + 70, pal);
+
+    g.fillStyle = '#010306';
+    g.fillRect(leftW, 396, rightX - leftW, wh - 396 + 70);
+    const vg = g.createLinearGradient(0, 390, 0, 464);
+    vg.addColorStop(0, 'rgba(56, 189, 248, 0.1)');
+    vg.addColorStop(1, 'rgba(0, 0, 0, 0.98)');
+    g.fillStyle = vg;
+    g.fillRect(leftW, 390, rightX - leftW, 74);
+  } else {
+    drawCisternMasonryBlock(g, 0, fy, ww, wh - fy + 80, pal);
+
+    // Recessed Sunken Brine Basins carved directly into the stone floor
+    if (layout.basins?.length) {
+      for (const b of layout.basins) {
+        const bx = Math.round(b.x);
+        const bw = Math.round(b.w);
+        const bd = Math.round(b.depth || 16);
+        // Dark recessed basin trough
+        g.fillStyle = '#020b12';
+        g.fillRect(bx, fy, bw, bd + 6);
+        // Bronze curb lips at basin edges
+        g.fillStyle = pal.bronzeBright;
+        g.fillRect(bx - 4, fy - 2, 6, 8);
+        g.fillRect(bx + bw - 2, fy - 2, 6, 8);
+        // Deep reflective brine water surface inside basin
+        const wg = g.createLinearGradient(bx, fy + 2, bx, fy + bd + 4);
+        wg.addColorStop(0, pal.waterTint);
+        wg.addColorStop(1, 'rgba(2, 12, 20, 0.92)');
+        g.fillStyle = wg;
+        g.fillRect(bx + 2, fy + 2, bw - 4, bd + 2);
+        // Shimmering basin crest line
+        g.fillStyle = pal.waterCrest + '88';
+        g.fillRect(bx + 2, fy + 2, bw - 4, 2);
+        g.fillStyle = 'rgba(224, 242, 254, 0.34)';
+        for (let rx = bx + 16 + Math.round((t * 18) % 52); rx < bx + bw - 24; rx += 52) {
+          g.fillRect(rx, fy + 4, 18, 1);
+        }
+      }
+    }
+
+    // Dark reflective shallow water plane across the continuous crypt floor
+    const isMirrorStage = layout.stage === 4;
+    const sheenAlpha = isMirrorStage ? 0.44 : layout.stage === 1 || layout.stage === 3 ? 0.3 : 0.2;
+    g.fillStyle = isMirrorStage ? `rgba(192, 132, 252, ${sheenAlpha})` : `rgba(125, 211, 252, ${sheenAlpha})`;
+    g.fillRect(32, fy, ww - 64, isMirrorStage ? 5 : 4);
+    g.fillStyle = isMirrorStage ? 'rgba(224, 242, 254, 0.32)' : 'rgba(186, 230, 253, 0.18)';
+    for (let rx = 64 + Math.round((t * 22) % 90); rx < ww - 90; rx += 90) {
+      g.fillRect(rx, fy + 1, 26, 1);
+    }
+  }
+
+  // 8. Brine Geysers (periodic hazardous vertical steam jets mounted in bronze floor grates)
+  if (layout.geysers?.length) {
+    for (const gz of layout.geysers) {
+      const cyc = ((t + gz.phase) % gz.period) / gz.period;
+      g.fillStyle = pal.stoneDark;
+      g.fillRect(Math.round(gz.x - 14), Math.round(gz.y - 5), 28, 8);
+      g.fillStyle = pal.bronze;
+      g.fillRect(Math.round(gz.x - 11), Math.round(gz.y - 7), 22, 4);
+      if (cyc > 0.62 && cyc < 0.78) {
+        g.fillStyle = 'rgba(251, 191, 36, 0.62)';
+        g.fillRect(Math.round(gz.x - 12), Math.round(gz.y - 18), 24, 12);
+      } else if (cyc >= 0.78) {
+        const jetGrad = g.createLinearGradient(gz.x, gz.y, gz.x, gz.y - gz.h);
+        jetGrad.addColorStop(0, 'rgba(125, 211, 252, 0.88)');
+        jetGrad.addColorStop(0.65, 'rgba(56, 189, 248, 0.56)');
+        jetGrad.addColorStop(1, 'rgba(224, 242, 254, 0.14)');
+        g.fillStyle = jetGrad;
+        g.fillRect(Math.round(gz.x - 14), Math.round(gz.y - gz.h), 28, gz.h);
+      }
+    }
+  }
+
+  // 9. Stage 4 Masonry Divider Wall between Main Mirror Basin (0..6560) and Side Reflection Wing (6680..8500)
   if (layout.stage === 4 && layout.isBossSegment && ww > 7000) {
     drawCisternMasonryBlock(g, 6560, 0, 120, wh + 40, pal);
     g.fillStyle = 'rgba(192, 132, 252, 0.14)';
     g.fillRect(6680, 0, ww - 6680, fy);
+  }
+}
+
+/** Solid carved ashlar stone terrace / stepped dais extending cleanly down to the chamber floor */
+function drawCisternTerraceMasonry(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pal: CisternStagePalette,
+  isPrimaryTerrace: boolean,
+  isSafeGlow: boolean,
+  safePulse: number,
+  t: number
+): void {
+  // Base dark masonry body grounded into floor
+  g.fillStyle = pal.stoneDark;
+  g.fillRect(x, y, w, h);
+
+  // Carved ashlar stone courses down the entire height (capped to visible masonry depth)
+  const rowH = 16;
+  const colW = 42;
+  const maxDrawH = Math.min(h, 280);
+  g.fillStyle = pal.stoneMid;
+  for (let ry = 8; ry < maxDrawH; ry += rowH) {
+    const offset = (((ry / rowH) | 0) % 2) * (colW / 2);
+    for (let rx = -colW; rx < w + colW; rx += colW) {
+      const bx = Math.max(x + 2, x + rx + offset);
+      const bw = Math.min(x + w - 2, x + rx + offset + colW - 2) - bx;
+      if (bw > 3) {
+        g.fillRect(Math.round(bx), Math.round(y + ry), Math.round(bw), rowH - 2);
+      }
+    }
+  }
+
+  // Recessed dark arched drainage culverts carved into wide primary terraces
+  if (isPrimaryTerrace && w >= 260 && h >= 68) {
+    const culvertCount = w >= 460 ? 2 : 1;
+    const archR = Math.min(26, Math.floor((h - 32) * 0.42));
+    for (let c = 0; c < culvertCount; c++) {
+      const cx = Math.round(x + (w / (culvertCount + 1)) * (c + 1));
+      const archBaseY = y + h;
+      const archTopY = Math.max(y + 24, archBaseY - archR * 1.9);
+      g.fillStyle = '#030a0f';
+      g.beginPath();
+      g.arc(cx, archTopY + archR, archR, Math.PI, 0, false);
+      g.lineTo(cx + archR, archBaseY);
+      g.lineTo(cx - archR, archBaseY);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = pal.bronze + '88';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(cx, archTopY + archR, archR, Math.PI, 0, false);
+      g.stroke();
+      // Vertical iron sluice grate bars inside culvert
+      g.fillStyle = pal.stoneLight + '66';
+      for (let gx = cx - archR + 7; gx < cx + archR - 4; gx += 9) {
+        g.fillRect(Math.round(gx), Math.round(archTopY + 4), 2, Math.round(archBaseY - archTopY - 4));
+      }
+      // Subtle water drip sheen inside culvert
+      const dy = archTopY + 8 + ((t * 36 + cx) % Math.max(20, archBaseY - archTopY - 12));
+      g.fillStyle = 'rgba(125, 211, 252, 0.25)';
+      g.fillRect(cx - 1, Math.round(dy), 2, 8);
+    }
+  }
+
+  // Vertical side bevel & bronze corner quoins
+  g.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  g.fillRect(x, y + 6, 3, h - 6);
+  g.fillRect(x + w - 3, y + 6, 3, h - 6);
+  g.fillStyle = pal.bronze + '77';
+  for (let qy = y + 14; qy < y + maxDrawH - 12; qy += 32) {
+    g.fillRect(x, qy, 5, 4);
+    g.fillRect(x + w - 5, qy, 5, 4);
+  }
+
+  // Damp waterline dark-moss stain along bottom 22px where terrace meets water floor
+  if (h > 28) {
+    const wg = g.createLinearGradient(0, y + h - 24, 0, y + h);
+    wg.addColorStop(0, 'rgba(3, 18, 24, 0)');
+    wg.addColorStop(1, 'rgba(3, 24, 30, 0.78)');
+    g.fillStyle = wg;
+    g.fillRect(x, y + h - 24, w, 24);
+  }
+
+  // Heavy overhanging carved stone coping & bronze trim on top walking surface
+  g.fillStyle = isSafeGlow
+    ? `rgba(165, 243, 252, ${(0.72 + 0.24 * safePulse).toFixed(3)})`
+    : pal.stoneLight;
+  g.fillRect(x - 3, y, w + 6, 5);
+  g.fillStyle = isSafeGlow ? '#67e8f9' : pal.bronzeBright;
+  g.fillRect(x - 2, y + 5, w + 4, 2);
+  g.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  g.fillRect(x, y + 7, w, 3);
+  // Subtle recessed glyph studs along terrace lip
+  g.fillStyle = isSafeGlow ? '#a5f3fc' : pal.glyphGlow + '88';
+  for (let rx = x + 20; rx < x + w - 18; rx += 42) {
+    g.fillRect(rx, y + 2, 5, 2);
+  }
+}
+
+/** Vaulted stone aqueduct bridge with heavy carved masonry piers grounded to the floor */
+function drawCisternVaultedBridge(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  dropH: number,
+  pal: CisternStagePalette,
+  isSafeGlow: boolean,
+  safePulse: number
+): void {
+  const pierW = Math.min(28, Math.max(18, Math.round(w * 0.08)));
+  const deckH = 18;
+  const h = Math.max(deckH + 24, dropH);
+
+  // Heavy left and right stone piers down to floorY
+  for (const px of [x + 4, x + w - pierW - 4]) {
+    g.fillStyle = pal.stoneDark;
+    g.fillRect(px, y + deckH - 2, pierW, h - deckH + 2);
+    g.fillStyle = pal.stoneMid;
+    g.fillRect(px + 3, y + deckH, pierW - 6, h - deckH);
+    g.fillStyle = pal.bronze + '88';
+    g.fillRect(px - 2, y + deckH + 6, pierW + 4, 3);
+    g.fillRect(px - 2, y + h - 10, pierW + 4, 4);
+  }
+
+  // Vaulted stone arch spandrels under the bridge deck
+  const innerL = x + 4 + pierW;
+  const innerR = x + w - 4 - pierW;
+  const innerW = Math.max(20, innerR - innerL);
+  const archDrop = Math.min(44, Math.max(18, Math.round(h * 0.34)));
+
+  g.fillStyle = pal.stoneDark;
+  g.beginPath();
+  g.moveTo(innerL, y + deckH - 2);
+  g.lineTo(innerR, y + deckH - 2);
+  g.lineTo(innerR, y + deckH + archDrop);
+  g.quadraticCurveTo((innerL + innerR) * 0.5, y + deckH - 6, innerL, y + deckH + archDrop);
+  g.closePath();
+  g.fill();
+
+  // Bronze & light-stone arch voussoir rim
+  g.strokeStyle = pal.bronze + 'aa';
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(innerL, y + deckH + archDrop);
+  g.quadraticCurveTo((innerL + innerR) * 0.5, y + deckH - 6, innerR, y + deckH + archDrop);
+  g.stroke();
+
+  // Solid bridge deck masonry
+  g.fillStyle = pal.stoneMid;
+  g.fillRect(x, y, w, deckH);
+  // Individual carved voussoir block joints across deck
+  g.fillStyle = pal.stoneDark;
+  for (let bx = x + 28; bx < x + w - 16; bx += 32) {
+    g.fillRect(bx, y + 4, 2, deckH - 4);
+  }
+  // Top walking coping
+  g.fillStyle = isSafeGlow
+    ? `rgba(165, 243, 252, ${(0.72 + 0.24 * safePulse).toFixed(3)})`
+    : pal.stoneLight;
+  g.fillRect(x - 2, y, w + 4, 4);
+  g.fillStyle = isSafeGlow ? '#67e8f9' : pal.bronzeBright;
+  g.fillRect(x, y + 4, w, 2);
+  g.fillStyle = pal.stoneDark;
+  g.fillRect(x, y + deckH - 2, w, 2);
+}
+
+/** Riveted industrial iron-and-bronze catwalk with diagonal cross-truss (minimal overhead traversal only) */
+function drawCisternIronCatwalk(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pal: CisternStagePalette,
+  collapses: boolean,
+  isSafeGlow: boolean,
+  safePulse: number
+): void {
+  const trussH = Math.max(12, h);
+  // Dark iron truss cavity
+  g.fillStyle = 'rgba(6, 14, 20, 0.88)';
+  g.fillRect(x, y + 3, w, trussH - 3);
+  // Diagonal steel X-truss bracing
+  g.strokeStyle = collapses ? 'rgba(251, 191, 36, 0.55)' : pal.bronze + '88';
+  g.lineWidth = 1.4;
+  g.beginPath();
+  const step = 22;
+  for (let tx = x + 2; tx < x + w - 6; tx += step) {
+    const nx = Math.min(x + w - 2, tx + step);
+    g.moveTo(tx, y + 4);
+    g.lineTo(nx, y + trussH - 1);
+    g.moveTo(nx, y + 4);
+    g.lineTo(tx, y + trussH - 1);
+  }
+  g.stroke();
+  // End wall/truss corbel brackets
+  g.fillStyle = pal.bronze;
+  g.fillRect(x, y + trussH, 8, 8);
+  g.fillRect(x + w - 8, y + trussH, 8, 8);
+  // Riveted iron grating top rail
+  g.fillStyle = isSafeGlow
+    ? `rgba(165, 243, 252, ${(0.76 + 0.22 * safePulse).toFixed(3)})`
+    : collapses
+      ? '#d97706'
+      : pal.stoneLight;
+  g.fillRect(x, y, w, 3);
+  g.fillStyle = isSafeGlow ? '#67e8f9' : pal.bronzeBright;
+  g.fillRect(x, y + trussH - 2, w, 2);
+  // Grating rivets
+  g.fillStyle = collapses ? '#fef08a' : pal.glyphGlow + '99';
+  for (let rx = x + 12; rx < x + w - 10; rx += 24) {
+    g.fillRect(rx, y + 1, 3, 2);
+  }
+}
+
+/** Fractured carved stone remnant ledge with jagged masonry underside */
+function drawCisternBrokenRemnant(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pal: CisternStagePalette
+): void {
+  g.fillStyle = pal.stoneDark;
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(x + w, y);
+  g.lineTo(x + w - 4, y + h + 6);
+  g.lineTo(x + Math.round(w * 0.72), y + h + 18);
+  g.lineTo(x + Math.round(w * 0.5), y + h + 8);
+  g.lineTo(x + Math.round(w * 0.28), y + h + 22);
+  g.lineTo(x + 6, y + h + 5);
+  g.closePath();
+  g.fill();
+  g.fillStyle = pal.stoneMid;
+  g.fillRect(x + 2, y + 3, w - 4, h - 2);
+  g.fillStyle = pal.stoneLight;
+  g.fillRect(x, y, w, 4);
+  g.fillStyle = pal.bronze;
+  g.fillRect(x + 4, y + 4, w - 8, 2);
+}
+
+/** Stage 5 oscillating counterweight hoist cradle suspended by twin ceiling chains & pulleys */
+function drawCisternCounterweightLift(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pal: CisternStagePalette,
+  t: number
+): void {
+  // Twin heavy bronze counterweight chains rising into overhead gloom
+  g.strokeStyle = pal.bronzeBright + '88';
+  g.lineWidth = 2.4;
+  g.setLineDash([5, 3]);
+  g.beginPath();
+  g.moveTo(x + 11, 16);
+  g.lineTo(x + 11, y);
+  g.moveTo(x + w - 11, 16);
+  g.lineTo(x + w - 11, y);
+  g.stroke();
+  g.setLineDash([]);
+
+  // Overhead pulley sheaves attached to lift corners
+  for (const sx of [x + 11, x + w - 11]) {
+    g.fillStyle = pal.stoneDark;
+    g.beginPath();
+    g.arc(sx, y - 4, 6, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = pal.bronzeBright;
+    g.lineWidth = 1.6;
+    g.stroke();
+  }
+
+  // Cast-iron lift cradle with diagonal underside carriage
+  g.fillStyle = '#132a38';
+  g.fillRect(x, y, w, h);
+  g.fillStyle = '#fbbf24';
+  g.fillRect(x, y, w, 3);
+  g.strokeStyle = pal.bronzeBright;
+  g.lineWidth = 1.4;
+  g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  // Glowing amber counterweight studs
+  const pulse = 0.65 + 0.35 * Math.sin(t * 4.5 + x * 0.02);
+  g.fillStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+  for (let rx = x + 16; rx < x + w - 14; rx += 26) {
+    g.fillRect(rx, y + 6, 5, 3);
+  }
+}
+
+/** Stage 5 fractured aqueduct keystone block with glowing fault lines when cracking */
+function drawCisternKeystoneSpan(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pal: CisternStagePalette,
+  cracking: boolean
+): void {
+  // Tapered keystone silhouette with weathered under-corbel
+  g.fillStyle = cracking ? '#3b151a' : pal.stoneDark;
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(x + w, y);
+  g.lineTo(x + w - 8, y + h + 8);
+  g.lineTo(x + 8, y + h + 8);
+  g.closePath();
+  g.fill();
+
+  g.fillStyle = cracking ? '#5c1d24' : pal.stoneMid;
+  g.fillRect(x + 3, y + 3, w - 6, h - 1);
+  g.fillStyle = cracking ? '#f87171' : pal.stoneLight;
+  g.fillRect(x, y, w, 3);
+  g.strokeStyle = cracking ? '#fca5a5' : pal.bronze;
+  g.lineWidth = 1.2;
+  g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+  if (cracking) {
+    // Glowing crimson-amber fracture fissures splitting across the collapsing stone
+    g.strokeStyle = '#fef08a';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(x + w * 0.28, y + 1);
+    g.lineTo(x + w * 0.36, y + h * 0.65);
+    g.lineTo(x + w * 0.31, y + h + 6);
+    g.moveTo(x + w * 0.68, y + 1);
+    g.lineTo(x + w * 0.61, y + h * 0.7);
+    g.lineTo(x + w * 0.66, y + h + 6);
+    g.stroke();
+  } else {
+    g.fillStyle = pal.glyphGlow + '99';
+    for (let rx = x + 16; rx < x + w - 14; rx += 28) {
+      g.fillRect(rx, y + 5, 4, 2);
+    }
   }
 }
 
