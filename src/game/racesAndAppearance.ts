@@ -636,11 +636,28 @@ export type ShakeLevel = 'off' | 'normal' | 'high';
 export type VfxQuality = 'normal' | 'max';
 export type TouchHudMode = 'auto' | 'on' | 'off';
 export type FpsCapOption = 0 | 30 | 60 | 90 | 120 | 144;
-export type HudThemeId = 'cistern' | 'crimson' | 'emerald' | 'amethyst' | 'obsidian' | 'gilded' | 'custom';
+export type HudThemeId = 'harbor_brass' | 'cistern_glass' | 'ashen_iron' | 'thornmire' | 'relic_gold' | 'custom';
+export type HudThemeMotif = 'rivets' | 'wave' | 'iron' | 'thorns' | 'relic';
 
 export interface HudThemePreset {
   id: HudThemeId;
   name: string;
+  tagline: string;
+  // Core chrome palette tokens (full swap across canvas HUD, minimap, slots, and touch controls)
+  panelFill: string;
+  panelEdgeHi: string;
+  panelEdgeLo: string;
+  barLife: string;
+  barES: string;
+  barAccent: string;
+  textPrimary: string;
+  textMuted: string;
+  slotEmpty: string;
+  slotFilled: string;
+  buttonFace: string;
+  buttonEdge: string;
+  motif: HudThemeMotif;
+  // Shared menu & legacy-compatible aliases
   bg: string;
   panel: string;
   panel2: string;
@@ -658,123 +675,174 @@ export interface HudThemePreset {
 }
 
 export const HUD_THEMES: Record<Exclude<HudThemeId, 'custom'>, HudThemePreset> = {
-  cistern: {
-    id: 'cistern',
-    name: 'Cistern Gold (Default)',
-    bg: '#161925',
-    panel: '#22283a',
-    panel2: '#1b2030',
-    line: '#3d4766',
-    gold: '#f2c14e',
-    fg: '#eef0f7',
-    dim: '#98a1bd',
-    canvasBg: '#10121c',
-    canvasBorder: '#3d4766',
-    canvasAccent: '#f2c14e',
-    canvasHp: '#ff6b6b',
-    canvasEs: '#7fe0ff',
-    canvasXp: '#f2c14e',
-    canvasText: '#eef0f7'
+  harbor_brass: {
+    id: 'harbor_brass',
+    name: 'Harbor Brass',
+    tagline: 'Deep maritime navy · burnished brass · warm gold',
+    panelFill: 'rgba(10, 22, 44, 0.86)',
+    panelEdgeHi: '#e3aa42',
+    panelEdgeLo: '#050b18',
+    barLife: '#e54858',
+    barES: '#5ad2f4',
+    barAccent: '#ffd166',
+    textPrimary: '#f2f6ff',
+    textMuted: '#99b0d4',
+    slotEmpty: 'rgba(7, 15, 30, 0.80)',
+    slotFilled: 'rgba(24, 44, 76, 0.92)',
+    buttonFace: 'rgba(13, 28, 54, 0.56)',
+    buttonEdge: 'rgba(227, 170, 66, 0.86)',
+    motif: 'rivets',
+    bg: '#0c1628',
+    panel: '#162540',
+    panel2: '#101d33',
+    line: '#a37832',
+    gold: '#ffd166',
+    fg: '#f2f6ff',
+    dim: '#99b0d4',
+    canvasBg: '#0a162c',
+    canvasBorder: '#e3aa42',
+    canvasAccent: '#ffd166',
+    canvasHp: '#e54858',
+    canvasEs: '#5ad2f4',
+    canvasXp: '#ffd166',
+    canvasText: '#f2f6ff'
   },
-  crimson: {
-    id: 'crimson',
-    name: 'Blood Altar',
-    bg: '#1b1116',
-    panel: '#2d1a22',
-    panel2: '#23141b',
-    line: '#6b3242',
-    gold: '#ff6b7a',
-    fg: '#faeef0',
-    dim: '#c298a1',
-    canvasBg: '#160d11',
-    canvasBorder: '#7a3347',
-    canvasAccent: '#ff6b7a',
-    canvasHp: '#ff4757',
-    canvasEs: '#ffb8c6',
-    canvasXp: '#ff9f43',
-    canvasText: '#faeef0'
+  cistern_glass: {
+    id: 'cistern_glass',
+    name: 'Cistern Glass',
+    tagline: 'Translucent brine glass · ice-cyan rim · frosted aqua',
+    panelFill: 'rgba(6, 36, 46, 0.80)',
+    panelEdgeHi: '#59e8ff',
+    panelEdgeLo: '#02151c',
+    barLife: '#ff5e84',
+    barES: '#b4f4ff',
+    barAccent: '#6df5ff',
+    textPrimary: '#e4fbff',
+    textMuted: '#7ec4d6',
+    slotEmpty: 'rgba(4, 24, 32, 0.76)',
+    slotFilled: 'rgba(14, 62, 78, 0.88)',
+    buttonFace: 'rgba(8, 44, 58, 0.50)',
+    buttonEdge: 'rgba(89, 232, 255, 0.88)',
+    motif: 'wave',
+    bg: '#06202b',
+    panel: '#0e3645',
+    panel2: '#092a36',
+    line: '#33a9c7',
+    gold: '#6df5ff',
+    fg: '#e4fbff',
+    dim: '#7ec4d6',
+    canvasBg: '#06242e',
+    canvasBorder: '#59e8ff',
+    canvasAccent: '#6df5ff',
+    canvasHp: '#ff5e84',
+    canvasEs: '#b4f4ff',
+    canvasXp: '#38d9f8',
+    canvasText: '#e4fbff'
   },
-  emerald: {
-    id: 'emerald',
-    name: 'Verdant Saltwood',
-    bg: '#101c19',
-    panel: '#1a2e28',
-    panel2: '#142420',
-    line: '#316354',
-    gold: '#54e08a',
-    fg: '#eafaf2',
-    dim: '#8fb8a8',
-    canvasBg: '#0c1613',
-    canvasBorder: '#316354',
-    canvasAccent: '#54e08a',
-    canvasHp: '#ff6b6b',
-    canvasEs: '#64f5d2',
-    canvasXp: '#a8f288',
-    canvasText: '#eafaf2'
+  ashen_iron: {
+    id: 'ashen_iron',
+    name: 'Ashen Iron',
+    tagline: 'Bolted gunmetal steel · charcoal plate · forge ember',
+    panelFill: 'rgba(28, 30, 35, 0.90)',
+    panelEdgeHi: '#c2cad8',
+    panelEdgeLo: '#0c0d10',
+    barLife: '#f04438',
+    barES: '#8db4d8',
+    barAccent: '#ff7b29',
+    textPrimary: '#f3f4f6',
+    textMuted: '#a2a8b4',
+    slotEmpty: 'rgba(18, 19, 23, 0.86)',
+    slotFilled: 'rgba(46, 49, 58, 0.94)',
+    buttonFace: 'rgba(34, 36, 42, 0.62)',
+    buttonEdge: 'rgba(194, 202, 216, 0.84)',
+    motif: 'iron',
+    bg: '#181a1f',
+    panel: '#282b33',
+    panel2: '#202229',
+    line: '#7d8696',
+    gold: '#ff7b29',
+    fg: '#f3f4f6',
+    dim: '#a2a8b4',
+    canvasBg: '#1c1e23',
+    canvasBorder: '#c2cad8',
+    canvasAccent: '#ff7b29',
+    canvasHp: '#f04438',
+    canvasEs: '#8db4d8',
+    canvasXp: '#ff7b29',
+    canvasText: '#f3f4f6'
   },
-  amethyst: {
-    id: 'amethyst',
-    name: 'Hollow Veil',
-    bg: '#161124',
-    panel: '#251d3d',
-    panel2: '#1d1631',
-    line: '#554185',
-    gold: '#c98aff',
-    fg: '#f3edff',
-    dim: '#a89bc9',
-    canvasBg: '#110d1c',
-    canvasBorder: '#5f4896',
-    canvasAccent: '#c98aff',
-    canvasHp: '#ff5d8f',
-    canvasEs: '#9bf2ea',
-    canvasXp: '#e056fd',
-    canvasText: '#f3edff'
+  thornmire: {
+    id: 'thornmire',
+    name: 'Thornmire',
+    tagline: 'Bog emerald · weathered bone · venom chartreuse',
+    panelFill: 'rgba(14, 34, 19, 0.88)',
+    panelEdgeHi: '#dfd4a6',
+    panelEdgeLo: '#061108',
+    barLife: '#d63c65',
+    barES: '#5ef2b5',
+    barAccent: '#a6f23c',
+    textPrimary: '#eef7e2',
+    textMuted: '#99b88c',
+    slotEmpty: 'rgba(9, 22, 12, 0.82)',
+    slotFilled: 'rgba(27, 56, 32, 0.92)',
+    buttonFace: 'rgba(18, 44, 24, 0.58)',
+    buttonEdge: 'rgba(223, 212, 166, 0.84)',
+    motif: 'thorns',
+    bg: '#0e1f12',
+    panel: '#1a3620',
+    panel2: '#132a18',
+    line: '#7b8a57',
+    gold: '#a6f23c',
+    fg: '#eef7e2',
+    dim: '#99b88c',
+    canvasBg: '#0e2213',
+    canvasBorder: '#dfd4a6',
+    canvasAccent: '#a6f23c',
+    canvasHp: '#d63c65',
+    canvasEs: '#5ef2b5',
+    canvasXp: '#a6f23c',
+    canvasText: '#eef7e2'
   },
-  obsidian: {
-    id: 'obsidian',
-    name: 'Obsidian Frost',
-    bg: '#0d121a',
-    panel: '#182230',
-    panel2: '#121a26',
-    line: '#334a66',
-    gold: '#7fe0ff',
-    fg: '#e8f4fc',
-    dim: '#8aa4bf',
-    canvasBg: '#0a0f17',
-    canvasBorder: '#365578',
-    canvasAccent: '#7fe0ff',
-    canvasHp: '#ff6b6b',
-    canvasEs: '#7fe0ff',
-    canvasXp: '#60a5fa',
-    canvasText: '#e8f4fc'
-  },
-  gilded: {
-    id: 'gilded',
-    name: 'Sovereign Ivory',
-    bg: '#1c1812',
-    panel: '#2e271d',
-    panel2: '#241e16',
-    line: '#6b5a3e',
-    gold: '#ffe066',
-    fg: '#fbf6e9',
-    dim: '#bfb299',
-    canvasBg: '#16120d',
-    canvasBorder: '#7a6544',
-    canvasAccent: '#ffe066',
-    canvasHp: '#f25c54',
-    canvasEs: '#90e0ef',
-    canvasXp: '#ffe066',
-    canvasText: '#fbf6e9'
+  relic_gold: {
+    id: 'relic_gold',
+    name: 'Relic Gold',
+    tagline: 'Imperial plum velvet · cathedral gold · rose filigree',
+    panelFill: 'rgba(42, 14, 38, 0.88)',
+    panelEdgeHi: '#ffd24c',
+    panelEdgeLo: '#160514',
+    barLife: '#ff3b6b',
+    barES: '#d8a4ff',
+    barAccent: '#ff9ef2',
+    textPrimary: '#fff2e8',
+    textMuted: '#d0a3c8',
+    slotEmpty: 'rgba(28, 9, 26, 0.82)',
+    slotFilled: 'rgba(68, 22, 60, 0.92)',
+    buttonFace: 'rgba(52, 16, 46, 0.58)',
+    buttonEdge: 'rgba(255, 210, 76, 0.90)',
+    motif: 'relic',
+    bg: '#240d21',
+    panel: '#3b1636',
+    panel2: '#2e112a',
+    line: '#bd8a3c',
+    gold: '#ffd24c',
+    fg: '#fff2e8',
+    dim: '#d0a3c8',
+    canvasBg: '#2a0e26',
+    canvasBorder: '#ffd24c',
+    canvasAccent: '#ff9ef2',
+    canvasHp: '#ff3b6b',
+    canvasEs: '#d8a4ff',
+    canvasXp: '#ff9ef2',
+    canvasText: '#fff2e8'
   }
 };
 
 export const HUD_THEME_ORDER: Exclude<HudThemeId, 'custom'>[] = [
-  'cistern',
-  'obsidian',
-  'crimson',
-  'emerald',
-  'amethyst',
-  'gilded'
+  'harbor_brass',
+  'cistern_glass',
+  'ashen_iron',
+  'thornmire',
+  'relic_gold'
 ];
 
 export type AntiAliasMode = 'auto' | 'off' | '4x' | '8x' | '16x' | '32x';
@@ -865,6 +933,9 @@ export interface GameSettings {
   touchOpacity: number;
   mobileFlickControls: boolean;
   combatDebug: boolean;
+  showEndgameGuide: boolean;
+  showDummyOverlay: boolean;
+  sandboxPowerOverride: number | null;
   showKeybinds: boolean;
   padPrompts: PadPromptSetting;
   cursorSpeed: number;
@@ -894,6 +965,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchOpacity: 0.48,
   mobileFlickControls: false,
   combatDebug: false,
+  showEndgameGuide: false,
+  showDummyOverlay: true,
+  sandboxPowerOverride: null,
   showKeybinds: true,
   padPrompts: 'auto',
   cursorSpeed: 1.0,
@@ -903,21 +977,34 @@ export const DEFAULT_SETTINGS: GameSettings = {
   pixelSharp: false,
   antiAlias: 'auto',
   fpsCap: 0,
-  hudTheme: 'cistern',
-  hudAccent: '#f2c14e',
-  hudBgAlpha: 0.94
+  hudTheme: 'harbor_brass',
+  hudAccent: '#ffd166',
+  hudBgAlpha: 0.90
+};
+
+const LEGACY_HUD_THEME_MAP: Record<string, Exclude<HudThemeId, 'custom'>> = {
+  cistern: 'harbor_brass',
+  obsidian: 'cistern_glass',
+  crimson: 'ashen_iron',
+  emerald: 'thornmire',
+  amethyst: 'relic_gold',
+  gilded: 'relic_gold'
 };
 
 export function resolveHudPalette(s: GameSettings): HudThemePreset {
-  const base =
-    s.hudTheme && s.hudTheme !== 'custom' && HUD_THEMES[s.hudTheme]
-      ? HUD_THEMES[s.hudTheme]
-      : HUD_THEMES.cistern;
+  const mappedId =
+    s.hudTheme && s.hudTheme !== 'custom'
+      ? (s.hudTheme in HUD_THEMES ? (s.hudTheme as Exclude<HudThemeId, 'custom'>) : LEGACY_HUD_THEME_MAP[s.hudTheme])
+      : undefined;
+  const base = mappedId && HUD_THEMES[mappedId] ? HUD_THEMES[mappedId] : HUD_THEMES.harbor_brass;
   if (s.hudTheme === 'custom' && /^#[0-9a-fA-F]{6}$/.test(s.hudAccent || '')) {
     return {
       ...base,
       id: 'custom',
       name: 'Custom Accent',
+      panelEdgeHi: s.hudAccent,
+      barAccent: s.hudAccent,
+      buttonEdge: s.hudAccent,
       gold: s.hudAccent,
       line: s.hudAccent,
       canvasBorder: s.hudAccent,
@@ -935,10 +1022,15 @@ export function loadSettings(): GameSettings {
     const validFps: FpsCapOption = FPS_CAP_OPTIONS.includes(Number(p.fpsCap) as FpsCapOption)
       ? (Number(p.fpsCap) as FpsCapOption)
       : 0;
+    const rawTheme = typeof p.hudTheme === 'string' ? p.hudTheme : '';
     const validTheme: HudThemeId =
-      p.hudTheme === 'custom' || (typeof p.hudTheme === 'string' && p.hudTheme in HUD_THEMES)
-        ? (p.hudTheme as HudThemeId)
-        : 'cistern';
+      rawTheme === 'custom'
+        ? 'custom'
+        : rawTheme in HUD_THEMES
+          ? (rawTheme as HudThemeId)
+          : rawTheme in LEGACY_HUD_THEME_MAP
+            ? LEGACY_HUD_THEME_MAP[rawTheme]
+            : 'harbor_brass';
     const validAccent =
       typeof p.hudAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.hudAccent)
         ? p.hudAccent
@@ -989,6 +1081,12 @@ export function loadSettings(): GameSettings {
       touchOpacity: typeof p.touchOpacity === 'number' ? Math.max(0.15, Math.min(1, p.touchOpacity)) : DEFAULT_SETTINGS.touchOpacity,
       mobileFlickControls: Boolean(p.mobileFlickControls),
       combatDebug: Boolean(p.combatDebug),
+      showEndgameGuide: Boolean(p.showEndgameGuide),
+      showDummyOverlay: p.showDummyOverlay !== false,
+      sandboxPowerOverride:
+        typeof p.sandboxPowerOverride === 'number' && Number.isFinite(p.sandboxPowerOverride) && p.sandboxPowerOverride >= 100
+          ? Math.round(p.sandboxPowerOverride)
+          : null,
       showKeybinds: p.showKeybinds !== false,
       padPrompts: validPadPrompts,
       cursorSpeed: typeof p.cursorSpeed === 'number' && Number.isFinite(p.cursorSpeed) ? Math.max(0.4, Math.min(2.2, p.cursorSpeed)) : 1.0,

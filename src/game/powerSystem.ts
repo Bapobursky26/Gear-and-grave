@@ -621,15 +621,19 @@ export function computeEndgameDirective(hero: any, save: any, st?: any): Endgame
     }
   }
 
-  // 5. Ironjaw Craft Bridge quest (skip if player is already high-Power raid-ready!)
-  if (!questsCompleted['spine_blacksmith_reforge'] && deep >= 20 && pw.power < 465) {
+  // 5. Ironjaw Craft Bridge quest (skip if completed, ready-to-claim, or already raid-ready!)
+  const craftBridgeDone = Boolean(
+    questsCompleted['spine_blacksmith_reforge'] ||
+      hero?.quests?.progress?.['spine_blacksmith_reforge']?.done
+  );
+  if (!craftBridgeDone && deep >= 20 && pw.power < 465) {
     return {
       badge: 'POST-100 · CRAFT BRIDGE',
       next: 'Bring a Depth 30+ Rare Weapon to Torvald Ironjaw & Reforge once',
       why: 'A crafted high-iLvl Rare weapon often beats a low-iLvl Unique — plus Ironjaw pays orbs & a guaranteed forge roll',
       then: nextUnclearedPin
-        ? `Challenge ${nextUnclearedPin.name} (Pinnacle T1) for Boss Uniques & Seal Keys`
-        : 'Farm Astrolabe Maps & Gems toward Cistern Raid (Req Power 480)',
+        ? `Defeat ${nextUnclearedPin.name} (Pinnacle T1 · Req Power 385) → Cistern Raid (Req 480)`
+        : 'Push Depth 30+ & Astrolabes toward Cistern Raid (Req Power 480)',
       reqPower: Math.max(390, pw.power),
       playerPower: pw.power,
       actionId: 'blacksmith',
@@ -637,15 +641,15 @@ export function computeEndgameDirective(hero: any, save: any, st?: any): Endgame
     };
   }
 
-  // 6. Specific next uncleared Pinnacle Boss (only while < 3 cleared or Power still below raid tier)
+  // 6. Specific next uncleared Pinnacle Boss (literal next step right after Craft Bridge!)
   if (nextUnclearedPin && (pinCount < 3 || pw.power < 465)) {
     const pSpec = getPinnacleActivityPower(nextUnclearedPin.id, 1);
     const uqList = (PINNACLE_ADVERTISED_UNIQUES[nextUnclearedPin.id] || []).join(' / ');
     return {
       badge: `POST-100 · PINNACLES (${pinCount}/5)`,
-      next: `Defeat ${nextUnclearedPin.name} (Req Power ${pSpec.recommendedPower})`,
-      why: `Drops ${uqList || 'Pinnacle Uniques'}, Reliquary Seal Keys & Prestige XP`,
-      then: pinCount + 1 >= 3 ? 'Push Astrolabes & Gems → The Cistern Reliquary (Req Power 480)' : 'Clear remaining Pinnacle Bosses to build Seal Keys & Power',
+      next: `Defeat ${nextUnclearedPin.name} (Pinnacle T1 · Req ${pSpec.recommendedPower})`,
+      why: `Drops ${uqList || 'Pinnacle Uniques'}, Reliquary Seal Keys & Prestige XP toward Power 480`,
+      then: pinCount + 1 >= 3 ? 'Reach Power 480 → Enter The Cistern Reliquary (Stage I)' : 'Push Depth 30+ & clear remaining Pinnacle Bosses (Target Power 480)',
       reqPower: pSpec.recommendedPower,
       playerPower: pw.power,
       actionId: 'pinnacle',
@@ -885,3 +889,97 @@ export function getAdaptiveGearGuidance(hero: any, save: any, st?: any): Adaptiv
     }
   ];
 }
+
+export interface WeeklyFeaturedChase {
+  weekKey: string;
+  id: string;
+  title: string;
+  subtitle: string;
+  objective: string;
+  rewardSummary: string;
+  color: string;
+  progress: number;
+  target: number;
+  ready: boolean;
+  claimed: boolean;
+  actionId: 'cistern' | 'pinnacle' | 'depths' | 'astrolabe';
+  rewards: { flux: number; sealKeys: number; gold: number; exalted: number };
+}
+
+function currentIsoWeekKey(): string {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function getWeeklyFeaturedChase(hero: any, save: any): WeeklyFeaturedChase {
+  const weekKey = currentIsoWeekKey();
+  const wkNum = Number(weekKey.split('-W')[1] || 1);
+  const rot = wkNum % 3;
+  const claimedMap = (hero?.weeklyChaseClaimed || save?.weeklyChaseClaimed || {}) as Record<string, boolean>;
+  const claimed = Boolean(claimedMap[weekKey]);
+  const tracker = (hero?.weeklyChaseProgress?.[weekKey] || {}) as {
+    cisternStages?: number;
+    pinnacles?: number;
+    depths?: number;
+    elites?: number;
+  };
+
+  if (rot === 0) {
+    const prog = Math.min(2, Number(tracker.cisternStages || 0));
+    return {
+      weekKey,
+      id: 'weekly_cistern_vanguard',
+      title: 'CISTERN VANGUARD',
+      subtitle: 'Rotating Raid Challenge (Solo or Co-op)',
+      objective: 'Clear 2 Cistern Reliquary Stages (Stage I–II+)',
+      rewardSummary: '+50 Brand Flux · +1 Seal Key · +1 Exalted Orb · 4,000g',
+      color: '#38bdf8',
+      progress: prog,
+      target: 2,
+      ready: prog >= 2 && !claimed,
+      claimed,
+      actionId: 'cistern',
+      rewards: { flux: 50, sealKeys: 1, gold: 4000, exalted: 1 }
+    };
+  }
+  if (rot === 1) {
+    const prog = Math.min(2, Number(tracker.pinnacles || 0));
+    return {
+      weekKey,
+      id: 'weekly_pinnacle_bounty',
+      title: 'THRONE BREAKER',
+      subtitle: 'Rotating Pinnacle Boss Hunt',
+      objective: 'Defeat 2 Pinnacle or Reliquary Bosses (Any Tier)',
+      rewardSummary: '+45 Brand Flux · +1 Seal Key · +1 Exalted Orb · 3,500g',
+      color: '#fbbf24',
+      progress: prog,
+      target: 2,
+      ready: prog >= 2 && !claimed,
+      claimed,
+      actionId: 'pinnacle',
+      rewards: { flux: 45, sealKeys: 1, gold: 3500, exalted: 1 }
+    };
+  }
+  const prog = Math.min(3, Number(tracker.depths || 0));
+  return {
+    weekKey,
+    id: 'weekly_depth_delver',
+    title: 'DEPTH CONQUEROR',
+    subtitle: 'Rotating Map & Spire Expedition',
+    objective: 'Clear 3 Zones, Astrolabes, or Abyssal Spire Floors',
+    rewardSummary: '+40 Brand Flux · +1 Seal Key · +1 Exalted Orb · 3,000g',
+    color: '#c084fc',
+    progress: prog,
+    target: 3,
+    ready: prog >= 3 && !claimed,
+    claimed,
+    actionId: 'depths',
+    rewards: { flux: 40, sealKeys: 1, gold: 3000, exalted: 1 }
+  };
+}
+

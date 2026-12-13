@@ -58,6 +58,7 @@ export interface PlayerPresence {
   };
   x: number;
   y: number;
+  z?: number;
   vx: number;
   vy: number;
   face: -1 | 1;
@@ -243,6 +244,8 @@ export interface EnemyAttackPayload {
   y: number;
   vx?: number;
   vy?: number;
+  r?: number;
+  label?: string;
   dmg: number;
   col?: string;
   elem?: string;
@@ -522,6 +525,8 @@ export type ClientNetMessage =
       conduitSlammed?: boolean;
       sideKeyFound?: boolean;
       dunkedCount?: number;
+      floodInset?: number;
+      safeZone?: { x: number; y: number; r: number; active: boolean; warning?: boolean };
     }
   | {
       type: 'raid:whisper';
@@ -723,6 +728,8 @@ export type ServerNetMessage =
       conduitSlammed?: boolean;
       sideKeyFound?: boolean;
       dunkedCount?: number;
+      floodInset?: number;
+      safeZone?: { x: number; y: number; r: number; active: boolean; warning?: boolean };
     }
   | {
       type: 'raid:whisper';

@@ -111,6 +111,7 @@ export interface BossShockwaveObj {
   thickness: number;
   jumpable: boolean;
   hitPlayer: boolean;
+  vaulted?: boolean;
   dmg: number;
   elem: ElementType;
   color: string;
@@ -568,6 +569,7 @@ export const MOVE_TELEGRAPH_LABELS: Record<string, { label: string; wind: number
 
 export interface BossHostContext {
   WW: number;
+  WH?: number;
   curFloor: number;
   S: any;
   P: any;
@@ -662,8 +664,44 @@ export function checkBossPhaseTransition(e: any, ctx: BossHostContext): boolean 
  */
 export function executeBossMove(e: any, act: string, ctx: BossHostContext): boolean {
   const { P, WW, curFloor, arenaObjs, hazards, fx, delayedActions, clamp, rnd } = ctx;
+  const WH = ctx.WH || Math.max(420, Math.round(curFloor * 1.85));
+  const isoY = (yVal?: number) => clamp(yVal !== undefined ? yVal : P.y, 48, WH - 42);
+  const randIsoY = () => clamp(rnd(68, WH - 58), 52, WH - 48);
+  const spawnIsoMeteor = (
+    tx: number,
+    ty: number,
+    r: number,
+    warnT: number,
+    speed: number,
+    dmg: number,
+    elem: ElementType,
+    color: string,
+    leavesPool?: 'lava' | 'frost' | 'ink' | 'wax' | 'salt' | 'blight' | 'bramble',
+    poolDur?: number
+  ) => {
+    const cx = clamp(tx, 38, WW - 38);
+    const cy = isoY(ty);
+    arenaObjs.push({
+      kind: 'meteor',
+      x: cx - 22,
+      y: cy - 125,
+      targetX: cx,
+      targetY: cy,
+      r,
+      warnT,
+      maxWarnT: warnT,
+      falling: false,
+      speed,
+      dmg,
+      elem,
+      color,
+      leavesPool,
+      poolDur
+    });
+  };
   const dx = P.x - e.x;
-  const toP = Math.atan2(P.y - 10 - (e.y - e.h / 2), dx);
+  const dy = P.y - e.y;
+  const toP = Math.atan2(dy, dx);
   const ph = e.phase || 1;
   const dir = dx >= 0 ? 1 : -1;
   const col = e.projColor || e.color || '#ff7a3d';
@@ -671,21 +709,22 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
 
   const spawnSafeZone = (label: string, zoneColor: string, zoneElem: ElementType, warnSec: number) => {
     const spots = [
-      { x: 205, y: 255 },
-      { x: 480, y: 205 },
-      { x: 755, y: 255 },
-      { x: 480, y: curFloor }
+      { x: Math.round(WW * 0.25), y: Math.round(WH * 0.32) },
+      { x: Math.round(WW * 0.75), y: Math.round(WH * 0.32) },
+      { x: Math.round(WW * 0.25), y: Math.round(WH * 0.68) },
+      { x: Math.round(WW * 0.75), y: Math.round(WH * 0.68) },
+      { x: Math.round(WW * 0.50), y: Math.round(WH * 0.50) }
     ];
-    // Pick a spot at least 150px away from player so they must actively reposition
-    const sorted = spots.sort((a, b) => Math.abs(b.x - P.x) - Math.abs(a.x - P.x));
+    // Pick a spot across the isometric floor so players actively reposition
+    const sorted = spots.sort((a, b) => Math.hypot(b.x - P.x, b.y - P.y) - Math.hypot(a.x - P.x, a.y - P.y));
     const chosen = sorted[Math.random() < 0.65 ? 0 : 1];
     ctx.say(e.x, e.y - e.h - 24, label, zoneColor);
     ctx.sfx('boss_roar');
     arenaObjs.push({
       kind: 'safe_zone',
       x: chosen.x,
-      y: chosen.y - 18,
-      r: 56,
+      y: chosen.y,
+      r: 62,
       warnT: warnSec,
       maxWarnT: warnSec,
       detonated: false,
@@ -704,70 +743,55 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     if (allow > 0) {
       ctx.say(e.x, e.y - e.h - 16, msg, msgCol);
       for (let i = 0; i < allow; i++) {
-        const cx = clamp(i === 0 ? 205 : i === 1 ? WW - 205 : WW * 0.5, 80, WW - 80);
-        const cy = kind === 'prism_mirror' || kind === 'void_eye' || kind === 'bell_chime' ? 168 : 255;
+        const cx = clamp(i === 0 ? WW * 0.26 : i === 1 ? WW * 0.74 : WW * 0.5, 80, WW - 80);
+        const cy = clamp(i === 0 ? WH * 0.30 : i === 1 ? WH * 0.70 : WH * 0.5, 68, WH - 60);
         ctx.spawnConstruct(e, kind, cx, cy);
       }
     }
-    // Always fire a crisp accompanying burst so the turn still threatens
-    for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - e.h / 2, toP + i * 0.22, 165, 0.82, el, col);
+    for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - 8, toP + i * 0.22, 165, 0.82, el, col);
   };
 
   switch (act) {
     /* ===== VAELOR (WAX & RUST) ===== */
     case 'solar_cleave': {
-      e.vx = dir * 355;
+      e.vx = Math.cos(toP) * 320;
+      e.vy = Math.sin(toP) * 320;
       e.dash = 0.44;
-      ctx.spawnSlash(e.x + dir * 26, e.y - e.h * 0.52, 66, dir > 0 ? 0 : Math.PI, '#ff7a3d', 8, 0.28);
+      ctx.spawnSlash(e.x + Math.cos(toP) * 26, e.y - 10 + Math.sin(toP) * 18, 66, toP, '#ff7a3d', 8, 0.28);
       ctx.addShake(5.5, 0.2);
       const waves = ph >= 3 ? 5 : 3;
       for (let wi = -Math.floor(waves / 2); wi <= Math.floor(waves / 2); wi++) {
-        ctx.bolt(e, e.y - e.h * 0.5, (dir > 0 ? 0 : Math.PI) + wi * 0.17, 220, 0.95, 'fire', '#ff7a3d');
+        ctx.bolt(e, e.y - 8, toP + wi * 0.17, 220, 0.95, 'fire', '#ff7a3d');
       }
       return true;
     }
     case 'cinder_rain': {
       const cnt = 4 + ph * 2;
       for (let ci = 0; ci < cnt; ci++) {
-        const tx = ci === 0 ? P.x : clamp(rnd(60, WW - 60), 40, WW - 40);
-        arenaObjs.push({
-          kind: 'meteor',
-          x: tx - 45,
-          y: 20,
-          targetX: tx,
-          targetY: curFloor,
-          r: 22,
-          warnT: 0.65 + ci * 0.13,
-          maxWarnT: 0.65 + ci * 0.13,
-          falling: false,
-          speed: 440,
-          dmg: e.dmg * 1.25,
-          elem: 'fire',
-          color: '#ff7a3d',
-          leavesPool: 'wax',
-          poolDur: 5.5
-        });
+        const tx = ci === 0 ? P.x : rnd(65, WW - 65);
+        const ty = ci === 0 ? P.y : randIsoY();
+        spawnIsoMeteor(tx, ty, 24, 0.72 + ci * 0.13, 440, e.dmg * 1.25, 'fire', '#ff7a3d', 'wax', 5.5);
       }
-      ctx.burstParticles(e.x, e.y - e.h, 18, '#ff7a3d', 60, 180, { ang: -Math.PI / 2, spread: 1.2, grav: 160, altCol: '#ffe066', size: 3 });
+      ctx.burstParticles(e.x, e.y - 18, 16, '#ff7a3d', 50, 140, { ang: -Math.PI / 2, spread: 1.2, grav: 160, altCol: '#ffe066', size: 2.6 });
       return true;
     }
     case 'anvil_drop': {
-      e.vy = -370;
-      e.vx = clamp(dx * 1.35, -280, 280);
+      e.vz = 250;
+      e.z = 1;
+      e.vx = Math.cos(toP) * 210;
+      e.vy = Math.sin(toP) * 210;
       e.slam = true;
       e.slamShockwave = { color: '#ff7a3d', elem: 'fire', count: ph >= 2 ? 2 : 1, pool: 'lava' };
       return true;
     }
     case 'furnace_sweep': {
-      const startAng = dir > 0 ? 0.14 : Math.PI - 0.14;
-      const sweep = dir > 0 ? -0.58 : 0.58;
       arenaObjs.push({
         kind: 'beam',
         x: e.x,
-        y: e.y - e.h * 0.55,
-        angle: startAng,
-        sweepSpd: sweep,
-        len: 520,
+        y: e.y - 10,
+        angle: toP - 0.55,
+        sweepSpd: 0.72,
+        len: 480,
         width: 14,
         warnT: 0.72,
         maxWarnT: 0.72,
@@ -777,23 +801,23 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         elem: 'fire',
         color: '#ff6b3d',
         anchorBoss: e,
-        offsetY: -e.h * 0.55
+        offsetY: -10
       });
       return true;
     }
     case 'molten_wall': {
       const fromLeft = e.x < WW / 2;
-      const gapY = Math.random() < 0.5 ? 225 : 295;
-      ctx.say(e.x, e.y - e.h - 18, 'MOLTEN WALL — JUMP THE GAP!', '#ff7a3d');
+      const gapY = clamp(P.y + rnd(-55, 55), 90, WH - 90);
+      ctx.say(e.x, e.y - e.h - 18, 'MOLTEN WALL — PASS THE GAP!', '#ff7a3d');
       arenaObjs.push({
         kind: 'wall',
-        x: fromLeft ? 16 : WW - 32,
-        yTop: 80,
-        yBot: curFloor,
+        x: fromLeft ? 20 : WW - 36,
+        yTop: 30,
+        yBot: WH - 30,
         vx: fromLeft ? 168 + ph * 16 : -(168 + ph * 16),
         w: 22,
         gapY,
-        gapH: 74,
+        gapH: 88,
         t: 6.2,
         dmg: e.dmg * 1.35,
         elem: 'fire',
@@ -803,18 +827,18 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     }
     case 'crucible_nova': {
       const cnt = 10 + ph * 3;
-      fx.push({ ring: [e.x, e.y - e.h / 2, 76], c: '#ff7a3d', t: 0.34, maxT: 0.34 });
+      fx.push({ ring: [e.x, e.y - 6, 76], c: '#ff7a3d', t: 0.34, maxT: 0.34 });
       ctx.addShake(5.5, 0.22);
       for (let i = 0; i < cnt; i++) {
-        ctx.bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / cnt + ctx.S.t * 0.4, 152, 0.88, 'fire', '#ff7a3d');
+        ctx.bolt(e, e.y - 8, (i * Math.PI * 2) / cnt + ctx.S.t * 0.4, 152, 0.88, 'fire', '#ff7a3d');
       }
       arenaObjs.push({
         kind: 'shockwave',
         x: e.x,
-        y: curFloor,
-        r: 18,
-        maxR: 380,
-        speed: 220 + ph * 20,
+        y: e.y,
+        r: 20,
+        maxR: 360,
+        speed: 200 + ph * 18,
         thickness: 14,
         jumpable: true,
         hitPlayer: false,
@@ -826,27 +850,27 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         t: 0.36,
         fn: () => {
           if (e.dead) return;
-          for (let i = 0; i < cnt; i++) ctx.bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / cnt + Math.PI / cnt, 128, 0.85, 'fire', '#ffe066');
+          for (let i = 0; i < cnt; i++) ctx.bolt(e, e.y - 8, (i * Math.PI * 2) / cnt + Math.PI / cnt, 128, 0.85, 'fire', '#ffe066');
         }
       });
       return true;
     }
     case 'rust_barrage': {
-      // Triple chained dash-cleaves leaving molten wax pools!
       for (let step = 0; step < 3; step++) {
         delayedActions.push({
           t: step * 0.42,
           fn: () => {
             if (e.dead) return;
-            const dStep = P.x >= e.x ? 1 : -1;
-            e.vx = dStep * 390;
+            const sAng = Math.atan2(P.y - e.y, P.x - e.x);
+            e.vx = Math.cos(sAng) * 340;
+            e.vy = Math.sin(sAng) * 340;
             e.dash = 0.32;
-            ctx.spawnSlash(e.x + dStep * 24, e.y - e.h * 0.5, 58, dStep > 0 ? 0 : Math.PI, '#ff7a3d', 7, 0.22);
+            ctx.spawnSlash(e.x + Math.cos(sAng) * 24, e.y - 10 + Math.sin(sAng) * 16, 58, sAng, '#ff7a3d', 7, 0.22);
             arenaObjs.push({
               kind: 'pool',
-              x: clamp(e.x - 28, 20, WW - 76),
-              y: curFloor,
-              w: 56,
+              x: clamp(e.x - 32, 24, WW - 88),
+              y: isoY(e.y),
+              w: 64,
               t: 4.5,
               maxT: 4.5,
               tickCd: 0,
@@ -855,7 +879,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
               color: '#ff7a3d',
               poolStyle: 'wax'
             });
-            for (let i = -1; i <= 1; i++) ctx.bolt(e, e.y - e.h * 0.5, (dStep > 0 ? 0 : Math.PI) + i * 0.2, 205, 0.85, 'fire', '#ffe066');
+            for (let i = -1; i <= 1; i++) ctx.bolt(e, e.y - 8, sAng + i * 0.2, 205, 0.85, 'fire', '#ffe066');
           }
         });
       }
@@ -869,13 +893,13 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     /* ===== NYXARA (GLASS & INK) ===== */
     case 'rift_barrage': {
       const fan = ph >= 3 ? 3 : 2;
-      for (let i = -fan; i <= fan; i++) ctx.bolt(e, e.y - e.h * 0.5, toP + i * 0.15, 215, 0.86, 'cold', '#7fe0ff');
+      for (let i = -fan; i <= fan; i++) ctx.bolt(e, e.y - 8, toP + i * 0.15, 215, 0.86, 'cold', '#7fe0ff');
       delayedActions.push({
         t: 0.3,
         fn: () => {
           if (e.dead) return;
-          const a2 = Math.atan2(P.y - 10 - (e.y - e.h / 2), P.x - e.x);
-          for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - e.h * 0.5, a2 + i * 0.18, 240, 0.9, 'cold', '#bdefff');
+          const a2 = Math.atan2(P.y - e.y, P.x - e.x);
+          for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - 8, a2 + i * 0.18, 240, 0.9, 'cold', '#bdefff');
         }
       });
       return true;
@@ -883,23 +907,28 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     case 'frost_prism': {
       const existingMirrors = ctx.foes.filter((f) => !f.dead && f.isBossConstruct).length;
       if (existingMirrors < 2 && Math.random() < 0.55) {
-        ctx.spawnConstruct(e, 'prism_mirror', clamp(rnd(160, WW - 160), 100, WW - 100), rnd(145, 215));
+        ctx.spawnConstruct(e, 'prism_mirror', clamp(rnd(140, WW - 140), 90, WW - 90), randIsoY());
       }
-      const pts = [P.x, P.x - 85, P.x + 85, P.x + (dx > 0 ? 150 : -150)];
-      pts.slice(0, 2 + ph).forEach((px, idx) => {
-        hazards.push({ x: clamp(px, 24, WW - 24), y: curFloor, t: 0.72 + idx * 0.08, dmg: e.dmg * 1.25, chill: true, elem: 'cold', elemRatio: 0.92, src: e });
+      const pts = [
+        { x: P.x, y: P.y },
+        { x: P.x - 75, y: P.y - 36 },
+        { x: P.x + 75, y: P.y + 36 },
+        { x: P.x + (dx > 0 ? 115 : -115), y: P.y }
+      ];
+      pts.slice(0, 2 + ph).forEach((pt, idx) => {
+        const wt = 0.74 + idx * 0.08;
+        hazards.push({ x: clamp(pt.x, 34, WW - 34), y: isoY(pt.y), r: 28, t: wt, maxT: wt, col: '#7fe0ff', dmg: e.dmg * 1.25, chill: true, elem: 'cold', elemRatio: 0.92, src: e });
       });
-      for (let i = 0; i < 6 + ph * 2; i++) ctx.bolt(e, e.y - e.h * 0.5, (i * Math.PI * 2) / (6 + ph * 2), 135, 0.82, 'cold', '#7fe0ff');
+      for (let i = 0; i < 6 + ph * 2; i++) ctx.bolt(e, e.y - 8, (i * Math.PI * 2) / (6 + ph * 2), 135, 0.82, 'cold', '#7fe0ff');
       return true;
     }
     case 'starless_dash': {
       const ox = e.x;
-      const oy = e.y - e.h / 2;
-      const destX = clamp(P.x + (dx > 0 ? 88 : -88), 44, WW - 44);
-      const destY = clamp(P.y - 26, 85, curFloor - 18);
+      const oy = e.y - 8;
+      const destX = clamp(P.x + Math.cos(toP) * 86, 44, WW - 44);
+      const destY = isoY(P.y + Math.sin(toP) * 58);
       const ang = Math.atan2(destY - oy, destX - ox);
       const dist = Math.hypot(destX - ox, destY - oy);
-      // Leave a delayed razor laser along her flight path!
       arenaObjs.push({
         kind: 'beam',
         x: ox,
@@ -908,8 +937,8 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         sweepSpd: 0,
         len: Math.max(120, dist + 60),
         width: 11,
-        warnT: 0.45,
-        maxWarnT: 0.45,
+        warnT: 0.48,
+        maxWarnT: 0.48,
         activeT: 0.48,
         tickCd: 0,
         dmg: e.dmg * 1.15,
@@ -918,21 +947,21 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       });
       e.x = destX;
       e.y = destY;
-      ctx.spawnSlash(e.x, e.y - e.h / 2, 54, Math.atan2(P.y - e.y, P.x - e.x), '#7fe0ff', 7, 0.24);
-      if (Math.hypot(P.x - e.x, P.y - 10 - (e.y - e.h / 2)) < 68) {
+      ctx.spawnSlash(e.x, e.y - 10, 54, Math.atan2(P.y - e.y, P.x - e.x), '#7fe0ff', 7, 0.24);
+      if (Math.hypot(P.x - e.x, P.y - e.y) < 68) {
         ctx.damagePlayer(e.dmg * 1.35, e, true, 'cold', 0.95);
       }
       return true;
     }
     case 'ink_geyser': {
-      // Ink slowing pools + falling crystalline icicles!
       for (let i = 0; i < 2 + Math.min(2, ph); i++) {
-        const px = i === 0 ? clamp(P.x - 36, 20, WW - 92) : clamp(rnd(40, WW - 110), 20, WW - 92);
+        const px = i === 0 ? clamp(P.x - 38, 28, WW - 104) : clamp(rnd(44, WW - 110), 28, WW - 104);
+        const py = i === 0 ? isoY(P.y) : randIsoY();
         arenaObjs.push({
           kind: 'pool',
           x: px,
-          y: curFloor,
-          w: 72,
+          y: py,
+          w: 76,
           t: 6.2,
           maxT: 6.2,
           tickCd: 0,
@@ -944,36 +973,22 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         });
       }
       for (let i = 0; i < 4 + ph; i++) {
-        const tx = clamp(P.x + (i - 2) * 72 + rnd(-18, 18), 36, WW - 36);
-        arenaObjs.push({
-          kind: 'meteor',
-          x: tx,
-          y: 16,
-          targetX: tx,
-          targetY: curFloor,
-          r: 18,
-          warnT: 0.55 + i * 0.12,
-          maxWarnT: 0.55 + i * 0.12,
-          falling: false,
-          speed: 490,
-          dmg: e.dmg * 1.15,
-          elem: 'cold',
-          color: '#bdefff'
-        });
+        const tx = P.x + (i - 2) * 58 + rnd(-18, 18);
+        const ty = P.y + rnd(-46, 46);
+        spawnIsoMeteor(tx, ty, 20, 0.62 + i * 0.12, 480, e.dmg * 1.15, 'cold', '#bdefff');
       }
       return true;
     }
     case 'mirror_waltz': {
-      // 3 rapid triangle blinks leaving 3 intersecting razor beams!
       for (let step = 0; step < 3; step++) {
         delayedActions.push({
           t: step * 0.34,
           fn: () => {
             if (e.dead) return;
             const ox = e.x;
-            const oy = e.y - e.h / 2;
-            const nx = step === 0 ? clamp(P.x - 130, 50, WW - 50) : step === 1 ? clamp(P.x + 130, 50, WW - 50) : clamp(P.x, 80, WW - 80);
-            const ny = step === 2 ? 125 : 210;
+            const oy = e.y - 8;
+            const nx = step === 0 ? clamp(P.x - 110, 50, WW - 50) : step === 1 ? clamp(P.x + 110, 50, WW - 50) : clamp(P.x, 70, WW - 70);
+            const ny = step === 2 ? isoY(P.y - 72) : isoY(P.y + (step === 0 ? -42 : 48));
             const ang = Math.atan2(ny - oy, nx - ox);
             arenaObjs.push({
               kind: 'beam',
@@ -1001,16 +1016,15 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     }
     case 'glass_curtain': {
       const fromLeft = Math.random() < 0.5;
-      const gapY = Math.random() < 0.5 ? 210 : 285;
       arenaObjs.push({
         kind: 'wall',
-        x: fromLeft ? 18 : WW - 34,
-        yTop: 70,
-        yBot: curFloor,
+        x: fromLeft ? 20 : WW - 36,
+        yTop: 30,
+        yBot: WH - 30,
         vx: fromLeft ? 185 + ph * 14 : -(185 + ph * 14),
         w: 18,
-        gapY,
-        gapH: 72,
+        gapY: clamp(P.y + rnd(-60, 60), 90, WH - 90),
+        gapH: 88,
         t: 5.8,
         dmg: e.dmg * 1.25,
         elem: 'cold',
@@ -1019,18 +1033,18 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
     case 'prismatic_spiral': {
-      e.x = clamp(WW * 0.5, 100, WW - 100);
-      e.y = 195;
+      e.x = clamp(WW * 0.5, 90, WW - 90);
+      e.y = clamp(WH * 0.5, 80, WH - 80);
       const arms = ph >= 3 ? 4 : 2;
       const base = Math.random() * Math.PI;
       for (let i = 0; i < arms; i++) {
         arenaObjs.push({
           kind: 'beam',
           x: e.x,
-          y: e.y - e.h / 2,
+          y: e.y - 8,
           angle: base + (i * Math.PI * 2) / arms,
           sweepSpd: 0.58,
-          len: 540,
+          len: 500,
           width: 11,
           warnT: 0.82,
           maxWarnT: 0.82,
@@ -1040,7 +1054,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           elem: 'cold',
           color: '#7fe0ff',
           anchorBoss: e,
-          offsetY: -e.h / 2
+          offsetY: -8
         });
       }
       return true;
@@ -1053,14 +1067,14 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     /* ===== MALAKOR (THE HUSH / CHAOS) ===== */
     case 'entropy_beams': {
       const arms = 6 + ph * 2;
-      for (let i = 0; i < arms; i++) ctx.bolt(e, e.y - e.h * 0.55, toP + (i * Math.PI * 2) / arms, 165, 0.9, 'chaos', '#e056fd');
+      for (let i = 0; i < arms; i++) ctx.bolt(e, e.y - 8, toP + (i * Math.PI * 2) / arms, 165, 0.9, 'chaos', '#e056fd');
       arenaObjs.push({
         kind: 'beam',
         x: e.x,
-        y: e.y - e.h * 0.55,
-        angle: toP - 0.35,
+        y: e.y - 8,
+        angle: toP - 0.38,
         sweepSpd: 0.72,
-        len: 520,
+        len: 480,
         width: 12,
         warnT: 0.65,
         maxWarnT: 0.65,
@@ -1070,31 +1084,31 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         elem: 'chaos',
         color: '#e056fd',
         anchorBoss: e,
-        offsetY: -e.h * 0.55
+        offsetY: -8
       });
       return true;
     }
     case 'singularity_pull': {
       e.pullT = 0.92;
       ctx.say(e.x, e.y - e.h - 14, 'SINGULARITY PULL!', '#e056fd');
-      fx.push({ ring: [e.x, e.y - e.h / 2, 100], c: '#e056fd', t: 0.42, maxT: 0.42 });
+      fx.push({ ring: [e.x, e.y - 8, 100], c: '#e056fd', t: 0.42, maxT: 0.42 });
       return true;
     }
     case 'blight_eruption': {
-      // Sequential chasing chaos pillars + creeping blight pool
       for (let i = 0; i < 4 + ph; i++) {
         delayedActions.push({
           t: i * 0.24,
           fn: () => {
             if (e.dead) return;
-            const hx = clamp(P.x + rnd(-16, 16), 28, WW - 28);
-            hazards.push({ x: hx, y: curFloor, t: 0.62, dmg: e.dmg * 1.3, elem: 'chaos', elemRatio: 0.95, src: e });
+            const hx = clamp(P.x + rnd(-22, 22), 34, WW - 34);
+            const hy = isoY(P.y + rnd(-22, 22));
+            hazards.push({ x: hx, y: hy, r: 28, t: 0.68, maxT: 0.68, col: '#c084fc', dmg: e.dmg * 1.3, elem: 'chaos', elemRatio: 0.95, src: e });
             if (i % 2 === 0) {
               arenaObjs.push({
                 kind: 'pool',
-                x: clamp(hx - 28, 20, WW - 76),
-                y: curFloor,
-                w: 56,
+                x: clamp(hx - 30, 24, WW - 86),
+                y: hy,
+                w: 60,
                 t: 5.0,
                 maxT: 5.0,
                 tickCd: 0,
@@ -1110,17 +1124,18 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
     case 'hush_blink': {
-      fx.push({ ring: [e.x, e.y - e.h / 2, 30], c: '#c084fc', t: 0.24 });
+      fx.push({ ring: [e.x, e.y - 8, 30], c: '#c084fc', t: 0.24 });
       e.x = clamp(P.x, 55, WW - 55);
-      e.y = Math.max(105, P.y - 115);
-      e.vy = 260;
+      e.y = isoY(P.y);
+      e.z = 56;
+      e.vz = -180;
       e.slam = true;
       e.slamShockwave = { color: '#e056fd', elem: 'chaos', count: 1 };
       return true;
     }
     case 'void_cross': {
-      const cx = clamp(e.x, 120, WW - 120);
-      const cy = Math.min(curFloor - 45, 220);
+      const cx = clamp(e.x, 110, WW - 110);
+      const cy = isoY(e.y);
       for (let i = 0; i < 2; i++) {
         arenaObjs.push({
           kind: 'beam',
@@ -1128,7 +1143,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           y: cy,
           angle: i === 0 ? 0.2 : Math.PI - 0.2,
           sweepSpd: i === 0 ? 0.62 : -0.62,
-          len: 540,
+          len: 500,
           width: 13,
           warnT: 0.78,
           maxWarnT: 0.78,
@@ -1145,13 +1160,13 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       const fromLeft = Math.random() < 0.5;
       arenaObjs.push({
         kind: 'wall',
-        x: fromLeft ? 16 : WW - 34,
-        yTop: 65,
-        yBot: curFloor,
+        x: fromLeft ? 20 : WW - 36,
+        yTop: 30,
+        yBot: WH - 30,
         vx: fromLeft ? 175 + ph * 14 : -(175 + ph * 14),
         w: 20,
-        gapY: Math.random() < 0.5 ? 200 : 292,
-        gapH: 74,
+        gapY: clamp(P.y + rnd(-55, 55), 90, WH - 90),
+        gapH: 88,
         t: 6.0,
         dmg: e.dmg * 1.32,
         elem: 'chaos',
@@ -1162,24 +1177,10 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     case 'chaos_collapse': {
       e.pullT = 0.85;
       for (let i = 0; i < 5; i++) {
-        const tx = clamp(120 + i * 180, 40, WW - 40);
-        arenaObjs.push({
-          kind: 'meteor',
-          x: tx,
-          y: 16,
-          targetX: tx,
-          targetY: curFloor,
-          r: 22,
-          warnT: 0.8 + i * 0.14,
-          maxWarnT: 0.8 + i * 0.14,
-          falling: false,
-          speed: 430,
-          dmg: e.dmg * 1.25,
-          elem: 'chaos',
-          color: '#ff70d9',
-          leavesPool: 'blight',
-          poolDur: 4.5
-        });
+        const ang = (i * Math.PI * 2) / 5;
+        const tx = e.x + Math.cos(ang) * 115;
+        const ty = e.y + Math.sin(ang) * 78;
+        spawnIsoMeteor(tx, ty, 24, 0.8 + i * 0.14, 430, e.dmg * 1.25, 'chaos', '#ff70d9', 'blight', 4.5);
       }
       return true;
     }
@@ -1190,41 +1191,43 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
 
     /* ===== AURELIUS (CLOCKWORK KEEPER) ===== */
     case 'chrono_slash': {
-      const targetX = clamp(P.x + (dx > 0 ? -52 : 52), 38, WW - 38);
-      fx.push({ line: [e.x, e.y - e.h / 2, targetX, curFloor - 26], c: '#ffe066', t: 0.3, maxT: 0.3 });
+      const targetX = clamp(P.x + (dx > 0 ? -52 : 52), 42, WW - 42);
+      const targetY = isoY(P.y + rnd(-20, 20));
+      fx.push({ line: [e.x, e.y - 10, targetX, targetY - 10], c: '#ffe066', t: 0.3, maxT: 0.3 });
       e.x = targetX;
-      e.y = curFloor;
-      ctx.spawnSlash(e.x, e.y - e.h * 0.5, 68, Math.atan2(P.y - 10 - (e.y - e.h / 2), P.x - e.x), '#ffe066', 8, 0.26);
+      e.y = targetY;
+      ctx.spawnSlash(e.x, e.y - 10, 68, Math.atan2(P.y - e.y, P.x - e.x), '#ffe066', 8, 0.26);
       ctx.addShake(6, 0.2);
-      if (Math.hypot(P.x - e.x, P.y - 10 - (e.y - e.h / 2)) < 74) {
+      if (Math.hypot(P.x - e.x, P.y - e.y) < 74) {
         ctx.damagePlayer(e.dmg * 1.55, e, false, 'light', 0.9);
       }
-      for (let i = 0; i < 4; i++) ctx.bolt(e, e.y - e.h / 2, (i * Math.PI) / 2 + Math.PI / 4, 192, 0.88, 'light', '#ffe066');
+      for (let i = 0; i < 4; i++) ctx.bolt(e, e.y - 8, (i * Math.PI) / 2 + Math.PI / 4, 192, 0.88, 'light', '#ffe066');
       return true;
     }
     case 'clockwork_ring': {
       const hands = 12;
       const off = ctx.S.t * 1.1;
-      fx.push({ ring: [e.x, e.y - e.h / 2, 68], c: '#ffe066', t: 0.3, maxT: 0.3 });
-      for (let i = 0; i < hands; i++) ctx.bolt(e, e.y - e.h / 2, off + (i * Math.PI * 2) / hands, 145, 0.86, 'light', '#ffe066');
+      fx.push({ ring: [e.x, e.y - 8, 68], c: '#ffe066', t: 0.3, maxT: 0.3 });
+      for (let i = 0; i < hands; i++) ctx.bolt(e, e.y - 8, off + (i * Math.PI * 2) / hands, 145, 0.86, 'light', '#ffe066');
       delayedActions.push({
         t: 0.38,
         fn: () => {
           if (e.dead) return;
-          for (let i = 0; i < hands; i++) ctx.bolt(e, e.y - e.h / 2, -off + (i * Math.PI * 2) / hands + 0.14, 170, 0.86, 'light', '#ffffff');
+          for (let i = 0; i < hands; i++) ctx.bolt(e, e.y - 8, -off + (i * Math.PI * 2) / hands + 0.14, 170, 0.86, 'light', '#ffffff');
         }
       });
       return true;
     }
     case 'time_fracture': {
-      // Sweeping left-to-right or right-to-left lightning cascade across the arena!
       const sweepDir = Math.random() < 0.5 ? 1 : -1;
-      const count = 8 + ph;
+      const count = 6 + ph;
+      const bandY = isoY(P.y);
       for (let i = 0; i < count; i++) {
         const px = sweepDir > 0 ? 75 + i * ((WW - 150) / (count - 1)) : WW - 75 - i * ((WW - 150) / (count - 1));
-        hazards.push({ x: clamp(px, 30, WW - 30), y: curFloor, t: 0.55 + i * 0.14, dmg: e.dmg * 1.3, elem: 'light', elemRatio: 0.95, src: e });
+        const wt = 0.62 + i * 0.14;
+        hazards.push({ x: clamp(px, 34, WW - 34), y: isoY(bandY + ((i % 2) * 2 - 1) * 26), r: 28, t: wt, maxT: wt, col: '#ffe066', dmg: e.dmg * 1.3, elem: 'light', elemRatio: 0.95, src: e });
       }
-      for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - e.h / 2, toP + i * 0.18, 195, 0.85, 'light', '#ffe066');
+      for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - 8, toP + i * 0.18, 195, 0.85, 'light', '#ffe066');
       return true;
     }
     case 'pendulum_beam': {
@@ -1232,11 +1235,11 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       arenaObjs.push({
         kind: 'beam',
         x: WW * 0.5,
-        y: 52,
-        angle: fromRight ? 0.58 : Math.PI - 0.58,
-        sweepSpd: fromRight ? 0.82 : -0.82,
+        y: WH * 0.5,
+        angle: fromRight ? 0.35 : Math.PI - 0.35,
+        sweepSpd: fromRight ? 0.78 : -0.78,
         len: 460,
-        width: 15,
+        width: 14,
         warnT: 0.78,
         maxWarnT: 0.78,
         activeT: 2.1,
@@ -1248,7 +1251,6 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
     case 'temporal_echo': {
-      // 3 rapid dashes + 0.6s later golden afterimages repeat the exact same 3 slashes!
       const echoes: { x: number; y: number; ang: number }[] = [];
       for (let step = 0; step < 3; step++) {
         delayedActions.push({
@@ -1256,15 +1258,16 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           fn: () => {
             if (e.dead) return;
             const nx = clamp(P.x + (step % 2 === 0 ? -55 : 55), 42, WW - 42);
-            const ang = Math.atan2(P.y - 10 - (curFloor - 28), P.x - nx);
-            fx.push({ line: [e.x, e.y - e.h / 2, nx, curFloor - 28], c: '#ffe066', t: 0.25, maxT: 0.25 });
+            const ny = isoY(P.y + (step === 1 ? -28 : 24));
+            const ang = Math.atan2(P.y - ny, P.x - nx);
+            fx.push({ line: [e.x, e.y - 10, nx, ny - 10], c: '#ffe066', t: 0.25, maxT: 0.25 });
             e.x = nx;
-            e.y = curFloor;
-            ctx.spawnSlash(nx, curFloor - 28, 60, ang, '#ffe066', 7, 0.22);
-            if (Math.hypot(P.x - nx, P.y - 10 - (curFloor - 28)) < 64) {
+            e.y = ny;
+            ctx.spawnSlash(nx, ny - 10, 60, ang, '#ffe066', 7, 0.22);
+            if (Math.hypot(P.x - nx, P.y - ny) < 64) {
               ctx.damagePlayer(e.dmg * 1.15, e, false, 'light', 0.9);
             }
-            echoes.push({ x: nx, y: curFloor - 28, ang });
+            echoes.push({ x: nx, y: ny, ang });
           }
         });
         delayedActions.push({
@@ -1273,12 +1276,12 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
             if (e.dead) return;
             const ec = echoes[step];
             if (!ec) return;
-            ctx.spawnSlash(ec.x, ec.y, 68, ec.ang, '#ffffff', 8, 0.26);
+            ctx.spawnSlash(ec.x, ec.y - 10, 68, ec.ang, '#ffffff', 8, 0.26);
             fx.push({ ring: [ec.x, ec.y, 44], c: '#ffe066', t: 0.26 });
-            if (Math.hypot(P.x - ec.x, P.y - 10 - ec.y) < 62) {
+            if (Math.hypot(P.x - ec.x, P.y - ec.y) < 62) {
               ctx.damagePlayer(e.dmg * 1.1, e, false, 'light', 0.9);
             }
-            ctx.bolt(e, ec.y, ec.ang, 210, 0.85, 'light', '#ffe066');
+            ctx.bolt(e, ec.y - 8, ec.ang, 210, 0.85, 'light', '#ffe066');
           }
         });
       }
@@ -1286,28 +1289,15 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     }
     case 'cistern_barrage': {
       for (let i = 0; i < 6 + ph; i++) {
-        const tx = i % 2 === 0 ? clamp(P.x + rnd(-35, 35), 36, WW - 36) : clamp(rnd(65, WW - 65), 36, WW - 36);
-        arenaObjs.push({
-          kind: 'meteor',
-          x: tx,
-          y: 12,
-          targetX: tx,
-          targetY: curFloor,
-          r: 20,
-          warnT: 0.58 + i * 0.13,
-          maxWarnT: 0.58 + i * 0.13,
-          falling: false,
-          speed: 520,
-          dmg: e.dmg * 1.25,
-          elem: 'light',
-          color: '#ffe066'
-        });
+        const tx = i % 2 === 0 ? P.x + rnd(-35, 35) : rnd(65, WW - 65);
+        const ty = i % 2 === 0 ? P.y + rnd(-28, 28) : randIsoY();
+        spawnIsoMeteor(tx, ty, 22, 0.62 + i * 0.13, 510, e.dmg * 1.25, 'light', '#ffe066');
       }
       return true;
     }
     case 'clockface_overdrive': {
       const cx = WW * 0.5;
-      const cy = 205;
+      const cy = WH * 0.5;
       arenaObjs.push(
         {
           kind: 'beam',
@@ -1315,7 +1305,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           y: cy,
           angle: 0,
           sweepSpd: 0.62,
-          len: 520,
+          len: 500,
           width: 13,
           warnT: 0.82,
           maxWarnT: 0.82,
@@ -1331,7 +1321,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           y: cy,
           angle: Math.PI,
           sweepSpd: -0.42,
-          len: 520,
+          len: 500,
           width: 13,
           warnT: 0.82,
           maxWarnT: 0.82,
@@ -1349,45 +1339,43 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
 
-    /* ===== VEXARION (SHEPHERD OF THE HOLLOW — 100% UNIQUE!) ===== */
+    /* ===== VEXARION (SHEPHERD OF THE HOLLOW) ===== */
     case 'soul_urn_summon': {
       spawnConstructPair('soul_urn', ph >= 2 ? 2 : 1, 'SOUL URNS RAISED! SHATTER THEM!', '#9bf2ea');
       return true;
     }
     case 'shepherd_reap': {
-      // Sweeping low spectral scythe wall (jump over it!) + lunging reap
       const fromBoss = e.x < P.x;
       arenaObjs.push({
         kind: 'wall',
         x: e.x,
-        yTop: curFloor - 66,
-        yBot: curFloor,
-        vx: fromBoss ? 220 + ph * 16 : -(220 + ph * 16),
+        yTop: 32,
+        yBot: WH - 32,
+        vx: fromBoss ? 210 + ph * 16 : -(210 + ph * 16),
         w: 20,
-        gapY: curFloor - 110, // jump over the scythe blade!
-        gapH: 40,
+        gapY: clamp(P.y + (Math.random() < 0.5 ? -75 : 75), 86, WH - 86),
+        gapH: 88,
         t: 4.5,
         dmg: e.dmg * 1.32,
         elem: 'chaos',
         color: '#9bf2ea'
       });
-      ctx.spawnSlash(e.x + dir * 28, e.y - e.h * 0.45, 70, dir > 0 ? 0 : Math.PI, '#c98aff', 8, 0.28);
+      ctx.spawnSlash(e.x + Math.cos(toP) * 28, e.y - 10 + Math.sin(toP) * 18, 70, toP, '#c98aff', 8, 0.28);
       return true;
     }
     case 'wraith_choir': {
-      // 6 hovering skulls launch sequentially toward the player's current position!
       const cnt = 5 + ph;
       ctx.say(e.x, e.y - e.h - 16, 'HOLLOW CHOIR!', '#c98aff');
       for (let i = 0; i < cnt; i++) {
-        const angOff = -Math.PI + (i / Math.max(1, cnt - 1)) * Math.PI;
-        const sx = clamp(e.x + Math.cos(angOff) * 58, 30, WW - 30);
-        const sy = clamp(e.y - e.h - 14 + Math.sin(angOff) * 34, 65, curFloor - 30);
+        const angOff = (i / Math.max(1, cnt)) * Math.PI * 2;
+        const sx = clamp(e.x + Math.cos(angOff) * 56, 34, WW - 34);
+        const sy = isoY(e.y + Math.sin(angOff) * 38);
         fx.push({ ring: [sx, sy, 14], c: '#9bf2ea', t: 0.35 + i * 0.14 });
         delayedActions.push({
           t: 0.32 + i * 0.15,
           fn: () => {
             if (e.dead) return;
-            const aim = Math.atan2(P.y - 10 - sy, P.x - sx);
+            const aim = Math.atan2(P.y - sy, P.x - sx);
             ctx.shots.push({
               x: sx,
               y: sy,
@@ -1407,13 +1395,15 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     }
     case 'cistern_toll': {
       for (let i = -1; i <= 1; i++) {
-        const px = clamp(P.x + i * 86, 26, WW - 26);
-        hazards.push({ x: px, y: curFloor, t: 0.72 + Math.abs(i) * 0.12, dmg: e.dmg * 1.25, elem: 'chaos', elemRatio: 0.92, src: e });
+        const px = clamp(P.x + i * 74, 34, WW - 34);
+        const py = isoY(P.y + i * 26);
+        const wt = 0.72 + Math.abs(i) * 0.12;
+        hazards.push({ x: px, y: py, r: 28, t: wt, maxT: wt, col: '#9bf2ea', dmg: e.dmg * 1.25, elem: 'chaos', elemRatio: 0.92, src: e });
       }
       arenaObjs.push({
         kind: 'pool',
-        x: clamp(P.x - 42, 20, WW - 104),
-        y: curFloor,
+        x: clamp(P.x - 42, 24, WW - 108),
+        y: isoY(P.y),
         w: 84,
         t: 6.0,
         maxT: 6.0,
@@ -1430,10 +1420,10 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         {
           kind: 'beam',
           x: e.x,
-          y: e.y - e.h * 0.55,
+          y: e.y - 8,
           angle: toP - 0.45,
           sweepSpd: 0.55,
-          len: 500,
+          len: 480,
           width: 12,
           warnT: 0.72,
           maxWarnT: 0.72,
@@ -1443,15 +1433,15 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           elem: 'chaos',
           color: '#9bf2ea',
           anchorBoss: e,
-          offsetY: -e.h * 0.55
+          offsetY: -8
         },
         {
           kind: 'beam',
           x: e.x,
-          y: e.y - e.h * 0.55,
+          y: e.y - 8,
           angle: toP + 0.45,
           sweepSpd: -0.55,
-          len: 500,
+          len: 480,
           width: 12,
           warnT: 0.72,
           maxWarnT: 0.72,
@@ -1461,7 +1451,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           elem: 'chaos',
           color: '#c98aff',
           anchorBoss: e,
-          offsetY: -e.h * 0.55
+          offsetY: -8
         }
       );
       return true;
@@ -1475,10 +1465,10 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
             arenaObjs.push({
               kind: 'shockwave',
               x: e.x,
-              y: curFloor,
+              y: e.y,
               r: 18,
-              maxR: 460,
-              speed: 235 + w * 25,
+              maxR: 420,
+              speed: 215 + w * 24,
               thickness: 15,
               jumpable: true,
               hitPlayer: false,
@@ -1514,18 +1504,19 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           t: step * 0.52,
           fn: () => {
             if (e.dead) return;
-            const dStep = P.x >= e.x ? 1 : -1;
-            e.vx = dStep * (310 + ph * 25);
+            const sAng = Math.atan2(P.y - e.y, P.x - e.x);
+            e.vx = Math.cos(sAng) * (290 + ph * 22);
+            e.vy = Math.sin(sAng) * (290 + ph * 22);
             e.dash = 0.42;
-            ctx.spawnSlash(e.x + dStep * 20, e.y - e.h * 0.5, 48, dStep > 0 ? 0 : Math.PI, '#7be078', 6, 0.22);
+            ctx.spawnSlash(e.x + Math.cos(sAng) * 20, e.y - 8 + Math.sin(sAng) * 14, 48, sAng, '#7be078', 6, 0.22);
             if (step === dashes - 1) {
               arenaObjs.push({
                 kind: 'shockwave',
                 x: e.x,
-                y: curFloor,
-                r: 14,
-                maxR: 280,
-                speed: 210,
+                y: e.y,
+                r: 16,
+                maxR: 260,
+                speed: 195,
                 thickness: 12,
                 jumpable: true,
                 hitPlayer: false,
@@ -1542,41 +1533,29 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     case 'salt_spears': {
       const cnt = 4 + ph * 2;
       for (let i = 0; i < cnt; i++) {
-        const tx = i === 0 ? P.x : clamp(rnd(55, WW - 55), 35, WW - 35);
-        arenaObjs.push({
-          kind: 'meteor',
-          x: tx,
-          y: 16,
-          targetX: tx,
-          targetY: curFloor,
-          r: 18,
-          warnT: 0.58 + i * 0.12,
-          maxWarnT: 0.58 + i * 0.12,
-          falling: false,
-          speed: 450,
-          dmg: e.dmg * 1.15,
-          elem: el,
-          color: '#e8f0f8',
-          leavesPool: 'salt',
-          poolDur: 4.5
-        });
+        const tx = i === 0 ? P.x : rnd(55, WW - 55);
+        const ty = i === 0 ? P.y : randIsoY();
+        spawnIsoMeteor(tx, ty, 20, 0.62 + i * 0.12, 450, e.dmg * 1.15, el, '#e8f0f8', 'salt', 4.5);
       }
       return true;
     }
     case 'bramble_quake': {
-      e.vy = -310;
-      e.vx = clamp(dx * 1.0, -210, 210);
+      e.vz = 235;
+      e.z = 1;
+      e.vx = Math.cos(toP) * 180;
+      e.vy = Math.sin(toP) * 180;
       e.slam = true;
       e.slamShockwave = { color: '#54d17a', elem: 'void', count: ph >= 2 ? 2 : 1, pool: 'bramble' };
       return true;
     }
     case 'bramble_creep': {
       for (let i = 0; i < 2 + ph; i++) {
-        const px = i === 0 ? clamp(P.x - 36, 20, WW - 96) : clamp(rnd(40, WW - 110), 20, WW - 96);
+        const px = i === 0 ? clamp(P.x - 38, 24, WW - 100) : clamp(rnd(44, WW - 110), 24, WW - 100);
+        const py = i === 0 ? isoY(P.y) : randIsoY();
         arenaObjs.push({
           kind: 'pool',
           x: px,
-          y: curFloor,
+          y: py,
           w: 76,
           t: 6.5,
           maxT: 6.5,
@@ -1588,20 +1567,20 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           slows: true
         });
       }
-      for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - e.h / 2, toP + i * 0.24, 155, 0.78, 'void', '#8ee05a');
+      for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - 8, toP + i * 0.24, 155, 0.78, 'void', '#8ee05a');
       return true;
     }
     case 'bramble_curtain': {
       const fromLeft = Math.random() < 0.5;
       arenaObjs.push({
         kind: 'wall',
-        x: fromLeft ? 16 : WW - 32,
-        yTop: curFloor - 70,
-        yBot: curFloor,
-        vx: fromLeft ? 190 : -190,
+        x: fromLeft ? 20 : WW - 36,
+        yTop: 32,
+        yBot: WH - 32,
+        vx: fromLeft ? 185 : -185,
         w: 22,
-        gapY: curFloor - 115,
-        gapH: 42,
+        gapY: clamp(P.y + (Math.random() < 0.5 ? -70 : 70), 86, WH - 86),
+        gapH: 86,
         t: 5.2,
         dmg: e.dmg * 1.2,
         elem: 'void',
@@ -1614,8 +1593,10 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
     case 'ossuary_quake': {
-      e.vy = -345;
-      e.vx = clamp(dx * 1.15, -240, 240);
+      e.vz = 245;
+      e.z = 1;
+      e.vx = Math.cos(toP) * 195;
+      e.vy = Math.sin(toP) * 195;
       e.slam = true;
       e.slamShockwave = { color: '#cfd6eb', elem: 'phys', count: ph >= 2 ? 2 : 1 };
       return true;
@@ -1624,13 +1605,13 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       const fromLeft = e.x < WW / 2;
       arenaObjs.push({
         kind: 'wall',
-        x: fromLeft ? 18 : WW - 34,
-        yTop: 85,
-        yBot: curFloor,
+        x: fromLeft ? 20 : WW - 36,
+        yTop: 32,
+        yBot: WH - 32,
         vx: fromLeft ? 175 : -175,
         w: 20,
-        gapY: Math.random() < 0.5 ? 215 : 290,
-        gapH: 76,
+        gapY: clamp(P.y + rnd(-55, 55), 88, WH - 88),
+        gapH: 88,
         t: 5.8,
         dmg: e.dmg * 1.25,
         elem: 'phys',
@@ -1645,23 +1626,10 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     case 'bell_toll_beam': {
       const cnt = ph >= 2 ? 3 : 2;
       for (let i = 0; i < cnt; i++) {
-        const bx = i === 0 ? clamp(P.x, 55, WW - 55) : clamp(rnd(75, WW - 75), 55, WW - 55);
-        arenaObjs.push({
-          kind: 'beam',
-          x: bx,
-          y: 25,
-          angle: Math.PI / 2,
-          sweepSpd: 0,
-          len: curFloor - 20,
-          width: 18,
-          warnT: 0.72 + i * 0.14,
-          maxWarnT: 0.72 + i * 0.14,
-          activeT: 0.55,
-          tickCd: 0,
-          dmg: e.dmg * 1.25,
-          elem: 'light',
-          color: '#ffe066'
-        });
+        const tx = i === 0 ? P.x : rnd(75, WW - 75);
+        const ty = i === 0 ? P.y : randIsoY();
+        const wt = 0.78 + i * 0.14;
+        hazards.push({ x: clamp(tx, 38, WW - 38), y: isoY(ty), r: 30, t: wt, maxT: wt, col: '#ffe066', dmg: e.dmg * 1.25, elem: 'light', elemRatio: 0.92, src: e, label: 'TOLL' });
       }
       return true;
     }
@@ -1669,13 +1637,13 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       const fromLeft = Math.random() < 0.5;
       arenaObjs.push({
         kind: 'wall',
-        x: fromLeft ? 16 : WW - 34,
-        yTop: 85,
-        yBot: curFloor,
+        x: fromLeft ? 20 : WW - 36,
+        yTop: 32,
+        yBot: WH - 32,
         vx: fromLeft ? 178 + ph * 14 : -(178 + ph * 14),
         w: 22,
-        gapY: Math.random() < 0.5 ? 205 : 288,
-        gapH: 76,
+        gapY: clamp(P.y + rnd(-60, 60), 88, WH - 88),
+        gapH: 88,
         t: 6.0,
         dmg: e.dmg * 1.22,
         elem: 'cold',
@@ -1692,7 +1660,7 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
             if (e.dead) return;
             const n = 10;
             for (let i = 0; i < n; i++) {
-              ctx.bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / n + w * 0.32, 138 + w * 24, 0.8, el, col);
+              ctx.bolt(e, e.y - 8, (i * Math.PI * 2) / n + w * 0.32, 138 + w * 24, 0.8, el, col);
             }
           }
         });
@@ -1700,14 +1668,13 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
     case 'hydro_beam': {
-      const startAng = dir > 0 ? 0.12 : Math.PI - 0.12;
       arenaObjs.push({
         kind: 'beam',
         x: e.x,
-        y: e.y - e.h * 0.5,
-        angle: startAng,
-        sweepSpd: dir > 0 ? -0.45 : 0.45,
-        len: 520,
+        y: e.y - 8,
+        angle: toP - 0.45,
+        sweepSpd: 0.52,
+        len: 480,
         width: 15,
         warnT: 0.72,
         maxWarnT: 0.72,
@@ -1717,29 +1684,31 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
         elem: 'cold',
         color: '#63e2c6',
         anchorBoss: e,
-        offsetY: -e.h * 0.5
+        offsetY: -8
       });
       return true;
     }
     case 'leviathan_slam': {
-      e.vy = -340;
-      e.vx = clamp(dx * 1.0, -210, 210);
+      e.vz = 240;
+      e.z = 1;
+      e.vx = Math.cos(toP) * 185;
+      e.vy = Math.sin(toP) * 185;
       e.slam = true;
       e.slamShockwave = { color: '#63e2c6', elem: 'cold', count: ph >= 2 ? 2 : 1, pool: 'frost' };
       return true;
     }
     case 'venom_dive': {
       e.dash = 0.62;
-      e.vx = Math.cos(toP) * 285;
-      e.vy = Math.max(45, Math.sin(toP) * 285);
+      e.vx = Math.cos(toP) * 265;
+      e.vy = Math.sin(toP) * 265;
       delayedActions.push({
         t: 0.38,
         fn: () => {
           if (e.dead) return;
           arenaObjs.push({
             kind: 'pool',
-            x: clamp(e.x - 36, 20, WW - 92),
-            y: curFloor,
+            x: clamp(e.x - 36, 24, WW - 96),
+            y: isoY(e.y),
             w: 72,
             t: 5.8,
             maxT: 5.8,
@@ -1762,16 +1731,17 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           fn: () => {
             if (e.dead) return;
             const ox = e.x;
-            const oy = e.y - e.h / 2;
-            const nx = clamp(P.x + (step % 2 === 0 ? 75 : -75), 40, WW - 40);
-            const ang = Math.atan2(curFloor - 20 - oy, nx - ox);
+            const oy = e.y - 8;
+            const nx = clamp(P.x + (step % 2 === 0 ? 75 : -75), 42, WW - 42);
+            const ny = isoY(P.y + (step === 1 ? -34 : 30));
+            const ang = Math.atan2(ny - oy, nx - ox);
             arenaObjs.push({
               kind: 'beam',
               x: ox,
               y: oy,
               angle: ang,
               sweepSpd: 0,
-              len: Math.max(130, Math.hypot(nx - ox, curFloor - 20 - oy) + 40),
+              len: Math.max(130, Math.hypot(nx - ox, ny - oy) + 40),
               width: 11,
               warnT: 0.42,
               maxWarnT: 0.42,
@@ -1782,8 +1752,8 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
               color: '#ffb84d'
             });
             e.x = nx;
-            e.y = curFloor;
-            ctx.spawnSlash(nx, curFloor - 22, 54, Math.atan2(P.y - curFloor, P.x - nx), '#ffb84d', 6, 0.2);
+            e.y = ny;
+            ctx.spawnSlash(nx, ny - 10, 54, Math.atan2(P.y - ny, P.x - nx), '#ffb84d', 6, 0.2);
           }
         });
       }
@@ -1791,11 +1761,12 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
     }
     case 'ash_decree': {
       const cx = clamp(P.x, 80, WW - 80);
+      const cy = isoY(P.y);
       for (let i = 0; i < 2; i++) {
         arenaObjs.push({
           kind: 'beam',
           x: cx,
-          y: 205,
+          y: cy,
           angle: i === 0 ? Math.PI / 4 : (3 * Math.PI) / 4,
           sweepSpd: ph >= 2 ? (i === 0 ? 0.35 : -0.35) : 0,
           len: 360,
@@ -1809,29 +1780,17 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
           color: '#ff5d6c'
         });
       }
-      e.x = clamp(P.x + (dx > 0 ? -70 : 70), 36, WW - 36);
-      for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - e.h / 2, toP + i * 0.22, 185, 0.85, 'fire', '#ff5d6c');
+      e.x = clamp(P.x + (dx > 0 ? -70 : 70), 38, WW - 38);
+      e.y = isoY(P.y);
+      for (let i = -2; i <= 2; i++) ctx.bolt(e, e.y - 8, toP + i * 0.22, 185, 0.85, 'fire', '#ff5d6c');
       return true;
     }
     case 'starfall': {
       const cnt = 5 + ph * 2;
       for (let i = 0; i < cnt; i++) {
-        const tx = i === 0 ? P.x : clamp(rnd(50, WW - 50), 34, WW - 34);
-        arenaObjs.push({
-          kind: 'meteor',
-          x: tx + 65,
-          y: 12,
-          targetX: tx,
-          targetY: curFloor,
-          r: 20,
-          warnT: 0.56 + i * 0.12,
-          maxWarnT: 0.56 + i * 0.12,
-          falling: false,
-          speed: 490,
-          dmg: e.dmg * 1.2,
-          elem: 'light',
-          color: '#ffe066'
-        });
+        const tx = i === 0 ? P.x : rnd(55, WW - 55);
+        const ty = i === 0 ? P.y : randIsoY();
+        spawnIsoMeteor(tx, ty, 22, 0.60 + i * 0.12, 490, e.dmg * 1.2, 'light', '#ffe066');
       }
       return true;
     }
@@ -1856,21 +1815,24 @@ export function tickBiomeBossArena(dt: number, boss: any, regionId: RegionId, ct
 
   const ph = boss.phase || 1;
   ctx.S.bossEnvCd = Math.max(6.2, 9.8 - ph * 0.9);
-  const { WW, curFloor, P, arenaObjs, clamp, rnd } = ctx;
+  const { WW, curFloor, P, arenaObjs, hazards, clamp, rnd } = ctx;
+  const WH = ctx.WH || Math.max(420, Math.round(curFloor * 1.85));
+  const isoY = (yVal?: number) => clamp(yVal !== undefined ? yVal : P.y, 48, WH - 42);
   const dmg = boss.dmg * 0.9;
 
   switch (regionId) {
     case 'whisperwood': {
-      // Cured Orchard (Salt Rain): Falling petrified canopy salt-shards
+      // Cured Orchard (Salt Rain): Falling petrified canopy salt-shards landing on isometric floor
       for (let i = 0; i < 2; i++) {
-        const tx = i === 0 ? clamp(P.x + rnd(-28, 28), 40, WW - 40) : clamp(rnd(70, WW - 70), 40, WW - 40);
+        const tx = i === 0 ? clamp(P.x + rnd(-28, 28), 42, WW - 42) : clamp(rnd(70, WW - 70), 42, WW - 42);
+        const ty = i === 0 ? isoY(P.y + rnd(-22, 22)) : clamp(rnd(70, WH - 60), 50, WH - 50);
         arenaObjs.push({
           kind: 'meteor',
-          x: tx,
-          y: 12,
+          x: tx - 18,
+          y: ty - 120,
           targetX: tx,
-          targetY: curFloor,
-          r: 17,
+          targetY: ty,
+          r: 20,
           warnT: 0.85 + i * 0.18,
           maxWarnT: 0.85 + i * 0.18,
           falling: false,
@@ -1885,16 +1847,19 @@ export function tickBiomeBossArena(dt: number, boss: any, regionId: RegionId, ct
       break;
     }
     case 'moss_crypt': {
-      // Shatterfields (Glass Rain): Sharp diagonal refractive glass glint beam
+      // Shatterfields (Glass Rain): Refractive glass glint beam across the isometric floor
       const fromLeft = Math.random() < 0.5;
+      const startX = fromLeft ? 34 : WW - 34;
+      const startY = clamp(P.y + rnd(-45, 45), 60, WH - 60);
+      const aim = Math.atan2(P.y - startY, P.x - startX);
       arenaObjs.push({
         kind: 'beam',
-        x: fromLeft ? 40 : WW - 40,
-        y: 30,
-        angle: fromLeft ? 0.42 : Math.PI - 0.42,
+        x: startX,
+        y: startY,
+        angle: aim,
         sweepSpd: 0,
-        len: 740,
-        width: 10,
+        len: 700,
+        width: 11,
         warnT: 0.95,
         maxWarnT: 0.95,
         activeT: 0.45,
@@ -1906,12 +1871,12 @@ export function tickBiomeBossArena(dt: number, boss: any, regionId: RegionId, ct
       break;
     }
     case 'sunken_aqueduct': {
-      // Black Archive (Ink Rain): Creeping cold ink sluice puddle on floor
-      const px = clamp(P.x - 45, 24, WW - 114);
+      // Black Archive (Ink Rain): Creeping cold ink sluice pool on isometric floor
+      const px = clamp(P.x - 45, 28, WW - 118);
       arenaObjs.push({
         kind: 'pool',
         x: px,
-        y: curFloor,
+        y: isoY(P.y),
         w: 90,
         t: 5.8,
         maxT: 5.8,
@@ -1925,15 +1890,16 @@ export function tickBiomeBossArena(dt: number, boss: any, regionId: RegionId, ct
       break;
     }
     case 'thornmire': {
-      // Tallow Deep (Wax Rain): Dripping molten wax globules from ceiling
-      const tx = clamp(P.x + rnd(-40, 40), 44, WW - 44);
+      // Tallow Deep (Wax Rain): Dripping molten wax globules onto isometric floor
+      const tx = clamp(P.x + rnd(-36, 36), 44, WW - 44);
+      const ty = isoY(P.y + rnd(-28, 28));
       arenaObjs.push({
         kind: 'meteor',
-        x: tx,
-        y: 16,
+        x: tx - 14,
+        y: ty - 115,
         targetX: tx,
-        targetY: curFloor,
-        r: 18,
+        targetY: ty,
+        r: 20,
         warnT: 0.88,
         maxWarnT: 0.88,
         falling: false,
@@ -1947,36 +1913,33 @@ export function tickBiomeBossArena(dt: number, boss: any, regionId: RegionId, ct
       break;
     }
     case 'obsidian_vault': {
-      // Iron Orchard (Rust Rain): Pressurized floor steam-vent column
-      const vx = [180, 480, 780][Math.floor(Math.random() * 3)];
-      arenaObjs.push({
-        kind: 'beam',
+      // Iron Orchard (Rust Rain): Pressurized isometric floor steam-vent eruption
+      const vx = clamp(P.x + rnd(-42, 42), 54, WW - 54);
+      const vy = isoY(P.y + rnd(-34, 34));
+      hazards.push({
         x: vx,
-        y: curFloor,
-        angle: -Math.PI / 2,
-        sweepSpd: 0,
-        len: 290,
-        width: 24,
-        warnT: 0.95,
-        maxWarnT: 0.95,
-        activeT: 0.85,
-        tickCd: 0,
+        y: vy,
+        r: 32,
+        t: 0.95,
+        maxT: 0.95,
+        col: '#ff7a3d',
         dmg: dmg * 1.05,
         elem: 'fire',
-        color: '#ff7a3d'
+        elemRatio: 0.92,
+        label: 'STEAM VENT'
       });
       break;
     }
     case 'elder_sanctum': {
-      // The Quiet (Hush Rain): Jumpable silent resonance ripple across the floor
+      // The Quiet (Hush Rain): Hoppable silent resonance ring across the isometric floor
       arenaObjs.push({
         kind: 'shockwave',
         x: WW * 0.5,
-        y: curFloor,
+        y: WH * 0.5,
         r: 20,
-        maxR: 490,
-        speed: 190,
-        thickness: 12,
+        maxR: 460,
+        speed: 185,
+        thickness: 14,
         jumpable: true,
         hitPlayer: false,
         dmg,
@@ -1986,23 +1949,20 @@ export function tickBiomeBossArena(dt: number, boss: any, regionId: RegionId, ct
       break;
     }
     case 'ashen_citadel': {
-      // The Floor (Clear Rain): Cistern lightning lance striking near player
+      // The Floor (Clear Rain): Isometric lightning lance striking near player
       const lx = clamp(P.x + rnd(-24, 24), 40, WW - 40);
-      arenaObjs.push({
-        kind: 'beam',
+      const ly = isoY(P.y + rnd(-20, 20));
+      hazards.push({
         x: lx,
-        y: 20,
-        angle: Math.PI / 2,
-        sweepSpd: 0,
-        len: curFloor - 16,
-        width: 16,
-        warnT: 0.85,
-        maxWarnT: 0.85,
-        activeT: 0.45,
-        tickCd: 0,
+        y: ly,
+        r: 28,
+        t: 0.85,
+        maxT: 0.85,
+        col: '#ffe066',
         dmg: dmg * 1.05,
         elem: 'light',
-        color: '#ffe066'
+        elemRatio: 0.92,
+        label: 'LANCE'
       });
       break;
     }
@@ -2017,19 +1977,19 @@ export function tickBossConstruct(e: any, dt: number, ctx: BossHostContext): voi
   e.pulseT = (e.pulseT || 0) + dt;
   if (e.constructCd > 0) return;
 
-  const { P, curFloor, arenaObjs } = ctx;
+  const { P, arenaObjs } = ctx;
   const kind: BossConstructKind = e.constructKind;
-  const toP = Math.atan2(P.y - 10 - (e.y - e.h / 2), P.x - e.x);
+  const toP = Math.atan2(P.y - e.y, P.x - e.x);
 
   if (kind === 'steam_valve') {
     e.constructCd = 3.2;
-    for (let i = -1; i <= 1; i++) ctx.bolt(e, e.y - e.h / 2, toP + i * 0.24, 155, 0.72, 'fire', '#ff7a3d');
+    for (let i = -1; i <= 1; i++) ctx.bolt(e, e.y - 8, toP + i * 0.24, 155, 0.72, 'fire', '#ff7a3d');
   } else if (kind === 'prism_mirror') {
     e.constructCd = 3.6;
     arenaObjs.push({
       kind: 'beam',
       x: e.x,
-      y: e.y - e.h / 2,
+      y: e.y - 8,
       angle: toP,
       sweepSpd: 0,
       len: 460,
@@ -2047,7 +2007,7 @@ export function tickBossConstruct(e: any, dt: number, ctx: BossHostContext): voi
     arenaObjs.push({
       kind: 'beam',
       x: e.x,
-      y: e.y - e.h / 2,
+      y: e.y - 8,
       angle: toP,
       sweepSpd: 0,
       len: 480,
@@ -2063,23 +2023,22 @@ export function tickBossConstruct(e: any, dt: number, ctx: BossHostContext): voi
   } else if (kind === 'clock_gear') {
     e.constructCd = 3.4;
     for (let i = 0; i < 6; i++) {
-      ctx.bolt(e, e.y - e.h / 2, e.pulseT + (i * Math.PI * 2) / 6, 130, 0.72, 'light', '#ffe066');
+      ctx.bolt(e, e.y - 8, e.pulseT + (i * Math.PI * 2) / 6, 130, 0.72, 'light', '#ffe066');
     }
   } else if (kind === 'soul_urn') {
     e.constructCd = 3.8;
-    // Fires twin homing-style spectral bolts toward player
-    ctx.bolt(e, e.y - e.h / 2, toP - 0.14, 155, 0.76, 'chaos', '#9bf2ea');
-    ctx.bolt(e, e.y - e.h / 2, toP + 0.14, 155, 0.76, 'chaos', '#c98aff');
+    ctx.bolt(e, e.y - 8, toP - 0.14, 155, 0.76, 'chaos', '#9bf2ea');
+    ctx.bolt(e, e.y - 8, toP + 0.14, 155, 0.76, 'chaos', '#c98aff');
   } else if (kind === 'bell_chime') {
     e.constructCd = 3.4;
     arenaObjs.push({
       kind: 'shockwave',
       x: e.x,
-      y: curFloor,
+      y: e.y,
       r: 16,
       maxR: 320,
-      speed: 200,
-      thickness: 12,
+      speed: 195,
+      thickness: 13,
       jumpable: true,
       hitPlayer: false,
       dmg: e.dmg * 0.85,
@@ -2088,10 +2047,10 @@ export function tickBossConstruct(e: any, dt: number, ctx: BossHostContext): voi
     });
   } else if (kind === 'thorn_pod') {
     e.constructCd = 3.1;
-    for (let i = -1; i <= 1; i++) ctx.bolt(e, e.y - e.h / 2, toP + i * 0.28, 140, 0.7, 'void', '#8ee05a');
+    for (let i = -1; i <= 1; i++) ctx.bolt(e, e.y - 8, toP + i * 0.28, 140, 0.7, 'void', '#8ee05a');
   } else if (kind === 'frost_spire') {
     e.constructCd = 3.2;
-    for (let i = 0; i < 4; i++) ctx.bolt(e, e.y - e.h / 2, toP + (i * Math.PI) / 2, 148, 0.74, 'cold', '#bdefff');
+    for (let i = 0; i < 4; i++) ctx.bolt(e, e.y - 8, toP + (i * Math.PI) / 2, 148, 0.74, 'cold', '#bdefff');
   }
 }
 
@@ -2110,12 +2069,13 @@ function distToSegment(px: number, py: number, x1: number, y1: number, x2: numbe
 }
 
 /**
- * Update all active BossArenaObj instances (beams, pools, walls, safe zones, meteors, shockwaves).
+ * Update all active BossArenaObj instances on the 3/4 isometric floor plane.
  */
 export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
-  const { arenaObjs, P, WW, curFloor, fx } = ctx;
+  const { arenaObjs, P, WW, fx } = ctx;
   const px = P.x;
-  const py = P.y - P.h * 0.5;
+  const py = P.y;
+  const pz = Number(P.z || 0);
 
   for (let i = arenaObjs.length - 1; i >= 0; i--) {
     const obj = arenaObjs[i];
@@ -2127,7 +2087,7 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
           continue;
         }
         obj.x = obj.anchorBoss.x;
-        obj.y = obj.anchorBoss.y + (obj.offsetY || -24);
+        obj.y = obj.anchorBoss.y + (obj.offsetY || -8);
       }
       if (obj.warnT > 0) {
         obj.warnT -= dt;
@@ -2138,7 +2098,7 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
         if (obj.tickCd <= 0 && !P.spectral) {
           const x2 = obj.x + Math.cos(obj.angle) * obj.len;
           const y2 = obj.y + Math.sin(obj.angle) * obj.len;
-          const d = distToSegment(px, py, obj.x, obj.y, x2, y2);
+          const d = distToSegment(px, py - 6, obj.x, obj.y, x2, y2);
           if (d < obj.width * 0.55 + 7) {
             obj.tickCd = 0.28;
             ctx.damagePlayer(obj.dmg, obj.anchorBoss, obj.elem === 'cold', obj.elem, 0.92);
@@ -2151,7 +2111,12 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
     } else if (obj.kind === 'pool') {
       obj.t -= dt;
       obj.tickCd -= dt;
-      if (!P.spectral && P.y >= obj.y - 6 && P.y <= obj.y + 8 && P.x + 5 > obj.x && P.x - 5 < obj.x + obj.w) {
+      const rx = Math.max(18, obj.w * 0.5);
+      const ry = rx * 0.62;
+      const cx = obj.x + rx;
+      const cy = obj.y;
+      const normDist = Math.hypot((px - cx) / rx, (py - cy) / ry);
+      if (!P.spectral && pz <= 6 && normDist <= 1.05) {
         if (obj.slows) P.chillT = Math.max(P.chillT || 0, 0.35);
         if (obj.tickCd <= 0) {
           obj.tickCd = 0.48;
@@ -2162,10 +2127,10 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
     } else if (obj.kind === 'wall') {
       obj.t -= dt;
       obj.x += obj.vx * dt;
-      if (!P.spectral && P.x + 5 > obj.x && P.x - 5 < obj.x + obj.w) {
+      if (!P.spectral && pz <= 10 && px + 6 > obj.x && px - 6 < obj.x + obj.w) {
         const inGap = py > obj.gapY - obj.gapH * 0.5 && py < obj.gapY + obj.gapH * 0.5;
-        const inVert = P.y > obj.yTop && P.y - P.h < obj.yBot;
-        if (inVert && !inGap) {
+        const inSpan = py >= obj.yTop && py <= obj.yBot;
+        if (inSpan && !inGap) {
           ctx.damagePlayer(obj.dmg, undefined, obj.elem === 'cold', obj.elem, 0.92);
         }
       }
@@ -2207,18 +2172,17 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
         const d = Math.hypot(dx, dy);
         const step = obj.speed * dt;
         if (d <= step + 4) {
-          // Impact!
-          ctx.addShake(3.5, 0.14);
-          fx.push({ ring: [obj.targetX, obj.targetY - 6, obj.r + 12], c: obj.color, t: 0.28, maxT: 0.28 });
-          ctx.burstParticles(obj.targetX, obj.targetY - 4, 12, obj.color, 45, 145, { grav: 160, size: 2.6 });
-          if (!P.spectral && Math.hypot(px - obj.targetX, py - (obj.targetY - 10)) < obj.r + 10) {
+          ctx.addShake(3.2, 0.13);
+          fx.push({ ring: [obj.targetX, obj.targetY, obj.r + 10], c: obj.color, t: 0.26, maxT: 0.26 });
+          ctx.burstParticles(obj.targetX, obj.targetY, 10, obj.color, 40, 125, { grav: 140, size: 2.3 });
+          if (!P.spectral && Math.hypot(px - obj.targetX, py - obj.targetY) < obj.r + 8) {
             ctx.damagePlayer(obj.dmg, undefined, obj.elem === 'cold', obj.elem, 0.92);
           }
           if (obj.leavesPool) {
             arenaObjs.push({
               kind: 'pool',
-              x: ctx.clamp(obj.targetX - 30, 18, WW - 78),
-              y: curFloor,
+              x: ctx.clamp(obj.targetX - 30, 22, WW - 82),
+              y: obj.targetY,
               w: 60,
               t: obj.poolDur || 4.8,
               maxT: obj.poolDur || 4.8,
@@ -2239,12 +2203,19 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
     } else if (obj.kind === 'shockwave') {
       obj.r += obj.speed * dt;
       if (!obj.hitPlayer && !P.spectral) {
-        const dxAbs = Math.abs(px - obj.x);
-        const onRing = Math.abs(dxAbs - obj.r) < obj.thickness;
-        const lowEnough = obj.jumpable ? P.y >= obj.y - 16 : Math.abs(Math.hypot(px - obj.x, py - obj.y) - obj.r) < obj.thickness;
-        if (onRing && lowEnough) {
-          obj.hitPlayer = true;
-          ctx.damagePlayer(obj.dmg, undefined, obj.elem === 'cold', obj.elem, 0.9);
+        const dRing = Math.hypot(px - obj.x, (py - obj.y) / 0.62);
+        const onRing = Math.abs(dRing - obj.r) < obj.thickness;
+        if (onRing) {
+          if (obj.jumpable && pz > 9) {
+            if (!obj.vaulted) {
+              obj.vaulted = true;
+              ctx.say(px, py - 24, 'VAULTED!', '#7fe0ff');
+              ctx.sfx('dodge');
+            }
+          } else {
+            obj.hitPlayer = true;
+            ctx.damagePlayer(obj.dmg, undefined, obj.elem === 'cold', obj.elem, 0.9);
+          }
         }
       }
       if (obj.r >= obj.maxR) arenaObjs.splice(i, 1);
@@ -2253,32 +2224,51 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
 }
 
 /**
- * Render all BossArenaObj hazards, telegraphs, pools, walls, safe domes, meteors & shockwaves crisply.
+ * Render all BossArenaObj hazards, telegraphs, 3/4 floor pools, walls, colorblind-safe domes, meteors & shockwaves.
  */
 export function drawBossArenaObjects(g: CanvasRenderingContext2D, arenaObjs: BossArenaObj[], t: number, WW: number, WH: number): void {
   if (!arenaObjs.length) return;
+  const ISO_Y = 0.62;
   g.save();
   for (let i = 0; i < arenaObjs.length; i++) {
     const obj = arenaObjs[i];
 
     if (obj.kind === 'pool') {
-      const alpha = Math.min(1, obj.t / 0.8) * 0.62;
+      const alpha = Math.min(1, obj.t / 0.8) * 0.52;
+      const rx = Math.max(18, obj.w * 0.5);
+      const ry = rx * ISO_Y;
+      const cx = obj.x + rx;
+      const cy = obj.y;
       g.fillStyle = obj.color;
       g.globalAlpha = alpha;
-      g.fillRect(Math.round(obj.x), Math.round(obj.y - 4), Math.round(obj.w), 6);
-      g.globalAlpha = alpha * 0.55;
-      for (let bx = obj.x + 6; bx < obj.x + obj.w - 6; bx += 14) {
-        const bob = Math.sin(t * 7 + bx * 0.2) * 3;
-        g.fillRect(Math.round(bx), Math.round(obj.y - 7 + bob), 4, 3);
+      g.beginPath();
+      g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = Math.min(0.85, alpha + 0.25);
+      g.strokeStyle = obj.color;
+      g.lineWidth = 1.6;
+      g.stroke();
+      g.globalAlpha = alpha * 0.7;
+      g.fillStyle = '#ffffff';
+      for (let bi = 0; bi < 3; bi++) {
+        const ang = t * 1.4 + bi * 2.1;
+        const bx = cx + Math.cos(ang) * rx * 0.48;
+        const by = cy + Math.sin(ang) * ry * 0.48;
+        g.fillRect(Math.round(bx), Math.round(by), 2.5, 2);
       }
       g.globalAlpha = 1;
     } else if (obj.kind === 'beam') {
       const x2 = obj.x + Math.cos(obj.angle) * obj.len;
       const y2 = obj.y + Math.sin(obj.angle) * obj.len;
       if (obj.warnT > 0) {
-        // Crisp flashing sightline telegraph!
         const pulse = 0.45 + 0.45 * Math.sin(t * 28);
         g.strokeStyle = obj.color;
+        g.globalAlpha = pulse * 0.35;
+        g.lineWidth = obj.width;
+        g.beginPath();
+        g.moveTo(obj.x, obj.y);
+        g.lineTo(x2, y2);
+        g.stroke();
         g.globalAlpha = pulse;
         g.lineWidth = 2;
         g.setLineDash([6, 5]);
@@ -2289,7 +2279,6 @@ export function drawBossArenaObjects(g: CanvasRenderingContext2D, arenaObjs: Bos
         g.setLineDash([]);
         g.globalAlpha = 1;
       } else {
-        // Live blazing beam with bright white core
         g.strokeStyle = obj.color;
         g.globalAlpha = 0.42;
         g.lineWidth = obj.width + 6;
@@ -2315,81 +2304,110 @@ export function drawBossArenaObjects(g: CanvasRenderingContext2D, arenaObjs: Bos
       const gapTop = obj.gapY - obj.gapH * 0.5;
       const gapBot = obj.gapY + obj.gapH * 0.5;
       g.fillStyle = obj.color;
-      g.globalAlpha = 0.82;
+      g.globalAlpha = 0.78;
       if (gapTop > obj.yTop) {
         g.fillRect(Math.round(obj.x), Math.round(obj.yTop), obj.w, Math.round(gapTop - obj.yTop));
       }
       if (obj.yBot > gapBot) {
         g.fillRect(Math.round(obj.x), Math.round(gapBot), obj.w, Math.round(obj.yBot - gapBot));
       }
-      // Bright inner core
       g.fillStyle = '#ffffff';
-      g.globalAlpha = 0.65;
+      g.globalAlpha = 0.55;
       if (gapTop > obj.yTop) {
         g.fillRect(Math.round(obj.x + obj.w * 0.35), Math.round(obj.yTop), Math.max(3, obj.w * 0.3), Math.round(gapTop - obj.yTop));
       }
       if (obj.yBot > gapBot) {
         g.fillRect(Math.round(obj.x + obj.w * 0.35), Math.round(gapBot), Math.max(3, obj.w * 0.3), Math.round(obj.yBot - gapBot));
       }
-      // Subtle glowing markers framing the safe gap!
-      g.strokeStyle = '#54d17a';
-      g.globalAlpha = 0.9;
+      // Colorblind-safe dashed chevron safe-gap frame
+      g.strokeStyle = '#38bdf8';
+      g.globalAlpha = 0.92;
       g.lineWidth = 2;
+      g.setLineDash([4, 3]);
       g.strokeRect(Math.round(obj.x - 1), Math.round(gapTop), obj.w + 2, Math.round(obj.gapH));
+      g.setLineDash([]);
       g.globalAlpha = 1;
     } else if (obj.kind === 'safe_zone') {
       if (!obj.detonated) {
         const ratio = Math.max(0, obj.warnT / Math.max(0.1, obj.maxWarnT));
-        // Subtle danger tint across the rest of the room
+        const rx = obj.r;
+        const ry = rx * ISO_Y;
         g.fillStyle = obj.color;
-        g.globalAlpha = 0.08 + (1 - ratio) * 0.14;
+        g.globalAlpha = 0.08 + (1 - ratio) * 0.12;
         g.fillRect(0, 0, WW, WH);
-        // Glowing Sanctuary Safe Dome
+        // Colorblind-safe Sanctuary Floor Ellipse (double-ring + 4 cardinal diamond chevrons + interior crosshatch)
         g.globalAlpha = 0.24;
-        g.fillStyle = '#54d17a';
+        g.fillStyle = '#38bdf8';
         g.beginPath();
-        g.arc(obj.x, obj.y, obj.r, 0, Math.PI * 2);
+        g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
         g.fill();
         g.globalAlpha = 0.95;
-        g.strokeStyle = '#54d17a';
-        g.lineWidth = 2.5;
+        g.strokeStyle = '#e0f2fe';
+        g.lineWidth = 2.6;
         g.beginPath();
-        g.arc(obj.x, obj.y, obj.r, 0, Math.PI * 2);
+        g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
         g.stroke();
-        // Shrinking countdown ring
-        g.strokeStyle = '#ffe066';
-        g.lineWidth = 2;
+        g.strokeStyle = '#34d399';
+        g.lineWidth = 1.6;
+        g.setLineDash([6, 4]);
         g.beginPath();
-        g.arc(obj.x, obj.y, obj.r * (1 + ratio * 1.4), 0, Math.PI * 2);
+        g.ellipse(obj.x, obj.y, rx * 0.78, ry * 0.78, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.setLineDash([]);
+        // 4 cardinal diamond markers (shape-coded safe zone, readable in grayscale!)
+        g.fillStyle = '#ffffff';
+        [
+          [obj.x, obj.y - ry],
+          [obj.x, obj.y + ry],
+          [obj.x - rx, obj.y],
+          [obj.x + rx, obj.y]
+        ].forEach(([dx, dy]) => {
+          g.beginPath();
+          g.moveTo(dx, dy - 4);
+          g.lineTo(dx + 4, dy);
+          g.lineTo(dx, dy + 4);
+          g.lineTo(dx - 4, dy);
+          g.closePath();
+          g.fill();
+        });
+        // Shrinking countdown ellipse
+        g.strokeStyle = '#ffe066';
+        g.lineWidth = 1.8;
+        g.beginPath();
+        g.ellipse(obj.x, obj.y, rx * (1 + ratio * 1.15), ry * (1 + ratio * 1.15), 0, 0, Math.PI * 2);
         g.stroke();
         g.font = 'bold 9px Menlo,monospace';
         g.textAlign = 'center';
         g.fillStyle = '#ffffff';
-        g.fillText(`SAFE (${obj.warnT.toFixed(1)}s)`, obj.x, obj.y - obj.r - 6);
+        g.fillText(`SAFE (${obj.warnT.toFixed(1)}s)`, obj.x, obj.y - ry - 8);
         g.globalAlpha = 1;
       } else {
         g.fillStyle = obj.color;
-        g.globalAlpha = Math.max(0, obj.flashT) * 0.65;
+        g.globalAlpha = Math.max(0, obj.flashT) * 0.58;
         g.fillRect(0, 0, WW, WH);
         g.globalAlpha = 1;
       }
     } else if (obj.kind === 'meteor') {
-      // Ground landing reticle
-      g.strokeStyle = obj.color;
-      g.globalAlpha = 0.85;
-      g.lineWidth = 1.6;
+      // Filled 3/4 floor danger circle + growing impact fill BEFORE hit!
+      const prog = obj.falling ? 1 : Math.max(0, Math.min(1, 1 - obj.warnT / Math.max(0.1, obj.maxWarnT)));
+      const rx = obj.r;
+      const ry = rx * ISO_Y;
+      g.fillStyle = obj.color;
+      g.globalAlpha = 0.16 + prog * 0.18;
       g.beginPath();
-      g.ellipse(obj.targetX, obj.targetY - 2, obj.r, 5, 0, 0, Math.PI * 2);
+      g.ellipse(obj.targetX, obj.targetY, rx, ry, 0, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 0.32;
+      g.beginPath();
+      g.ellipse(obj.targetX, obj.targetY, rx * prog, ry * prog, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = obj.color;
+      g.globalAlpha = 0.92;
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.ellipse(obj.targetX, obj.targetY, rx, ry, 0, 0, Math.PI * 2);
       g.stroke();
-      if (!obj.falling) {
-        g.globalAlpha = 0.35;
-        g.setLineDash([4, 4]);
-        g.beginPath();
-        g.moveTo(obj.x, obj.y);
-        g.lineTo(obj.targetX, obj.targetY);
-        g.stroke();
-        g.setLineDash([]);
-      } else {
+      if (obj.falling) {
         g.globalAlpha = 0.95;
         g.fillStyle = obj.color;
         g.beginPath();
@@ -2402,22 +2420,61 @@ export function drawBossArenaObjects(g: CanvasRenderingContext2D, arenaObjs: Bos
       }
       g.globalAlpha = 1;
     } else if (obj.kind === 'shockwave') {
-      g.strokeStyle = obj.color;
-      g.globalAlpha = Math.max(0.25, 1 - obj.r / obj.maxR);
+      const rx = obj.r;
+      const ry = obj.r * ISO_Y;
+      const alpha = Math.max(0.32, 1 - obj.r / obj.maxR);
       if (obj.jumpable) {
-        // Dual floor-skimming energy crests left & right (clearly jumpable!)
-        const lx = obj.x - obj.r;
-        const rx = obj.x + obj.r;
-        g.fillStyle = obj.color;
-        g.fillRect(Math.round(lx - 6), Math.round(obj.y - 14), 12, 14);
-        g.fillRect(Math.round(rx - 6), Math.round(obj.y - 14), 12, 14);
-        g.fillStyle = '#ffffff';
-        g.fillRect(Math.round(lx - 2), Math.round(obj.y - 11), 4, 10);
-        g.fillRect(Math.round(rx - 2), Math.round(obj.y - 11), 4, 10);
+        // Jumpable ground-plane shockwave: unmistakable golden-amber double wave + upward jump chevrons!
+        g.strokeStyle = obj.color;
+        g.globalAlpha = alpha * 0.42;
+        g.lineWidth = 8.5;
+        g.beginPath();
+        g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
+        g.stroke();
+
+        g.strokeStyle = '#ffe066';
+        g.globalAlpha = Math.min(1, alpha + 0.15);
+        g.lineWidth = 3.4;
+        g.beginPath();
+        g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
+        g.stroke();
+
+        g.strokeStyle = '#ffffff';
+        g.globalAlpha = Math.min(0.95, alpha + 0.1);
+        g.lineWidth = 1.4;
+        g.setLineDash([7, 5]);
+        g.beginPath();
+        g.ellipse(obj.x, obj.y, Math.max(4, rx - 4), Math.max(3, ry - 2.5), 0, 0, Math.PI * 2);
+        g.stroke();
+        g.setLineDash([]);
+
+        // Upward jump chevrons at 4 cardinal points on the wave crest
+        g.strokeStyle = '#fef08a';
+        g.lineWidth = 1.6;
+        const hop = Math.sin(t * 14) * 2;
+        [
+          [obj.x, obj.y - ry],
+          [obj.x, obj.y + ry],
+          [obj.x - rx, obj.y],
+          [obj.x + rx, obj.y]
+        ].forEach(([cx, cy]) => {
+          g.beginPath();
+          g.moveTo(cx - 4, cy - 2 + hop);
+          g.lineTo(cx, cy - 7 + hop);
+          g.lineTo(cx + 4, cy - 2 + hop);
+          g.stroke();
+        });
       } else {
+        g.strokeStyle = obj.color;
+        g.globalAlpha = alpha;
         g.lineWidth = 3;
         g.beginPath();
-        g.arc(obj.x, obj.y, obj.r, 0, Math.PI * 2);
+        g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
         g.stroke();
       }
       g.globalAlpha = 1;

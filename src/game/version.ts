@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '2.12.1';
+export const APP_VERSION = '3.8.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,193 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '3.8.0',
+    date: '2026-12-12',
+    title: 'Monumental Cistern Culmination: Living Oracles, Restored Classic Bosses & Cathedral-Machine Vistas',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Living Destiny-Style Oracles: Replaced flat Cistern symbol pedestals, depositories, choir statues, refraction prisms, and Heart cores with floating geometric Oracles featuring volumetric light shafts, counter-rotating astrolabe rings, ambient room-darkening halos, harmonic crystal-bell chords, and dissonant wrong-Oracle shrieks.',
+        'Monumental Per-Stage Cistern Architecture & All-6-Stage Vistas: Built receding abyss columns, Stage I colossal sluice dam & pouring waterfalls, Stage II anchor chains into darkness & arena cracks, Stage III infinite mirror colonnade with lying reflections, Stage IV opposing silver/obsidian glass thrones, Stage V ribbed chasm aqueduct with the distant Heart glowing ahead, and Stage VI 3-phase physically transforming Heart Cathedral.',
+        '3-Second Pre-Oracle Stillness & Boss Phase-Drop Silence: Added echoing water-drip stillness before Stage I Oracles wake and negative-space silence cuts during boss phase transitions.'
+      ],
+      changed: [
+        'Restored Classic Pinnacle & Campaign Boss Models: Reverted all 5 Pinnacle Titans (Vaelor, Nyxara, Malakor, Vexarion, Aurelius) and Campaign/Secret/Trial bosses to their original high-detail multi-layer pixel-art models with grounded isometric telegraphs.',
+        'Overhauled All Cistern Raid Bosses & Enemies: Rebuilt Thalassar (fused into floodgate yoke & snapping floor chains), Vespera & Nyx (distinct silver-glass seraph vs obsidian-eclipse sovereign with mirror tether), the 3-form transforming Heart of the Cistern, and all 6 Cistern enemy archetypes.'
+      ]
+    }
+  },
+  {
+    version: '3.7.0',
+    date: '2026-12-12',
+    title: 'Isometric Boss/Prop Overhaul, Audio Unlock, Rarity Clarity, Yamato Hitbox & Cistern Stages 1–6 Rework',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Bespoke 3/4 Isometric Boss, Pinnacle & Dual Twins Models: Built dedicated multi-material isometric sprites for campaign bosses, Pinnacle Titans, and both Stage 4 Twins (Vespera & Nyx) with distinct silhouettes, weapon telegraphs, and footprints.',
+        'Stage 2 Floodgate Hall Wing Traversal: Expanded Thalassar\'s arena with NW, NE, and South Glyph Keeper wings so players traverse the hall, slay mobile Glyph Keepers, and carry 18s Symbol Relics back to the center Conduit Plate and depositories.',
+        'True Dual-Boss Stage 4 Twins Encounter: Split Vespera & Nyx into two independent isometric entities sharing synchronized HP, mirror shields, shatter windows, and a unified boss bar.'
+      ],
+      changed: [
+        'Revamped Chest & Shrine Models: Rebuilt ground chests and shrines as grounded 3/4 isometric stonework and banded reliquary coffers.',
+        'Clear Rare vs Unique Drop Colors: Separated Rare items (#fde047 bright yellow) from Unique items (#ff6b1a vivid orange) across ground beams, labels, and pickup feed, fixing the missing green index shift in the rarity palette.',
+        'Yamato Hit 5 (Judgment Cut End) Alignment: Tightened the rendered sapphire slash cluster and expanded the hit check so every visible slice connects reliably.'
+      ],
+      fixed: [
+        'Web Audio SFX & Music Unlocking: Deferred Web Audio node creation until AudioContext resume completes, added unlock hooks across all keyboard/mouse/touch/button handlers, and replaced abrupt audio mute during hush cues with 0.35x soft attenuation.',
+        'Boss Drops & Exits on 3/4 Floor: Clamped all boss loot drops, reward callouts, and boss exit portals directly onto the walkable 3/4 isometric floor instead of the legacy 2D floor line.',
+        'Cistern Stages 1, 3, 4, 5 & 6 Polish: Delayed Stage 1 brazier flash sequence by 1.25s after moving in or engaging, removed out-of-bounds glowing yellow vault boxes, expanded Stage 3 Whispering Gallery with Y-sorted statues and environmental clues, updated Stage 4 Still Water/Riptides/Stone Iris, and aligned Stage 5 Span geysers/levers/plates and Stage 6 Heart dome orbits to the isometric plane.'
+      ]
+    }
+  },
+  {
+    version: '3.6.0',
+    date: '2026-12-12',
+    title: 'Cistern + HUD + Raid QA Hard Fix: Landmarked Camera Pans, Sequential Symbol Audio Cues, Distinct 5-Theme HUD & Zero-OOB Doors/Spawns',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'All 6 Cistern Wings Visually & Musically Unique: Gave every Cistern Reliquary stage its own isometric floor/wall palette, bespoke animated architectural landmarks (Stage 1 waterfalls & drain grates, Stage 2 rotating bronze chain-wheel gear & brine conduits, Stage 3 gothic rib-vault candlelight, Stage 4 split cyan/magenta mirror floor & Stone Iris, Stage 5 chasm wind & swinging brass pendulums, Stage 6 gilded cathedral sunburst), and distinct Stage 3 & Stage 5 soundtrack beds.',
+        'All-Input Smart Dummy Overlay Toggle: Hide or show the Dry Harbor Smart Dummy breakdown panel from Keyboard [B], Gamepad Select/Recall in Hub, Mobile Touch button, clickable Hub action chip, panel [×] close button, Settings, or Sandbox — persisted in settings with zero draw or input interception when hidden.',
+        'Post-Pull Sequential Symbol Flash & Pitch-Stepped Audio Cues: Removed permanent glowing tutorial halos; Stage 1 braziers and Stage 2 Thalassar symbol depositories now trigger ONLY after engagement/pull, flashing once in exact order with ascending harmonic tones before going quiet, paired with real wrong-deposit punishments.'
+      ],
+      changed: [
+        'Unmistakably Distinct 5 HUD Themes: Rebuilt Harbor Brass, Cistern Glass, Ashen Iron, Thornmire, and Relic Gold with dramatic surface color separation, distinct bevel/corner silhouettes, themed interior sheens, bold corner ornaments, and consistent styling across Cistern HUD plates, Smart Dummy, Combat Debug, and bottom action chips.',
+        'Focused Landmark Camera Pans: Replaced empty-space Stage 2 pan with crisp ~2.15s architectural pans landing directly on the Chain-Wheel Sluice Lock, Choir Triad, Abyssal Pendulum Span, and Heart Core Dais.'
+      ],
+      fixed: [
+        'Hardened Locked Doors & Zero Out-of-Bounds Spawns: Synchronized physical gate_lock collision barriers 1:1 with every locked Cistern Gate (including vanguard & plate locks), active boss return gates, and locked zone boss gates, and clamped all enemy, pillar, core, and vanguard spawns strictly inside walkable rooms and corridors.'
+      ]
+    }
+  },
+  {
+    version: '3.5.0',
+    date: '2026-12-12',
+    title: 'HUD Chrome Overhaul, 5 Fantasy Themes, Combat Visibility & Cistern Gate Cleanup',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        '5 Full-Palette Fantasy HUD Themes: Added Harbor Brass (default), Cistern Glass, Ashen Iron, Thornmire, and Relic Gold—each swapping panel chrome, chamfered bevel edges, motifs (rivets/wave/iron/thorns/relic), bar fills, slots, minimap framing, menus, and mobile touch controls.',
+        'Live Mini-Preview Theme Picker: Upgraded Settings with named theme cards showing inline HP/ES bar and skill slot previews, instant apply, and persistent saves with automatic legacy theme migration.',
+        'Post-FX Enemy Readability Layer & Crowd Dampening: Dense proc storms automatically dampen additive FX opacity while a crisp silhouette base ring, rarity/windup rim, and HP bar keep enemies readable at all times.'
+      ],
+      changed: [
+        'Chamfered HUD Chrome & Text Layering: Redesigned Vitals, Skill/Flask dock (distinct empty vs filled wells), Boss Banner, Objective/Power/Cistern tablets, Utility micro-dock, and framed isometric minimap with chamfered beveled plates; floating damage numbers now render above HUD chrome.',
+        'Strobe-Free Enemy Hit Feedback: Replaced rapid full-body white hit flashes on campaign enemies, Cistern foes, and bosses with gentle impact recoil and a calm, throttled warm rim outline.'
+      ],
+      fixed: [
+        'Duplicate Cistern Raid Portal: Removed the overlapping purple doorway and flat 2D gate box when finishing Stage 1 (and Stages 2–5) so only the single 3D East Sluice Gate opens to advance.'
+      ]
+    }
+  },
+  {
+    version: '3.4.0',
+    date: '2026-12-12',
+    title: 'Hand-Authored Multi-Wing Cistern Reliquary, Bespoke Ground Drops, Front Cape Fix, Tactical Packs & Weekly Featured Chase',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Hand-Authored Multi-Wing Cistern Reliquary (Stages I–VI): Rebuilt every Cistern Reliquary stage into a deterministic, set-layout interconnected wing map (Drainage Atrium, Sluice Valve Halls, Bell Span & Resonant Vestibules, Reflecting Gallery, Twin Spires & Hidden Soul Crypt, Flooded Nave, and Vault of Quiet Water) with working East Sluice Gate stage progression and Resonant Door placement.',
+        'Bespoke Isometric Ground Item Drops & Visible iLvl: Replaced generic loot boxes with distinct 3/4 isometric drop models for Gold, Shards, Orbs, Gems, Seal Keys, Weapon Brands, Astrolabes, Weapons, Armor, Jewelry, and Flasks, plus visible iLvl tags on Rare+ ground drops.',
+        'Weekly Featured Chase & Signature Build VFX: Added a deterministic weekly rotating chase (Cistern Vanguard / Throne Breaker / Depth Conqueror) pinned in Dry Harbor and claimable in the Quest Journal, plus visible signature hero VFX for active Set Bonuses, Uniques, and Ascendancy builds.',
+        'Tactical Mixed-Role Packs, Elite Floor Telegraphs, Off-Screen Enemy Chevrons & Landmark Vistas: Enemy packs now spawn in balanced tank/melee/ranged compositions, elites project pulsing floor wind-up telegraphs, off-screen active threats show edge directional chevrons with smart room-leash de-aggro, and map entry shows live YOUR PWR vs REC PWR with Landmark Vista discovery banners.'
+      ],
+      changed: [
+        'Readable Dodge I-Frames & Terse Purpose-Labeled Exits: Dodge rolls now show twin ghost afterimages and a crisp cyan-white invulnerability halo (removing harsh sprite disappearance flicker), and exit doors display terse labels (CONTINUE / SIDE WING / BOSS GATE [LOCKED]) with objective-locked Boss Gates.',
+        'Mobile & Co-op Resilience: Tightened particle/FX budgets on touch devices, verified live world simulation when one co-op player opens a menu, and added automatic wall-spawn rescue for older saves.'
+      ],
+      fixed: [
+        'Front-Facing Cape Clipping & Incomplete Enemy Models: Fixed cape/quiver depth ordering so capes sit cleanly behind legs when facing forward and drape over the back when facing north; upgraded silhouettes, outlines, and weapons on Shardlings, Leapers, Golems, Colossi, Plague Hulks, Brutes, Bastions, Sentinels, Shooters, and Walkers.',
+        'Cistern Reliquary Progression Blocker: Fixed legacy off-arena door coordinates and the East Sluice Gate [E] deny bug so clearing any Cistern stage reliably opens the gate and advances to the next stage.'
+      ]
+    }
+  },
+  {
+    version: '3.3.0',
+    date: '2026-12-12',
+    title: 'Multi-Room Procedural Zones, 25 Bespoke Isometric Enemies, Armor Variants, Jumpable Shockwaves & Melee/Bow Rebalance',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'PoE / Diablo Multi-Room Procedural Zones: Rebuilt non-boss campaign, Astrolabe, and Endless zones into interconnected 5–10 room isometric maps (line, line+branches, scenic loop, hub-and-spokes) with distinct Entrance, Combat, Landmark, Treasure, Elite, and Exit rooms, Act-specific floor styles, outdoor sky/horizon strips and props, room discovery toasts, and a live multi-room discovery minimap (Cistern Raid & Boss/Trial/Pinnacle arenas remain hand-authored).',
+        'Jumpable Ground Shockwaves: Heavy enemies (Shieldtanks, Golems) and bosses now unleash clearly telegraphed golden ground-plane shockwave rings with pulsing upward jump chevrons — tap Space to hop cleanly over them for VAULTED! feedback.',
+        'All 25 Campaign Enemy Families in Bespoke 3/4 Isometric Art: Added dedicated 3/4 isometric silhouettes, footprints, shadows, and animations for all 25 campaign enemy sprite families with zero generic fallthrough, plus distinct hero geometry for all 6 chestplates, 6 helmets, armor set accents, and 3-pose melee & bow animations.'
+      ],
+      changed: [
+        'Isometric Melee vs. Bow Rebalance: Tightened basic melee reach and forward swing cone (removing free hits behind the player while adding crisp forward lunge steps) and boosted bow/crossbow arrow speeds and base DPS for parity.'
+      ],
+      fixed: [
+        'Spirit Wall Door & Body Trap Fix: Spirit Walls now spawn deep inside room interiors well clear of entrances and exits, exiting doors automatically ends Spirit Form, and recalling into a locked Spirit Wall/alcove cleanly disperses the seal so your mortal body can never be trapped.'
+      ]
+    }
+  },
+  {
+    version: '3.2.0',
+    date: '2026-12-12',
+    title: 'Isometric Quality Hammer — Grounded Boss/Arena Attacks, Enemy Silhouette Contract, 3D Cistern Landmarks & Audio/Co-op Polish',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Bespoke Enemy Silhouette & Material Contract: Redrew all 6 Cistern raid foes (Anchor Dredger, Looking-Glass Husk, Brine Cantor, Riptide Larva, Echo Bell-Drone, Salt-Veined Sentinel) with zero campaign body sharing and upgraded all campaign isometric enemy families with grounded contact shadows, 3-material contrast, distinct idle vs windup poses, size tiers, and floor danger telegraphs.',
+        'Per-Enemy Death Dissolves & Material/Surface Audio: Added 6 unique enemy death dissolves (glass crack, brine pop, salt shatter, bronze sink, bell ring, ash crumble), surface-aware footsteps (stone, wet, metal), material hit SFX (metal, glass, wet, bone), and elite windup cues.',
+        '3D Isometric Cistern Stage I Landmarks & Co-op Clarity: Built depth-sorted 3D stone-and-bronze pedestal braziers, a monolithic 3D East Sluice Gate with iron portcullis bars, inlaid drainage sightlines, colorblind-safe double-ring safe zones with cardinal chevrons, synced co-op hazard radii/labels, and clamped off-edge downed ally revive beacons.'
+      ],
+      changed: [
+        'Grounded Floor Craft & Dry Harbor Hub Clarity: Added beveled curb flagstones, hairline cracks, and glossy wet patches to arena floors; tightened FX caps and hit flash durations; added solid vendor stall/counter collisions and proximity-based floating labels in Dry Harbor.',
+        'Combat Weight & Flinch Policy: Matched enemy hitboxes to visual footprints, enforced safe spawn clearance away from the player and solids, and implemented tiered flinch rules (trash enemies briefly stagger while elites, bosses, and raid units hold poise through attacks).'
+      ],
+      fixed: [
+        '2D-Floor Boss & Environmental Attack Migration: Converted all boss slam shockwaves, meteors, jump-slams, sweeping walls, biome arena hazards, Trial II lava pools, and environmental hazards onto the true 3/4 isometric floor plane with native isometric rendering and 2D/Z-hop collision.'
+      ]
+    }
+  },
+  {
+    version: '3.1.0',
+    date: '2026-12-12',
+    title: 'Isometric Polish Slice — Equipped Armor Sprites, Readable Dry Harbor, Combat Feel, Optional Post-100 Guide & Tight Co-op Cistern Stage I',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Visible Equipped Isometric Armor & Off-Hands: Local and co-op heroes now display equipped Helm/Crown/Hood, Chest Armor (Plate Pauldrons, Silk Mantle, Brigandine), Gloves/Gauntlets, Greaves, Boots, Off-Hand Shields/Bucklers/Quivers/Orbs, and bespoke weapon silhouettes in 3/4 view.',
+        'Optional Post-100 Guide HUD Toggle & Sandbox Power Override: Added a Settings & Sandbox toggle for the Post-100 Guide HUD (default OFF, repositioned clear of minimap/HUD when ON), Sandbox Power Override presets (Auto / 400 / 446 / 480 / 550), and clear Req Power 480 callouts on Cistern Stage I entry buttons.',
+        'Host-Authoritative Co-op Safe-Zone Circle in Cistern Stage I: Compacted Stage I into a single camera-readable floor arena (3 Sluice Braziers, 3 bespoke Cistern foes, floor brine-surge telegraphs, and East Gate) featuring a host-synced pulsing Tide Surge & Safe-Zone circle shared identically across all party members.'
+      ],
+      changed: [
+        'Floor/Wall Separation & Dry Harbor Landmarks: Increased floor-vs-wall luminance separation, added deeper wall-base ambient occlusion and directional skylight lighting, grouped Dry Harbor into Craft / Market-Social / Gate districts with distinct themed merchant awnings, and paved a luminous cobblestone boulevard straight to the East Gate & Astrolabe Plaza.',
+        'Combat Feel, Camera Stability & Controls: Added exponential camera damping with subtle combat zoom, enemy hit-recoil reactions and 3/4 floor wind-up telegraphs, telegraph-safe nameplate suppression, gentle melee sticky target assist, closest+facing interact priority, touch skill-button isolation, and out-of-bounds floor rescue.'
+      ],
+      fixed: [
+        'Post-100 Guide Progression & Stage I Flood Readability: Completed Craft Bridge now advances directly to Depth 30 / Pinnacle Bosses / Power 480; removed the leftover side-view horizontal water bar from Cistern Stage I in favor of true isometric perimeter surges.'
+      ]
+    }
+  },
+  {
+    version: '3.0.0',
+    date: '2026-12-12',
+    title: 'Gear & Grave 3.0 — Full 3/4 Isometric Top-Down Action RPG Pivot',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'True 3/4 Isometric Spatial Engine & Art Pipeline: Rebuilt the entire game onto a unified 2D ground plane (X/Y movement + optional Space tactical hop z) with strict painter\'s-algorithm Y-depth sorting, mandatory elliptical ground shadows, top-left key lighting, locked biome palettes, automatic wall/pillar occlusion fade, and a live top-down isometric minimap.',
+        'Isometric Arenas Everywhere: Rebuilt Dry Harbor Town Square, Astrolabe Sanctum, all 11 campaign biomes (Pillared Courtyards, Cruciform Vaults, Sunken Amphitheaters, Twin-Bridge Chasms, Cathedral Naves), Side Rooms, Boss Halls, Pinnacle Arenas, Astrolabes, Abyssal Spire, Reliquary Ladder, and all 6 stages of The Cistern Reliquary Raid as bounded 3/4 top-down floor spaces.',
+        '3/4 Isometric Characters, Raid-Exclusive Cistern Foes & Multi-Phase Bosses: Added bespoke 8-directional top-down hero rendering (with Yamato electric-blue 5-hit choreographed combo), 3/4 NPCs, campaign enemies, dedicated Cistern raid-only enemies, multi-phase bosses, elliptical floor telegraphs, and co-op Z-hop presence sync.'
+      ],
+      changed: [
+        '360° Planar Movement, Combat & Dodge: Upgraded WASD/Arrow, Twin-Stick Gamepad, and Touch controls to full 360° floor movement with 360° dodge rolls, short Space tactical hops over ground hazards/riptides, circle-vs-solid wall sliding, and full 2D melee arcs, projectiles, minions, and obstacle-steering enemy AI.',
+        'Isometric Cistern Reliquary & Rising Flood Mechanics: Converted Still Water Refraction Basins, bounded Riptide pools, Echo Pillars, Abyssal Core orbits, and Rising Flood hazards into true 2D floor arenas with perimeter tide surges and hop-dodgeable ground rings while preserving all saves, loot, Item Power, Quests, Gems, Brands, Triumphs, and Co-op Host Authority.'
+      ]
+    }
+  },
   {
     version: '2.12.1',
     date: '2026-12-11',

@@ -10,6 +10,7 @@ import {
   canRefundNode,
   shortestPathToNode
 } from './skillWeb';
+import { drawCisternOracle } from './cisternMonumentRenderer';
 import {
   REGIONS,
   REGION_ORDER,
@@ -99,6 +100,45 @@ import {
 import { drawDetailedHero, drawDetailedEnemy, drawCisternEnemy, drawPinnacleBoss, drawPinnacleBossPreview, drawHeroPreviewCanvas, drawNamedNpc, drawMinion } from './pixelArt';
 import { drawReliquaryBossPreview } from './pixelBossSprites';
 import {
+  ISO_ELLIPSE_Y,
+  getIsoBiomePalette,
+  resolveIsoPhysics,
+  nudgeClearOfIsoSolids,
+  clampToWalkableZoneNav,
+  hasIsoLineOfSight,
+  steerIsoDirection,
+  buildDryHarborIso,
+  buildEndgameHubIso,
+  buildIsoBiomeArena,
+  buildIsoBossArena,
+  buildIsoCisternArena,
+  getCisternStageAnchors,
+  type IsoSolid,
+  type IsoDecal,
+  type IsoProp,
+  type IsoDryHarborLayout,
+  type IsoEndgameHubLayout,
+  type IsoArenaLayout,
+  type WorldPos
+} from './isoWorld';
+import { buildIsoProceduralZone, type IsoZoneRoom, type IsoZoneCorridor } from './isoZoneGen';
+import {
+  drawIsoShadow,
+  drawIsoArenaFloor,
+  drawIsoSolid,
+  drawIsoProp,
+  drawIsoPlayer,
+  drawIsoNpc,
+  drawIsoEnemy,
+  drawIsoCisternEnemy,
+  drawIsoBoss,
+  drawIsoTelegraphCircle,
+  drawIsoRisingFlood,
+  drawIsoMinimap,
+  type IsoDrawable
+} from './isoRenderer';
+import { renderIsoWorldPass } from './isoWorldPass';
+import {
   RELIQUARY_BOSSES,
   RELIQUARY_BOSS_BY_ID,
   RELIQUARY_RELICS,
@@ -155,8 +195,6 @@ import {
 import {
   CISTERN_STAGE_LAYOUTS,
   getCisternStageLayout,
-  snapToCisternWalkableFloor,
-  getDynamicVaultChallenge,
   RAID_BOSS_HP_MULTS,
   RaidAttenuationTracker,
   drawCisternSymbolGlyph,
@@ -459,6 +497,7 @@ import {
   ACTIVITY_GUIDE_ROWS,
   GEAR_UPGRADE_GUIDE_LINES,
   getAdaptiveGearGuidance,
+  getWeeklyFeaturedChase,
   PINNACLE_ADVERTISED_UNIQUES,
   type ActivityPowerSpec,
   type HeroPowerBreakdown,
@@ -575,12 +614,12 @@ export function mountGearAndGrave(elements: {
     const ms = S.mapModStats;
     return !!(ms && Array.isArray(ms.rains) && ms.rains.includes('hush'));
   }
-  const MAX_FX = 104;
-  const MAX_TEXTS = 24;
-  const MAX_SLASHES = 16;
+  const MAX_FX = 76;
+  const MAX_TEXTS = 22;
+  const MAX_SLASHES = 14;
   const MAX_SHOTS = 115;
   const MAX_COMBAT_DEPTH = 2;
-  const MAX_FX_PER_FRAME = 26;
+  const MAX_FX_PER_FRAME = 18;
   let combatDepth = 0;
   let frameFxCount = 0;
   let frameHeavyFxCount = 0;
@@ -708,9 +747,9 @@ export function mountGearAndGrave(elements: {
     if (R.chaos) return '#e056fd';
     if (R.solar) return '#ffe066';
     if (R.gale) return '#8ee05a';
-    if (main && main.rar === 4) return '#ff9a47';
-    if (main && main.rar === 3) return '#ffe066';
-    if (main && main.rar === 2) return '#8cb8ff';
+    if (main && main.rar === 4) return '#ff6b1a';
+    if (main && main.rar === 3) return '#fde047';
+    if (main && main.rar === 2) return '#66b8ff';
     if (hero.cls === 'mage') return '#c98aff';
     if (hero.cls === 'ranger') return '#8ee05a';
     return '#eef4ff';
@@ -724,9 +763,22 @@ export function mountGearAndGrave(elements: {
     spdMax = 140,
     opts?: { grav?: number; size?: number; life?: number; glow?: boolean; ang?: number; spread?: number; altCol?: string }
   ) {
-    if (fx.length >= MAX_FX || frameFxCount >= MAX_FX_PER_FRAME) return;
-    const scale = settings.vfxQuality === 'max' ? 0.85 : 0.45;
-    const room = Math.min(MAX_FX - fx.length, MAX_FX_PER_FRAME - frameFxCount);
+    const tightFx = Boolean(
+      (typeof window !== 'undefined' &&
+        (window.innerWidth <= 860 || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches))) ||
+        W < 560
+    );
+    const maxFxNow = tightFx ? Math.min(MAX_FX, 110) : MAX_FX;
+    const maxFrameNow = tightFx ? Math.min(MAX_FX_PER_FRAME, 14) : MAX_FX_PER_FRAME;
+    if (fx.length >= maxFxNow || frameFxCount >= maxFrameNow) return;
+    const scale = tightFx
+      ? settings.vfxQuality === 'max'
+        ? 0.55
+        : 0.34
+      : settings.vfxQuality === 'max'
+        ? 0.85
+        : 0.45;
+    const room = Math.min(maxFxNow - fx.length, maxFrameNow - frameFxCount);
     const n = Math.min(room, Math.max(1, Math.round(count * scale)));
     if (n <= 0) return;
     frameFxCount += n;
@@ -814,16 +866,29 @@ export function mountGearAndGrave(elements: {
       type === 'allocate' ||
       type === 'deny' ||
       type === 'gold';
-    if (muted || settings.muted || settings.sfxVolume <= 0.01 || (!isUiSound && isHushActive())) return;
+    if (muted || settings.muted || settings.sfxVolume <= 0.01) return;
     const nowMs = performance.now();
     const cdMs =
-      type === 'step'
+      type === 'step' || type === 'step_stone' || type === 'step_wet' || type === 'step_metal'
         ? 210
-        : type === 'hit' || type === 'crit' || type === 'kill' || type === 'swing' || type === 'shoot' || type === 'magic' || type === 'slash' || type === 'bow'
-          ? fpsThrottleLevel >= 2
-            ? 85
-            : 45
-          : 22;
+        : type === 'windup_elite'
+          ? 180
+          : type === 'hit' ||
+              type === 'hit_metal' ||
+              type === 'hit_glass' ||
+              type === 'hit_wet' ||
+              type === 'hit_bone' ||
+              type === 'crit' ||
+              type === 'kill' ||
+              type === 'swing' ||
+              type === 'shoot' ||
+              type === 'magic' ||
+              type === 'slash' ||
+              type === 'bow'
+            ? fpsThrottleLevel >= 2
+              ? 85
+              : 45
+            : 22;
     if (nowMs - (sfxLastAt[type] || 0) < cdMs) return;
     sfxLastAt[type] = nowMs;
     try {
@@ -831,22 +896,23 @@ export function mountGearAndGrave(elements: {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) AC = new AudioCtx();
-      if (AC.state === 'suspended') {
-        AC.resume().catch(() => {});
-      }
       const ctx = AC;
-      const t = ctx.currentTime + (ctx.state === 'suspended' ? 0.015 : 0);
-      const vol = clamp(settings.sfxVolume, 0.05, 1);
+      const hushMult = !isUiSound && isHushActive() ? 0.35 : 1;
+      const vol = clamp(settings.sfxVolume, 0.05, 1) * hushMult;
 
-      const tone = (
-        oscType: OscillatorType,
-        f0: number,
-        f1: number,
-        dur: number,
-        gainVal: number,
-        delay = 0,
-        exp = true
-      ) => {
+      const playSfxNow = () => {
+        if (ctx.state !== 'running') return;
+        const t = ctx.currentTime;
+
+        const tone = (
+          oscType: OscillatorType,
+          f0: number,
+          f1: number,
+          dur: number,
+          gainVal: number,
+          delay = 0,
+          exp = true
+        ) => {
         const o = ctx.createOscillator();
         const gn = ctx.createGain();
         o.type = oscType;
@@ -906,6 +972,32 @@ export function mountGearAndGrave(elements: {
       } else if (type === 'hit') {
         tone('square', 185, 58, 0.065, 0.075);
         noise('lowpass', 1100, 0.8, 0.055, 0.11, 0, 220);
+      } else if (type === 'hit_metal') {
+        tone('triangle', 640, 240, 0.085, 0.085);
+        tone('sine', 1420, 980, 0.09, 0.05);
+        noise('highpass', 2200, 1.8, 0.05, 0.09, 0, 900);
+      } else if (type === 'hit_glass') {
+        tone('sine', 1850, 2600, 0.075, 0.07);
+        tone('triangle', 1240, 740, 0.09, 0.055, 0.015);
+        noise('highpass', 3800, 2.4, 0.06, 0.09, 0, 1800);
+      } else if (type === 'hit_wet') {
+        tone('sine', 240, 95, 0.075, 0.09);
+        noise('bandpass', 920, 2.2, 0.08, 0.12, 0, 320);
+      } else if (type === 'hit_bone') {
+        tone('square', 320, 120, 0.055, 0.075);
+        noise('bandpass', 1650, 1.4, 0.05, 0.1, 0, 480);
+      } else if (type === 'step_stone') {
+        noise('bandpass', 780, 1.4, 0.035, 0.045, 0, 260);
+        tone('triangle', 135, 72, 0.032, 0.032);
+      } else if (type === 'step_wet') {
+        noise('bandpass', 1480, 1.9, 0.05, 0.055, 0, 420);
+        tone('sine', 210, 115, 0.04, 0.03);
+      } else if (type === 'step_metal') {
+        tone('triangle', 340, 195, 0.042, 0.038);
+        noise('highpass', 1900, 1.6, 0.032, 0.04, 0, 900);
+      } else if (type === 'windup_elite') {
+        tone('sawtooth', 260, 520, 0.12, 0.065);
+        tone('sine', 520, 780, 0.11, 0.045, 0.03);
       } else if (type === 'crit') {
         tone('sawtooth', 480, 1240, 0.11, 0.08);
         tone('triangle', 960, 1580, 0.14, 0.08, 0.025);
@@ -1091,6 +1183,36 @@ export function mountGearAndGrave(elements: {
         tone('sawtooth', 329.63, 174, 0.58, 0.085, 0.02);
         tone('triangle', 466.16, 220, 0.48, 0.065, 0.04);
         noise('highpass', 2800, 2.2, 0.24, 0.11, 0, 900);
+      } else if (type === 'oracle_absorb') {
+        // Radiant Destiny-style crystalline harmonic triad shatter on correct Oracle attunement
+        [293.66, 440.0, 587.33, 880.0].forEach((freq, idx) => {
+          tone('sine', freq, freq * 1.015, 0.52, 0.085 - idx * 0.012, idx * 0.045, false);
+          tone('triangle', freq * 2, freq * 1.99, 0.36, 0.032, idx * 0.045, false);
+        });
+        noise('highpass', 3600, 3.0, 0.14, 0.055, 0.02, 1900);
+      } else if (type === 'oracle_scream') {
+        // Harsh, haunting dissonant Oracle death-shriek + cathedral bass shudder on wrong Oracle
+        tone('sawtooth', 622.25, 233.08, 0.68, 0.11, 0);
+        tone('sawtooth', 659.25, 220.0, 0.72, 0.10, 0.015);
+        tone('triangle', 932.33, 311.13, 0.58, 0.075, 0.03);
+        tone('sine', 73.42, 41.2, 0.76, 0.13, 0, false);
+        noise('bandpass', 2400, 2.8, 0.34, 0.14, 0, 620);
+      } else if (type === 'water_drip') {
+        // Delicate echoing cavern water droplet for quiet pre-Oracle & still-water silence beats
+        tone('sine', 1320, 1760, 0.065, 0.036, 0);
+        tone('sine', 1760, 1180, 0.14, 0.018, 0.055);
+      } else if (type === 'phase_drop') {
+        // Dramatic sub-bass vacuum drop + bronze cathedral bell toll on boss phase transitions
+        tone('sine', 110, 36.71, 0.95, 0.15, 0);
+        tone('triangle', 293.66, 289.0, 1.15, 0.09, 0.06, false);
+        tone('sine', 440.0, 434.0, 0.92, 0.05, 0.09, false);
+        noise('lowpass', 420, 1.2, 0.78, 0.16, 0, 90);
+      }
+      };
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(playSfxNow).catch(() => {});
+      } else {
+        playSfxNow();
       }
     } catch {
       /* audio blocked */
@@ -1099,53 +1221,122 @@ export function mountGearAndGrave(elements: {
 
   /** Muffled directional stereo audio cue for Cistern Echo Resonance (sense-only, zero UI text). */
   function playResonancePulseSfx(pan: number, strength: number) {
-    if (muted || settings.muted || settings.sfxVolume <= 0.01 || isHushActive()) return;
+    if (muted || settings.muted || settings.sfxVolume <= 0.01) return;
     try {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) AC = new AudioCtx();
-      if (AC.state === 'suspended') AC.resume();
       const ctx = AC;
-      const t = ctx.currentTime;
-      const vol = clamp(settings.sfxVolume, 0.05, 1) * clamp(strength, 0.25, 1.0);
+      const vol = clamp(settings.sfxVolume, 0.05, 1) * clamp(strength, 0.25, 1.0) * (isHushActive() ? 0.35 : 1);
 
-      const flt = ctx.createBiquadFilter();
-      flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(360, t);
-      flt.frequency.exponentialRampToValueAtTime(195, t + 0.95);
-      flt.Q.value = 1.6;
+      const playPulseNow = () => {
+        if (ctx.state !== 'running') return;
+        const t = ctx.currentTime;
 
-      const gn = ctx.createGain();
-      gn.gain.setValueAtTime(0.0001, t);
-      gn.gain.linearRampToValueAtTime(0.075 * vol, t + 0.18);
-      gn.gain.exponentialRampToValueAtTime(0.0008, t + 1.05);
+        const flt = ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(360, t);
+        flt.frequency.exponentialRampToValueAtTime(195, t + 0.95);
+        flt.Q.value = 1.6;
 
-      const o1 = ctx.createOscillator();
-      o1.type = 'sine';
-      o1.frequency.setValueAtTime(148, t);
-      o1.frequency.linearRampToValueAtTime(142, t + 1.0);
+        const gn = ctx.createGain();
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.linearRampToValueAtTime(0.075 * vol, t + 0.18);
+        gn.gain.exponentialRampToValueAtTime(0.0008, t + 1.05);
 
-      const o2 = ctx.createOscillator();
-      o2.type = 'triangle';
-      o2.frequency.setValueAtTime(222, t);
-      o2.frequency.linearRampToValueAtTime(215, t + 1.0);
+        const o1 = ctx.createOscillator();
+        o1.type = 'sine';
+        o1.frequency.setValueAtTime(148, t);
+        o1.frequency.linearRampToValueAtTime(142, t + 1.0);
 
-      o1.connect(flt);
-      o2.connect(flt);
-      flt.connect(gn);
-      if (typeof ctx.createStereoPanner === 'function') {
-        const panner = ctx.createStereoPanner();
-        panner.pan.setValueAtTime(clamp(pan, -0.8, 0.8), t);
-        gn.connect(panner);
-        panner.connect(ctx.destination);
+        const o2 = ctx.createOscillator();
+        o2.type = 'triangle';
+        o2.frequency.setValueAtTime(222, t);
+        o2.frequency.linearRampToValueAtTime(215, t + 1.0);
+
+        o1.connect(flt);
+        o2.connect(flt);
+        flt.connect(gn);
+        if (typeof ctx.createStereoPanner === 'function') {
+          const panner = ctx.createStereoPanner();
+          panner.pan.setValueAtTime(clamp(pan, -0.8, 0.8), t);
+          gn.connect(panner);
+          panner.connect(ctx.destination);
+        } else {
+          gn.connect(ctx.destination);
+        }
+        o1.start(t);
+        o2.start(t);
+        o1.stop(t + 1.08);
+        o2.stop(t + 1.08);
+      };
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(playPulseNow).catch(() => {});
       } else {
-        gn.connect(ctx.destination);
+        playPulseNow();
       }
-      o1.start(t);
-      o2.start(t);
-      o1.stop(t + 1.08);
-      o2.stop(t + 1.08);
+    } catch {
+      /* audio blocked */
+    }
+  }
+
+  /** Distinct pitch-stepped bronze-bell + crystal-harmonic cue for Cistern depository/brazier sequential order flashes (0=low, 1=mid, 2=high). */
+  function playDepositoryTone(stepIdx: number) {
+    if (muted || settings.muted || settings.sfxVolume <= 0.01) return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) AC = new AudioCtx();
+      const ctx = AC;
+      const vol = clamp(settings.sfxVolume, 0.08, 1) * (isHushActive() ? 0.35 : 1);
+
+      const playDepNow = () => {
+        if (ctx.state !== 'running') return;
+        const t = ctx.currentTime;
+        // Distinct ascending Destiny-style Oracle pitch ladder: D4 (293.66Hz), A4 (440Hz), D5 (587.33Hz) + crystalline fifth shimmer
+        const freqs = [293.66, 440.0, 587.33];
+        const baseF = freqs[Math.max(0, Math.min(2, stepIdx | 0))];
+        const oMain = ctx.createOscillator();
+        const oHarm = ctx.createOscillator();
+        const oBell = ctx.createOscillator();
+        oMain.type = 'sine';
+        oHarm.type = 'triangle';
+        oBell.type = 'sine';
+        oMain.frequency.setValueAtTime(baseF, t);
+        oHarm.frequency.setValueAtTime(baseF * 1.5, t);
+        oBell.frequency.setValueAtTime(baseF * 2.0, t);
+        const gn = ctx.createGain();
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.linearRampToValueAtTime(0.16 * vol, t + 0.03);
+        gn.gain.exponentialRampToValueAtTime(0.0008, t + 1.05);
+        const gnH = ctx.createGain();
+        gnH.gain.setValueAtTime(0.0001, t);
+        gnH.gain.linearRampToValueAtTime(0.065 * vol, t + 0.025);
+        gnH.gain.exponentialRampToValueAtTime(0.0006, t + 0.72);
+        const gnB = ctx.createGain();
+        gnB.gain.setValueAtTime(0.0001, t);
+        gnB.gain.linearRampToValueAtTime(0.045 * vol, t + 0.015);
+        gnB.gain.exponentialRampToValueAtTime(0.0005, t + 0.54);
+        oMain.connect(gn);
+        oHarm.connect(gnH);
+        oBell.connect(gnB);
+        gnB.connect(ctx.destination);
+        oBell.start(t);
+        oBell.stop(t + 0.58);
+        gn.connect(ctx.destination);
+        gnH.connect(ctx.destination);
+        oMain.start(t);
+        oHarm.start(t);
+        oMain.stop(t + 0.82);
+        oHarm.stop(t + 0.6);
+      };
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(playDepNow).catch(() => {});
+      } else {
+        playDepNow();
+      }
     } catch {
       /* audio blocked */
     }
@@ -1159,9 +1350,9 @@ export function mountGearAndGrave(elements: {
     greatsword: { slot: 'main', kind: 'melee', name: 'Greatsword', dmg: 40, cd: 0.72, reach: 56, crit: 6, mult: 1.5, weight: 4, sock: 4, two: true, w: 2, h: 4 },
     katana: { slot: 'main', kind: 'melee', name: 'Katana', dmg: 18, cd: 0.3, reach: 42, crit: 9, mult: 1.15, weight: 0, sock: 3, w: 1, h: 4 },
     hammer: { slot: 'main', kind: 'melee', name: 'Warhammer', dmg: 46, cd: 0.82, reach: 50, crit: 5, mult: 1.55, weight: 4, sock: 4, two: true, w: 2, h: 4 },
-    shortbow: { slot: 'main', kind: 'bow', name: 'Shortbow', dmg: 11, cd: 0.29, spd: 390, crit: 6, mult: 0.8, weight: 6, sock: 2, w: 1, h: 3 },
-    bow: { slot: 'main', kind: 'bow', name: 'Longbow', dmg: 16, cd: 0.42, spd: 350, crit: 7, mult: 0.9, weight: 5, sock: 3, w: 2, h: 3 },
-    heavybow: { slot: 'main', kind: 'bow', name: 'Heavy Bow', dmg: 31, cd: 0.64, spd: 440, pierce: 1, crit: 8, mult: 1.4, weight: 4, sock: 3, two: true, w: 2, h: 4 },
+    shortbow: { slot: 'main', kind: 'bow', name: 'Shortbow', dmg: 11, cd: 0.29, spd: 640, crit: 6, mult: 0.8, weight: 6, sock: 2, w: 1, h: 3 },
+    bow: { slot: 'main', kind: 'bow', name: 'Longbow', dmg: 16, cd: 0.42, spd: 680, crit: 7, mult: 0.9, weight: 5, sock: 3, w: 2, h: 3 },
+    heavybow: { slot: 'main', kind: 'bow', name: 'Heavy Bow', dmg: 31, cd: 0.64, spd: 740, pierce: 1, crit: 8, mult: 1.4, weight: 4, sock: 3, two: true, w: 2, h: 4 },
     wand: { slot: 'main', kind: 'magic', name: 'Wand', dmg: 12, cd: 0.35, spd: 290, crit: 6, mult: 0.82, weight: 6, sock: 2, w: 1, h: 2 },
     staff: { slot: 'main', kind: 'magic', name: 'Staff', dmg: 24, cd: 0.76, spd: 210, crit: 5, mult: 1.4, weight: 5, sock: 3, two: true, w: 1, h: 4 },
     quiver: { slot: 'off', name: 'Quiver', mult: 0.65, weight: 5, sock: 1, w: 1, h: 2 },
@@ -1183,7 +1374,7 @@ export function mountGearAndGrave(elements: {
     const normSlot = eb.slot === 'chest' ? 'armor' : eb.slot;
     const rawDmg = Array.isArray(eb.dmg) ? Math.round((eb.dmg[0] + eb.dmg[1]) / 2) : eb.dmg;
     const normCd = eb.cd ?? (eb.spd && eb.spd < 5 ? Number((0.36 / eb.spd).toFixed(2)) : undefined);
-    const normSpd = eb.spd && eb.spd < 5 ? (eb.wClass === 'crossbow' ? 460 : 420) : eb.spd;
+    const normSpd = eb.spd && eb.spd < 5 ? (eb.wClass === 'crossbow' ? 720 : 620) : eb.spd;
     const inferredKind =
       eb.kind ||
       (eb.wClass === 'gunblade'
@@ -4139,20 +4330,13 @@ export function mountGearAndGrave(elements: {
     );
   }
 
+  let ISO_DECALS: IsoDecal[] = [];
+  let ISO_PROPS: IsoProp[] = [];
+  let HUB_ISO: IsoDryHarborLayout = buildDryHarborIso();
+  let ENDGAME_HUB_ISO: IsoEndgameHubLayout = buildEndgameHubIso();
+
   function hasLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {
-    if (!SOLIDS.length) return true;
-    const dist = Math.hypot(x2 - x1, y2 - y1);
-    const steps = Math.max(8, Math.min(28, Math.ceil(dist / 16)));
-    for (let i = 1; i < steps; i++) {
-      const t = i / steps;
-      const px = x1 + (x2 - x1) * t;
-      const py = y1 + (y2 - y1) * t;
-      for (let bi = 0; bi < SOLIDS.length; bi++) {
-        const b = SOLIDS[bi];
-        if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return false;
-      }
-    }
-    return true;
+    return hasIsoLineOfSight(x1, y1, x2, y2, SOLIDS as IsoSolid[]);
   }
 
   interface CombatTarget {
@@ -4337,7 +4521,8 @@ export function mountGearAndGrave(elements: {
     }
   }
 
-  function pushEnemyHazard(h: { x: number; y?: number; t: number; dmg: number; chill?: boolean; elem?: ElementType; elemRatio?: number; src?: any }): void {
+  function pushEnemyHazard(h: { x: number; y?: number; r?: number; col?: string; label?: string; t: number; maxT?: number; dmg: number; chill?: boolean; elem?: ElementType; elemRatio?: number; src?: any }): void {
+    if (!h.maxT) h.maxT = h.t;
     hazards.push(h);
     if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
       mpClient.emitEnemyAttack({
@@ -4345,6 +4530,9 @@ export function mountGearAndGrave(elements: {
         kind: 'hazard',
         x: Math.round(h.x),
         y: Math.round(h.y !== undefined ? h.y : curFloor),
+        r: h.r !== undefined ? Math.round(h.r) : undefined,
+        col: h.col,
+        label: h.label,
         dmg: Math.round(h.dmg),
         elem: h.elem || 'light',
         elemRatio: h.elemRatio ?? 0.85,
@@ -4477,7 +4665,7 @@ export function mountGearAndGrave(elements: {
   function startOrToggleRecall(): void {
     if (!P || !hero || !S || !menu.hidden || S.trans || S.cinematic || P.downed) return;
     if (S.mode !== 'run') {
-      if (S.mode === 'hub') say(P.x, P.y - 30, 'Already in Dry Harbor', '#98a1bd');
+      if (S.mode === 'hub') toggleDummyOverlay();
       return;
     }
     if (recallActive) {
@@ -5390,7 +5578,11 @@ export function mountGearAndGrave(elements: {
       hazards.push({
         x: att.x,
         y: att.y,
+        r: att.r,
+        col: att.col,
+        label: att.label,
         t: att.t || 0.85,
+        maxT: att.t || 0.85,
         dmg: att.dmg,
         elem: el === 'phys' ? 'light' : el,
         elemRatio: att.elemRatio ?? 0.85,
@@ -5460,7 +5652,19 @@ export function mountGearAndGrave(elements: {
       if (ev.boss && !S.cisternRaid) {
         S.door = true;
         S.done = true;
-        S.bossExit = { x: clamp(WW - 90, 80, WW - 60), y: curFloor };
+        const bossRoom = Array.isArray(S?.zoneRooms)
+          ? S.zoneRooms.find((r: any) => r.role === 'boss' || r.role === 'landmark')
+          : null;
+        S.bossExit = clampToWalkableZoneNav(
+          bossRoom ? bossRoom.x + bossRoom.w - 42 : clamp(WW - 90, 80, WW - 60),
+          bossRoom ? bossRoom.y + bossRoom.h * 0.5 : clamp(ev.y || curFloor, 64, WH - 58),
+          16,
+          S?.zoneRooms,
+          S?.zoneCorridors,
+          SOLIDS as IsoSolid[],
+          WW,
+          WH
+        );
         hazards = [];
         bossArenaObjs = [];
         clouds = [];
@@ -5501,7 +5705,7 @@ export function mountGearAndGrave(elements: {
         if (fRes.show || dispItem.rar >= 3) {
           drops.push({
             x: clamp(msg.drop.x, 24, WW - 24),
-            y: clamp(msg.drop.y, 40, curFloor),
+            y: clamp(msg.drop.y, 38, WH - 34),
             item: dispItem,
             dropId: msg.drop.dropId,
             highlight: fRes.highlight,
@@ -5536,7 +5740,7 @@ export function mountGearAndGrave(elements: {
             claimedItem.gy = sp.gy;
             hero.bag.push(claimedItem);
             sfx('loot');
-            if (P) say(P.x, P.y - 30, 'Picked up ' + claimedItem.name, ['#ddd', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][claimedItem.rar || 0]);
+            if (P) say(P.x, P.y - 30, 'Picked up ' + claimedItem.name, ['#ddd', '#54d17a', '#66b8ff', '#fde047', '#ff6b1a', '#ff5cd6'][claimedItem.rar || 0]);
             persist(true);
           } else if (P) {
             say(P.x, P.y - 30, 'Bag full — could not receive ' + claimedItem.name, '#ff5d6c');
@@ -5647,10 +5851,11 @@ export function mountGearAndGrave(elements: {
       }
     } else if (msg.type === 'raid:boss_hp') {
       if (S && S.cisternRaid && !mpClient.isPartyLeader()) {
-        const boss = foes.find((f) => f.type === 'boss' && !f.dead);
-        if (boss) {
-          boss.hp = Math.max(0, Math.round((msg.hpPct / 1000) * boss.max));
-        }
+        foes.forEach((f) => {
+          if (f.type === 'boss' && !f.dead) {
+            f.hp = Math.max(0, Math.round((msg.hpPct / 1000) * f.max));
+          }
+        });
         if (msg.phase > (S.cisternRaid.heartPhase || 1)) {
           S.cisternRaid.heartPhase = msg.phase;
         }
@@ -5669,6 +5874,19 @@ export function mountGearAndGrave(elements: {
         }
         cr.waterY = msg.waterY;
         cr.instability = msg.instab;
+        if (typeof msg.floodInset === 'number') {
+          cr.floodInset = msg.floodInset;
+        }
+        if (msg.safeZone && typeof msg.safeZone === 'object') {
+          cr.safeZone = {
+            ...(cr.safeZone || {}),
+            x: msg.safeZone.x,
+            y: msg.safeZone.y,
+            r: msg.safeZone.r,
+            active: Boolean(msg.safeZone.active),
+            warning: Boolean(msg.safeZone.warning)
+          };
+        }
         if (msg.twinsState === 'A' || msg.twinsState === 'B' || msg.twinsState === 'C') {
           cr.twinsArenaState = msg.twinsState;
           cr.twinsIrisOpen = msg.twinsState === 'B';
@@ -5678,8 +5896,9 @@ export function mountGearAndGrave(elements: {
           cr.stillWaterHeld = msg.stillWaterHeld;
         }
         if (typeof msg.mirrorShield === 'boolean') {
-          const b = foes.find((f) => f.type === 'boss' && !f.dead);
-          if (b) b.raidMirrorShield = msg.mirrorShield;
+          foes.forEach((f) => {
+            if (f.type === 'boss' && !f.dead) f.raidMirrorShield = msg.mirrorShield;
+          });
         }
         if (Array.isArray(msg.pillarSeq) && msg.pillarSeq.length === 3) {
           cr.pillarSeq = msg.pillarSeq as CisternSymbolId[];
@@ -5691,8 +5910,8 @@ export function mountGearAndGrave(elements: {
             orderIdx: r.order,
             x: r.x,
             y: r.y,
-            timer: r.expireTimer ?? 10.0,
-            maxTimer: 10.0,
+            timer: r.expireTimer ?? 18.0,
+            maxTimer: 18.0,
             carriedBy: r.heldBy || null,
             dunked: Boolean(r.dunked)
           }));
@@ -5702,8 +5921,9 @@ export function mountGearAndGrave(elements: {
         }
         if (msg.conduitSlammed) {
           cr.conduitSlammed = true;
-          const b = foes.find((f) => f.type === 'boss' && !f.dead);
-          if (b) b.raidWingShield = false;
+          foes.forEach((f) => {
+            if (f.type === 'boss' && !f.dead) f.raidWingShield = false;
+          });
         }
         if (msg.sideKeyFound) cr.sideKeyFound = true;
         if (typeof msg.dunkedCount === 'number') cr.pillarNextIdx = Math.max(cr.pillarNextIdx || 0, msg.dunkedCount);
@@ -5740,12 +5960,12 @@ export function mountGearAndGrave(elements: {
           sfx('stone_iris');
           sfx('water_surge');
           addShake(9, 0.45);
-          if (P && P.x > 3000) {
-            P.x = 1500;
-            P.y = 362;
+          if (P && P.y < 230) {
+            P.x = 680;
+            P.y = 310;
             P.vx = 0;
             P.vy = 0;
-            fx.push({ ring: [1500, 346, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
+            fx.push({ ring: [680, 294, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
           }
         }
       }
@@ -7539,6 +7759,9 @@ export function mountGearAndGrave(elements: {
   }
 
   function getLiveHeroPower(): number {
+    if (sandboxActive && typeof settings.sandboxPowerOverride === 'number' && settings.sandboxPowerOverride >= 100) {
+      return settings.sandboxPowerOverride;
+    }
     if (ST && Number.isFinite(ST.power) && ST.power > 0) return ST.power;
     return computeHeroPower(hero, ST).power;
   }
@@ -7750,32 +7973,71 @@ export function mountGearAndGrave(elements: {
     { name: 'CISTERN PLAZA', x1: 1245, x2: 2095, col: '#9be0ff' },
     { name: 'YARD & GATES', x1: 2110, x2: 2630, col: '#c084fc' }
   ];
-  const HUB_WAYPOINTS: { id: string; label: string; x: number; col: string }[] = [
-    { id: 'stash', label: 'STASH', x: HUB.stash, col: '#f2c14e' },
-    { id: 'artisans', label: 'FORGE', x: HUB.blacksmith, col: '#f59e0b' },
-    { id: 'plaza', label: 'PLAZA', x: HUB.cartographer, col: '#9be0ff' },
-    { id: 'gate', label: 'GATE', x: HUB.portal - 16, col: '#7fe0ff' },
-    { id: 'sanctum', label: 'ENDGAME', x: HUB.endgame - 12, col: '#c084fc' }
-  ];
-  function jumpHubWaypoint(wp: { label: string; x: number; col: string }) {
+  const HUB_WAYPOINTS: { id: string; label: string; x: number; y: number; col: string }[] = HUB_ISO.waypoints.slice();
+  function jumpHubWaypoint(wp: { label: string; x: number; y?: number; col: string }) {
     if (!P || S.mode !== 'hub') return;
-    P.x = clamp(wp.x, 28, HUB.w - 28);
-    P.y = curFloor;
+    const pos = nudgeClearOfSolids(clamp(wp.x, 36, HUB_ISO.ww - 36), clamp(wp.y ?? HUB_ISO.spawn.y, 64, HUB_ISO.wh - 76), 10, 18);
+    P.x = pos.x;
+    P.y = pos.y;
+    P.z = 0;
+    P.vz = 0;
     P.vx = 0;
     P.vy = 0;
-    fx.push({ ring: [P.x, P.y - 10, 22], c: wp.col, t: 0.24, maxT: 0.24 });
-    burstParticles(P.x, P.y - 10, 10, wp.col, 30, 90, { grav: -40, size: 2.2, life: 0.28 });
+    fx.push({ ring: [P.x, P.y - 8, 22], c: wp.col, t: 0.24, maxT: 0.24 });
+    burstParticles(P.x, P.y - 8, 10, wp.col, 30, 90, { grav: -40, size: 2.2, life: 0.28 });
     sfx('portal');
   }
 
   function resetPlayer(x: number, y?: number) {
     lastDeathCause = null;
+    let safeX = Number.isFinite(x) ? x : Math.round((WW || 960) * 0.5);
+    let safeY = y !== undefined && Number.isFinite(y) ? y : Math.round((WH || 480) * 0.56);
+    if (Array.isArray(SOLIDS) && SOLIDS.length > 0) {
+      const nudged = nudgeClearOfIsoSolids(safeX, safeY, 11, SOLIDS as IsoSolid[], WW || 960, WH || 560, 28);
+      safeX = nudged.x;
+      safeY = nudged.y;
+    }
+    if (S && Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0) {
+      const inAnyRoom = S.zoneRooms.some(
+        (rm: any) => safeX >= rm.x + 8 && safeX <= rm.x + rm.w - 8 && safeY >= rm.y + 8 && safeY <= rm.y + rm.h - 8
+      );
+      const inAnyCorr =
+        Array.isArray(S.zoneCorridors) &&
+        S.zoneCorridors.some(
+          (c: any) => safeX >= c.x + 4 && safeX <= c.x + c.w - 4 && safeY >= c.y + 4 && safeY <= c.y + c.h - 4
+        );
+      if (!inAnyRoom && !inAnyCorr) {
+        const nearest = S.zoneRooms
+          .slice()
+          .sort(
+            (a: any, b: any) =>
+              Math.hypot(a.x + a.w * 0.5 - safeX, a.y + a.h * 0.5 - safeY) -
+              Math.hypot(b.x + b.w * 0.5 - safeX, b.y + b.h * 0.5 - safeY)
+          )[0];
+        if (nearest) {
+          const rec = nudgeClearOfIsoSolids(
+            nearest.x + nearest.w * 0.5,
+            nearest.y + nearest.h * 0.5,
+            11,
+            SOLIDS as IsoSolid[],
+            WW || 960,
+            WH || 560,
+            24
+          );
+          safeX = rec.x;
+          safeY = rec.y;
+        }
+      }
+    }
     P = {
-      x,
-      y: y !== undefined ? y : curFloor,
+      x: safeX,
+      y: safeY,
+      z: 0,
+      vz: 0,
+      r: 9,
       vx: 0,
       vy: 0,
-      w: 10,
+      w: 14,
       h: 18,
       face: 1,
       aimAngle: 0,
@@ -7950,19 +8212,33 @@ export function mountGearAndGrave(elements: {
     addShake(3.2, 0.16);
   }
 
-  // Lightweight capped enemy death burst/dissolve animation (zero lag even with large swarms!)
+  // Lightweight capped enemy death burst/dissolve animation with distinct per-enemy dissolve styles!
   function spawnDeathBurst(e: any) {
     if (!e || e.type === 'dummy') return;
     if (deathAnims.length >= 24) deathAnims.shift();
+    const ck = e.cisternKind ? normalizeCisternEnemyKind(e.cisternKind) : '';
+    const style =
+      ck === 'looking_glass_husk' || e.isRefractionCrystal
+        ? 'glass_crack'
+        : ck === 'brine_cantor' || ck === 'riptide_larva'
+          ? 'brine_pop'
+          : ck === 'salt_veined_sentinel'
+            ? 'salt_shatter'
+            : ck === 'anchor_dredger'
+              ? 'bronze_sink'
+              : ck === 'echo_bell_drone'
+                ? 'bell_ring'
+                : 'ash_crumble';
     deathAnims.push({
       x: e.x,
-      y: e.y - (e.h || 16) * 0.5,
+      y: e.y,
       w: e.w || 14,
       h: e.h || 16,
       col: e.color || '#d9534f',
       accent: e.elem && ELEM_META[e.elem as ElementType] ? ELEM_META[e.elem as ElementType].color : '#ffe066',
-      t: 0.36,
-      maxT: 0.36,
+      style,
+      t: 0.38,
+      maxT: 0.38,
       boss: e.type === 'boss'
     });
   }
@@ -8067,7 +8343,34 @@ export function mountGearAndGrave(elements: {
     const fromY = P.y;
     const bx = Number.isFinite(P.bodyX) ? P.bodyX : P.x;
     const by = Number.isFinite(P.bodyY) ? P.bodyY : P.y;
-    const safeBack = nudgeClearOfSolids(bx, by, 8, 20);
+    let safeBack = nudgeClearOfSolids(bx, by, 8, 20);
+    // Prevent mortal body from ever being permanently trapped inside a locked Spirit Wall or its alcove
+    if (S && Array.isArray(S.spiritWalls)) {
+      for (let wi = 0; wi < S.spiritWalls.length; wi++) {
+        const sw = S.spiritWalls[wi];
+        if (!sw || sw.unlocked) continue;
+        const inWall =
+          safeBack.x >= sw.x - 10 &&
+          safeBack.x <= sw.x + sw.w + 10 &&
+          safeBack.y >= sw.y - 10 &&
+          safeBack.y <= sw.y + sw.h + 10;
+        const inAlcove =
+          typeof sw.caveX === 'number' &&
+          typeof sw.caveY === 'number' &&
+          typeof sw.caveW === 'number' &&
+          typeof sw.caveH === 'number' &&
+          safeBack.x >= sw.caveX - 6 &&
+          safeBack.x <= sw.caveX + sw.caveW + 6 &&
+          safeBack.y >= sw.caveY - 6 &&
+          safeBack.y <= sw.caveY + sw.caveH + 6;
+        if (inWall || inAlcove) {
+          sw.unlocked = true;
+          safeBack = nudgeClearOfSolids(sw.x + sw.w * 0.5, sw.y + sw.h + 22, 8, 20);
+          say(safeBack.x, safeBack.y - 34, 'Spirit Seal Dispersed!', '#9bf2ea');
+          break;
+        }
+      }
+    }
     P.spectral = false;
     P.bodyActive = false;
     P.x = safeBack.x;
@@ -8323,9 +8626,33 @@ export function mountGearAndGrave(elements: {
     const baseDmg = 18 * dmgScale(d) * def.dmgMult;
     const rarity: EnemyRarity = def.elite ? 2 : 1;
     const defs = computeEnemyDefenses(d, false, rarity, def.elem);
-    const spawnX = clamp(x, 48, WW - 48);
-    const spawnY = def.aerial ? clamp(y - 68, 76, curFloor - 54) : y;
-    const clearPos = nudgeClearOfSolids(spawnX, spawnY, def.w * 0.5 + 2, def.h, { flyer: Boolean(def.aerial) });
+    const hitRadius =
+      kind === 'anchor_dredger'
+        ? 16
+        : kind === 'salt_veined_sentinel'
+          ? 14
+          : kind === 'looking_glass_husk' || kind === 'brine_cantor'
+            ? 12
+            : 11;
+    let spawnX = clamp(x, 48, WW - 48);
+    let spawnY = clamp(y, 58, WH - 44);
+    // Guarantee raid enemies never pop directly on top of the player!
+    if (P && Math.hypot(spawnX - P.x, spawnY - P.y) < 92) {
+      const pushA = Math.atan2(spawnY - P.y, spawnX - P.x) || 0;
+      spawnX = clamp(P.x + Math.cos(pushA) * 104, 48, WW - 48);
+      spawnY = clamp(P.y + Math.sin(pushA) * 86, 58, WH - 44);
+    }
+    const navClamped = clampToWalkableZoneNav(
+      spawnX,
+      spawnY,
+      hitRadius + 2,
+      S?.zoneRooms,
+      S?.zoneCorridors,
+      SOLIDS as IsoSolid[],
+      WW,
+      WH
+    );
+    const clearPos = nudgeClearOfIsoSolids(navClamped.x, navClamped.y, hitRadius + 2, SOLIDS as IsoSolid[], WW, WH, 36);
     const sprId = `cistern_${kind}`;
     const f: any = {
       netId: nextEnemyNetId(),
@@ -8355,7 +8682,10 @@ export function mountGearAndGrave(elements: {
       res: null,
       x: clearPos.x,
       y: clearPos.y,
-      w: def.w,
+      z: 0,
+      vz: 0,
+      r: hitRadius,
+      w: Math.max(def.w, hitRadius * 2),
       h: def.h,
       hp: Math.max(160, Math.round(baseHp)),
       max: Math.max(160, Math.round(baseHp)),
@@ -8691,14 +9021,27 @@ export function mountGearAndGrave(elements: {
   }
 
   function spawnRaidEchoPillars(seq: CisternSymbolId[], bossMaxHp: number, spots?: { x: number; y: number }[], seed = 101): any[] {
-    const useSpots =
+    const isStage2 = Boolean(S?.cisternRaid && S.cisternRaid.stage === 2);
+    const anchors = S?.cisternRaid ? getCisternStageAnchors(S.cisternRaid.stage || 2) : null;
+    const rawSpots =
       spots && spots.length >= 3
         ? spots
-        : [
-            { x: Math.round(WW * 0.22), y: curFloor },
-            { x: Math.round(WW * 0.5), y: curFloor },
-            { x: Math.round(WW * 0.78), y: curFloor }
-          ];
+        : isStage2 && anchors?.keeperWings && anchors.keeperWings.length >= 3
+          ? anchors.keeperWings
+          : anchors?.pillarSpots && anchors.pillarSpots.length >= 3
+            ? anchors.pillarSpots
+            : [
+                { x: Math.round(WW * 0.36), y: Math.round(WH * 0.52) },
+                { x: Math.round(WW * 0.5), y: Math.round(WH * 0.44) },
+                { x: Math.round(WW * 0.64), y: Math.round(WH * 0.52) }
+              ];
+    const mainBossRoom =
+      !isStage2 && Array.isArray(S?.zoneRooms)
+        ? S.zoneRooms.find((r: any) => r.role === 'landmark') || S.zoneRooms[0]
+        : null;
+    const useSpots = rawSpots.map((pt) =>
+      clampToWalkableZoneNav(pt.x, pt.y, 18, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, mainBossRoom?.id)
+    );
     const pillars: any[] = [];
     const orderIdxs = cisternSeededShuffle(
       seq.map((_, i) => i),
@@ -8708,35 +9051,69 @@ export function mountGearAndGrave(elements: {
       const sym = seq[seqIdx];
       const symDef = CISTERN_SYMBOLS[sym];
       const spot = useSpots[slotIdx % useSpots.length];
-      const pHp = Math.max(420, Math.round(bossMaxHp * 0.055));
-      const p: any = {
-        id: 'echo_pillar_' + seqIdx + '_' + slotIdx,
-        type: 'construct',
-        cisternKind: 'echo_bell_drone',
-        spr: 'cistern_echo_pillar',
-        sprite: 'cistern_echo_pillar',
-        cisternDeathFx: 'echo_shatter',
-        name: `Echo Pillar (${symDef.name})`,
-        x: spot.x,
-        y: spot.y,
-        vx: 0,
-        vy: 0,
-        w: 28,
-        h: 48,
-        max: pHp,
-        hp: pHp,
-        dmg: 0,
-        spd: 0,
-        st: {},
-        born: 0,
-        dead: false,
-        aggro: true,
-        isEchoPillar: true,
-        symbolId: sym,
-        pillarOrder: seqIdx,
-        color: symDef.color,
-        stationary: true
-      };
+      const pHp = Math.max(420, Math.round(bossMaxHp * (isStage2 ? 0.048 : 0.055)));
+      const p: any = isStage2
+        ? {
+            id: 'echo_pillar_' + seqIdx + '_' + slotIdx,
+            type: 'cistern',
+            cisternKind: slotIdx % 2 === 0 ? 'brine_cantor' : 'looking_glass_husk',
+            spr: slotIdx % 2 === 0 ? 'cistern_brine_cantor' : 'cistern_looking_glass_husk',
+            sprite: slotIdx % 2 === 0 ? 'cistern_brine_cantor' : 'cistern_looking_glass_husk',
+            cisternDeathFx: 'echo_shatter',
+            name: `Glyph Keeper (${symDef.name})`,
+            x: spot.x,
+            y: spot.y,
+            homeX: spot.x,
+            homeY: spot.y,
+            vx: 0,
+            vy: 0,
+            r: 13,
+            w: 24,
+            h: 32,
+            max: pHp,
+            hp: pHp,
+            dmg: Math.max(24, Math.round(26 * dmgScale(28))),
+            spd: 58,
+            cd: 1.4,
+            st: {},
+            born: 0,
+            dead: false,
+            aggro: true,
+            rarity: 2,
+            isEchoPillar: true,
+            symbolId: sym,
+            pillarOrder: seqIdx,
+            color: symDef.color,
+            stationary: false
+          }
+        : {
+            id: 'echo_pillar_' + seqIdx + '_' + slotIdx,
+            type: 'construct',
+            cisternKind: 'echo_bell_drone',
+            spr: 'cistern_echo_pillar',
+            sprite: 'cistern_echo_pillar',
+            cisternDeathFx: 'echo_shatter',
+            name: `Echo Pillar (${symDef.name})`,
+            x: spot.x,
+            y: spot.y,
+            vx: 0,
+            vy: 0,
+            w: 28,
+            h: 48,
+            max: pHp,
+            hp: pHp,
+            dmg: 0,
+            spd: 0,
+            st: {},
+            born: 0,
+            dead: false,
+            aggro: true,
+            isEchoPillar: true,
+            symbolId: sym,
+            pillarOrder: seqIdx,
+            color: symDef.color,
+            stationary: true
+          };
       foes.push(p);
       pillars.push(p);
     });
@@ -8746,13 +9123,28 @@ export function mountGearAndGrave(elements: {
   function spawnAbyssalCores(boss: any): any[] {
     const cores: any[] = [];
     const baseHp = Math.max(550, Math.round((boss?.max || 10000) * 0.068));
-    const spreadX = S.cisternRaid ? 1280 : 105;
-    const centerX = S.cisternRaid ? WW * 0.5 : boss?.x || WW * 0.5;
-    const centerY = curFloor - 148;
+    const mainBossRoom = Array.isArray(S?.zoneRooms)
+      ? S.zoneRooms.find((r: any) => r.role === 'landmark') || S.zoneRooms[0]
+      : null;
+    const spreadX = S.cisternRaid ? 165 : 105;
+    const spreadY = S.cisternRaid ? 110 : 68;
+    const centerX = mainBossRoom ? mainBossRoom.x + mainBossRoom.w * 0.5 : boss?.x || WW * 0.5;
+    const centerY = mainBossRoom ? mainBossRoom.y + mainBossRoom.h * 0.5 : boss?.y || WH * 0.5;
     for (let i = 0; i < 3; i++) {
       const ang = (i * Math.PI * 2) / 3;
-      const cx = clamp(centerX + Math.cos(ang) * spreadX, 140, WW - 140);
-      const cy = clamp(centerY + Math.sin(ang) * 68, 96, curFloor - 62);
+      const clamped = clampToWalkableZoneNav(
+        centerX + Math.cos(ang) * spreadX,
+        centerY + Math.sin(ang) * spreadY,
+        18,
+        S?.zoneRooms,
+        S?.zoneCorridors,
+        SOLIDS as IsoSolid[],
+        WW,
+        WH,
+        mainBossRoom?.id
+      );
+      const cx = clamped.x;
+      const cy = clamped.y;
       const core: any = {
         id: 'abyssal_core_' + i,
         type: 'construct',
@@ -9006,6 +9398,33 @@ export function mountGearAndGrave(elements: {
       b.h = bossDef.sizeH;
       b.dpsSoftCapPct = 0.085;
       b.mirrorShieldCooldown = bossDef.id === 'reliquary_twins' ? 4.5 : 0;
+      if (bossDef.id === 'reliquary_twins') {
+        b.twinRole = 'vespera';
+        b.twinGroupId = 'twins';
+        b.elem = 'cold';
+        b.color = '#7fe0ff';
+        b.x = clamp(b.x - 56, 70, WW - 70);
+        const nyx: any = {
+          ...b,
+          netId: `${b.netId || 'rel_twins'}_nyx`,
+          twinRole: 'nyx',
+          twinGroupId: 'twins',
+          elem: 'chaos',
+          color: '#e879f9',
+          bossDef: {
+            ...b.bossDef,
+            name: `RELIQUARY #${bossDef.order} · NYX`,
+            elem: 'chaos',
+            color: '#e879f9',
+            moves: ['charge', 'slam', 'pillars']
+          },
+          x: clamp(b.x + 112, 70, WW - 70),
+          y: clamp(b.y + 24, 70, WH - 60),
+          st: {},
+          cd: 1.5
+        };
+        foes.push(nyx);
+      }
       S.chamberBanner = {
         region: `THE RELIQUARY OF ECHOES · BOSS ${bossDef.order}/5`,
         chamber: `${bossDef.name} — ${bossDef.title}`,
@@ -9154,36 +9573,18 @@ export function mountGearAndGrave(elements: {
       visited.push({ stage: 1, segmentId: 'seg_gate', key: '1:seg_gate', label: 'I: Gate' });
     }
 
-    // Deterministic seeded pick across ANY previously loaded room (including Stage 1!)
-    const seedMix = (((cr.stageSeed || 1337) ^ (nextStage * 7919) ^ (visited.length * 131)) >>> 0);
-    const hostIdx = seedMix % visited.length;
-    const hostRoom = visited[hostIdx];
-    const hostLayout = getCisternStageLayout(hostRoom.stage, hostRoom.segmentId);
+    // Place the Resonant Door in the CURRENT stage's East Floodgate wing in exact 3/4 isometric coordinates!
+    const currentKey = `${cr.stage}:${cr.segmentId || getCisternStageLayout(cr.stage).id}`;
+    const hostRoom = visited.find((r) => r.key === currentKey) || visited[visited.length - 1];
     const targetLayout = getCisternStageLayout(nextStage);
-
-    // Choose a prominent, guaranteed-walkable scenic spot inside the chosen host room
-    let rawX = Math.round(hostLayout.ww * (0.36 + ((seedMix >>> 5) % 36) / 100));
-    let rawY = hostLayout.floorY;
-    if (hostLayout.hasFloorChasm) {
-      // On Stage 5 chasm spans, spawn right on the Mid-Span Hold Terrace for safe footing
-      rawX = hostLayout.holdPlateX || Math.round(hostLayout.ww * 0.5);
-      rawY = hostLayout.holdPlateY || 344;
-    } else if (hostLayout.platforms?.length) {
-      const safePlats = hostLayout.platforms.filter((p) => !p.moveAxis && !p.collapseAtPhase && p.w >= 240 && p.x > 420 && p.x + p.w < hostLayout.ww - 420);
-      if (safePlats.length && (seedMix & 1) === 1) {
-        const chosenP = safePlats[(seedMix >>> 3) % safePlats.length];
-        rawX = Math.round(chosenP.x + chosenP.w * 0.5);
-        rawY = chosenP.y;
-      }
-    }
-    const snapped = snapToCisternWalkableFloor(hostRoom.stage, rawX, rawY, undefined, hostRoom.segmentId);
+    const hostAnchors = getCisternStageAnchors(hostRoom.stage);
     const door = {
       hostStage: hostRoom.stage,
       hostSegmentId: hostRoom.segmentId,
       hostKey: hostRoom.key,
       hostLabel: hostRoom.label,
-      x: snapped.x,
-      y: snapped.y,
+      x: hostAnchors.resonantDoor.x,
+      y: hostAnchors.resonantDoor.y,
       targetStage: nextStage,
       targetSegmentId: targetLayout.id,
       targetName: targetLayout.shortName,
@@ -9191,12 +9592,20 @@ export function mountGearAndGrave(elements: {
     };
     cr.unlockedDoors[nextStage] = door;
 
-    // Sense-only manifestation: no "Resonant Gate Manifested" banner or navigation text!
+    // Also record Weekly Featured Chase progress for Cistern stage clears!
+    if (hero) {
+      const wk = getWeeklyFeaturedChase(hero, save).weekKey;
+      hero.weeklyChaseProgress = hero.weeklyChaseProgress || {};
+      hero.weeklyChaseProgress[wk] = hero.weeklyChaseProgress[wk] || {};
+      hero.weeklyChaseProgress[wk].cisternStages = (hero.weeklyChaseProgress[wk].cisternStages || 0) + 1;
+      persist();
+    }
+
     sfx('shrine');
     addShake(5, 0.3);
     cr.resonancePulseCd = 1.6;
     if (!mpClient.inRoom || mpClient.isPartyLeader()) {
-      queueCisternWhisper('A far stone yields in the dark.', 5.0, { id: `door_${nextStage}` });
+      queueCisternWhisper('The East Sluice Gate unseals — the next wing awaits.', 5.0, { id: `door_${nextStage}` });
     }
     return door;
   }
@@ -9521,7 +9930,8 @@ export function mountGearAndGrave(elements: {
         symbolSeq: cr.savedEchoSeq,
         segmentId: 'seg_arena',
         preserveBossHpRatio: cr.savedBossHpRatio ?? 0.65,
-        spawnXOverride: 1500
+        spawnXOverride: 680,
+        spawnYOverride: 306
       });
     }
   }
@@ -9577,11 +9987,22 @@ export function mountGearAndGrave(elements: {
     if (!returningToArena) raidAttenuation.reset();
     runToken++;
 
-    WW = layout.ww;
-    WH = layout.wh;
-    curFloor = layout.floorY;
-    SOLIDS = layout.solids.map((s) => ({ ...s }));
-    PLATS = layout.platforms.map((p) => ({ ...p, origX: p.x, origY: p.y, discovered: true }));
+    const isoCistern = buildIsoCisternArena(layout.stage, layout.id);
+    const anchors = getCisternStageAnchors(layout.stage);
+    const oldLayoutWw = Math.max(1200, layout.ww || 2400);
+    WW = isoCistern.ww;
+    WH = isoCistern.wh;
+    curFloor = Math.round(anchors.center.y);
+    SOLIDS = isoCistern.solids.map((s) => ({ ...s }));
+    ISO_DECALS = isoCistern.decals.map((d) => ({ ...d }));
+    ISO_PROPS = isoCistern.props.map((p) => ({ ...p }));
+    PLATS = [];
+    const mapIsoCisternPos = (ox: number, oyBias = 0, pad = 42) => {
+      const rx = clamp(ox / oldLayoutWw, 0.08, 0.92);
+      const tx = Math.round(74 + rx * (WW - 148));
+      const ty = Math.round(clamp(anchors.center.y + oyBias, 88, WH - 76));
+      return nudgeClearOfIsoSolids(tx, ty, 16, SOLIDS, WW, WH, pad);
+    };
 
     S = {
       mode: 'run',
@@ -9608,7 +10029,20 @@ export function mountGearAndGrave(elements: {
       traps: [],
       chests: [],
       secrets: [],
-      exits: [],
+      exits: [
+        {
+          x: anchors.eastGate.x,
+          y: anchors.eastGate.y,
+          kind: 'cistern_gate',
+          edge: 'right',
+          label: 'EAST SLUICE GATE',
+          color: '#7fe0ff',
+          discovered: true
+        }
+      ],
+      zoneRooms: (isoCistern.rooms || null) as IsoZoneRoom[] | null,
+      zoneCorridors: (isoCistern.corridors || null) as IsoZoneCorridor[] | null,
+      actThemeId: isoCistern.actThemeId || 'cistern_reliquary',
       fog: [],
       trialAltar: null,
       bossExit: null,
@@ -9653,17 +10087,7 @@ export function mountGearAndGrave(elements: {
     cr.arenaPhase = returningToArena ? Math.max(2, cr.savedArenaPhase || 2) : 1;
     cr.sideKeyFound = false;
     cr.vaultOpened = Boolean(cr.vaultOpenedSegs?.[segKey]);
-    const dynVault = getDynamicVaultChallenge(layout.stage, layout.id, stageSeed, layout);
-    cr.vaultState = dynVault
-      ? {
-          challenge: dynVault,
-          phase: cr.vaultOpened ? 'opened' : 'idle',
-          nodesLit: [],
-          nextChimeIdx: 0,
-          timer: 0,
-          guardianSpawned: false
-        }
-      : null;
+    cr.vaultState = null;
     cr.steleFlashedT = 0;
     cr.holdPlateProgress = stageAlreadyCleared || segAlreadyCleared ? 1.5 : 0;
     cr.holdPlateCleared = stageAlreadyCleared || segAlreadyCleared;
@@ -9740,26 +10164,43 @@ export function mountGearAndGrave(elements: {
     cr.stillHumCd = 0;
     cr.resonancePulseCd = 5.0 + Math.random() * 2.5;
     cr.resonancePulseT = 0;
-    cr.sealingPedestal = { x: layout.pedestalX || Math.round(WW * 0.5), y: curFloor, sealed: stageAlreadyCleared };
-    cr.gateX = layout.gateX;
-    cr.gateY = layout.gateY;
+    const pedPos = nudgeClearOfIsoSolids(anchors.center.x, anchors.center.y, 18, SOLIDS, WW, WH, 42);
+    cr.sealingPedestal = { x: pedPos.x, y: pedPos.y, sealed: stageAlreadyCleared };
+    cr.gateX = anchors.eastGate.x;
+    cr.gateY = anchors.eastGate.y;
+    cr.westGateX = anchors.westGate.x;
+    cr.westGateY = anchors.westGate.y;
+    cr.stelePos = { ...anchors.stele };
+    cr.secretSymbolPos = { ...anchors.secretSymbol };
+    // Pull threshold sits well INSIDE the boss hall (past the west vestibule corridor), never on entrance walk-in!
+    cr.pullLineX = layout.stage === 2 ? 438 : Math.round(anchors.center.x - 165);
 
     const isBossSeg = Boolean(layout.isBossSegment);
     cr.pullState = isBossSeg && !returningToArena && !stageAlreadyCleared ? 'waiting' : 'active';
     cr.pullCountdown = 0;
+    cr.depFlashT = 0;
+    cr.depFlashLastStep = -1;
+    cr.depFlashActiveIdx = -1;
+    cr.brazierFlashActiveOrder = -1;
+    cr.brazierFlashLastStep = -1;
+    cr.stage1SeqTriggered = stageAlreadyCleared;
+    cr.stage1SeqDelayT = 0;
+    cr.stage1SeqStarted = stageAlreadyCleared;
 
-    let spawnX = layout.spawnX;
-    let spawnY = layout.spawnY;
+    let spawnX = anchors.spawn.x;
+    let spawnY = anchors.spawn.y;
     if (opts?.spawnXOverride !== undefined) {
-      spawnX = opts.spawnXOverride;
-      if (opts?.spawnYOverride !== undefined) spawnY = opts.spawnYOverride;
+      spawnX = clamp(opts.spawnXOverride, 64, WW - 64);
+      if (opts?.spawnYOverride !== undefined) spawnY = clamp(opts.spawnYOverride, 72, WH - 64);
     } else if (opts?.spawnSide === 'east') {
-      spawnX = Math.max(layout.spawnX + 80, layout.gateX - 78);
-      spawnY = layout.gateY || layout.floorY;
+      spawnX = anchors.eastGate.x - 56;
+      spawnY = anchors.eastGate.y;
     } else if (cr.visitedRooms.length > 1) {
-      spawnX = Math.max(116, layout.spawnX + 18);
+      spawnX = anchors.spawn.x;
+      spawnY = anchors.spawn.y;
     }
-    resetPlayer(spawnX, spawnY);
+    const safeSpawn = nudgeClearOfIsoSolids(spawnX, spawnY, 12, SOLIDS, WW, WH, 36);
+    resetPlayer(safeSpawn.x, safeSpawn.y);
     if (P) {
       if (opts?.spawnSide === 'east') P.face = -1;
       else if (opts?.fromStream) P.face = carryFace;
@@ -9798,7 +10239,7 @@ export function mountGearAndGrave(elements: {
       cr.streamBlendMax = 0;
     }
 
-    // Scripted Breathtaking Vista Camera Beats (once per major transition per raid run; skipped on wipe resets / repeat clears!)
+    // Scripted Architectural Landmark Vista Camera Beats (1.8–2.2s ease in/out ending strictly on real architectural subjects — NEVER empty wall/space!)
     if (!opts?.isWipeReset && !stageAlreadyCleared && !returningToArena && opts?.spawnSide !== 'east') {
       const tryVista = (id: string, targetX: number, targetY: number, zoomDelta: number, whisper: string) => {
         if (cr.seenVistas[id]) return;
@@ -9806,8 +10247,8 @@ export function mountGearAndGrave(elements: {
         cr.vista = {
           id,
           t: 0,
-          maxT: 3.4,
-          lockT: 1.6,
+          maxT: 2.15,
+          lockT: 0.9,
           targetX,
           targetY,
           zoomDelta,
@@ -9815,14 +10256,24 @@ export function mountGearAndGrave(elements: {
           whisperSent: false
         };
       };
-      if (layout.stage === 2 && layout.id === 'seg_approach') {
-        tryVista('vista_sluice', Math.min(WW - 360, spawnX + 540), curFloor - 115, -0.16, 'The floodgate wears a face older than the harbor.');
+      if (layout.stage === 1) {
+        // Stage I: Hold on the Colossal North Sluice Face & pouring spillways!
+        tryVista('vista_drowned_gate', anchors.center.x, 195, -0.14, 'The sluice remembers every footstep that descended.');
+      } else if (layout.stage === 2 && layout.id === 'seg_approach') {
+        // Stage II: End directly on the Giant Rotating Bronze Chain-Wheel Sluice Lock & ceiling chains!
+        tryVista('vista_sluice', anchors.center.x, anchors.center.y, -0.14, 'Iron remembers the order.');
       } else if (layout.stage === 3) {
-        tryVista('vista_gallery', Math.min(WW - 420, spawnX + 620), curFloor - 90, -0.15, 'Six stone mouths wait for what you carried down.');
+        // Stage III: End directly on the Mirror Colonnade & Whispering Choir Oracles
+        tryVista('vista_gallery', anchors.statues[1].x, anchors.statues[1].y, -0.13, 'Six voices wait in glass that refuses to tell the truth.');
+      } else if (layout.stage === 4 && layout.isBossSegment) {
+        // Stage IV: End directly on the Twin Mirror Sanctum opposing thrones across still obsidian water!
+        tryVista('vista_twins_thrones', anchors.center.x, anchors.center.y, -0.15, 'Two thrones face across water that refuses to match.');
       } else if (layout.stage === 5 && layout.id === 'seg_span_1') {
-        tryVista('vista_span', Math.min(WW - 420, spawnX + 560), curFloor - 55, -0.17, 'No floor holds what refuses to move.');
+        // Stage V: End directly on the Abyssal Aqueduct Span with the distant golden Heart glowing ahead
+        tryVista('vista_span', anchors.center.x + 120, anchors.center.y, -0.15, 'No floor holds what refuses to move.');
       } else if (layout.stage === 6 && layout.id === 'seg_outer') {
-        tryVista('vista_heart', Math.min(WW - 380, spawnX + 540), curFloor - 125, -0.18, 'At the bottom of every drain, something still beats.');
+        // Stage VI: End directly on the Heart Cathedral Sunburst Core Dais
+        tryVista('vista_heart', anchors.center.x, anchors.center.y, -0.16, 'At the bottom of every drain, something still beats.');
       }
     }
 
@@ -9862,75 +10313,134 @@ export function mountGearAndGrave(elements: {
       const baseBossDmg = 28 * dmgScale(depth) * 1.25;
       const maxHp = Math.round(baseBossHp * tuning.hpMult * partyHpMult);
       const dmg = Math.round(baseBossDmg * tuning.dmgMult);
-      const spawnX = clamp(layout.bossSpawnX || WW * 0.72, layout.leashMinX, layout.leashMaxX);
-      const spawnY = layout.bossSpawnY || curFloor;
+      const bPos = nudgeClearOfIsoSolids(anchors.bossSpawn.x, anchors.bossSpawn.y, 24, SOLIDS, WW, WH, 48);
       const kindKey = bossId === 'reliquary_twins' ? 'warden' : bossId === 'reliquary_heart' ? 'elder' : 'gate';
       const fullTitle = `${titlePrefix} · ${bossDef.name.toUpperCase()}`;
-      const b: any = {
-        netId: `raid_boss_s${layout.stage}_${layout.id}`,
-        type: 'boss',
-        kind: kindKey,
-        bossDef: {
-          name: fullTitle,
-          elem,
-          elemRatio: 0.74,
-          color: bossDef.color,
+      const makeBossObj = (overrides: Record<string, any> = {}) => {
+        const bx = overrides.x ?? bPos.x;
+        const by = overrides.y ?? bPos.y;
+        const bElem: ElementType = overrides.elem ?? elem;
+        const bCol: string = overrides.color ?? bossDef.color;
+        const bMoves: string[] = overrides.moves ?? moves;
+        const bTitle: string = overrides.title ?? fullTitle;
+        return {
+          netId: overrides.netId ?? `raid_boss_s${layout.stage}_${layout.id}`,
+          type: 'boss',
+          kind: kindKey,
+          bossDef: {
+            name: bTitle,
+            elem: bElem,
+            elemRatio: 0.74,
+            color: bCol,
+            spr: bossDef.spr,
+            moves: bMoves
+          },
+          reliquaryBossId: bossDef.id,
           spr: bossDef.spr,
-          moves
-        },
-        reliquaryBossId: bossDef.id,
-        spr: bossDef.spr,
-        sprite: bossDef.spr,
-        name: fullTitle,
-        color: bossDef.color,
-        elem,
-        elemRatio: 0.74,
-        projColor: ELEM_META[elem]?.color || bossDef.color || '#38bdf8',
-        spdMult: spike.spd * 1.06,
-        rarity: 3,
-        affixes: ['armored'],
-        mods: [],
-        res: 'armored',
-        phase: 1,
-        pinnacleDR: 0,
-        maxSingleHit: 0,
-        dpsSoftCapPct: 0,
-        dpsWinT: 0,
-        dpsWinDmg: 0,
-        phaseInvuln: 0,
-        aggro: true,
-        x: spawnX,
-        y: spawnY,
-        w: bossDef.sizeW,
-        h: bossDef.sizeH,
-        hp: returningToArena ? Math.max(1, Math.round(maxHp * (opts?.preserveBossHpRatio || 0.65))) : maxHp,
-        max: maxHp,
-        dmg,
-        baseDmg: dmg,
-        vx: 0,
-        vy: 0,
-        cd: 1.05,
-        st: {},
-        born: 0,
-        wind: 0,
-        act: null,
-        dash: 0,
-        rest: 0,
-        raidWaitingPull: !returningToArena
+          sprite: bossDef.spr,
+          name: bTitle,
+          color: bCol,
+          elem: bElem,
+          elemRatio: 0.74,
+          projColor: ELEM_META[bElem]?.color || bCol || '#38bdf8',
+          spdMult: spike.spd * 1.06,
+          rarity: 3,
+          affixes: ['armored'],
+          mods: [],
+          res: 'armored',
+          phase: 1,
+          pinnacleDR: 0,
+          maxSingleHit: 0,
+          dpsSoftCapPct: 0,
+          dpsWinT: 0,
+          dpsWinDmg: 0,
+          phaseInvuln: 0,
+          aggro: true,
+          x: bx,
+          y: by,
+          homeX: bx,
+          homeY: by,
+          r: Math.max(20, Math.round(bossDef.sizeW * 0.42)),
+          z: 0,
+          vz: 0,
+          w: bossDef.sizeW,
+          h: bossDef.sizeH,
+          hp: returningToArena ? Math.max(1, Math.round(maxHp * (opts?.preserveBossHpRatio || 0.65))) : maxHp,
+          max: maxHp,
+          dmg,
+          baseDmg: dmg,
+          vx: 0,
+          vy: 0,
+          cd: overrides.cd ?? 1.05,
+          st: {},
+          born: 0,
+          wind: 0,
+          act: null,
+          dash: 0,
+          rest: 0,
+          raidWaitingPull: !returningToArena,
+          ...(overrides.twinRole ? { twinRole: overrides.twinRole, twinGroupId: overrides.twinGroupId } : {})
+        };
       };
+      if (bossId === 'reliquary_twins') {
+        const spA = nudgeClearOfIsoSolids(anchors.twinSpawns[0].x, anchors.twinSpawns[0].y, 24, SOLIDS, WW, WH, 44);
+        const spB = nudgeClearOfIsoSolids(anchors.twinSpawns[1].x, anchors.twinSpawns[1].y, 24, SOLIDS, WW, WH, 44);
+        const vespera = makeBossObj({
+          netId: 'raid_boss_s4_vespera',
+          title: 'STAGE IV · VESPERA & NYX',
+          twinRole: 'vespera',
+          twinGroupId: 'twins',
+          elem: 'cold',
+          color: '#7fe0ff',
+          moves: ['charge', 'ring', 'volley'],
+          x: spA.x,
+          y: spA.y,
+          cd: 1.0
+        });
+        const nyx = makeBossObj({
+          netId: 'raid_boss_s4_nyx',
+          title: 'STAGE IV · NYX',
+          twinRole: 'nyx',
+          twinGroupId: 'twins',
+          elem: 'chaos',
+          color: '#e879f9',
+          moves: ['charge', 'slam', 'pillars'],
+          x: spB.x,
+          y: spB.y,
+          cd: 1.65
+        });
+        foes.push(vespera, nyx);
+        cr.bossSpawned = true;
+        return vespera;
+      }
+      const b = makeBossObj();
       foes.push(b);
       cr.bossSpawned = true;
       return b;
     };
 
     const spawnVanguardLine = (xs: number[], kindList: CisternEnemyKind[]) => {
+      const landmarkRoom = Array.isArray(S?.zoneRooms)
+        ? S.zoneRooms.find((r: any) => r.role === 'landmark') || S.zoneRooms[1] || S.zoneRooms[0]
+        : null;
       xs.forEach((xPos, idx) => {
-        spawnCisternEnemy(kindList[idx % kindList.length], clamp(xPos, 180, WW - 220), curFloor, depth);
+        const anchorPt = anchors.enemySpawns[idx % anchors.enemySpawns.length];
+        const rawX = anchorPt ? anchorPt.x : mapIsoCisternPos(xPos, 0, 44).x;
+        const rawY = anchorPt ? anchorPt.y : mapIsoCisternPos(xPos, ((idx % 3) - 1) * 76, 44).y;
+        const sp = clampToWalkableZoneNav(rawX, rawY, 16, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, landmarkRoom?.id);
+        const f = spawnCisternEnemy(kindList[idx % kindList.length], sp.x, sp.y, depth);
+        if (f) {
+          f.r = f.r || 12;
+          f.homeX = f.x;
+          f.homeY = f.y;
+          f.z = 0;
+          f.vz = 0;
+        }
       });
     };
 
     if (layout.stage === 1) {
-      // Stage I — The Drowned Gate (5,600px 2-tier cathedral)
+      // Stage I — The Drowned Gate (3/4 Isometric Flooded Nave — NO walk-in trigger; order flashes ONLY after entering courtyard!)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -9938,33 +10448,65 @@ export function mountGearAndGrave(elements: {
       cr.brazierSeq = seq;
       cr.brazierNextIdx = stageAlreadyCleared ? 3 : 0;
       cr.brazierFirstLit = stageAlreadyCleared;
-      const alreadyClearedOnce = (hero.reliquary?.cisternClears || 0) >= 1;
-      // Never lock/freeze the player on hallway arrival — let them move immediately while braziers flash!
       cr.entryFreezeT = 0;
-      cr.flashPassDur = 3.75;
-      cr.flashT = stageAlreadyCleared ? 0 : alreadyClearedOnce ? 3.75 : 7.5;
-      const spots = layout.brazierSpots || [];
+      cr.flashPassDur = 3.6;
+      cr.flashT = 0;
+      cr.stage1SeqTriggered = stageAlreadyCleared;
+      cr.stage1SeqDelayT = 0;
+      cr.stage1SeqStarted = stageAlreadyCleared;
+      cr.brazierFlashActiveOrder = -1;
+      cr.brazierFlashLastStep = -1;
+      const brazierIsoSpots = anchors.braziers.map((bp) =>
+        clampToWalkableZoneNav(bp.x, bp.y, 18, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH)
+      );
       const orderMap = cisternSeededShuffle([0, 1, 2], stageSeed + 7);
       cr.braziers = orderMap.map((seqIdx, slot) => ({
         id: `br_${slot}`,
-        x: spots[slot]?.x || 1180 + slot * 1600,
-        y: spots[slot]?.y || 340,
+        x: brazierIsoSpots[slot].x,
+        y: brazierIsoSpots[slot].y,
         sym: seq[seqIdx],
         orderIdx: seqIdx,
         lit: stageAlreadyCleared
       }));
+      // Host-authoritative Co-op Safe-Zone Circle centered in the Central Sluice Courtyard
+      const szCenter = nudgeClearOfIsoSolids(anchors.center.x, anchors.center.y, 24, SOLIDS, WW, WH, 36);
+      cr.floodInset = 0;
+      cr.safeZone = {
+        x: szCenter.x,
+        y: szCenter.y,
+        r: 82,
+        active: false,
+        warning: false,
+        phase: 'calm',
+        timer: 4.5,
+        anchorIdx: 0,
+        tickCd: 0
+      };
+      cr.stage1HazardT = 3.4;
       if (!stageAlreadyCleared) {
-        spawnVanguardLine([620, 1080, 1520, 2060, 2560, 2940], [
+        // Mixed-role Cistern vanguard distributed across Central Courtyard, North Spillway, South Basin & East Gate Apron!
+        const s1Kinds: CisternEnemyKind[] = [
           'brine_cantor',
-          'riptide_larva',
           'anchor_dredger',
-          'brine_cantor',
           'salt_veined_sentinel',
-          'anchor_dredger'
-        ]);
+          'echo_bell_drone',
+          'brine_cantor',
+          'salt_veined_sentinel'
+        ];
+        anchors.enemySpawns.forEach((pt, idx) => {
+          const sp = nudgeClearOfIsoSolids(pt.x, pt.y, 16, SOLIDS, WW, WH, 32);
+          const f = spawnCisternEnemy(s1Kinds[idx % s1Kinds.length], sp.x, sp.y, depth);
+          if (f) {
+            f.r = f.r || 12;
+            f.homeX = sp.x;
+            f.homeY = sp.y;
+            f.z = 0;
+            f.vz = 0;
+          }
+        });
       }
     } else if (layout.stage === 2 && !layout.isBossSegment) {
-      // Stage II-A — Floodgate Approach Hall (compact 2,400px)
+      // Stage II-A — Floodgate Approach Hall
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -9979,7 +10521,7 @@ export function mountGearAndGrave(elements: {
         ]);
       }
     } else if (layout.stage === 2 && layout.isBossSegment) {
-      // Stage II-B — Thalassar, The Gate Warden (compact 3,400px Grand Floodgate Chamber)
+      // Stage II-B — Thalassar, The Gate Warden
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -9988,23 +10530,24 @@ export function mountGearAndGrave(elements: {
             : cisternSeededShuffle([...CISTERN_SYMBOL_LIST], stageSeed + 19).slice(0, 3);
       cr.savedEchoSeq = seq;
       cr.symbolRelics = [];
-      cr.depositories = (
-        layout.depositorySpots || [
-          { x: 1080, y: curFloor },
-          { x: 1700, y: curFloor },
-          { x: 2320, y: curFloor }
-        ]
-      ).map((sp, i) => ({
+      const hallRoom = Array.isArray(S?.zoneRooms)
+        ? S.zoneRooms.find((r: any) => r.role === 'landmark') || S.zoneRooms[2] || S.zoneRooms[0]
+        : null;
+      const depSpots = anchors.depositories.slice(0, 3).map((dp) =>
+        clampToWalkableZoneNav(dp.x, dp.y, 16, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id)
+      );
+      cr.depositories = depSpots.map((sp, i) => ({
         id: `dep_${i}`,
         x: sp.x,
         y: sp.y,
+        orderIdx: i,
         dunkedSym: (stageAlreadyCleared ? seq[i] : null) as CisternSymbolId | null
       }));
       if (!stageAlreadyCleared) {
         spawnStageBoss('reliquary_warden', 'STAGE II', 'cold', ['charge', 'slam', 'pillars', 'ring']);
       }
     } else if (layout.stage === 3) {
-      // Stage III — The Whispering Gallery (compact 4,200px Statue Nave, 6 statues: 3 true + 3 decoys)
+      // Stage III — The Whispering Gallery (6 statues in symmetrical 3x2 colonnade alcoves)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -10018,7 +10561,7 @@ export function mountGearAndGrave(elements: {
         decoys.push(nonSeq[i % Math.max(1, nonSeq.length)] || 'crown');
       }
       const allSyms = cisternSeededShuffle([...seq, ...decoys], stageSeed + 31);
-      const spots = layout.statueSpots || [];
+      const statueCoords = anchors.statues.map((p) => ({ x: p.x, y: p.y }));
       let wardenSilencedOne = false;
       cr.statues = allSyms.map((sym, i) => {
         const isGen = seq.includes(sym);
@@ -10027,10 +10570,11 @@ export function mountGearAndGrave(elements: {
           silenced = true;
           wardenSilencedOne = true;
         }
+        const sp = nudgeClearOfIsoSolids(statueCoords[i].x, statueCoords[i].y, 16, SOLIDS, WW, WH, 36);
         return {
           id: `st_${i}`,
-          x: spots[i]?.x || 720 + i * 580,
-          y: spots[i]?.y || curFloor,
+          x: sp.x,
+          y: sp.y,
           sym,
           isGenuine: isGen,
           silencedByWarden: silenced,
@@ -10049,9 +10593,9 @@ export function mountGearAndGrave(elements: {
         ]);
       }
     } else if (layout.stage === 4 && layout.id === 'seg_causeway') {
-      // Stage IV-A — Mirror Entry Causeway (compact 2,200px)
-      cr.stillWater = { x: 960, y: curFloor, r: 92, moveT: 99, targetX: 960 };
-      cr.riptides = [{ x: 1520, r: 84, vx: 54 }];
+      // Stage IV-A — Mirror Entry Causeway
+      cr.stillWater = { x: Math.round(WW * 0.42), y: Math.round(WH * 0.5), r: 58, moveT: 99, targetX: Math.round(WW * 0.42) };
+      cr.riptides = [{ x: Math.round(WW * 0.68), y: Math.round(WH * 0.5), r: 54, vx: 46 }];
       if (!stageAlreadyCleared && !segAlreadyCleared) {
         spawnVanguardLine([540, 960, 1380, 1780], [
           'looking_glass_husk',
@@ -10061,7 +10605,7 @@ export function mountGearAndGrave(elements: {
         ]);
       }
     } else if (layout.stage === 4 && layout.isBossSegment) {
-      // Stage IV-B — Vespera & Nyx, The Twin Refractions (compact 3,000px Main Mirror Basin + Side Reflection Wing)
+      // Stage IV-B — Vespera & Nyx, The Twin Refractions (symmetrical 2D Mirror Sanctum)
       cr.twinsArenaState = 'A';
       cr.twinsIrisOpen = false;
       cr.twinsIrisAnim = 0;
@@ -10076,36 +10620,37 @@ export function mountGearAndGrave(elements: {
       cr.basinExpireT = 16.0;
       cr.basinMissed = 0;
       cr.basinPressureCd = 1.6;
-      cr.stillWater = { x: 940, y: curFloor, r: 96, moveT: 99, targetX: 940 };
+      const pool0 = anchors.poolPositions[0] || { x: 515, y: 385 };
+      cr.stillWater = { x: pool0.x, y: pool0.y, r: 62, moveT: 99, targetX: pool0.x };
       cr.riptides = [
-        { x: 1460, r: 84, vx: 68 },
-        { x: 2380, r: 84, vx: -72 }
+        { x: 560, y: 530, r: 52, vx: 56 },
+        { x: 820, y: 360, r: 52, vx: -58 }
       ];
       if (!stageAlreadyCleared) {
-        const b = spawnStageBoss('reliquary_twins', 'STAGE IV', 'chaos', ['charge', 'ring', 'volley', 'pillars']);
-        if (b) {
-          b.raidMirrorShield = true;
-          b.mirrorShieldCooldown = 0;
-          b.raidWingShield = false;
-        }
+        spawnStageBoss('reliquary_twins', 'STAGE IV', 'chaos', ['charge', 'ring', 'volley', 'pillars']);
+        foes.forEach((fb) => {
+          if (fb.type === 'boss' && !fb.dead) {
+            fb.raidMirrorShield = true;
+            fb.mirrorShieldCooldown = 0;
+            fb.raidWingShield = false;
+          }
+        });
       }
     } else if (layout.stage === 4 && layout.isSideWing) {
-      // Legacy side wing fallback
       spawnVanguardLine([620, 1180, 1760], ['looking_glass_husk', 'echo_bell_drone', 'riptide_larva']);
     } else if (layout.stage === 5) {
-      // Stage V — Multi-Span Crossing (compact 3,200px each)
-      cr.spanPlats = (layout.spanPlats || []).map((sp) => ({
-        ...sp,
-        state: 'solid' as const,
-        t: 0
-      }));
-      PLATS = [
-        ...layout.platforms.map((p) => ({ ...p, origX: p.x, origY: p.y, discovered: true })),
-        ...cr.spanPlats.map((sp: any) => ({ x: sp.x, y: sp.y, w: sp.w, h: sp.h, discovered: true, _isCrumbleSpan: true }))
-      ];
+      // Stage V — Isometric Aqueduct Viaduct Crossing (zero side-view floating platforms!)
+      cr.spanPlats = [];
       if (!stageAlreadyCleared && !segAlreadyCleared) {
-        (layout.huskSpots || []).forEach((hs, idx) => {
-          const h = spawnCisternEnemy('looking_glass_husk', hs.x, hs.y, depth);
+        const spots = [
+          { x: Math.round(WW * 0.34), y: Math.round(WH * 0.34) },
+          { x: Math.round(WW * 0.66), y: Math.round(WH * 0.66) },
+          { x: Math.round(WW * 0.56), y: Math.round(WH * 0.34) },
+          { x: Math.round(WW * 0.42), y: Math.round(WH * 0.66) }
+        ];
+        spots.forEach((hs, idx) => {
+          const sp = nudgeClearOfIsoSolids(hs.x, hs.y, 14, SOLIDS, WW, WH, 42);
+          const h = spawnCisternEnemy('looking_glass_husk', sp.x, sp.y, depth);
           if (h && idx < 2) {
             h.isAnchorHusk = true;
             h.name = 'Anchor Looking-Glass Husk';
@@ -10114,7 +10659,7 @@ export function mountGearAndGrave(elements: {
         });
       }
     } else if (layout.stage === 6 && !layout.isBossSegment) {
-      // Stage VI-A — Outer Reliquary Ring (compact 2,200px)
+      // Stage VI-A — Outer Reliquary Ring
       if (!stageAlreadyCleared && !segAlreadyCleared) {
         spawnVanguardLine([540, 960, 1380, 1780], [
           'salt_veined_sentinel',
@@ -10124,16 +10669,16 @@ export function mountGearAndGrave(elements: {
         ]);
       }
     } else if (layout.stage === 6 && layout.isBossSegment) {
-      // Stage VI-B — The Heart of the Cistern (compact 3,400px Core Pit Sanctuary)
-      cr.stillWater = { x: 880, y: curFloor, r: 96, moveT: 99, targetX: 880 };
+      // Stage VI-B — The Heart of the Cistern (Octagonal Isometric Reliquary Vault)
+      cr.stillWater = { x: Math.round(WW * 0.32), y: Math.round(WH * 0.5), r: 64, moveT: 99, targetX: Math.round(WW * 0.32) };
       cr.heartShatterT = 0;
       cr.basinBreakProg = 0;
       cr.basinCycleIdx = 0;
       cr.basinExpireT = 16.0;
       cr.basinMissed = 0;
       cr.riptides = [
-        { x: 1320, r: 86, vx: -68 },
-        { x: 2280, r: 86, vx: 66 }
+        { x: Math.round(WW * 0.46), y: Math.round(WH * 0.32), r: 52, vx: -54 },
+        { x: Math.round(WW * 0.62), y: Math.round(WH * 0.68), r: 52, vx: 54 }
       ];
       if (!stageAlreadyCleared) {
         spawnStageBoss('reliquary_heart', 'FINAL BOSS', 'chaos', ['charge', 'slam', 'pillars', 'ring', 'volley']);
@@ -10341,26 +10886,56 @@ export function mountGearAndGrave(elements: {
       const rel = (cr.symbolRelics || []).find((r: any) => r.id === relId && !r.dunked && r.carriedBy === byPlayerId);
       const dep = (cr.depositories || []).find((d: any) => d.id === depId && !d.dunkedSym);
       if (!rel || !dep) return;
-      if (rel.orderIdx === (cr.pillarNextIdx || 0)) {
-        const nextIdx = (cr.pillarNextIdx || 0) + 1;
+      const expectedDepIdx = cr.pillarNextIdx || 0;
+      const depIdx = typeof dep.orderIdx === 'number' ? dep.orderIdx : (cr.depositories || []).indexOf(dep);
+      // Both the relic symbol order AND the target depository slot order (A -> B -> C) must match!
+      if (rel.orderIdx === expectedDepIdx && depIdx === expectedDepIdx) {
+        const nextIdx = expectedDepIdx + 1;
+        playDepositoryTone(expectedDepIdx);
         mpClient.emitRaidInteractResult('sym_dunk', id, token, true, nextIdx, byPlayerId);
         applyRaidInteractResult('sym_dunk', id, true, nextIdx, byPlayerId);
       } else {
-        // Recoverable Multi-Step Failure: Mistakes 1-2 snap an Anchor Chain & surge; Mistake 3 collapses the Floodgate!
+        // Real Wrong-Deposit Punish: Snap Anchor Chain, 22% HP AoE shockwave, heal boss 8%, spawn Larva + Cantor pack inside hall, reset current wave progress!
         cr.wardenChainBreaks = (cr.wardenChainBreaks || 0) + 1;
         cr.wardenChains = cr.wardenChains || [0, 0, 0];
         const snapIdx = Math.min(2, cr.wardenChainBreaks - 1);
         cr.wardenChains[snapIdx] = 100;
         rel.carriedBy = null;
-        rel.timer = Math.max(rel.timer || 10, 12.0);
+        rel.timer = Math.max(rel.timer || 14, 18.0);
+        // Reset any already-dunked depositories of this wave back to undunked so wrong order costs real progress
+        cr.pillarNextIdx = 0;
+        (cr.depositories || []).forEach((d: any) => {
+          d.dunkedSym = null;
+        });
+        (cr.symbolRelics || []).forEach((r: any) => {
+          if (r.dunked) {
+            r.dunked = false;
+            r.carriedBy = null;
+            r.timer = 18.0;
+          }
+        });
         mpClient.emitRaidInteractResult('sym_dunk', id, token, false, cr.wardenChainBreaks, byPlayerId);
         if (cr.wardenChainBreaks >= 3) {
           triggerRaidWipe('All three anchor chains snapped — Floodgate collapses.');
         } else {
-          sfx('boss_roar');
-          addShake(9, 0.45);
-          fx.push({ ring: [dep.x, dep.y - 24, 110], c: '#f87171', t: 0.45, maxT: 0.45 });
-          if (P && !sbFlags().godMode) damagePlayer(Math.max(12, Math.round(ST.maxLife * 0.16)), 'Anchor Chain Snap', false, 'phys', 1);
+          sfx('oracle_scream');
+          addShake(11, 0.5);
+          fx.push({ ring: [dep.x, dep.y - 16, 135], c: '#f87171', t: 0.5, maxT: 0.5 });
+          burstParticles(dep.x, dep.y - 16, 18, '#f87171', 60, 190, { grav: 120, size: 3, altCol: '#fde047', life: 0.48 });
+          if (P && !sbFlags().godMode) {
+            damagePlayer(Math.max(18, Math.round(ST.maxLife * 0.22)), 'Broken Floodgate Order', false, 'cold', 1);
+          }
+          // Restore 8% boss HP & spawn reinforcement pack clamped inside Thalassar's Hall
+          const wBoss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
+          if (wBoss) {
+            wBoss.hp = Math.min(wBoss.max, Math.round(wBoss.hp + wBoss.max * 0.08));
+          }
+          const hallRoom = Array.isArray(S?.zoneRooms) ? S.zoneRooms.find((r: any) => r.role === 'landmark') : null;
+          const p1 = clampToWalkableZoneNav(dep.x - 55, dep.y + 40, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id);
+          const p2 = clampToWalkableZoneNav(dep.x + 55, dep.y + 40, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id);
+          spawnCisternEnemy('riptide_larva', p1.x, p1.y, 28);
+          spawnCisternEnemy('brine_cantor', p2.x, p2.y, 28);
+          say(dep.x, dep.y - 44, `WRONG SEAL ORDER! CHAIN ${cr.wardenChainBreaks}/3 SNAPPED`, '#f87171');
           speakCisternBoss('warden', 'wrongOrder', { id: `warden_wrong_${cr.wardenChainBreaks}`, replace: true });
         }
       }
@@ -10427,9 +11002,10 @@ export function mountGearAndGrave(elements: {
         b.lit = true;
         cr.brazierNextIdx = nextIdx;
         cr.brazierFirstLit = true;
-        sfx('parry');
-        say(b.x, b.y - 28, `BRAZIER ${nextIdx}/3 LIT!`, '#54d17a');
-        fx.push({ ring: [b.x, b.y - 16, 46], c: '#54d17a', t: 0.32, maxT: 0.32 });
+        sfx('oracle_absorb');
+        say(b.x, b.y - 36, `ORACLE ${nextIdx}/3 ATTUNED`, '#54d17a');
+        fx.push({ ring: [b.x, b.y - 34, 62], c: '#54d17a', t: 0.42, maxT: 0.42 });
+        burstParticles(b.x, b.y - 38, 16, '#86efac', 42, 130, { grav: 40, size: 2.6, altCol: '#fef08a', life: 0.48 });
         if (nextIdx >= 3) {
           cr.stageClear = true;
           cr.clearedStages = cr.clearedStages || {};
@@ -10439,19 +11015,28 @@ export function mountGearAndGrave(elements: {
           manifestNextEncounterDoor(cr, 2);
         }
       } else if (b && !success) {
-        // Recoverable failure on Stage I Gate (mistakes 1-2 surge water & warn; 3rd wipes)
+        // Real Wrong-Order Punish on Stage I Sluice Oracles: Oracle Scream + 18% HP Surge + Sentinel spawn (3rd wipes)
         cr.gateMistakes = nextIdx;
-        sfx('hit');
-        addShake(7, 0.35);
-        fx.push({ ring: [b.x, b.y - 16, 68], c: '#38bdf8', t: 0.4, maxT: 0.4 });
-        if (P && !sbFlags().godMode) P.hp = Math.max(1, P.hp - ST.maxLife * 0.12);
+        b.wrongFlashT = 1.8;
+        sfx('oracle_scream');
+        addShake(10, 0.45);
+        fx.push({ ring: [b.x, b.y - 34, 108], c: '#fb7185', t: 0.52, maxT: 0.52 });
+        burstParticles(b.x, b.y - 38, 18, '#fb7185', 55, 165, { grav: 70, size: 2.8, altCol: '#fde047', life: 0.46 });
+        if (P && !sbFlags().godMode) {
+          damagePlayer(Math.max(16, Math.round(ST.maxLife * 0.18)), 'Broken Sluice Order', false, 'cold', 1);
+        }
+        if (!mpClient.inRoom || mpClient.isPartyLeader()) {
+          const courtRoom = Array.isArray(S?.zoneRooms) ? S.zoneRooms.find((r: any) => r.role === 'landmark') : null;
+          const sp = clampToWalkableZoneNav(b.x + rnd(-50, 50), b.y + rnd(-40, 40), 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, courtRoom?.id);
+          spawnCisternEnemy('salt_veined_sentinel', sp.x, sp.y, 27);
+        }
         queueCisternWhisper('The cistern swallows haste without rhythm.', 4.8, { id: `gate_mistake_${nextIdx}` });
       }
     } else if (kind === 'stele' && success) {
       cr.steleFlashedT = 5.5;
       sfx('shrine');
-      const sl = getCisternStageLayout(cr.stage, cr.segmentId);
-      if (sl?.steleX) fx.push({ ring: [sl.steleX, curFloor - 50, 56], c: '#a78bfa', t: 0.42, maxT: 0.42 });
+      const stPt = cr.stelePos || getCisternStageAnchors(3).stele;
+      fx.push({ ring: [stPt.x, stPt.y - 24, 56], c: '#a78bfa', t: 0.42, maxT: 0.42 });
       if (cr.practice && cr.practiceHints) {
         say(P ? P.x : 300, (P ? P.y : curFloor) - 42, 'ECHO MEMORY STELE RESONATES — STAGE II SEQUENCE REVEALED!', '#a78bfa');
       }
@@ -10539,10 +11124,9 @@ export function mountGearAndGrave(elements: {
       }
     } else if (kind === 'conduit' && success) {
       cr.conduitSlammed = true;
-      const boss = foes.find((f) => f.type === 'boss' && !f.dead);
-      if (boss) {
-        boss.raidWingShield = false;
-      }
+      foes.forEach((f) => {
+        if (f.type === 'boss' && !f.dead) f.raidWingShield = false;
+      });
       sfx('parry');
       addShake(8, 0.4);
       say(P ? P.x : WW * 0.5, (P ? P.y : curFloor) - 46, 'REFRACTION CONDUIT SLAMMED — TWINS WING SHIELD SHATTERED!', '#54d17a');
@@ -10552,8 +11136,9 @@ export function mountGearAndGrave(elements: {
         if (success) {
           st.activated = true;
           cr.galleryNextIdx = nextIdx;
-          sfx('parry');
-          fx.push({ ring: [st.x, st.y - 44, 58], c: '#54d17a', t: 0.36, maxT: 0.36 });
+          sfx('oracle_absorb');
+          fx.push({ ring: [st.x, st.y - 44, 64], c: '#54d17a', t: 0.42, maxT: 0.42 });
+          burstParticles(st.x, st.y - 44, 14, '#86efac', 40, 125, { grav: 40, size: 2.5, altCol: '#fef08a', life: 0.44 });
           if (nextIdx >= 3) {
             cr.stageClear = true;
             cr.clearedStages = cr.clearedStages || {};
@@ -10574,12 +11159,14 @@ export function mountGearAndGrave(elements: {
         } else {
           cr.galleryStageMistakes = nextIdx;
           cr.galleryEyesHostileT = 4.5;
-          sfx('hit');
-          addShake(6, 0.32);
+          sfx('oracle_scream');
+          addShake(8, 0.38);
+          fx.push({ ring: [st.x, st.y - 44, 102], c: '#fb7185', t: 0.48, maxT: 0.48 });
           if (P && !sbFlags().godMode) P.hp = Math.max(1, P.hp - ST.maxLife * 0.14);
           queueCisternWhisper('Not every face remembers you.', 4.6, { id: `gallery_err_${nextIdx}` });
           if (mpClient.isPartyLeader()) {
-            spawnCisternEnemy('looking_glass_husk', clamp(st.x + 56, 60, WW - 60), curFloor, 28);
+            const spH = clampToWalkableZoneNav(st.x + 48, st.y + 24, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH);
+            spawnCisternEnemy('looking_glass_husk', spH.x, spH.y, 28);
           }
         }
       }
@@ -10595,13 +11182,13 @@ export function mountGearAndGrave(elements: {
             orderIdx: Number(ordStr) || 0,
             x: Number(rxStr) || WW * 0.5,
             y: Number(ryStr) || curFloor,
-            timer: 14.0,
-            maxTimer: 14.0,
+            timer: 18.0,
+            maxTimer: 18.0,
             carriedBy: null,
             dunked: false
           });
           const sDef = CISTERN_SYMBOLS[sym as CisternSymbolId];
-          say(Number(rxStr) || WW * 0.5, (Number(ryStr) || curFloor) - 34, `${sDef?.name || 'SYMBOL'} DROPPED (14s) — GRAB [E]!`, sDef?.color || '#fde047');
+          say(Number(rxStr) || WW * 0.5, (Number(ryStr) || curFloor) - 34, `${sDef?.name || 'SYMBOL'} DROPPED (18s) — GRAB [E]!`, sDef?.color || '#fde047');
         }
       }
     } else if (kind === 'sym_pickup' && success && cr.stage === 2) {
@@ -10828,16 +11415,36 @@ export function mountGearAndGrave(elements: {
     const layout = isCistern ? getCisternStageLayout(st.stage, st.segmentId) : null;
     const isHost = !mpClient.inRoom || mpClient.isPartyLeader();
     const hpPct = boss.hp / Math.max(1, boss.max);
+    const twinSiblings = boss.twinGroupId
+      ? foes.filter((f) => !f.dead && f.twinGroupId === boss.twinGroupId)
+      : [boss];
+    const isPrimaryTwin = twinSiblings[0] === boss;
+    const setTwinsFlag = (key: string, val: any) => {
+      twinSiblings.forEach((tb) => {
+        tb[key] = val;
+      });
+    };
 
-    // Boss leash enforcement: never let a raid boss get pushed out of bounds!
+    // Boss leash enforcement: keep raid bosses cleanly inside their active isometric chamber!
     if (layout) {
-      boss.x = clamp(boss.x, layout.leashMinX, layout.leashMaxX);
-      boss.y = Math.min(curFloor, boss.y);
-      // Stage 4 Twins stay locked in the East third (>=4600) while shielded so distance is a true mechanic!
-      if (isTwins && layout.isBossSegment && (boss.raidMirrorShield || boss.raidWingShield)) {
-        boss.x = Math.max(4600, boss.x);
+      const bossRoom =
+        (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss') ||
+        (S.zoneRooms || [])[Math.max(0, (S.zoneRooms || []).length - 1)];
+      if (bossRoom) {
+        const padX = Math.max(24, (boss.w || 28) * 0.5 + 8);
+        const padY = Math.max(22, (boss.h || 28) * 0.4 + 8);
+        boss.x = clamp(boss.x, bossRoom.x + padX, bossRoom.x + bossRoom.w - padX);
+        boss.y = clamp(boss.y, bossRoom.y + padY, bossRoom.y + bossRoom.h - padY);
+        // Stage 4 Twins stay inside their Mirror Sanctum while shielded (Vespera slightly west/north, Nyx slightly east/south)
+        if (isTwins && layout.isBossSegment && (boss.raidMirrorShield || boss.raidWingShield)) {
+          boss.x = Math.max(bossRoom.x + bossRoom.w * (boss.twinRole === 'vespera' ? 0.34 : 0.48), boss.x);
+        }
+      } else {
+        boss.x = clamp(boss.x, 48, WW - 48);
+        boss.y = clamp(boss.y, 58, WH - 44);
       }
     }
+    if (!isPrimaryTwin) return;
 
     // Scripted Phase Transition Beat (clean object handoff + deterministic sequences!)
     if (isCistern && st.phaseTransitionT > 0) {
@@ -10845,6 +11452,7 @@ export function mountGearAndGrave(elements: {
       boss.raidImmune = true;
       boss.phaseInvuln = Math.max(boss.phaseInvuln || 0, 0.2);
       boss.vx = 0;
+      boss.vy = 0;
       if (st.phaseTransitionT <= 0) {
         const pending = st.phaseTransitionPendingPhase;
         st.phaseTransitionPendingPhase = 0;
@@ -10859,40 +11467,50 @@ export function mountGearAndGrave(elements: {
               ? st.savedEchoSeq
               : cisternSeededShuffle([...CISTERN_SYMBOL_LIST], (st.stageSeed || 100) + 73).slice(0, 3);
           st.pillarNextIdx = 0;
-          st.pillarFlashT = pending === 2 ? 7.0 : 5.0;
+          st.pillarFlashT = 0;
+          st.depFlashT = 3.3;
+          st.depFlashLastStep = -1;
+          st.depFlashActiveIdx = -1;
           st.symbolRelics = [];
-          st.depositories = (
-            layout?.depositorySpots || [
-              { x: WW * 0.3, y: curFloor },
-              { x: WW * 0.5, y: curFloor },
-              { x: WW * 0.7, y: curFloor }
-            ]
-          ).map((sp, i) => ({
-            id: `dep_${i}`,
-            x: sp.x,
-            y: sp.y,
-            dunkedSym: null as CisternSymbolId | null
-          }));
+          const a2 = getCisternStageAnchors(2);
+          const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
+          st.depositories = a2.depositories.slice(0, 3).map((sp, i) => {
+            const c = clampToWalkableZoneNav(sp.x, sp.y, 18, S.zoneRooms, S.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id);
+            return {
+              id: `dep_${i}`,
+              orderIdx: i,
+              x: c.x,
+              y: c.y,
+              dunkedSym: null as CisternSymbolId | null
+            };
+          });
           if (pending === 3 && layout) {
             PLATS = layout.platforms
               .filter((p) => !p.collapseAtPhase || p.collapseAtPhase > 3)
               .map((p) => ({ ...p, origX: p.x, origY: p.y, discovered: true }));
             addShake(10, 0.5);
-            say(boss.x, boss.y - boss.h - 42, 'CROWN FLOODGATE CATWALK COLLAPSED!', '#f87171');
           }
           boss.raidImmune = true;
-          boss.raidImmuneHint = 'SLAY ECHOES (ANY ORDER) → GRAB 14s SYMBOLS [E] → DUNK IN ORDER!';
+          boss.raidImmuneHint = '';
           if (isHost) {
             foes = foes.filter((f) => !f.isEchoPillar);
-            spawnRaidEchoPillars(st.pillarSeq, boss.max, layout?.pillarSpots, (st.stageSeed || 100) + pending * 17);
-            const healer = spawnCisternEnemy('echo_bell_drone', clamp(WW * 0.5, 220, WW - 220), curFloor - 110, 29);
+            spawnRaidEchoPillars(st.pillarSeq, boss.max, a2.keeperWings || a2.pillarSpots, (st.stageSeed || 100) + pending * 17);
+            const hPt = clampToWalkableZoneNav(a2.center.x, a2.center.y - 76, 16, S.zoneRooms, S.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id);
+            const healer = spawnCisternEnemy('echo_bell_drone', hPt.x, hPt.y, 29);
             if (healer) {
               healer.isTetherHealer = true;
-              healer.name = 'Tether Construct (HEALER)';
+              healer.name = 'Tether Construct';
               healer.color = '#34d399';
             }
           }
-          say(boss.x, boss.y - boss.h - 24, 'ECHOES RISEN — SLAY ANY ORDER, GRAB 14s SYMBOLS & DUNK IN SEQUENCE!', '#38bdf8');
+          queueCisternWhisper(
+            pending === 3 ? 'The final seal calls its three names.' : 'Iron remembers the order.',
+            4.6,
+            { id: `warden_dep_order_p${pending}`, replace: true }
+          );
+          if (st.practice && st.practiceHints) {
+            say(boss.x, boss.y - boss.h - 24, 'WATCH THE DEPOSITORY FLASH ORDER!', '#38bdf8');
+          }
           sfx('boss_roar');
         } else if (isHeart && pending === 2) {
           st.heartPhase = 2;
@@ -10947,11 +11565,16 @@ export function mountGearAndGrave(elements: {
             speakCisternBoss('warden', 'phase3', { id: 'warden_collapse', replace: true });
           }
         }
-        // Spatial hazards for Breached (side water surges) & Collapse (cracked central floor hazard) — scaled to compact 3,400px chamber
-        if (P && !P.downed && !sbFlags().godMode) {
-          if (st.wardenState === 'breached' && (P.x < 720 || P.x > WW - 720) && P.y >= curFloor - 18) {
+        // Spatial hazards for Breached (side sluice channels inside Floodgate Hall) & Collapse (central rift) — isometric plane coordinates
+        if (P && !P.downed && !sbFlags().godMode && (P.z || 0) < 4) {
+          const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
+          const hx0 = hallRoom ? hallRoom.x : 370;
+          const hx1 = hallRoom ? hallRoom.x + hallRoom.w : 990;
+          const hcx = hallRoom ? hallRoom.x + hallRoom.w * 0.5 : 680;
+          const hcy = hallRoom ? hallRoom.y + hallRoom.h * 0.5 : 474;
+          if (st.wardenState === 'breached' && P.x >= hx0 - 8 && P.x <= hx1 + 8 && (P.x < hx0 + 54 || P.x > hx1 - 54)) {
             damagePlayer(Math.max(6, Math.round(ST.maxLife * 0.08 * dt)), 'Breached Sluice Surge', false, 'cold', 1);
-          } else if (st.wardenState === 'collapse' && P.x > 1260 && P.x < 2140 && P.y >= curFloor - 16) {
+          } else if (st.wardenState === 'collapse' && Math.hypot(P.x - hcx, P.y - hcy) < 76) {
             damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.10 * dt)), 'Collapsed Cistern Rift', false, 'cold', 1);
           }
         }
@@ -10983,10 +11606,9 @@ export function mountGearAndGrave(elements: {
           sfx('boss_roar');
           return;
         }
-        if (layout?.conduitPlateX !== undefined) {
-          const hold = isLiveHumanInRadius(layout.conduitPlateX, layout.conduitPlateY || curFloor, 84, true);
-          st.conduitHeld = hold.count > 0;
-        }
+        const a2Conduit = getCisternStageAnchors(2);
+        const hold = isLiveHumanInRadius(a2Conduit.center.x, a2Conduit.center.y, 74, true);
+        st.conduitHeld = hold.count > 0;
         const healers = foes.filter((f) => f.isTetherHealer && !f.dead);
         if (healers.length > 0 && isHost) {
           boss.hp = Math.min(boss.max, boss.hp + boss.max * 0.015 * healers.length * dt);
@@ -11019,9 +11641,10 @@ export function mountGearAndGrave(elements: {
             if (rel.carriedBy === localId && P) {
               if (P.downed) {
                 rel.carriedBy = null;
-                rel.x = clamp(P.x, 50, WW - 50);
-                rel.y = curFloor;
-                rel.timer = isCistern ? 14.0 : 10.0;
+                const dropSafe = clampToWalkableZoneNav(P.x, P.y, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH);
+                rel.x = dropSafe.x;
+                rel.y = dropSafe.y;
+                rel.timer = isCistern ? 18.0 : 12.0;
                 say(P.x, P.y - 34, 'SYMBOL DROPPED!', '#fbbf24');
               } else {
                 rel.x = P.x;
@@ -11034,12 +11657,11 @@ export function mountGearAndGrave(elements: {
                 rel.y = rp.y - 34;
               } else {
                 rel.carriedBy = null;
-                rel.y = curFloor;
-                rel.timer = isCistern ? 14.0 : 10.0;
+                rel.timer = isCistern ? 18.0 : 12.0;
               }
             }
           } else {
-            rel.timer = Math.max(0, (rel.timer ?? 14.0) - dt);
+            rel.timer = Math.max(0, (rel.timer ?? 18.0) - dt);
             if (rel.timer <= 0) expiredRelic = true;
           }
         });
@@ -11111,12 +11733,15 @@ export function mountGearAndGrave(elements: {
       // Handle 1.4s Architecture Shift Beat between Arena States A -> B -> C
       if ((st.twinsTransitionT || 0) > 0) {
         st.twinsTransitionT = Math.max(0, st.twinsTransitionT - dt);
-        boss.raidImmune = true;
-        boss.raidMirrorShield = true;
-        boss.phaseInvuln = Math.max(boss.phaseInvuln || 0, 0.2);
-        boss.vx = 0;
+        setTwinsFlag('raidImmune', true);
+        setTwinsFlag('raidMirrorShield', true);
+        twinSiblings.forEach((tb) => {
+          tb.phaseInvuln = Math.max(tb.phaseInvuln || 0, 0.2);
+          tb.vx = 0;
+          tb.vy = 0;
+        });
         if (st.twinsTransitionT <= 0) {
-          boss.raidImmune = false;
+          setTwinsFlag('raidImmune', false);
           st.twinsStateElapsed = 0;
           st.twinsPressureT = 9.0;
         }
@@ -11135,14 +11760,16 @@ export function mountGearAndGrave(elements: {
           st.twinsShatterT = 0;
           st.basinBreakProg = 0;
           st.basinExpireT = 16.0;
-          st.stillWater = { x: 2040, y: curFloor, r: 96, moveT: 99, targetX: 2040 };
-          boss.raidMirrorShield = true;
-          boss.raidImmune = true;
+          const bSpotX = 845;
+          const bSpotY = 495;
+          st.stillWater = { x: bSpotX, y: bSpotY, r: 62, moveT: 99, targetX: bSpotX };
+          setTwinsFlag('raidMirrorShield', true);
+          setTwinsFlag('raidImmune', true);
           foes = foes.filter((f) => !f.isTwinsTether && !f.isRefractionCrystal);
           sfx('stone_iris');
           addShake(7, 0.4);
           speakCisternBoss('twins', 'phase2', { id: 'twins_state_b', replace: true });
-          if (mpClient.inRoom) mpClient.emitRaidTwinsState('B', 1.4, 2040, curFloor, true);
+          if (mpClient.inRoom) mpClient.emitRaidTwinsState('B', 1.4, bSpotX, bSpotY, true);
         } else if (isHost && curState === 'B' && (hpPct <= 0.34 || st.twinsStateElapsed >= 120)) {
           st.twinsArenaState = 'C';
           st.twinsPendingState = 'C';
@@ -11154,101 +11781,74 @@ export function mountGearAndGrave(elements: {
           st.twinsShatterT = 0;
           st.basinBreakProg = 0;
           st.basinExpireT = 16.0;
-          st.stillWater = { x: 1500, y: 258, r: 96, moveT: 99, targetX: 1500 };
-          boss.raidMirrorShield = true;
-          boss.raidImmune = true;
+          const cSpotX = 690;
+          const cSpotY = 360;
+          st.stillWater = { x: cSpotX, y: cSpotY, r: 62, moveT: 99, targetX: cSpotX };
+          setTwinsFlag('raidMirrorShield', true);
+          setTwinsFlag('raidImmune', true);
           foes = foes.filter((f) => !f.isTwinsTether && !f.isRefractionCrystal);
-          if (P && P.x > 3000) {
-            P.x = 1500;
-            P.y = 362;
-            P.vx = 0;
-            P.vy = 0;
-            fx.push({ ring: [1500, 346, 74], c: '#c084fc', t: 0.4, maxT: 0.4 });
-          }
           sfx('stone_iris');
           sfx('water_surge');
           spawnCisternScreenSpray(8, '#c084fc');
           addShake(9, 0.45);
           speakCisternBoss('twins', 'phase3', { id: 'twins_state_c', replace: true });
-          if (mpClient.inRoom) mpClient.emitRaidTwinsState('C', 1.4, 1500, 258, false);
+          if (mpClient.inRoom) mpClient.emitRaidTwinsState('C', 1.4, cSpotX, cSpotY, false);
         }
       }
 
-      // State C Inverted Floor Hazard (flooded lower basin floor in Main Basin 0..3000; elevated terraces/catwalks safe!)
+      // State C Isometric Perimeter Tide Surge (hold the inner dais; outer walls flood!)
       if (st.floodActive || st.twinsArenaState === 'C') {
-        const targetWaterY = curFloor - 46;
-        st.waterY = Math.max(targetWaterY, (st.waterY ?? curFloor + 26) - 24 * dt);
-        if (P && !P.downed && P.x < 3000 && P.y > st.waterY + 12 && !sbFlags().godMode) {
+        st.floodInset = Math.min(0.18, (st.floodInset || 0.04) + 0.015 * dt);
+        const ix = WW * st.floodInset;
+        const iy = WH * st.floodInset;
+        const inFlood = P && !P.downed && (P.x < ix || P.x > WW - ix || P.y < iy || P.y > WH - iy);
+        if (inFlood && !sbFlags().godMode) {
           damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.11 * dt)), 'Mirror Undercroft Surge', false, 'cold', 1);
           if (isHost) st.instability = Math.min(100, (st.instability || 0) + 10 * dt);
         }
       }
 
-      // ========================================================================
-      // TRUE BONES TWINS LOOP: ACTIVE CONTESTED REFRACTION BASIN BREAKER (NO AFK PARKING!)
-      // 1. Twins raise Mirror Shield & ignite a glowing Refraction Basin Crystal (~1.5 dashes away).
-      // 2. Breaker shatters it in ~1.2s by EITHER channeling [E] OR striking the crystal directly!
-      // 3. While breaking, Twins actively fire aimed Mirror Lances at the Breaker.
-      // 4. Shattering drops Mirror Shield for a juicy 6.5s Shatter Burst Window (+35% bonus dmg!)
-      //    and immediately frees the Breaker to DPS (zero AFK holder penalty!).
-      // ========================================================================
-      const curState: 'A' | 'B' | 'C' = st.twinsArenaState || 'A';
       if ((st.breakerFatigueT || 0) > 0) st.breakerFatigueT = Math.max(0, st.breakerFatigueT - dt);
-      if (P) P.raidStillWaterHolder = false; // Zero AFK holder damage penalty!
+      if (P) P.raidStillWaterHolder = false;
 
-      const twinsBasinSpots =
-        curState === 'C'
-          ? [
-              { x: 930, y: 258 },
-              { x: 1500, y: 258 },
-              { x: 2070, y: 258 }
-            ]
-          : curState === 'B'
-            ? [
-                { x: 960, y: curFloor },
-                { x: 2040, y: curFloor },
-                { x: 1500, y: 362 }
-              ]
-            : [
-                { x: 940, y: curFloor },
-                { x: 2060, y: curFloor },
-                { x: 1500, y: 362 }
-              ];
+      const twinsBasinSpots = [
+        { x: 515, y: 385 },
+        { x: 845, y: 495 },
+        { x: 690, y: 355 }
+      ];
 
-      // Tick patrolling Riptides inside compact Main Basin (680..2780)
+      // Tick patrolling 2D Riptides strictly inside Twin Mirror Sanctum (x: 380..1000)
       if (isHost && Array.isArray(st.riptides)) {
         st.riptides.forEach((rt: any) => {
-          rt.x += (rt.vx || 56) * dt;
-          const minRt = 680;
-          const maxRt = 2780;
-          if (rt.x < minRt) { rt.x = minRt; rt.vx = Math.abs(rt.vx || 56); }
-          if (rt.x > maxRt) { rt.x = maxRt; rt.vx = -Math.abs(rt.vx || 56); }
+          rt.x += (rt.vx || 52) * dt;
+          const minRt = 445;
+          const maxRt = 935;
+          if (rt.x < minRt) { rt.x = minRt; rt.vx = Math.abs(rt.vx || 52); }
+          if (rt.x > maxRt) { rt.x = maxRt; rt.vx = -Math.abs(rt.vx || 52); }
         });
       }
 
       if ((st.twinsShatterT || 0) > 0) {
-        // ACTIVE 6.5s SHATTER BURST WINDOW (+35% bonus damage, everyone free to DPS!)
         st.twinsShatterT = Math.max(0, st.twinsShatterT - dt);
-        boss.raidMirrorShield = false;
+        setTwinsFlag('raidMirrorShield', false);
         st.stillWaterHeld = true;
         if (isHost) {
           st.instability = Math.max(0, (st.instability || 0) - 9 * dt);
         }
         if (st.twinsShatterT <= 0 && isHost) {
-          // Next cycle: reposition Refraction Basin so players rotate & never camp one spot
           st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % twinsBasinSpots.length;
           const nxt = twinsBasinSpots[st.basinCycleIdx];
-          st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+          st.stillWater = { x: nxt.x, y: nxt.y, r: 62, moveT: 99, targetX: nxt.x };
           st.basinBreakProg = 0;
           st.basinExpireT = 16.0;
           st.stillWaterHeld = false;
-          boss.raidMirrorShield = true;
-          fx.push({ ring: [nxt.x, nxt.y - 24, 68], c: '#67e8f9', t: 0.4, maxT: 0.4 });
+          setTwinsFlag('raidMirrorShield', true);
+          fx.push({ ring: [nxt.x, nxt.y - 12, 62], c: '#67e8f9', t: 0.4, maxT: 0.4 });
           sfx('glass_tone');
         }
       } else if ((st.twinsTransitionT || 0) <= 0 && st.stillWater) {
         // MIRROR SHIELD UP -> ACTIVE CONTESTED REFRACTION CRYSTAL BREAK PHASE
-        boss.raidMirrorShield = true;
+        setTwinsFlag('raidMirrorShield', true);
         st.stillWaterHeld = false;
         const sw = st.stillWater;
         const swY = typeof sw.y === 'number' ? sw.y : curFloor;
@@ -11307,22 +11907,23 @@ export function mountGearAndGrave(elements: {
           st.basinPressureCd = (st.basinPressureCd ?? 1.5) - dt;
           if (st.basinPressureCd <= 0 && P && !P.downed) {
             st.basinPressureCd = nearBasin ? 1.35 : 2.2;
-            const ang = Math.atan2(P.y - 14 - (boss.y - boss.h * 0.5), P.x - boss.x);
+            const shooter = twinSiblings[Math.floor(S.t) % twinSiblings.length] || boss;
+            const ang = Math.atan2(P.y - 14 - (shooter.y - shooter.h * 0.5), P.x - shooter.x);
             for (let si = -1; si <= 1; si += 2) {
               const a = ang + si * 0.13;
               shots.push({
-                x: boss.x,
-                y: boss.y - boss.h * 0.5,
+                x: shooter.x,
+                y: shooter.y - shooter.h * 0.5,
                 vx: Math.cos(a) * 205,
                 vy: Math.sin(a) * 205,
-                dmg: Math.round(boss.dmg * 0.85),
-                col: '#e879f9',
-                elem: 'chaos',
+                dmg: Math.round(shooter.dmg * 0.85),
+                col: shooter.twinRole === 'vespera' ? '#7fe0ff' : '#e879f9',
+                elem: shooter.twinRole === 'vespera' ? 'cold' : 'chaos',
                 elemRatio: 0.85,
                 t: 2.2
               });
             }
-            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 48], c: '#e879f9', t: 0.25, maxT: 0.25 });
+            fx.push({ ring: [shooter.x, shooter.y - shooter.h * 0.5, 48], c: shooter.color || '#e879f9', t: 0.25, maxT: 0.25 });
           }
         }
 
@@ -11336,11 +11937,13 @@ export function mountGearAndGrave(elements: {
           st.basinMissed = 0;
           st.twinsShatterT = 6.5;
           st.breakerFatigueT = 12.0;
-          boss.raidMirrorShield = false;
+          setTwinsFlag('raidMirrorShield', false);
           st.stillWaterHeld = true;
           st.instability = Math.max(0, (st.instability || 0) - 36);
           fx.push({ ring: [sw.x, swY - 26, 118], c: '#67e8f9', t: 0.45, maxT: 0.45 });
-          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 138], c: '#a5f3fc', t: 0.5, maxT: 0.5 });
+          twinSiblings.forEach((tb) => {
+            fx.push({ ring: [tb.x, tb.y - tb.h * 0.5, 118], c: '#a5f3fc', t: 0.5, maxT: 0.5 });
+          });
           burstParticles(sw.x, swY - 26, 22, '#67e8f9', 65, 220, { grav: 180, size: 2.8, life: 0.45, altCol: '#ffffff' });
           addShake(6.5, 0.28);
           sfx('parry');
@@ -11358,7 +11961,7 @@ export function mountGearAndGrave(elements: {
             st.instability = Math.min(100, (st.instability || 0) + 34);
             st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % twinsBasinSpots.length;
             const nxt = twinsBasinSpots[st.basinCycleIdx];
-            st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+            st.stillWater = { x: nxt.x, y: nxt.y, r: 62, moveT: 99, targetX: nxt.x };
             st.basinBreakProg = 0;
             st.basinExpireT = 16.0;
             fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 150], c: '#f43f5e', t: 0.48, maxT: 0.48 });
@@ -11371,17 +11974,14 @@ export function mountGearAndGrave(elements: {
         }
       }
 
-      // Bounded 2D Riptide instability (jumping or standing on terraces cleanly avoids it!)
+      // Bounded 2D elliptical Riptide instability (walk around pool or short-hop Space z > 10 to clear!)
       const inRip =
         P &&
         !P.downed &&
-        P.x < 3000 &&
+        (P.z || 0) < 10 &&
         Array.isArray(st.riptides) &&
         st.riptides.some(
-          (rt: any) =>
-            Math.abs(P.x - rt.x) <= (rt.r || 84) &&
-            P.y >= curFloor - 30 &&
-            P.y <= curFloor + 18
+          (rt: any) => Math.hypot(P.x - rt.x, (P.y - (rt.y ?? curFloor)) / ISO_ELLIPSE_Y) <= (rt.r || 52)
         );
       if (isHost) {
         if (inRip && !sbFlags().godMode) {
@@ -11426,9 +12026,9 @@ export function mountGearAndGrave(elements: {
           st.phaseTransitionPendingPhase = 2;
           boss.raidImmune = true;
           boss.phaseInvuln = 2.0;
-          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 110], c: '#38bdf8', t: 0.7, maxT: 0.7 });
-          addShake(6, 0.45);
-          sfx('boss_roar');
+          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 130], c: '#38bdf8', t: 0.75, maxT: 0.75 });
+          addShake(7, 0.5);
+          sfx('phase_drop');
           return;
         }
       } else if (hpPct <= 0.72 && !st.pillarsSpawned) {
@@ -11455,11 +12055,10 @@ export function mountGearAndGrave(elements: {
         boss.raidMirrorShield = true;
       }
       if (isHeart && isCistern && st.stillWater) {
-        // Active Contested Refraction Basin Break in Heart P2 (zero AFK standing!)
         const heartSpots = [
-          { x: 640, y: 378 },
-          { x: 2760, y: 378 },
-          { x: 1700, y: 268 }
+          { x: Math.round(WW * 0.28), y: Math.round(WH * 0.36) },
+          { x: Math.round(WW * 0.72), y: Math.round(WH * 0.64) },
+          { x: Math.round(WW * 0.50), y: Math.round(WH * 0.30) }
         ];
         if ((st.heartShatterT || 0) > 0) {
           st.heartShatterT = Math.max(0, st.heartShatterT - dt);
@@ -11468,7 +12067,7 @@ export function mountGearAndGrave(elements: {
           if (st.heartShatterT <= 0 && isHost) {
             st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % heartSpots.length;
             const nxt = heartSpots[st.basinCycleIdx];
-            st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+            st.stillWater = { x: nxt.x, y: nxt.y, r: 62, moveT: 99, targetX: nxt.x };
             st.basinBreakProg = 0;
             st.basinExpireT = 16.0;
             boss.raidMirrorShield = true;
@@ -11477,7 +12076,7 @@ export function mountGearAndGrave(elements: {
         } else {
           boss.raidMirrorShield = true;
           const sw = st.stillWater;
-          const swY = typeof sw.y === 'number' ? sw.y : 378;
+          const swY = typeof sw.y === 'number' ? sw.y : Math.round(WH * 0.5);
           let crystal = foes.find((f) => f.isRefractionCrystal && !f.dead);
           if (!crystal && isHost) {
             crystal = {
@@ -11489,8 +12088,9 @@ export function mountGearAndGrave(elements: {
               color: '#38bdf8',
               x: sw.x,
               y: swY,
-              w: 36,
-              h: 54,
+              r: 16,
+              w: 32,
+              h: 44,
               hp: 100,
               max: 100,
               dmg: 0,
@@ -11509,7 +12109,7 @@ export function mountGearAndGrave(elements: {
             const progFromCrystal = clamp(1 - crystal.hp / Math.max(1, crystal.max), 0, 1);
             if (progFromCrystal > (st.basinBreakProg || 0)) st.basinBreakProg = progFromCrystal;
           }
-          const nearBasin = P && !P.downed && Math.hypot(P.x - sw.x, P.y - swY) <= 104;
+          const nearBasin = P && !P.downed && Math.hypot(P.x - sw.x, P.y - swY) <= 84;
           if (nearBasin && (keys.use || pressed.use)) {
             st.basinBreakProg = Math.min(1.0, (st.basinBreakProg || 0) + dt / 1.15 + (pressed.use ? 0.14 : 0));
             if (crystal) crystal.hp = Math.max(1, Math.round(crystal.max * (1 - st.basinBreakProg)));
@@ -11520,7 +12120,7 @@ export function mountGearAndGrave(elements: {
             st.heartShatterT = 6.5;
             boss.raidMirrorShield = false;
             st.instability = Math.max(0, (st.instability || 0) - 34);
-            fx.push({ ring: [sw.x, swY - 26, 118], c: '#38bdf8', t: 0.45, maxT: 0.45 });
+            fx.push({ ring: [sw.x, swY - 14, 96], c: '#38bdf8', t: 0.45, maxT: 0.45 });
             sfx('parry');
             say(boss.x, boss.y - boss.h - 20, 'TIDE VEIL SHATTERED · +30% DMG (6.5s)!', '#38bdf8', true);
           } else if (isHost) {
@@ -11530,7 +12130,7 @@ export function mountGearAndGrave(elements: {
               st.instability = Math.min(100, (st.instability || 0) + 34);
               st.basinCycleIdx = ((st.basinCycleIdx || 0) + 1) % heartSpots.length;
               const nxt = heartSpots[st.basinCycleIdx];
-              st.stillWater = { x: nxt.x, y: nxt.y, r: 96, moveT: 99, targetX: nxt.x };
+              st.stillWater = { x: nxt.x, y: nxt.y, r: 62, moveT: 99, targetX: nxt.x };
               st.basinBreakProg = 0;
               st.basinExpireT = 16.0;
               sfx('dissonance');
@@ -11542,20 +12142,20 @@ export function mountGearAndGrave(elements: {
           return;
         }
       } else if (st.stillWater) {
-        // Standalone ladder fallback
-        const swCheck = isLiveHumanInRadius(st.stillWater.x, curFloor, st.stillWater.r || 112, true);
-        boss.raidMirrorShield = swCheck.count === 0;
+        const swCheck = isLiveHumanInRadius(st.stillWater.x, st.stillWater.y ?? curFloor, st.stillWater.r || 84, true);
+        setTwinsFlag('raidMirrorShield', swCheck.count === 0);
       }
 
-      // Heart Form II (Drowned Heart): High Floodwater Surge + Soul-Severable Ethereal Core Pulse!
+      // Heart Form II (Drowned Heart): Isometric Perimeter Flood Surge (hold inner vault stone!)
       if (isHeart && st.floodActive && !st.heartDrained) {
-        const targetWaterY = curFloor - 54;
-        st.waterY = Math.max(targetWaterY, (st.waterY ?? curFloor + 26) - 20 * dt);
-        if (P && !P.downed && P.y > st.waterY + 12 && !sbFlags().godMode) {
+        st.floodInset = Math.min(0.20, (st.floodInset || 0.04) + 0.016 * dt);
+        const ix = WW * st.floodInset;
+        const iy = WH * st.floodInset;
+        if (P && !P.downed && (P.x < ix || P.x > WW - ix || P.y < iy || P.y > WH - iy) && !sbFlags().godMode) {
           damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.11 * dt)), 'Cistern Floodwater', false, 'cold', 1);
         }
       } else if (isHeart && st.heartDrained) {
-        st.waterY = Math.min(curFloor + 34, (st.waterY ?? curFloor - 54) + 46 * dt);
+        st.floodInset = Math.max(0, (st.floodInset || 0) - 0.12 * dt);
       }
       if (isHeart && isCistern && st.heartPhase === 2) {
         if (boss.etherealVeil && (boss.soulSeverT || 0) > 0) {
@@ -11634,10 +12234,10 @@ export function mountGearAndGrave(elements: {
         boss.phaseInvuln = 2.0;
         boss.raidMirrorShield = false;
         foes = foes.filter((f) => !f.isRefractionCrystal);
-        fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 140], c: '#fbbf24', t: 0.75, maxT: 0.75 });
-        burstParticles(boss.x, boss.y - boss.h * 0.5, 18, '#fbbf24', 35, 145, { grav: -30, size: 2.8, altCol: '#ffffff', life: 0.65 });
-        addShake(7, 0.5);
-        sfx('boss_roar');
+        fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 156], c: '#fbbf24', t: 0.8, maxT: 0.8 });
+        burstParticles(boss.x, boss.y - boss.h * 0.5, 22, '#fbbf24', 35, 145, { grav: -30, size: 2.8, altCol: '#ffffff', life: 0.65 });
+        addShake(8, 0.55);
+        sfx('phase_drop');
         return;
       } else {
         st.heartPhase = 3;
@@ -11652,17 +12252,23 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Heart Phase 3 Active: Compact 780px Orbiting Abyssal Cores + 10s Sync + Relic Carry to East Pedestal (x=3020)
+    // Heart Phase 3 Active: Isometric Heart Cathedral Dome Orbiting Abyssal Cores + 10s Sync + Relic Carry to Pedestal
     if (isHeart && st.coresSpawned) {
-      const orbitSpread = isCistern ? 780 : 105;
-      const orbitCenterX = isCistern ? WW * 0.5 : boss.x;
-      const orbitCenterY = curFloor - 148;
+      const a6 = isCistern ? getCisternStageAnchors(6) : null;
+      const orbitSpreadX = isCistern ? 210 : 105;
+      const orbitSpreadY = isCistern ? 135 : 68;
+      const orbitCenterX = isCistern && a6 ? a6.center.x : boss.x;
+      const orbitCenterY = isCistern && a6 ? a6.center.y : boss.y;
       const syncWindow = isCistern ? 10.0 : 8.0;
+      const domeRoom = Array.isArray(S?.zoneRooms) ? S.zoneRooms.find((r: any) => r.role === 'landmark') : null;
       foes.forEach((f) => {
         if (f.isAbyssalCore && !f.dead) {
           f.orbitAng = (f.orbitAng || 0) + dt * (isCistern ? 0.56 : 1.45);
-          f.x = clamp(orbitCenterX + Math.cos(f.orbitAng) * orbitSpread, 140, WW - 140);
-          f.y = clamp(orbitCenterY + Math.sin(f.orbitAng) * 68, 96, curFloor - 62);
+          const rawX = orbitCenterX + Math.cos(f.orbitAng) * orbitSpreadX;
+          const rawY = orbitCenterY + Math.sin(f.orbitAng) * orbitSpreadY;
+          const clamped = clampToWalkableZoneNav(rawX, rawY, 16, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, domeRoom?.id);
+          f.x = clamped.x;
+          f.y = clamped.y;
         }
       });
 
@@ -11686,13 +12292,11 @@ export function mountGearAndGrave(elements: {
         if (st.coreRelic.carried) {
           if (localIsCarrier) {
             if (P.downed || P.hp <= 0) {
-              const safePos = isCistern
-                ? snapToCisternWalkableFloor(6, P.x, P.y, st.waterY, st.segmentId)
-                : { x: clamp(P.x, 60, WW - 60), y: curFloor - 14 };
+              const safePos = clampToWalkableZoneNav(P.x, P.y, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH);
               st.coreRelic.carried = false;
               st.coreRelic.carrierId = undefined;
               st.coreRelic.x = safePos.x;
-              st.coreRelic.y = safePos.y - 12;
+              st.coreRelic.y = safePos.y;
               st.coreRelic.dropCd = 1.2;
               st.coreRelic.recoveryT = 16.0;
             } else {
@@ -11771,7 +12375,7 @@ export function mountGearAndGrave(elements: {
                 y: Math.round(r.y),
                 heldBy: r.carriedBy || null,
                 dunked: Boolean(r.dunked),
-                expireTimer: Math.round((r.timer ?? 14.0) * 10) / 10
+                expireTimer: Math.round((r.timer ?? 18.0) * 10) / 10
               }))
             : undefined,
           conduitSlammed: Boolean(st.conduitSlammed),
@@ -11803,13 +12407,11 @@ export function mountGearAndGrave(elements: {
       const isWardenEcho =
         (S.cisternRaid && S.cisternRaid.stage === 2) || S.reliquaryArena?.bossId === 'reliquary_warden';
       if (isWardenEcho) {
-        const safePos = S.cisternRaid
-          ? snapToCisternWalkableFloor(2, e.x, e.y, st.waterY, S.cisternRaid.segmentId)
-          : { x: clamp(e.x, 60, WW - 60), y: curFloor };
+        const safePos = clampToWalkableZoneNav(e.x, e.y, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH);
         const relId = `srel_${e.symbolId}_${e.pillarOrder}_${st.pillarWaveCount || 1}`;
         st.symbolRelics = st.symbolRelics || [];
         if (!st.symbolRelics.some((r: any) => r.id === relId)) {
-          const dropDur = S.cisternRaid ? 14.0 : 10.0;
+          const dropDur = S.cisternRaid ? 18.0 : 12.0;
           st.symbolRelics.push({
             id: relId,
             sym: e.symbolId as CisternSymbolId,
@@ -11881,12 +12483,10 @@ export function mountGearAndGrave(elements: {
       if (st.coresDead >= 3) {
         if (S.cisternRaid) S.cisternRaid.coresSyncSec = Math.min(S.cisternRaid.coresSyncSec || 99, elapsed);
         if (!S.cisternRaid?.practice && elapsed <= 4.0) checkAccountTriumphs({ coresSyncSec: elapsed });
-        const safePos = S.cisternRaid
-          ? snapToCisternWalkableFloor(6, e.x, e.y, st.waterY, S.cisternRaid.segmentId)
-          : { x: clamp(e.x, 60, WW - 60), y: curFloor };
+        const safePos = clampToWalkableZoneNav(e.x, e.y, 14, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH);
         st.coreRelic = {
           x: safePos.x,
-          y: safePos.y - 14,
+          y: safePos.y,
           carried: false,
           dropCd: 0,
           recoveryT: 24.0
@@ -11939,13 +12539,15 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Periodic Brine Geysers (Stage 3, Stage 4 Wing, Stage 5 Spans)
-    if (Array.isArray(layout.geysers) && !P.downed) {
-      for (const gy of layout.geysers) {
+    // Periodic Isometric Floor Brine Geysers (Stage 5 Abyssal Aqueduct Span)
+    const isoGeysers = cr.stage === 5 ? (getCisternStageAnchors(5).geyserSpots || []) : [];
+    if (isoGeysers.length > 0 && !P.downed) {
+      for (const gy of isoGeysers) {
         const cyc = ((S.t + gy.phase) % gy.period + gy.period) % gy.period;
         const erupting = cyc < 0.92;
-        if (erupting && Math.abs(P.x - gy.x) < 24 && P.y <= gy.y + 8 && P.y >= gy.y - gy.h) {
-          P.vy = -305;
+        if (erupting && (P.z || 0) < 22 && Math.hypot(P.x - gy.x, (P.y - gy.y) / ISO_ELLIPSE_Y) < 26) {
+          P.vz = 195;
+          P.z = 1;
           P.onGround = false;
           if (!sbFlags().godMode && (P.geyserCd || 0) <= 0) {
             P.geyserCd = 0.7;
@@ -11998,6 +12600,31 @@ export function mountGearAndGrave(elements: {
     const activeBossForLock = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
     const bossCombatLocked = Boolean(activeBossForLock && cr.pullState === 'active');
 
+    // Enforce Vanguard Clear prerequisite on approach/causeway/outer segments so players cannot walk through locked gates!
+    const segKey = `${cr.stage}:${cr.segmentId}`;
+    const hasLivingVanguard = foes.some((f) => !f.dead && f.type !== 'dummy' && !f.isEchoPillar && !f.isTwinsTether && !f.isRefractionCrystal);
+    if (layout.nextSegmentId && !cr.clearedSegments?.[segKey] && !hasLivingVanguard && (cr.stageT || 0) > 0.6) {
+      cr.clearedSegments = cr.clearedSegments || {};
+      cr.clearedSegments[segKey] = true;
+      sfx('seal_open');
+      fx.push({ ring: [cr.gateX, (cr.gateY || curFloor) - 16, 72], c: '#54d17a', t: 0.45, maxT: 0.45 });
+    }
+    const vanguardLocked = Boolean(layout.nextSegmentId && !cr.clearedSegments?.[segKey] && hasLivingVanguard);
+    const plateLocked = Boolean(cr.stage === 5 && !cr.holdPlateCleared);
+    const eastGateLocked = Boolean(
+      bossCombatLocked ||
+        vanguardLocked ||
+        plateLocked ||
+        (!layout.nextSegmentId && !nav.nextVisitedRoom && !cr.stageClear)
+    );
+    if (Array.isArray(S.exits)) {
+      for (const ex of S.exits) {
+        if (ex.kind === 'cistern_gate') {
+          ex.locked = eastGateLocked;
+        }
+      }
+    }
+
     // Pass A3: Sense-Only Resonance Trace (every 5.5-9.0s subtle purple directional pulse + muffled stereo audio; ZERO text/compass)
     if (cr.resonancePulseT > 0) cr.resonancePulseT = Math.max(0, cr.resonancePulseT - dt);
     if (nav.unenteredDoor && !bossCombatLocked && !layout.isSideWing) {
@@ -12024,11 +12651,10 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Seamless Walk-Through Threshold Streaming: walking cleanly through an open East segment/visited archway streams directly into the next wing!
-    if (!P.downed && !layout.isSideWing && !bossCombatLocked && (cr.streamGateCd || 0) <= 0) {
+    // Seamless Walk-Through Threshold Streaming: ONLY when East Sluice Gate is physically unlocked!
+    if (!P.downed && !layout.isSideWing && !eastGateLocked && (cr.streamGateCd || 0) <= 0) {
       const walkingEast = (P.vx || 0) > 20 || P.face > 0;
-      const plateLocked = Boolean(cr.stage === 5 && layout.holdPlateX && !cr.holdPlateCleared);
-      if (walkingEast && !plateLocked && Math.abs(P.x - cr.gateX) < 30 && Math.abs(P.y - (cr.gateY || curFloor)) < 48) {
+      if (walkingEast && Math.abs(P.x - cr.gateX) < 34 && Math.abs(P.y - (cr.gateY || curFloor)) < 54) {
         if (layout.nextSegmentId) {
           if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
           else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_walk_${cr.stage}_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
@@ -12038,29 +12664,19 @@ export function mountGearAndGrave(elements: {
           if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('room_nav', payload);
           else handleAuthoritativeRaidInteract('room_nav', payload, `rnav_walk_${nav.nextVisitedRoom.key}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
           return;
+        } else if (cr.stageClear && cr.stage < 6) {
+          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('gate', 'east_gate');
+          else handleAuthoritativeRaidInteract('gate', 'east_gate', `gate_walk_${cr.stage}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
+          return;
         }
       }
     }
 
     if (!P.downed && pressed.use && !layout.isSideWing) {
-      // 1. Manifested Resonant Encounter Door(s) in THIS room!
-      const hitDoor = nav.localManifestedDoors.find((d: any) => Math.hypot(P.x - d.x, P.y - d.y) < 68);
-      if (hitDoor) {
-        if (bossCombatLocked) {
-          say(hitDoor.x, hitDoor.y - 68, 'SEALED DURING ACTIVE BOSS COMBAT!', '#f87171');
-          sfx('deny');
-        } else {
-          const payload = `${hitDoor.targetStage}|${hitDoor.targetSegmentId}|west|${hitDoor.targetStage}`;
-          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('room_nav', payload);
-          else handleAuthoritativeRaidInteract('room_nav', payload, `rnav_door_${hitDoor.targetStage}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
-        }
-        return;
-      }
-
-      // 2. West Return Door (returns directly to the exact linked door coordinates if entered via Resonant Gate!)
-      const backDoorX = 82;
-      const backDoorY = layout.spawnY || curFloor;
-      if (nav.prevRoom && Math.hypot(P.x - backDoorX, P.y - backDoorY) < 66) {
+      // 1. West Return Door (returns to previous visited wing; East Sluice Gate handles forward stage progression!)
+      const backDoorX = cr.westGateX ?? 90;
+      const backDoorY = cr.westGateY ?? curFloor;
+      if (nav.prevRoom && Math.hypot(P.x - backDoorX, P.y - backDoorY) < 68) {
         if (bossCombatLocked) {
           say(backDoorX, backDoorY - 64, 'RETURN SEALED — DEFEAT BOSS FIRST!', '#f87171');
           sfx('deny');
@@ -12075,71 +12691,42 @@ export function mountGearAndGrave(elements: {
         return;
       }
 
-      // 3. East Forward Visited Room Door (when backtracking & walking forward through already-loaded rooms)
-      if (!layout.nextSegmentId && nav.nextVisitedRoom && Math.abs(P.x - cr.gateX) < 66) {
+      // 3. East Forward Visited Room Door OR Unlocked East Sluice Gate to Next Stage!
+      if (!layout.nextSegmentId && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 76) {
         if (bossCombatLocked) {
           say(cr.gateX, (cr.gateY || curFloor) - 62, 'SEALED DURING ACTIVE BOSS COMBAT!', '#f87171');
           sfx('deny');
-        } else {
+          return;
+        }
+        if (nav.nextVisitedRoom) {
           const payload = `${nav.nextVisitedRoom.stage}|${nav.nextVisitedRoom.segmentId}|west|0`;
           if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('room_nav', payload);
           else handleAuthoritativeRaidInteract('room_nav', payload, `rnav_fwd_${nav.nextVisitedRoom.key}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
+          return;
         }
-        return;
+        if (cr.stageClear && cr.stage < 6) {
+          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('gate', 'east_gate');
+          else handleAuthoritativeRaidInteract('gate', 'east_gate', `gate_use_${cr.stage}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
+          return;
+        }
       }
-    }
-
-    // OOB / Kill plane safety on every Cistern segment
-    if (P.y > layout.killPlaneY) {
-      if (cr.stage === 5) {
-        triggerRaidWipe('You fall into the cistern dark — Span resets');
-        return;
-      }
-      const safe = snapToCisternWalkableFloor(cr.stage, P.x, P.y, cr.waterY, cr.segmentId);
-      P.x = safe.x;
-      P.y = safe.y - 4;
-      P.vy = 0;
     }
 
     // Pull / Ready Trigger & Countdown for Boss Segments (2-B, 4-B, 6-B)
-    const boss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
+    const bosses = foes.filter((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
+    const boss = bosses[0];
     if (boss) {
       cr.bossSpawned = true;
       cr.stageClear = false;
     }
-    if (boss && layout.isBossSegment && layout.pullLineX !== undefined) {
+    const isoPullX = cr.pullLineX ?? (cr.stage === 2 ? 438 : Math.round(WW * 0.34));
+    if (boss && layout.isBossSegment) {
       if ((cr.bossBreakerLineCd || 0) > 0) cr.bossBreakerLineCd = Math.max(0, cr.bossBreakerLineCd - dt);
       if (cr.pullState === 'waiting') {
-        boss.raidWaitingPull = true;
-        boss.vx = 0;
-        boss.hp = boss.max;
-        // Idle Boss Threat if player stalls before the pull line (chain rattle / mirror crack / water climb)
-        cr.bossIdleThreatT = (cr.bossIdleThreatT || 0) + dt;
-        const firstTrigger = !cr.bossIdleLineSaid && cr.bossIdleThreatT >= 8.5;
-        const repeatTrigger = cr.bossIdleLineSaid && cr.bossIdleThreatT >= 14.0;
-        if (firstTrigger || repeatTrigger) {
-          cr.bossIdleThreatT = 0;
-          if (cr.stage === 2) {
-            addShake(3.2, 0.28);
-            sfx('stone_iris');
-            fx.push({ ring: [boss.x, boss.y - boss.h * 0.6, 84], c: '#fbbf24', t: 0.36, maxT: 0.36 });
-            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('warden', 'idle', { id: 'warden_idle' });
-          } else if (cr.stage === 4) {
-            sfx('glass_tone');
-            fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 92], c: '#e879f9', t: 0.38, maxT: 0.38 });
-            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('twins', 'idle', { id: 'twins_idle' });
-          } else if (cr.stage === 6) {
-            addShake(3.8, 0.35);
-            sfx('water_surge');
-            fx.push({ ring: [boss.x, curFloor - 18, 118], c: '#38bdf8', t: 0.45, maxT: 0.45 });
-            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('heart', 'idle', { id: 'heart_idle' });
-          }
-          cr.bossIdleLineSaid = true;
-        }
         const crossed =
-          P.x >= layout.pullLineX ||
-          Math.abs(P.x - boss.x) < 280 ||
-          (pressed.use && Math.abs(P.x - layout.pullLineX) < 64);
+          P.x >= isoPullX ||
+          bosses.some((b) => b.hp < b.max) ||
+          (pressed.use && Math.abs(P.x - isoPullX) < 64);
         if (crossed) {
           if (mpClient.inRoom && !isHost) {
             if (S.t - (cr.lastPullEmitAt || -9) > 0.6) {
@@ -12149,13 +12736,47 @@ export function mountGearAndGrave(elements: {
           } else {
             handleAuthoritativeRaidInteract('pull', `pull_s${cr.stage}`, `pull_${cr.stage}_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
           }
+          return;
+        }
+        bosses.forEach((b) => {
+          b.raidWaitingPull = true;
+          b.vx = 0;
+          b.vy = 0;
+          b.hp = b.max;
+        });
+        cr.bossIdleThreatT = (cr.bossIdleThreatT || 0) + dt;
+        const firstTrigger = !cr.bossIdleLineSaid && cr.bossIdleThreatT >= 8.5;
+        const repeatTrigger = cr.bossIdleLineSaid && cr.bossIdleThreatT >= 14.0;
+        if (firstTrigger || repeatTrigger) {
+          cr.bossIdleThreatT = 0;
+          if (cr.stage === 2) {
+            addShake(3.2, 0.28);
+            sfx('stone_iris');
+            fx.push({ ring: [boss.x, boss.y - 16, 76], c: '#fbbf24', t: 0.36, maxT: 0.36 });
+            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('warden', 'idle', { id: 'warden_idle' });
+          } else if (cr.stage === 4) {
+            sfx('glass_tone');
+            bosses.forEach((b) => {
+              fx.push({ ring: [b.x, b.y - 16, 84], c: b.color || '#e879f9', t: 0.38, maxT: 0.38 });
+            });
+            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('twins', 'idle', { id: 'twins_idle' });
+          } else if (cr.stage === 6) {
+            addShake(3.8, 0.35);
+            sfx('water_surge');
+            fx.push({ ring: [boss.x, boss.y - 16, 98], c: '#38bdf8', t: 0.45, maxT: 0.45 });
+            if (!cr.bossIdleLineSaid && isHost) speakCisternBoss('heart', 'idle', { id: 'heart_idle' });
+          }
+          cr.bossIdleLineSaid = true;
         }
         return;
       }
       if (cr.pullState === 'countdown') {
-        boss.raidWaitingPull = true;
-        boss.vx = 0;
-        boss.face = P && P.x < boss.x ? -1 : 1;
+        bosses.forEach((b) => {
+          b.raidWaitingPull = true;
+          b.vx = 0;
+          b.vy = 0;
+          b.face = P && P.x < b.x ? -1 : 1;
+        });
         const prevSec = Math.ceil(cr.pullCountdown);
         cr.pullCountdown = Math.max(0, cr.pullCountdown - dt);
         cr.bossStareT = cr.pullCountdown;
@@ -12167,24 +12788,64 @@ export function mountGearAndGrave(elements: {
         if (cr.pullCountdown <= 0) {
           cr.pullState = 'active';
           cr.bossStareT = 0;
-          boss.raidWaitingPull = false;
+          bosses.forEach((b) => {
+            b.raidWaitingPull = false;
+          });
+          if (cr.stage === 2) {
+            // Post-pull single sequential flash of the 3 Symbol Depositories with pitch-stepped audio cues!
+            cr.depFlashT = 3.3;
+            cr.depFlashLastStep = -1;
+            cr.depFlashActiveIdx = -1;
+            queueCisternWhisper('Iron remembers the order.', 4.6, { id: 'warden_dep_order_init', replace: true });
+          }
           if (cr.stage === 4) {
             sfx('glass_tone');
           } else {
             sfx('boss_roar');
           }
           addShake(7.5, 0.34);
-          fx.push({ ring: [boss.x, boss.y - boss.h * 0.5, 138], c: cr.stage === 4 ? '#c084fc' : '#fbbf24', t: 0.45, maxT: 0.45 });
+          bosses.forEach((b) => {
+            fx.push({ ring: [b.x, b.y - b.h * 0.5, 138], c: cr.stage === 4 ? (b.color || '#c084fc') : '#fbbf24', t: 0.45, maxT: 0.45 });
+          });
         }
         return;
       }
-      boss.raidWaitingPull = false;
+      bosses.forEach((b) => {
+        b.raidWaitingPull = false;
+      });
       cr.combatT = (cr.combatT || 0) + dt;
+
+      // Stage 2: Tick the single sequential depository flash (dep_0 -> dep_1 -> dep_2, 0.85s lit + 0.25s dark gap) + audio tone!
+      if (cr.stage === 2 && (cr.depFlashT || 0) > 0 && Array.isArray(cr.depositories) && cr.depositories.length >= 3) {
+        const totalDur = 3.3;
+        cr.depFlashT = Math.max(0, (cr.depFlashT || 0) - dt);
+        if (cr.depFlashT <= 0) {
+          cr.depFlashActiveIdx = -1;
+        } else {
+          const elapsed = totalDur - cr.depFlashT;
+          const stepIdx = clamp(Math.floor(elapsed / 1.1), 0, 2);
+          const inGap = elapsed % 1.1 > 0.85;
+          cr.depFlashActiveIdx = inGap ? -1 : stepIdx;
+          if (!inGap && stepIdx !== cr.depFlashLastStep) {
+            cr.depFlashLastStep = stepIdx;
+            playDepositoryTone(stepIdx);
+            const dep = cr.depositories[stepIdx];
+            if (dep) {
+              fx.push({ ring: [dep.x, dep.y - 16, 72], c: '#67e8f9', t: 0.65, maxT: 0.65 });
+              burstParticles(dep.x, dep.y - 18, 12, '#fde047', 42, 118, { grav: 60, size: 2.8, altCol: '#38bdf8', life: 0.42 });
+            }
+          }
+        }
+      } else if (cr.stage === 2) {
+        cr.depFlashActiveIdx = -1;
+      }
 
       if (layout.softEnrageSec && !cr.enrageSoft && cr.combatT >= layout.softEnrageSec) {
         cr.enrageSoft = true;
-        boss.dmg = Math.round((boss.baseDmg || boss.dmg) * 1.35);
-        boss.spdMult = 1.35;
+        bosses.forEach((b) => {
+          b.dmg = Math.round((b.baseDmg || b.dmg) * 1.35);
+          b.spdMult = 1.35;
+        });
         sfx('boss_roar');
         addShake(7.5, 0.38);
         if (isHost) {
@@ -12202,23 +12863,149 @@ export function mountGearAndGrave(elements: {
     // Looking-Glass Husk gaze-freeze / unwatched-lunge AI runs inside the dedicated Cistern enemy loop below.
 
     if (cr.stage === 1) {
-      // Stage I — The Drowned Gate (5,600px 2-tier cathedral, rising floodwater)
+      // Stage I — The Drowned Gate (tight single-arena 3/4 isometric floor with Host-Authoritative Co-op Safe-Zone Circle)
+      if (!cr.safeZone) {
+        cr.safeZone = { x: Math.round(WW * 0.5), y: Math.round(WH * 0.5), r: 72, active: false, warning: false, phase: 'calm', timer: 4.0, anchorIdx: 0, tickCd: 0 };
+      }
+      const sz = cr.safeZone;
       if (!cr.stageClear && cr.entryFreezeT <= 0) {
-        const riseRate = cr.brazierFirstLit ? 6.2 : 3.4;
-        cr.waterY = Math.max(210, cr.waterY - riseRate * dt);
-        if (isHost && mpClient.inRoom) {
-          mpClient.emitRaidZoneUpdate(0, [], cr.waterY, 0, { segmentId: cr.segmentId, sideKeyFound: Boolean(cr.sideKeyFound) });
+        if (isHost) {
+          const anchors = [
+            { x: Math.round(WW * 0.50), y: Math.round(WH * 0.50) },
+            { x: Math.round(WW * 0.34), y: Math.round(WH * 0.54) },
+            { x: Math.round(WW * 0.66), y: Math.round(WH * 0.48) }
+          ];
+          sz.timer = (sz.timer ?? 4.0) - dt;
+          if (sz.phase === 'calm') {
+            sz.warning = false;
+            sz.active = false;
+            cr.floodInset = Math.max(0, (cr.floodInset || 0) - dt * 0.14);
+            if (sz.timer <= 0) {
+              const nextIdx = ((sz.anchorIdx || 0) + 1) % anchors.length;
+              sz.anchorIdx = nextIdx;
+              const spot = nudgeClearOfIsoSolids(anchors[nextIdx].x, anchors[nextIdx].y, 24, SOLIDS, WW, WH, 40);
+              sz.x = spot.x;
+              sz.y = spot.y;
+              sz.r = cr.brazierFirstLit ? 66 : 74;
+              sz.phase = 'warn';
+              sz.warning = true;
+              sz.active = false;
+              sz.timer = 2.6;
+              sfx('warning');
+            }
+          } else if (sz.phase === 'warn') {
+            sz.warning = true;
+            sz.active = false;
+            cr.floodInset = Math.min(0.08, (cr.floodInset || 0) + dt * 0.032);
+            if (sz.timer <= 0) {
+              sz.phase = 'surge';
+              sz.warning = false;
+              sz.active = true;
+              sz.timer = 3.2;
+              addShake(4, 0.24);
+              sfx('water');
+            }
+          } else {
+            sz.warning = false;
+            sz.active = true;
+            cr.floodInset = Math.min(0.15, (cr.floodInset || 0) + dt * 0.06);
+            if (sz.timer <= 0) {
+              sz.phase = 'calm';
+              sz.warning = false;
+              sz.active = false;
+              sz.timer = cr.brazierFirstLit ? 4.0 : 5.2;
+            }
+          }
+
+          // Periodic floor brine-surge telegraph circles to reward crisp 3/4 dodging
+          cr.stage1HazardT = (cr.stage1HazardT ?? 3.2) - dt;
+          if (cr.stage1HazardT <= 0 && P && !P.downed) {
+            cr.stage1HazardT = cr.brazierFirstLit ? 3.0 : 3.8;
+            const hx = clamp(P.x + rnd(-48, 48), 54, WW - 54);
+            const hy = clamp(P.y + rnd(-36, 36), 54, WH - 54);
+            pushEnemyHazard({ x: hx, y: hy, t: 1.05, dmg: Math.max(24, Math.round((ST?.maxLife || 240) * 0.14)), chill: true, elem: 'cold', elemRatio: 0.75 });
+          }
+
+          if (mpClient.inRoom) {
+            mpClient.emitRaidZoneUpdate(sz.x, [], cr.waterY, 0, {
+              stillWaterY: sz.y,
+              segmentId: cr.segmentId,
+              sideKeyFound: Boolean(cr.sideKeyFound),
+              floodInset: cr.floodInset || 0,
+              safeZone: { x: sz.x, y: sz.y, r: sz.r, active: Boolean(sz.active), warning: Boolean(sz.warning) }
+            });
+          }
         }
-        if (!P.downed && P.y > cr.waterY + 18 && !sbFlags().godMode) {
-          cr.drownT += dt;
-          if (cr.drownT >= 1.8 && isHost) {
-            triggerRaidWipe('Submerged in floodwater — the gate resets');
-            return;
+
+        // Evaluate safe-zone protection locally on BOTH host and guest using the exact synced safeZone circle!
+        if (!P.downed && sz.active && !sbFlags().godMode) {
+          const distToSafe = Math.hypot(P.x - sz.x, P.y - sz.y);
+          if (distToSafe > (sz.r || 68) + 6) {
+            cr.drownT = (cr.drownT || 0) + dt;
+            sz.tickCd = (sz.tickCd || 0) - dt;
+            if (sz.tickCd <= 0) {
+              sz.tickCd = 0.65;
+              const surgeDmg = Math.max(14, Math.round((ST?.maxLife || 260) * 0.09));
+              damagePlayer(surgeDmg, undefined, true, 'cold', 0.75);
+              say(P.x, P.y - 28, 'TIDE SURGE — ENTER SAFE ZONE!', '#38bdf8');
+            }
+          } else {
+            cr.drownT = Math.max(0, (cr.drownT || 0) - dt * 2.5);
           }
         } else {
-          cr.drownT = Math.max(0, cr.drownT - dt * 2.2);
+          cr.drownT = Math.max(0, (cr.drownT || 0) - dt * 2.5);
+        }
+      } else if (cr.stageClear) {
+        sz.active = false;
+        sz.warning = false;
+        cr.floodInset = Math.max(0, (cr.floodInset || 0) - dt * 0.22);
+      }
+
+      // Stage 1: Decay hostile wrong-Oracle flashes & drip echoing water during pre-Oracle stillness
+      (cr.braziers || []).forEach((b: any) => {
+        if ((b.wrongFlashT || 0) > 0) b.wrongFlashT = Math.max(0, b.wrongFlashT - dt);
+      });
+      if (!cr.stageClear && !cr.stage1SeqStarted) {
+        cr.dripCd = (cr.dripCd ?? 1.1) - dt;
+        if (cr.dripCd <= 0) {
+          cr.dripCd = 1.45 + Math.random() * 0.8;
+          sfx('water_drip');
         }
       }
+
+      // Stage 1 Delayed Post-Entry Oracle Wake (3.0s quiet water-tick breath after entering courtyard before first Oracle wakes!)
+      if (!cr.stageClear && !cr.stage1SeqTriggered && P && (P.x >= 445 || foes.some((f) => !f.dead && f.hp < f.max))) {
+        cr.stage1SeqTriggered = true;
+        cr.stage1SeqDelayT = 3.0;
+      }
+      if (!cr.stageClear && cr.stage1SeqTriggered && !cr.stage1SeqStarted) {
+        cr.stage1SeqDelayT = Math.max(0, (cr.stage1SeqDelayT || 0) - dt);
+        if (cr.stage1SeqDelayT <= 0) {
+          cr.stage1SeqStarted = true;
+          cr.flashT = 3.9;
+          cr.brazierFlashLastStep = -1;
+          cr.brazierFlashActiveOrder = -1;
+          queueCisternWhisper('Three voices wake above the drain.', 4.6, { id: 'stage1_brazier_seq', replace: true });
+        }
+      }
+      if (!cr.stageClear && (cr.flashT || 0) > 0 && Array.isArray(cr.braziers) && cr.braziers.length >= 3) {
+        const elapsed = 3.9 - cr.flashT;
+        const stepIdx = clamp(Math.floor(elapsed / 1.3), 0, 2);
+        const inGap = elapsed % 1.3 > 1.0;
+        cr.brazierFlashActiveOrder = inGap ? -1 : stepIdx;
+        if (!inGap && stepIdx !== cr.brazierFlashLastStep) {
+          cr.brazierFlashLastStep = stepIdx;
+          playDepositoryTone(stepIdx);
+          const bz = cr.braziers.find((b: any) => b.orderIdx === stepIdx);
+          if (bz) {
+            fx.push({ ring: [bz.x, bz.y - 44, 82], c: '#7fe0ff', t: 0.72, maxT: 0.72 });
+            burstParticles(bz.x, bz.y - 46, 14, '#fef08a', 36, 110, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.48 });
+          }
+        }
+      } else {
+        cr.brazierFlashActiveOrder = -1;
+      }
+
       if (!cr.stageClear && !P.downed && pressed.use) {
         const nearB = (cr.braziers || []).find((b: any) => !b.lit && Math.hypot(P.x - b.x, P.y - b.y) < 58);
         if (nearB) {
@@ -12226,22 +13013,30 @@ export function mountGearAndGrave(elements: {
           else handleAuthoritativeRaidInteract('brazier', nearB.id, `br_${nearB.id}_${Math.round(cr.stageT * 100)}`, mpClient.localPlayerId || 'local');
         }
       }
-      if (cr.stageClear && !nav.nextVisitedRoom && Math.abs(P.x - cr.gateX) < 62 && pressed.use) {
+      if (!cr.stageClear && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 68 && pressed.use) {
+        say(cr.gateX, (cr.gateY || curFloor) - 52, 'LIGHT ALL 3 WING BRAZIERS FIRST!', '#fbbf24');
         sfx('deny');
       }
     } else if (cr.stage === 2 && !layout.isBossSegment) {
-      // Stage II-A — Floodgate Approach Hall -> portal to seg_arena
-      if (layout.nextSegmentId && Math.abs(P.x - cr.gateX) < 64 && pressed.use) {
-        if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
+      // Stage II-A — Floodgate Approach Hall -> portal to seg_arena (vanguard clear required!)
+      if (layout.nextSegmentId && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 72 && pressed.use) {
+        if (vanguardLocked) {
+          say(cr.gateX, (cr.gateY || curFloor) - 52, 'CLEAR THE VANGUARD TO UNSEAL!', '#f87171');
+          sfx('deny');
+        } else if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
         else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_2_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
       }
     } else if (cr.stage === 2 && layout.isBossSegment) {
       if (boss) {
         if (cr.addWave === 0 && boss.hp / Math.max(1, boss.max) < 0.85 && isHost) {
           cr.addWave = 1;
-          spawnCisternEnemy('brine_cantor', 780, curFloor, 27);
-          spawnCisternEnemy('anchor_dredger', WW - 780, curFloor, 27);
-          spawnCisternEnemy('riptide_larva', WW * 0.5 - 160, curFloor, 27);
+          const a2 = getCisternStageAnchors(2);
+          const sp0 = nudgeClearOfIsoSolids(a2.enemySpawns[0].x, a2.enemySpawns[0].y, 14, SOLIDS, WW, WH, 32);
+          const sp1 = nudgeClearOfIsoSolids(a2.enemySpawns[1].x, a2.enemySpawns[1].y, 14, SOLIDS, WW, WH, 32);
+          const sp2 = nudgeClearOfIsoSolids(a2.enemySpawns[2].x, a2.enemySpawns[2].y, 14, SOLIDS, WW, WH, 32);
+          spawnCisternEnemy('brine_cantor', sp0.x, sp0.y, 27);
+          spawnCisternEnemy('anchor_dredger', sp1.x, sp1.y, 27);
+          spawnCisternEnemy('riptide_larva', sp2.x, sp2.y, 27);
         }
         updateRaidMechanicShared(dt, boss, cr, false, false, true, false, false);
       } else if (cr.bossSpawned && cr.pullState === 'active' && !cr.stageClear) {
@@ -12261,35 +13056,51 @@ export function mountGearAndGrave(elements: {
         grantCisternMidBossSpoils('Thalassar, The Gate Warden', 2);
         manifestNextEncounterDoor(cr, 3);
       }
-      if (!nav.nextVisitedRoom && Math.abs(P.x - cr.gateX) < 62 && pressed.use) {
+      if (!cr.stageClear && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 68 && pressed.use) {
+        say(cr.gateX, (cr.gateY || curFloor) - 52, 'DEFEAT THALASSAR TO UNSEAL GATE!', '#fbbf24');
         sfx('deny');
       }
     } else if (cr.stage === 3) {
-      // Stage III — The Whispering Gallery (8,000px, Echo Memory Stele + 6 Statues + Soul Form 6th Secret Symbol)
+      // Stage III — The Whispering Gallery (Echo Memory Stele + 6 Statues + Soul Form 6th Secret Symbol in NE Hidden Soul Crypt)
       if ((cr.galleryEyesHostileT || 0) > 0) {
         cr.galleryEyesHostileT = Math.max(0, (cr.galleryEyesHostileT || 0) - dt);
       }
-      if (layout.steleX && !P.downed && Math.abs(P.x - layout.steleX) < 64 && pressed.use) {
+      const stelePt = cr.stelePos || getCisternStageAnchors(3).stele;
+      if (!P.downed && Math.hypot(P.x - stelePt.x, P.y - stelePt.y) < 68 && pressed.use) {
         if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('stele', 'stele_3');
         else handleAuthoritativeRaidInteract('stele', 'stele_3', `stl_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
       }
-      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=2160 — interactable only in Soul Form [R]
-      if (!P.downed && P.spectral && cr.continuity && !cr.continuity.sixthSymbolFound && Math.hypot(P.x - 2160, P.y - curFloor) < 72 && pressed.use) {
+      // Hidden 6th Secret Symbol ("Severed Mirror") inside the North-East Hidden Soul Crypt — interactable in Soul Form [R]
+      const symPt = cr.secretSymbolPos || getCisternStageAnchors(3).secretSymbol;
+      if (!P.downed && P.spectral && cr.continuity && !cr.continuity.sixthSymbolFound && Math.hypot(P.x - symPt.x, P.y - symPt.y) < 74 && pressed.use) {
         cr.continuity.sixthSymbolFound = true;
         discoverQuest(hero, 'discovery_sixth_symbol');
         notifyQuestProgress({ type: 'sixth_symbol', amount: 1 });
         sfx('parry');
-        fx.push({ ring: [2160, curFloor - 48, 86], c: '#ff5cd6', t: 0.6, maxT: 0.6 });
-        say(2160, curFloor - 78, 'SIXTH GLYPH ATTUNED — SEVERED MIRROR!', '#ff5cd6', true);
+        fx.push({ ring: [symPt.x, symPt.y - 24, 86], c: '#ff5cd6', t: 0.6, maxT: 0.6 });
+        say(symPt.x, symPt.y - 54, 'SIXTH GLYPH ATTUNED — SEVERED MIRROR!', '#ff5cd6', true);
         queueCisternWhisper('A sixth glyph was carved for what escaped the glass.', 6.0, { id: 'sixth_symbol_found' });
       }
       (cr.statues || []).forEach((stItem: any) => {
         if (stItem.silencedByWarden) return;
         if (stItem.whisperT > 0) stItem.whisperT = Math.max(0, stItem.whisperT - dt);
-        const near = !P.downed && Math.hypot(P.x - stItem.x, P.y - stItem.y) < 150;
+        const distSt = !P.downed ? Math.hypot(P.x - stItem.x, P.y - stItem.y) : 999;
+        const near = distSt < 150;
         if (near && !stItem.activated) {
-          if (stItem.whisperT <= 0.1) sfx('shrine');
+          if (stItem.whisperT <= 0.1) sfx(stItem.isGenuine === false ? 'mirror_reject' : 'shrine');
           stItem.whisperT = 1.8;
+          // Lying Oracle Gaze Stress: lingering right beside a fractured decoy builds uneasy resonance pulse
+          if (stItem.isGenuine === false && distSt < 64 && !sbFlags().godMode) {
+            stItem.lingerT = (stItem.lingerT || 0) + dt;
+            if (stItem.lingerT >= 2.8) {
+              stItem.lingerT = 0;
+              sfx('dissonance');
+              addShake(4, 0.22);
+              damagePlayer(Math.max(8, Math.round((ST?.maxLife || 260) * 0.06)), 'False Reflection Gaze', false, 'chaos', 0.85);
+            }
+          } else {
+            stItem.lingerT = Math.max(0, (stItem.lingerT || 0) - dt * 1.5);
+          }
         }
       });
       if (!cr.stageClear && !P.downed && pressed.use) {
@@ -12299,60 +13110,55 @@ export function mountGearAndGrave(elements: {
           else handleAuthoritativeRaidInteract('statue', nearS.id, `st_${nearS.id}_${Math.round(cr.stageT * 100)}`, mpClient.localPlayerId || 'local');
         }
       }
-      if (!nav.nextVisitedRoom && Math.abs(P.x - cr.gateX) < 62 && pressed.use) {
+      if (!cr.stageClear && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 68 && pressed.use) {
+        say(cr.gateX, (cr.gateY || curFloor) - 52, 'ATTUNE ALL 3 ECHO STATUES FIRST!', '#fbbf24');
         sfx('deny');
       }
     } else if (cr.stage === 4 && layout.id === 'seg_causeway') {
       // Stage IV-A — Mirror Entry Causeway (teaching Still Water puddle -> portal to seg_arena)
       if (Array.isArray(cr.riptides) && isHost) {
         cr.riptides.forEach((rt: any) => {
-          rt.x += (rt.vx || 48) * dt;
-          if (rt.x < 1100) { rt.x = 1100; rt.vx = Math.abs(rt.vx || 48); }
-          if (rt.x > 1860) { rt.x = 1860; rt.vx = -Math.abs(rt.vx || 48); }
+          rt.x += (rt.vx || 46) * dt;
+          if (rt.x < 160) { rt.x = 160; rt.vx = Math.abs(rt.vx || 46); }
+          if (rt.x > WW - 160) { rt.x = WW - 160; rt.vx = -Math.abs(rt.vx || 46); }
         });
       }
-      if (layout.nextSegmentId && Math.abs(P.x - cr.gateX) < 64 && pressed.use) {
-        if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
+      if (layout.nextSegmentId && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || WH * 0.5)) < 72 && pressed.use) {
+        if (vanguardLocked) {
+          say(cr.gateX, (cr.gateY || WH * 0.5) - 52, 'CLEAR THE CAUSEWAY GUARDIANS!', '#f87171');
+          sfx('deny');
+        } else if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
         else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_4_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
       }
     } else if (cr.stage === 4 && layout.isSideWing) {
-      // Legacy side wing fallback
-      if (Math.abs(P.x - cr.gateX) < 66 && pressed.use) {
+      if (Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || WH * 0.5)) < 72 && pressed.use) {
         transitionCisternWing('seg_arena');
       }
     } else if (cr.stage === 4 && layout.isBossSegment) {
-      // Smooth Stone Iris animation (State B opens doorway to enclosed Side Reflection Wing)
       const irisTarget = cr.twinsIrisOpen ? 1 : 0;
       cr.twinsIrisAnim = (cr.twinsIrisAnim ?? 0) + (irisTarget - (cr.twinsIrisAnim ?? 0)) * Math.min(1, dt * 6);
-
-      if (boss) {
-        updateRaidMechanicShared(dt, boss, cr, false, true, false, false, false);
-        // Stone Iris Doorway [E]: Main Basin (1500, 362) <-> Enclosed Side Reflection Wing (3260, curFloor)
-        if (cr.twinsIrisOpen && !P.downed && pressed.use) {
-          const irisX = layout.wingPortalX || 1500;
-          const irisY = layout.wingPortalY || 362;
-          const wingEntryX = 3260;
-          const wingEntryY = curFloor;
-          if (P.x < 3000 && Math.hypot(P.x - irisX, P.y - irisY) < 84) {
-            P.x = wingEntryX;
-            P.y = wingEntryY - 4;
-            P.vx = 0;
-            P.vy = 0;
-            sfx('stone_iris');
-            fx.push({ ring: [wingEntryX, wingEntryY - 28, 56], c: '#c084fc', t: 0.36, maxT: 0.36 });
-            forceEmitLocalMovement();
-            return;
-          } else if (P.x >= 3060 && Math.hypot(P.x - wingEntryX, P.y - wingEntryY) < 84) {
-            P.x = irisX;
-            P.y = irisY - 4;
-            P.vx = 0;
-            P.vy = 0;
-            sfx('stone_iris');
-            fx.push({ ring: [irisX, irisY - 28, 56], c: '#c084fc', t: 0.36, maxT: 0.36 });
-            forceEmitLocalMovement();
-            return;
-          }
+      if (cr.twinsIrisOpen && !P.downed && pressed.use) {
+        const sanctumIris = { x: 680, y: 274 };
+        const wingIris = { x: 680, y: 128 };
+        if (Math.hypot(P.x - sanctumIris.x, P.y - sanctumIris.y) < 72) {
+          P.x = wingIris.x;
+          P.y = wingIris.y + 18;
+          P.vx = 0;
+          P.vy = 0;
+          sfx('stone_iris');
+          fx.push({ ring: [wingIris.x, wingIris.y, 64], c: '#c084fc', t: 0.4, maxT: 0.4 });
+        } else if (Math.hypot(P.x - wingIris.x, P.y - wingIris.y) < 72) {
+          P.x = sanctumIris.x;
+          P.y = sanctumIris.y + 26;
+          P.vx = 0;
+          P.vy = 0;
+          sfx('stone_iris');
+          fx.push({ ring: [sanctumIris.x, sanctumIris.y, 64], c: '#c084fc', t: 0.4, maxT: 0.4 });
         }
+      }
+
+      if (bosses.length > 0) {
+        bosses.forEach((b) => updateRaidMechanicShared(dt, b, cr, false, true, false, false, false));
       } else if (cr.bossSpawned && cr.pullState === 'active' && !cr.stageClear) {
         cr.stageClear = true;
         cr.clearedStages = cr.clearedStages || {};
@@ -12361,13 +13167,6 @@ export function mountGearAndGrave(elements: {
         cr.clearedSegments['4:seg_arena'] = true;
         cr.twinsIrisOpen = false;
         foes = foes.filter((f) => !f.isTwinsTether && !f.isRefractionCrystal);
-        if (P && P.x >= 3060) {
-          P.x = layout.wingPortalX || 1500;
-          P.y = (layout.wingPortalY || 362) - 4;
-          P.vx = 0;
-          P.vy = 0;
-          forceEmitLocalMovement();
-        }
         if (P) P.raidStillWaterHolder = false;
         if (!cr.practice && (cr.twinsMaxInstability || 0) < 40) {
           checkAccountTriumphs({ twinsMaxInstability: cr.twinsMaxInstability || 0 });
@@ -12375,84 +13174,41 @@ export function mountGearAndGrave(elements: {
         grantCisternMidBossSpoils('Vespera & Nyx, The Twin Refractions', 4);
         manifestNextEncounterDoor(cr, 5);
       }
-      if (!nav.nextVisitedRoom && Math.abs(P.x - cr.gateX) < 62 && pressed.use) {
+      if (!cr.stageClear && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 72 && pressed.use) {
+        say(cr.gateX, (cr.gateY || curFloor) - 52, 'DEFEAT THE TWIN REFRACTIONS!', '#fbbf24');
         sfx('deny');
       }
     } else if (cr.stage === 5) {
-      // Stage V — 3 Compact 3,200px Aqueduct Spans (Counterweight Lever + Anchor Husks + Active 1.5s Seal Break)
-      const spanStabilized = Boolean(cr.clearedStages?.[5] || cr.clearedSegments?.[`5:${cr.segmentId}`]);
-      const cwLeverX = (layout.holdPlateX || 1580) - 210;
-      const cwLeverY = layout.holdPlateY || 344;
-      if (!cr.spanCounterweightPulled && !P.downed && Math.hypot(P.x - cwLeverX, P.y - cwLeverY) < 72 && pressed.use) {
+      // Stage V — Isometric Aqueduct Viaduct Crossing (Counterweight Lever + Active 1.5s Seal Break)
+      const a5 = getCisternStageAnchors(5);
+      const plateX = Math.round(a5.center.x + 80);
+      const plateY = Math.round(a5.center.y);
+      const cwLeverX = Math.round(a5.braziers[0].x);
+      const cwLeverY = Math.round(a5.braziers[0].y);
+      if (!cr.spanCounterweightPulled && !P.downed && Math.hypot(P.x - cwLeverX, P.y - cwLeverY) < 68 && pressed.use) {
         cr.spanCounterweightPulled = true;
         sfx('parry');
-        fx.push({ ring: [cwLeverX, cwLeverY - 24, 62], c: '#fbbf24', t: 0.45, maxT: 0.45 });
-        say(cwLeverX, cwLeverY - 46, 'COUNTERWEIGHT RELEASED!', '#fbbf24', true);
+        fx.push({ ring: [cwLeverX, cwLeverY - 12, 62], c: '#fbbf24', t: 0.45, maxT: 0.45 });
+        say(cwLeverX, cwLeverY - 36, 'COUNTERWEIGHT RELEASED!', '#fbbf24', true);
       }
 
-      const livingAnchors = foes.filter((f) => f.isAnchorHusk && !f.dead);
-      if (!spanStabilized) {
-        (cr.spanPlats || []).forEach((sp: any) => {
-          const nearAnchor = livingAnchors.some((ah) => Math.abs(ah.x - (sp.x + sp.w * 0.5)) < 260);
-          if (sp.state === 'solid') {
-            const standingOn =
-              !P.downed &&
-              P.onGround &&
-              P.x >= sp.x - 4 &&
-              P.x <= sp.x + sp.w + 4 &&
-              Math.abs(P.y - sp.y) < 12;
-            if (standingOn) {
-              sp.state = 'cracking';
-              sp.t = (sp.crumbleSec || 1.45) * (nearAnchor ? 2.0 : 1.0);
-            }
-          } else if (sp.state === 'cracking') {
-            sp.t -= dt * (nearAnchor ? 0.5 : 1.0);
-            if (sp.t <= 0) {
-              sp.state = 'gone';
-              sp.t = 3.0;
-              cr.crumbledCount = (cr.crumbledCount || 0) + 1;
-              sfx('hit');
-            }
-          } else if (sp.state === 'gone') {
-            sp.t -= dt;
-            if (sp.t <= 0) {
-              sp.state = 'solid';
-              sp.t = 0;
-            }
-          }
-        });
-      }
-      // Rebuild PLATS preserving current moving-lift coordinates + optional Counterweight Bridge!
-      const staticAndMoving = PLATS.filter((p: any) => !p._isCrumbleSpan && !p._isCwBridge);
-      const cwBridgePlats = cr.spanCounterweightPulled
-        ? [{ x: cwLeverX + 30, y: cwLeverY, w: 320, h: 12, discovered: true, _isCwBridge: true }]
-        : [];
-      PLATS = [
-        ...staticAndMoving,
-        ...cwBridgePlats,
-        ...(cr.spanPlats || [])
-          .filter((sp: any) => spanStabilized || sp.state !== 'gone')
-          .map((sp: any) => ({ x: sp.x, y: sp.y, w: sp.w, h: sp.h, discovered: true, _isCrumbleSpan: true }))
-      ];
-
-      // Mid-Span Active 1.5s Seal Break under Ambush (step onto seal or channel [E] for rapid break — zero 4s AFK wait!)
-      if (layout.holdPlateX && !cr.holdPlateCleared) {
-        const onPlate = isLiveHumanInRadius(layout.holdPlateX, layout.holdPlateY || 344, 88, true).count > 0;
+      if (!cr.holdPlateCleared) {
+        const onPlate = isLiveHumanInRadius(plateX, plateY, 74, true).count > 0;
         const activeUse = onPlate && (keys.use || pressed.use);
         if (onPlate) {
           const prev = cr.holdPlateProgress || 0;
           const rate = activeUse ? 1.85 : 1.0;
           cr.holdPlateProgress = Math.min(1.5, prev + dt * rate + (pressed.use ? 0.25 : 0));
           if (prev < 0.5 && cr.holdPlateProgress >= 0.5 && isHost) {
-            spawnCisternEnemy('salt_veined_sentinel', layout.holdPlateX - 108, (layout.holdPlateY || 344) - 8, 30);
-            spawnCisternEnemy('echo_bell_drone', layout.holdPlateX + 108, (layout.holdPlateY || 344) - 62, 30);
+            spawnCisternEnemy('salt_veined_sentinel', plateX - 96, plateY - 52, 30);
+            spawnCisternEnemy('echo_bell_drone', plateX + 96, plateY + 52, 30);
             sfx('boss_roar');
           }
           if (cr.holdPlateProgress >= 1.5) {
             cr.holdPlateCleared = true;
             cr.clearedSegments = cr.clearedSegments || {};
             cr.clearedSegments[`5:${cr.segmentId}`] = true;
-            fx.push({ ring: [layout.holdPlateX, (layout.holdPlateY || 344) - 18, 92], c: '#54d17a', t: 0.42, maxT: 0.42 });
+            fx.push({ ring: [plateX, plateY - 10, 84], c: '#54d17a', t: 0.42, maxT: 0.42 });
             sfx('parry');
             if (!layout.nextSegmentId) {
               cr.stageClear = true;
@@ -12462,7 +13218,7 @@ export function mountGearAndGrave(elements: {
                 cr.continuity.spanMastery = true;
                 hero.brandFlux = (hero.brandFlux || 0) + 35;
                 notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
-                say(P.x, P.y - 68, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
+                say(P.x, P.y - 44, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
                 queueCisternWhisper('The stone remembers who spared its anchors.', 5.0, { id: 'span_mastery' });
               }
               manifestNextEncounterDoor(cr, 6);
@@ -12471,55 +13227,48 @@ export function mountGearAndGrave(elements: {
         }
       }
 
-      if (P.y >= layout.killPlaneY && P.x > (layout.chasmMinX || 256) && P.x < (layout.chasmMaxX || WW - 256)) {
-        if (spanStabilized) {
-          const safe = snapToCisternWalkableFloor(5, P.x, 340, undefined, cr.segmentId);
-          P.x = safe.x;
-          P.y = safe.y - 6;
-          P.vy = 0;
-        } else {
-          triggerRaidWipe('You fall into the cistern dark — Span resets');
-          return;
-        }
-      }
-      if (Math.abs(P.x - layout.gateX) < 72 && pressed.use) {
-        if (!cr.holdPlateCleared && layout.holdPlateX) {
+      if (Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 76 && pressed.use) {
+        if (!cr.holdPlateCleared) {
+          say(cr.gateX, (cr.gateY || curFloor) - 52, 'HOLD THE SPAN SEAL PLATE FIRST!', '#fbbf24');
           sfx('deny');
         } else if (layout.nextSegmentId) {
           if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
           else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_5_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
-        } else if (!nav.nextVisitedRoom) {
-          if (!cr.clearedStages?.[5]) {
-            cr.stageClear = true;
-            cr.clearedStages = cr.clearedStages || {};
-            cr.clearedStages[5] = true;
-            if (!cr.spanAnchorKilled && cr.continuity && !cr.continuity.spanMastery) {
-              cr.continuity.spanMastery = true;
-              hero.brandFlux = (hero.brandFlux || 0) + 35;
-              notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
-              say(P.x, P.y - 68, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
-            }
-            manifestNextEncounterDoor(cr, 6);
-          } else {
-            sfx('deny');
+        } else if (!cr.clearedStages?.[5]) {
+          cr.stageClear = true;
+          cr.clearedStages = cr.clearedStages || {};
+          cr.clearedStages[5] = true;
+          if (!cr.spanAnchorKilled && cr.continuity && !cr.continuity.spanMastery) {
+            cr.continuity.spanMastery = true;
+            hero.brandFlux = (hero.brandFlux || 0) + 35;
+            notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
+            say(P.x, P.y - 44, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
           }
+          manifestNextEncounterDoor(cr, 6);
+        } else if (cr.stageClear) {
+          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('gate', 'east_gate');
+          else handleAuthoritativeRaidInteract('gate', 'east_gate', `gate_5_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
         }
       }
     } else if (cr.stage === 6 && !layout.isBossSegment) {
-      // Stage VI-A — Outer Reliquary Ring -> portal to Core Pit Sanctuary (seg_arena)
-      if (layout.nextSegmentId && Math.abs(P.x - cr.gateX) < 64 && pressed.use) {
-        if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
+      if (layout.nextSegmentId && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || WH * 0.5)) < 72 && pressed.use) {
+        if (vanguardLocked) {
+          say(cr.gateX, (cr.gateY || WH * 0.5) - 52, 'CLEAR THE SANCTUM GUARDIANS!', '#f87171');
+          sfx('deny');
+        } else if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
         else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_6_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
       }
     } else if (cr.stage === 6 && layout.isBossSegment) {
-      // Secret 6th Symbol ("Severed Mirror") Altar at x=560 — attuning exposes the Heart to massive Soul Sever vulnerability!
-      if (cr.continuity?.sixthSymbolFound && !cr.heartSixthAltarAttuned && !P.downed && Math.hypot(P.x - 560, P.y - curFloor) < 72 && pressed.use) {
+      const a6 = getCisternStageAnchors(6);
+      const altarX = Math.round(a6.center.x - 190);
+      const altarY = Math.round(a6.center.y);
+      if (cr.continuity?.sixthSymbolFound && !cr.heartSixthAltarAttuned && !P.downed && Math.hypot(P.x - altarX, P.y - altarY) < 68 && pressed.use) {
         cr.heartSixthAltarAttuned = true;
         sfx('parry');
-        fx.push({ ring: [560, curFloor - 48, 120], c: '#ff5cd6', t: 0.7, maxT: 0.7 });
+        fx.push({ ring: [altarX, altarY - 16, 100], c: '#ff5cd6', t: 0.7, maxT: 0.7 });
         if (boss) {
           boss.soulSeverT = Math.max(boss.soulSeverT || 0, 18);
-          say(boss.x, boss.y - boss.h - 32, 'SEVERED MIRROR EXPOSED (+35% VULN)!', '#ff5cd6', true);
+          say(boss.x, boss.y - 44, 'SEVERED MIRROR EXPOSED (+35% VULN)!', '#ff5cd6', true);
         }
         queueCisternWhisper('The severed glass answers the Heart.', 5.4, { id: 'heart_sixth_altar' });
       }
@@ -12544,6 +13293,48 @@ export function mountGearAndGrave(elements: {
             completeCisternRaid(false);
           }
         }
+      }
+    }
+  }
+
+  // Sync physical SOLIDS ('gate_lock') 1:1 with every locked door so players can NEVER walk through a sealed gate!
+  function syncLockedDoorSolids() {
+    if (!S || S.mode !== 'run') return;
+    for (let i = SOLIDS.length - 1; i >= 0; i--) {
+      if (SOLIDS[i]?.gateLockId) SOLIDS.splice(i, 1);
+    }
+    const addBarrier = (id: string, cx: number, cy: number, edge?: string) => {
+      const horiz = edge === 'north' || edge === 'south';
+      const bw = horiz ? 72 : 24;
+      const bh = horiz ? 22 : 84;
+      SOLIDS.push({
+        x: Math.round(cx - bw / 2),
+        y: Math.round(cy - bh / 2),
+        w: bw,
+        h: bh,
+        hZ: 44,
+        kind: 'gate_lock',
+        gateLockId: id,
+        destructible: false
+      });
+    };
+    if (Array.isArray(S.exits)) {
+      for (const ex of S.exits) {
+        if (!ex.locked) continue;
+        if (ex.kind === 'cistern_gate') {
+          addBarrier(`lock_exit_${ex.id}`, ex.x - 14, ex.y, 'east');
+        } else if (ex.kind === 'boss') {
+          const ox = ex.edge === 'east' ? -14 : ex.edge === 'west' ? 14 : 0;
+          const oy = ex.edge === 'south' ? -14 : ex.edge === 'north' ? 14 : 0;
+          addBarrier(`lock_exit_${ex.id}`, ex.x + ox, ex.y + oy, ex.edge);
+        }
+      }
+    }
+    const cr = S.cisternRaid;
+    if (cr) {
+      const bossActive = Boolean(foes.some((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead) && cr.pullState === 'active');
+      if (bossActive && typeof cr.westGateX === 'number') {
+        addBarrier('lock_cistern_west', cr.westGateX + 16, cr.westGateY ?? curFloor, 'west');
       }
     }
   }
@@ -12574,51 +13365,66 @@ export function mountGearAndGrave(elements: {
     const showHints = Boolean(!cr || (cr.practice && cr.practiceHints));
     const nearP = (x: number, y: number, rad = 84) => Boolean(P && !P.downed && Math.hypot(P.x - x, P.y - y) < rad);
 
-    // 0. Pull Line Marker when Boss is waiting for pull (Boss Segments 2-B, 4-B, 6-B)
-    if (cr && layout?.isBossSegment && layout?.pullLineX && cr.pullState === 'waiting') {
-      const px = layout.pullLineX;
+    // 0. Pull Line Marker when Boss is waiting for pull (Boss Segments 2-B, 4-B, 6-B) — uses true isometric cr.pullLineX!
+    if (cr && layout?.isBossSegment && cr.pullState === 'waiting') {
+      const px = cr.pullLineX ?? (cr.stage === 2 ? 438 : Math.round(WW * 0.34));
+      const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
+      const py0 = hallRoom ? hallRoom.y + 18 : curFloor - 140;
+      const py1 = hallRoom ? hallRoom.y + hallRoom.h - 18 : curFloor + 140;
       g.save();
       g.strokeStyle = 'rgba(251, 191, 36, 0.72)';
       g.lineWidth = 2;
       g.setLineDash([6, 4]);
       g.beginPath();
-      g.moveTo(px, curFloor - 130);
-      g.lineTo(px, curFloor);
+      g.moveTo(px, py0);
+      g.lineTo(px, py1);
       g.stroke();
       g.restore();
       if (showHints) {
-        text('CROSS PULL LINE OR [E] TO ENGAGE', px, curFloor - 136, '#fbbf24', 'center');
-      } else if (nearP(px, curFloor, 76)) {
-        text(`[${label('use')}]`, px, curFloor - 136, '#fbbf24', 'center');
+        text('CROSS PULL LINE OR [E] TO ENGAGE', px, py0 - 8, '#fbbf24', 'center');
+      } else if (nearP(px, (py0 + py1) * 0.5, 96)) {
+        text(`[${label('use')}]`, px, (py0 + py1) * 0.5 - 24, '#fbbf24', 'center');
       }
     }
 
-    // 0B. Periodic Brine Geysers (Stages 3, 4-Wing, 5 Spans)
-    if (cr && Array.isArray(layout?.geysers)) {
-      layout.geysers.forEach((gy) => {
+    // 0B. Periodic Isometric Floor Brine Geysers (Stage 5 Abyssal Aqueduct Span)
+    const drawIsoGeysers = cr && cr.stage === 5 ? (getCisternStageAnchors(5).geyserSpots || []) : [];
+    if (drawIsoGeysers.length > 0) {
+      drawIsoGeysers.forEach((gy) => {
         const cyc = ((S.t + gy.phase) % gy.period + gy.period) % gy.period;
         const erupting = cyc < 0.92;
         const telegraph = !erupting && cyc > gy.period - 0.65;
-        // Bronze vent nozzle
-        box(gy.x - 14, gy.y - 6, 28, 8, '#1b3847');
-        box(gy.x - 10, gy.y - 8, 20, 4, erupting ? '#67e8f9' : telegraph ? '#fbbf24' : '#8a6936');
+        g.save();
+        // Isometric elliptical bronze grate floor vent
+        g.fillStyle = '#0f2530';
+        g.beginPath();
+        g.ellipse(gy.x, gy.y, 18, 18 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = erupting ? '#67e8f9' : telegraph ? '#fbbf24' : '#8a6936';
+        g.lineWidth = erupting ? 2.2 : 1.6;
+        g.stroke();
         if (telegraph) {
-          g.save();
-          g.fillStyle = 'rgba(103, 232, 249, 0.22)';
-          g.fillRect(gy.x - 10, gy.y - 44, 20, 40);
-          g.restore();
+          g.fillStyle = 'rgba(251, 191, 36, 0.28)';
+          g.beginPath();
+          g.ellipse(gy.x, gy.y, 24, 24 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+          g.fill();
         } else if (erupting) {
-          g.save();
-          const gg = g.createLinearGradient(0, gy.y - gy.h, 0, gy.y);
-          gg.addColorStop(0, 'rgba(103, 232, 249, 0.25)');
-          gg.addColorStop(0.5, 'rgba(56, 189, 248, 0.68)');
+          const plumeH = 76;
+          const gg = g.createLinearGradient(0, gy.y - plumeH, 0, gy.y);
+          gg.addColorStop(0, 'rgba(103, 232, 249, 0.18)');
+          gg.addColorStop(0.55, 'rgba(56, 189, 248, 0.72)');
           gg.addColorStop(1, 'rgba(224, 242, 254, 0.92)');
           g.fillStyle = gg;
-          g.fillRect(gy.x - 16, gy.y - gy.h, 32, gy.h);
+          g.fillRect(gy.x - 13, gy.y - plumeH, 26, plumeH);
           g.fillStyle = '#e0f2fe';
-          g.fillRect(gy.x - 6, gy.y - gy.h, 12, gy.h);
-          g.restore();
+          g.fillRect(gy.x - 5, gy.y - plumeH, 10, plumeH);
+          g.strokeStyle = '#bae6fd';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.ellipse(gy.x, gy.y, 26, 26 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+          g.stroke();
         }
+        g.restore();
       });
     }
 
@@ -12700,54 +13506,72 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // 1. Rising Floodwater overlay (Stage 1, Stage 4 State C main basin only, or Heart Phase 2)
-    if ((cr && cr.stage === 1) || (st.floodActive && st.waterY < curFloor + 12)) {
-      const wy = Math.round(st.waterY);
-      const floodMaxX = cr && cr.stage === 4 && layout?.isBossSegment ? 3000 : WW;
-      g.fillStyle = layout ? layout.palette.waterTint : 'rgba(14, 116, 144, 0.45)';
-      g.fillRect(0, wy, floodMaxX, WH - wy + 80);
-      g.fillStyle = layout ? layout.palette.waterCrest : '#67e8f9';
-      g.fillRect(0, wy, floodMaxX, 2);
-      g.fillStyle = 'rgba(255,255,255,0.32)';
-      for (let wx = 18; wx < floodMaxX - 20; wx += 48) {
-        const off = Math.sin(S.t * 3 + wx * 0.05) * 6;
-        g.fillRect(Math.round(wx + off), wy + 4, 18, 1);
-      }
+    // 1. Isometric Perimeter Floodwater overlay (Stage 4 State C / Heart Phase 2)
+    if (!(cr && cr.stage === 1) && (st.floodActive || cr?.twinsArenaState === 'C') && (st.floodInset || 0) > 0.005) {
+      const ix = Math.round(WW * (st.floodInset || 0.05));
+      const iy = Math.round(WH * (st.floodInset || 0.05));
+      g.save();
+      g.fillStyle = layout ? layout.palette.waterTint : 'rgba(14, 116, 144, 0.36)';
+      g.fillRect(0, 0, WW, iy);
+      g.fillRect(0, WH - iy, WW, iy);
+      g.fillRect(0, iy, ix, Math.max(0, WH - iy * 2));
+      g.fillRect(WW - ix, iy, ix, Math.max(0, WH - iy * 2));
+      g.strokeStyle = layout ? layout.palette.waterCrest : '#67e8f9';
+      g.lineWidth = 2;
+      g.strokeRect(ix, iy, Math.max(1, WW - ix * 2), Math.max(1, WH - iy * 2));
+      g.restore();
     }
 
-    // 2. Stage 2 Sluice Conduit Plate + Symbol Depositories & Symbol Relics
-    if (cr && cr.stage === 2 && layout?.conduitPlateX && (cr.pillarsSpawned || cr.wardenPhase >= 2)) {
-      const cx = layout.conduitPlateX;
-      const cy = layout.conduitPlateY || curFloor;
+    // 2. Stage 2 Sluice Conduit Plate (Isometric Ellipse at Floodgate Hall Center) + Symbol Depositories & Symbol Relics
+    if (cr && cr.stage === 2 && layout?.isBossSegment && (cr.pillarsSpawned || cr.wardenPhase >= 2)) {
+      const a2 = getCisternStageAnchors(2);
+      const cx = a2.center.x;
+      const cy = a2.center.y;
       const held = Boolean(cr.conduitHeld);
       g.save();
-      g.fillStyle = held ? 'rgba(84, 209, 122, 0.28)' : 'rgba(56, 189, 248, 0.22)';
-      g.fillRect(cx - 64, cy - 10, 128, 10);
+      g.fillStyle = held ? 'rgba(84, 209, 122, 0.24)' : 'rgba(56, 189, 248, 0.18)';
+      g.beginPath();
+      g.ellipse(cx, cy, 66, 66 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.fill();
       g.strokeStyle = held ? '#54d17a' : '#38bdf8';
-      g.lineWidth = 2;
-      g.strokeRect(cx - 64, cy - 10, 128, 10);
-      if (showHints) text(held ? 'CONDUIT HELD ✓' : 'HOLD CONDUIT PLATE', cx, cy - 16, held ? '#54d17a' : '#7dd3fc', 'center');
+      g.lineWidth = held ? 2.4 : 1.8;
+      g.stroke();
+      if (showHints) text(held ? 'CONDUIT HELD ✓' : 'HOLD CONDUIT PLATE', cx, cy - 28, held ? '#54d17a' : '#7dd3fc', 'center');
       g.restore();
     }
 
     if (Array.isArray(st.depositories) && st.depositories.length > 0 && (st.pillarsSpawned || (cr && cr.stage === 2 && layout?.isBossSegment))) {
       const localId = mpClient.localPlayerId || 'local';
       const localCarrying = Array.isArray(st.symbolRelics) && st.symbolRelics.some((r: any) => !r.dunked && r.carriedBy === localId);
+      const flashIdx = typeof cr?.depFlashActiveIdx === 'number' ? cr.depFlashActiveIdx : -1;
+      const seqList: CisternSymbolId[] = Array.isArray(st.pillarSeq) && st.pillarSeq.length >= 3
+        ? st.pillarSeq
+        : Array.isArray(cr?.savedEchoSeq) ? cr.savedEchoSeq : [];
       st.depositories.forEach((dep: any, idx: number) => {
         const filled = Boolean(dep.dunkedSym);
-        box(dep.x - 16, dep.y - 26, 32, 26, filled ? '#0f3a36' : '#132735');
-        box(dep.x - 20, dep.y - 30, 40, 5, filled ? '#54d17a' : localCarrying ? '#fbbf24' : '#38bdf8');
-        g.strokeStyle = filled ? '#54d17a' : localCarrying ? '#fbbf24' : '#38bdf8';
-        g.lineWidth = 1.5;
-        g.strokeRect(dep.x - 16, dep.y - 26, 32, 26);
-        if (filled) {
+        const isFlashingNow = flashIdx === idx && !filled;
+        const depState = filled ? 'sealed' : isFlashingNow ? 'singing' : 'dormant';
+        const depSym = filled ? dep.dunkedSym : isFlashingNow ? seqList[idx] : undefined;
+        drawCisternOracle(g, {
+          x: dep.x,
+          y: dep.y,
+          t: S.t,
+          state: depState,
+          symbol: depSym,
+          showSymbol: Boolean(filled || (isFlashingNow && seqList[idx])),
+          scale: 1.04,
+          hoverHeight: 46,
+          darkensRoom: isFlashingNow,
+          drawGlyphFn: drawCisternSymbolGlyph
+        });
+
+        if (filled && showHints) {
           const sDef = CISTERN_SYMBOLS[dep.dunkedSym as CisternSymbolId];
-          drawCisternSymbolGlyph(g, dep.dunkedSym as CisternSymbolId, dep.x, dep.y - 46, 20, 0.5, false);
-          if (showHints) text(`${sDef?.name || 'SEALED'} ✓`, dep.x, dep.y - 62, '#54d17a', 'center');
-        } else if (showHints) {
-          text(localCarrying ? `[${label('use')}] DUNK HERE` : `DEPOSITORY ${idx + 1}`, dep.x, dep.y - 38, localCarrying ? '#fde047' : '#7dd3fc', 'center');
-        } else if (localCarrying && nearP(dep.x, dep.y, 76)) {
-          text(`[${label('use')}]`, dep.x, dep.y - 38, '#fde047', 'center');
+          text(`${sDef?.name || 'SEALED'} ✓`, dep.x, dep.y - 96, '#54d17a', 'center');
+        } else if (!filled && showHints) {
+          text(localCarrying ? `[${label('use')}] ATTUNE ORACLE` : `CONDUIT ${idx + 1}`, dep.x, dep.y - 92, localCarrying ? '#fde047' : '#7dd3fc', 'center');
+        } else if (!filled && localCarrying && nearP(dep.x, dep.y, 76)) {
+          text(`[${label('use')}]`, dep.x, dep.y - 86, '#fde047', 'center');
         }
       });
     }
@@ -12761,8 +13585,8 @@ export function mountGearAndGrave(elements: {
           drawCisternSymbolGlyph(g, rel.sym as CisternSymbolId, rel.x, rel.y - 12, 22, 0.8, false);
           if (showHints) text(`CARRYING ${sDef?.name || 'SYMBOL'}`, rel.x, rel.y - 28, col, 'center');
         } else {
-          const rem = Math.max(0, rel.timer ?? 14.0);
-          const pct = clamp(rem / (rel.maxTimer || 14.0), 0, 1);
+          const rem = Math.max(0, rel.timer ?? 18.0);
+          const pct = clamp(rem / (rel.maxTimer || 18.0), 0, 1);
           const urgent = rem <= 4.0;
           g.save();
           const bGrad = g.createLinearGradient(0, rel.y - 140, 0, rel.y);
@@ -12802,25 +13626,28 @@ export function mountGearAndGrave(elements: {
       const pulse = 0.5 + 0.5 * Math.sin(S.t * (shattered ? 7.2 : 3.6));
 
       g.save();
-      // In State B, show the main-basin West basin as visibly dimmed & cracked (dormant)
+      // In State B, show the West basin as visibly dimmed & cracked (dormant isometric ellipse)
       if (isTwinsArena && twinsState === 'B') {
-        const dormX = 620;
-        const dormR = 96;
+        const dormX = 515;
+        const dormY = 385;
+        const dormR = 54;
         g.fillStyle = 'rgba(30, 41, 59, 0.42)';
-        g.fillRect(dormX - dormR, curFloor - 12, dormR * 2, 12);
-        g.strokeStyle = 'rgba(100, 116, 139, 0.45)';
-        g.lineWidth = 1;
-        g.strokeRect(dormX - dormR, curFloor - 12, dormR * 2, 12);
         g.beginPath();
-        g.moveTo(dormX - 54, curFloor - 2);
-        g.lineTo(dormX - 20, curFloor - 9);
-        g.lineTo(dormX + 16, curFloor - 3);
-        g.lineTo(dormX + 48, curFloor - 10);
+        g.ellipse(dormX, dormY, dormR, dormR * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = 'rgba(100, 116, 139, 0.55)';
+        g.lineWidth = 1.4;
+        g.stroke();
+        g.beginPath();
+        g.moveTo(dormX - 30, dormY - 4);
+        g.lineTo(dormX - 8, dormY + 6);
+        g.lineTo(dormX + 12, dormY - 5);
+        g.lineTo(dormX + 30, dormY + 4);
         g.stroke();
       }
 
-      // Active Refraction Basin surface & upward light column
-      const colH = twinsState === 'C' ? 92 : 128;
+      // Active Refraction Basin isometric elliptical floor pool & upward light column
+      const colH = twinsState === 'C' ? 84 : 112;
       const colG = g.createLinearGradient(0, swY - colH, 0, swY);
       colG.addColorStop(0, 'rgba(103, 232, 249, 0)');
       colG.addColorStop(
@@ -12830,76 +13657,41 @@ export function mountGearAndGrave(elements: {
           : `rgba(103, 232, 249, ${(0.18 + 0.12 * pulse).toFixed(3)})`
       );
       g.fillStyle = colG;
-      g.fillRect(sw.x - sw.r, swY - colH, sw.r * 2, colH - 6);
+      g.fillRect(sw.x - sw.r * 0.72, swY - colH, sw.r * 1.44, colH);
 
-      g.fillStyle = shattered ? 'rgba(250, 204, 21, 0.20)' : 'rgba(34, 211, 238, 0.24)';
-      g.fillRect(sw.x - sw.r, swY - 14, sw.r * 2, 14);
+      g.fillStyle = shattered ? 'rgba(250, 204, 21, 0.22)' : 'rgba(34, 211, 238, 0.24)';
+      g.beginPath();
+      g.ellipse(sw.x, swY, sw.r, sw.r * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.fill();
       g.strokeStyle = shattered ? '#fde047' : '#67e8f9';
       g.lineWidth = shattered ? 2.4 : 1.8;
-      g.strokeRect(sw.x - sw.r, swY - 14, sw.r * 2, 14);
+      g.stroke();
 
-      // Active Contested Refraction Crystal Prism (strike with weapons/skills OR channel [E] to shatter!)
+      // Active Contested Refraction Oracle (strike with weapons/skills OR channel [E] to shatter!)
       if ((isTwinsArena || isHeartP2) && !shattered && cr?.pullState === 'active') {
-        const cx = sw.x;
-        const cy = swY - 34 + Math.sin(S.t * 4.2) * 3.5;
-        const crackShake = breakProg > 0 ? Math.sin(S.t * 36) * (breakProg * 2.5) : 0;
-        const px = cx + crackShake;
-
-        // Outer 16s expiry arc (turns amber/red when < 5s remain)
-        g.strokeStyle = expirePct < 0.32 ? '#f43f5e' : 'rgba(165, 243, 252, 0.55)';
+        const urgentExp = expirePct < 0.32;
+        drawCisternOracle(g, {
+          x: sw.x,
+          y: swY,
+          t: S.t,
+          state: urgentExp ? 'hostile' : 'singing',
+          scale: 1.06,
+          hoverHeight: 46,
+          progress: breakProg > 0.02 ? breakProg : undefined,
+          color: urgentExp ? '#fb7185' : isHeartP2 ? '#38bdf8' : '#7fe0ff',
+          secondaryColor: isTwinsArena ? '#e879f9' : '#fde047',
+          darkensRoom: false
+        });
+        // Outer 16s expiry arc + fracture bar
+        g.strokeStyle = urgentExp ? '#f43f5e' : 'rgba(165, 243, 252, 0.55)';
         g.lineWidth = 2.2;
         g.beginPath();
-        g.arc(px, cy, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * expirePct);
+        g.arc(sw.x, swY - 46, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * expirePct);
         g.stroke();
-
-        // Faceted Refraction Prism crystal body
-        g.fillStyle = '#0ea5e9';
-        g.beginPath();
-        g.moveTo(px, cy - 22);
-        g.lineTo(px + 15, cy);
-        g.lineTo(px, cy + 20);
-        g.lineTo(px - 15, cy);
-        g.closePath();
-        g.fill();
-        g.fillStyle = '#e0f2fe';
-        g.beginPath();
-        g.moveTo(px, cy - 20);
-        g.lineTo(px + 7, cy - 2);
-        g.lineTo(px, cy + 12);
-        g.lineTo(px - 4, cy - 2);
-        g.closePath();
-        g.fill();
-        g.strokeStyle = '#ffffff';
-        g.lineWidth = 1.6;
-        g.beginPath();
-        g.moveTo(px, cy - 22);
-        g.lineTo(px + 15, cy);
-        g.lineTo(px, cy + 20);
-        g.lineTo(px - 15, cy);
-        g.closePath();
-        g.stroke();
-
-        // Fracture fissures growing as crystal takes damage / [E] channeling
-        if (breakProg > 0.05) {
-          g.strokeStyle = '#fde047';
-          g.lineWidth = 1.6;
-          g.beginPath();
-          g.moveTo(px - 7, cy - 8);
-          g.lineTo(px + 3, cy);
-          g.lineTo(px - 5, cy + 9);
-          if (breakProg > 0.45) {
-            g.moveTo(px + 8, cy - 6);
-            g.lineTo(px - 2, cy + 2);
-            g.lineTo(px + 6, cy + 10);
-          }
-          g.stroke();
-        }
-
-        // Crisp fracture progress bar right above crystal
-        box(px - 28, cy - 34, 56, 5, '#0f172a');
-        box(px - 28, cy - 34, Math.round(56 * breakProg), 5, '#67e8f9');
+        box(sw.x - 28, swY - 82, 56, 5, '#0f172a');
+        box(sw.x - 28, swY - 82, Math.round(56 * breakProg), 5, '#67e8f9');
         if (nearP(sw.x, swY, 104)) {
-          text(`[${label('use')}]`, px, cy - 40, '#fde047', 'center');
+          text(`[${label('use')}]`, sw.x, swY - 88, '#fde047', 'center');
         }
       } else if (shattered) {
         // Shatter Burst Window active countdown ring above basin!
@@ -12917,294 +13709,197 @@ export function mountGearAndGrave(elements: {
         text(swLbl, sw.x, swY - 76, shattered ? '#fde047' : '#67e8f9', 'center');
       }
 
-      // Dark Riptides (bounded 2D pool surface with crisp 30px height rim indicator so jump clearance is obvious!)
+      // Dark Riptides (Isometric Ground Ellipses with crisp rim indicator!)
       if (!isTwinsArena || twinsState !== 'C') {
         (st.riptides || []).forEach((rt: any) => {
-          g.fillStyle = 'rgba(126, 34, 206, 0.36)';
-          g.fillRect(rt.x - rt.r, curFloor - 14, rt.r * 2, 14);
-          g.fillStyle = 'rgba(232, 121, 249, 0.14)';
-          g.fillRect(rt.x - rt.r, curFloor - 30, rt.r * 2, 16);
+          const ry = rt.y ?? curFloor;
+          const rRad = rt.r || 52;
+          g.fillStyle = 'rgba(126, 34, 206, 0.34)';
+          g.beginPath();
+          g.ellipse(rt.x, ry, rRad, rRad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+          g.fill();
           g.strokeStyle = '#e879f9';
-          g.lineWidth = 1.6;
-          g.strokeRect(rt.x - rt.r, curFloor - 30, rt.r * 2, 30);
-          if (showHints) text('RIPTIDE (JUMP OVER)', rt.x, curFloor - 34, '#f0abfc', 'center');
+          g.lineWidth = 1.8;
+          g.stroke();
+          g.strokeStyle = 'rgba(240, 171, 252, 0.45)';
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.ellipse(rt.x, ry, rRad * 0.68, rRad * 0.68 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+          g.stroke();
+          if (showHints) text('RIPTIDE (HOP OVER)', rt.x, ry - rRad * ISO_ELLIPSE_Y - 10, '#f0abfc', 'center');
         });
       }
       g.restore();
     }
 
-    // 3B. Stage 4 Stone Iris Doorways (Main Basin x=1500,y=362 <-> Enclosed Side Reflection Wing x=3260,y=curFloor)
-    const activeBoss = foes.find((f) => f.type === 'boss' && !f.dead);
-    if (cr && cr.stage === 4 && layout?.isBossSegment && layout.wingPortalX) {
+    // 3B. Stage 4 Stone Iris Doorways (Twin Mirror Sanctum North Arch {680,274} <-> Silver Reflection Wing {680,128})
+    const activeBosses = foes.filter((f) => f.type === 'boss' && !f.dead);
+    const activeBoss = activeBosses[0];
+    if (cr && cr.stage === 4 && layout?.isBossSegment) {
       const irisAnim = clamp(cr.twinsIrisAnim ?? (cr.twinsIrisOpen ? 1 : 0), 0, 1);
       const irisOpen = Boolean(cr.twinsIrisOpen);
       const drawStoneIris = (ix: number, iy: number) => {
         g.save();
-        // Carved stone frame
-        box(ix - 26, iy - 68, 52, 68, '#141d29');
+        // Isometric carved stone ring portal
+        g.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        g.beginPath();
+        g.ellipse(ix, iy + 3, 28, 12, 0, 0, Math.PI * 2);
+        g.fill();
+        box(ix - 24, iy - 52, 48, 52, '#141d29');
         g.strokeStyle = irisOpen ? '#c084fc' : '#475569';
         g.lineWidth = 2;
-        g.strokeRect(ix - 26, iy - 68, 52, 68);
-        // Inner aperture opens smoothly as irisAnim -> 1
-        const openW = Math.round(32 * irisAnim);
-        const openH = Math.round(54 * irisAnim);
+        g.strokeRect(ix - 24, iy - 52, 48, 52);
+        const openW = Math.round(30 * irisAnim);
+        const openH = Math.round(42 * irisAnim);
         if (openW > 2 && openH > 2) {
           const ox = Math.round(ix - openW / 2);
-          const oy = Math.round(iy - 34 - openH / 2);
+          const oy = Math.round(iy - 26 - openH / 2);
           box(ox, oy, openW, openH, '#2e1065');
           const glowPulse = 0.55 + 0.45 * Math.sin(S.t * 5.2);
           g.fillStyle = `rgba(192, 132, 252, ${(0.55 * glowPulse).toFixed(3)})`;
           g.fillRect(ox + 3, oy + 3, Math.max(2, openW - 6), Math.max(2, openH - 6));
           g.fillStyle = `rgba(245, 208, 254, ${(0.45 * glowPulse).toFixed(3)})`;
-          g.fillRect(ix - 3, oy + 6, 6, Math.max(2, openH - 12));
+          g.fillRect(ix - 3, oy + 4, 6, Math.max(2, openH - 8));
         } else {
-          // Closed stone iris segments
           g.strokeStyle = '#334155';
           g.lineWidth = 1.5;
           g.beginPath();
-          g.moveTo(ix - 24, iy - 34);
-          g.lineTo(ix + 24, iy - 34);
-          g.moveTo(ix, iy - 66);
+          g.moveTo(ix - 22, iy - 26);
+          g.lineTo(ix + 22, iy - 26);
+          g.moveTo(ix, iy - 50);
           g.lineTo(ix, iy - 2);
           g.stroke();
         }
-        // Zero instructional text — ONLY minimal [E] when open & player is close!
-        if (irisOpen && nearP(ix, iy, 84)) {
-          text(`[${label('use')}]`, ix, iy - 74, '#f0abfc', 'center');
+        if (irisOpen && nearP(ix, iy, 76)) {
+          text(`[${label('use')}]`, ix, iy - 58, '#f0abfc', 'center');
         }
         g.restore();
       };
-      drawStoneIris(layout.wingPortalX, layout.wingPortalY || 362);
-      drawStoneIris(3260, curFloor);
+      drawStoneIris(680, 274);
+      drawStoneIris(680, 128);
     }
 
-    // 3C. Stage 4 Twins Mirror Shield Prismatic Visual Aura (diegetic feedback, zero text)
-    if (cr && cr.stage === 4 && activeBoss && activeBoss.raidMirrorShield) {
-      const bx = activeBoss.x;
-      const by = activeBoss.y - activeBoss.h * 0.5;
-      const rad = Math.max(activeBoss.w, activeBoss.h) * 0.72 + 10;
+    // 3C. Stage 4 Twins Mirror Shield Prismatic Visual Aura on ALL living Twins (diegetic feedback, zero text)
+    if (cr && cr.stage === 4 && activeBosses.length > 0) {
       const p = 0.55 + 0.45 * Math.sin(S.t * 4.4);
-      g.save();
-      g.strokeStyle = `rgba(165, 243, 252, ${(0.52 + 0.30 * p).toFixed(3)})`;
-      g.lineWidth = 2.5;
-      g.beginPath();
-      g.arc(bx, by, rad, 0, Math.PI * 2);
-      g.stroke();
-      g.strokeStyle = `rgba(216, 180, 254, ${(0.35 + 0.25 * p).toFixed(3)})`;
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.arc(bx, by, rad + 5, S.t * 1.4, S.t * 1.4 + Math.PI * 1.35);
-      g.stroke();
-      g.restore();
-    }
-
-    // 4. Stage 1 Sluice Braziers
-    if (cr && cr.stage === 1 && cr.braziers) {
-      cr.braziers.forEach((b: any) => {
-        const sym = CISTERN_SYMBOLS[b.sym as CisternSymbolId];
-        const isNext = !b.lit && b.orderIdx === cr.brazierNextIdx;
-        const pulse = isNext ? 0.55 + 0.45 * Math.sin(S.t * 7) : 0;
-        box(b.x - 11, b.y - 18, 22, 18, '#132e3b');
-        box(b.x - 13, b.y - 22, 26, 5, b.lit ? '#54d17a' : isNext ? '#d4a84f' : '#4a3d28');
-        if (b.lit) {
-          box(b.x - 6, b.y - 31, 12, 9, '#fbbf24');
-          box(b.x - 3, b.y - 35, 6, 5, '#fef9c3');
-        }
-        drawCisternSymbolGlyph(g, b.sym as CisternSymbolId, b.x, b.y - 44, isNext ? 22 : 16, pulse, !b.lit && !isNext);
-        if (showHints) {
-          text(b.lit ? `${sym.name} ✓` : isNext ? `[${label('use')}] ${sym.name}` : sym.name, b.x, b.y - 59, b.lit ? '#54d17a' : isNext ? '#fde047' : '#94a3b8', 'center');
-        } else if (!b.lit && nearP(b.x, b.y, 70)) {
-          text(`[${label('use')}]`, b.x, b.y - 59, '#fde047', 'center');
-        }
+      activeBosses.forEach((tb) => {
+        if (!tb.raidMirrorShield) return;
+        const bx = tb.x;
+        const by = tb.y - tb.h * 0.5;
+        const rad = Math.max(tb.w, tb.h) * 0.72 + 10;
+        g.save();
+        g.strokeStyle = tb.twinRole === 'vespera'
+          ? `rgba(127, 224, 255, ${(0.54 + 0.30 * p).toFixed(3)})`
+          : `rgba(232, 121, 249, ${(0.54 + 0.30 * p).toFixed(3)})`;
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.arc(bx, by, rad, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle = `rgba(216, 180, 254, ${(0.35 + 0.25 * p).toFixed(3)})`;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(bx, by, rad + 5, S.t * 1.4, S.t * 1.4 + Math.PI * 1.35);
+        g.stroke();
+        g.restore();
       });
     }
 
-    // 5. Stage 3 Entry Echo Memory Stele + 6 Oversized Whispering Gallery Statues
-    if (cr && cr.stage === 3 && layout?.steleX) {
-      const sx = layout.steleX;
-      const sy = curFloor;
-      const glowing = (cr.steleFlashedT || 0) > 0;
-      box(sx - 18, sy - 74, 36, 74, '#131d2b');
-      box(sx - 22, sy - 10, 44, 10, '#8a6936');
-      g.strokeStyle = glowing ? '#f0abfc' : '#a78bfa';
-      g.lineWidth = 2;
-      g.strokeRect(sx - 18, sy - 74, 36, 74);
-      // In live mode, only reveal the 3 memory glyphs briefly while actively flashed (or always if practice hints enabled)
-      if ((glowing || showHints) && cr.savedEchoSeq?.length === 3) {
-        cr.savedEchoSeq.forEach((sid: CisternSymbolId, idx: number) => {
-          drawCisternSymbolGlyph(g, sid, sx - 26 + idx * 26, sy - 92, glowing ? 20 : 14, glowing ? 0.9 : 0.35, false);
-        });
-      }
-      if (showHints) {
-        text(`[${label('use')}] ECHO MEMORY STELE (STAGE II ORDER)`, sx, sy - 108, glowing ? '#fde047' : '#c4b5fd', 'center');
-      } else if (nearP(sx, sy, 76)) {
-        text(`[${label('use')}]`, sx, sy - 86, '#c4b5fd', 'center');
-      }
-    }
+    // 4. Stage 1 Sluice Braziers & Stage 3 Stele / 6 Statues / Hidden 6th Symbol are rendered depth-sorted in isoWorldPass.ts!
 
-    // 4B. Stage 2 Warden — 3 Massive Anchor Chains & Spatial Breach / Collapse Visuals (diegetic, zero text)
+    // 4B. Stage 2 Warden — 3 Massive Anchor Chains & Spatial Breach / Collapse Visuals inside Floodgate Hall
     if (cr && cr.stage === 2 && layout?.isBossSegment) {
-      const chainXs = [1080, 1700, 2320];
+      const a2 = getCisternStageAnchors(2);
+      const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
+      const hx0 = hallRoom ? hallRoom.x : 370;
+      const hx1 = hallRoom ? hallRoom.x + hallRoom.w : 990;
+      const hy0 = hallRoom ? hallRoom.y : 316;
+      const hy1 = hallRoom ? hallRoom.y + hallRoom.h : 672;
+      const mcx = Math.round((hx0 + hx1) * 0.5);
+      const chainXs = [mcx - 160, mcx, mcx + 160];
       const chains = cr.wardenChains || [0, 0, 0];
       g.save();
       chainXs.forEach((cx, idx) => {
         const tens = chains[idx] || 0;
         const snapped = tens >= 100;
         g.strokeStyle = snapped ? '#ef4444' : tens > 65 ? '#fbbf24' : '#8a6936';
-        g.lineWidth = snapped ? 2 : 4;
-        g.setLineDash(snapped ? [6, 8] : [10, 4]);
+        g.lineWidth = snapped ? 2 : 3.5;
+        g.setLineDash(snapped ? [5, 7] : [8, 4]);
         g.beginPath();
-        g.moveTo(cx, 0);
-        g.lineTo(cx, snapped ? curFloor - 180 : curFloor - 24);
+        g.moveTo(cx, hy0);
+        g.lineTo(cx, snapped ? hy0 + 18 : hy0 + 42);
         g.stroke();
       });
       g.setLineDash([]);
       if (cr.wardenState === 'breached') {
         g.fillStyle = 'rgba(56, 189, 248, 0.24)';
-        g.fillRect(0, curFloor - 18, 720, 18);
-        g.fillRect(WW - 720, curFloor - 18, 720, 18);
+        g.fillRect(hx0, hy0, 54, hy1 - hy0);
+        g.fillRect(hx1 - 54, hy0, 54, hy1 - hy0);
       } else if (cr.wardenState === 'collapse') {
         g.fillStyle = 'rgba(239, 68, 68, 0.24)';
-        g.fillRect(1260, curFloor - 16, 880, 16);
+        g.beginPath();
+        g.ellipse(a2.center.x, a2.center.y, 76, 76 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+        g.fill();
         g.strokeStyle = '#fb923c';
         g.lineWidth = 2;
-        g.strokeRect(1260, curFloor - 16, 880, 16);
+        g.stroke();
       }
       g.restore();
     }
 
-    if (cr && cr.stage === 3 && cr.statues) {
-      const hostileEyes = (cr.galleryEyesHostileT || 0) > 0;
-      cr.statues.forEach((stItem: any) => {
-        const sym = CISTERN_SYMBOLS[stItem.sym as CisternSymbolId];
-        const silenced = !!stItem.silencedByWarden;
-        const genuine = stItem.isGenuine !== false;
-        box(stItem.x - 18, stItem.y - 12, 36, 12, silenced ? '#0f172a' : '#132e3b');
-        box(stItem.x - 13, stItem.y - 56, 26, 44, silenced ? '#18181b' : stItem.activated ? '#164e63' : '#1e2f3a');
-        box(stItem.x - 9, stItem.y - 68, 18, 12, silenced ? '#27272a' : stItem.activated ? '#54d17a' : '#334e5e');
-        // Diegetic Statue Eyes + Water Reflection Clue (Genuine = clear silver-cyan pool + warm gold eyes; Deceptive = rippled violet-crimson distortion!)
-        if (!silenced) {
-          const eyeCol = hostileEyes ? '#ef4444' : genuine && (stItem.whisperT || 0) > 0 ? '#fde047' : stItem.activated ? '#54d17a' : '#64748b';
-          const eyeOff = hostileEyes && P ? Math.sign(P.x - stItem.x) * 2 : 0;
-          box(stItem.x - 5 + eyeOff, stItem.y - 64, 3, 2, eyeCol);
-          box(stItem.x + 2 + eyeOff, stItem.y - 64, 3, 2, eyeCol);
-          g.save();
-          if (genuine) {
-            g.fillStyle = 'rgba(103, 232, 249, 0.24)';
-            g.fillRect(stItem.x - 24, stItem.y - 2, 48, 5);
-          } else {
-            const jx = Math.sin(S.t * 9 + stItem.x) * 4;
-            g.fillStyle = 'rgba(192, 132, 252, 0.22)';
-            g.fillRect(stItem.x - 22 + jx, stItem.y - 2, 18, 4);
-            g.fillRect(stItem.x + 4 - jx, stItem.y - 2, 18, 4);
-          }
-          g.restore();
-        }
-        g.strokeStyle = silenced ? '#3f3f46' : stItem.activated ? '#54d17a' : '#8a6936';
-        g.lineWidth = 1.5;
-        g.strokeRect(stItem.x - 18, stItem.y - 12, 36, 12);
-
-        if (silenced) {
-          // Cracked dark statue silenced by Stage 2 Warden Mastery continuity
-        } else if (stItem.activated) {
-          drawCisternSymbolGlyph(g, stItem.sym as CisternSymbolId, stItem.x, stItem.y - 84, 20, 0.4, false);
-          if (showHints) text(`${sym.name} · SEALED`, stItem.x, stItem.y - 98, '#54d17a', 'center');
-        } else if ((stItem.whisperT || 0) > 0) {
-          const pulse = 0.5 + 0.5 * Math.sin(S.t * 6);
-          drawCisternSymbolGlyph(g, stItem.sym as CisternSymbolId, stItem.x, stItem.y - 88, 24, pulse, false);
-          if (showHints) {
-            text(`Whisper: ${sym.name}`, stItem.x, stItem.y - 104, sym.color, 'center');
-            text(`[${label('use')}] Activate Statue`, stItem.x, stItem.y - 72, '#fde047', 'center');
-          } else if (nearP(stItem.x, stItem.y, 70)) {
-            text(`[${label('use')}]`, stItem.x, stItem.y - 70, '#fde047', 'center');
-          }
-        } else if (showHints) {
-          text('? Approach to Hear Whisper', stItem.x, stItem.y - 76, '#94a3b8', 'center');
-        }
-      });
-
-      // Hidden 6th Secret Symbol ("Severed Mirror") Alcove at x=2160 — ONLY manifests when in Soul Form [R]!
-      if (P?.spectral || cr.continuity?.sixthSymbolFound) {
-        const sx6 = 2160;
-        const sy6 = curFloor;
-        const found6 = !!cr.continuity?.sixthSymbolFound;
-        const pulse6 = 0.55 + 0.45 * Math.sin(S.t * 6.4);
-        g.save();
-        g.fillStyle = found6 ? 'rgba(255, 92, 214, 0.16)' : `rgba(255, 92, 214, ${(0.22 + 0.18 * pulse6).toFixed(3)})`;
-        g.beginPath();
-        g.arc(sx6, sy6 - 48, 30, 0, Math.PI * 2);
-        g.fill();
-        drawCisternSymbolGlyph(g, 'fracture', sx6, sy6 - 48, 28, pulse6, false);
-        if (!found6 && P?.spectral && nearP(sx6, sy6, 72)) {
-          text(`[${label('use')}]`, sx6, sy6 - 84, '#ff5cd6', 'center');
-        }
-        g.restore();
-      }
-    }
-
-    // 6. Stage 5 Crumbling Bridge warning callouts + Counterweight Cage Lever + Mid-Span 1.5s Active Seal Break
+    // 6. Stage 5 Isometric Counterweight Lever & Span Seal Plate (anchors-aligned!)
     if (cr && cr.stage === 5) {
-      const cwLeverX = (layout?.holdPlateX || 1580) - 210;
-      const cwLeverY = layout?.holdPlateY || 344;
+      const a5 = getCisternStageAnchors(5);
+      const cwLeverX = Math.round(a5.braziers[0].x);
+      const cwLeverY = Math.round(a5.braziers[0].y);
       const pulled = !!cr.spanCounterweightPulled;
-      box(cwLeverX - 10, cwLeverY - 30, 20, 30, pulled ? '#14532d' : '#2a1f0b');
-      box(cwLeverX - 4, cwLeverY - 40, 8, 12, pulled ? '#54d17a' : '#fbbf24');
+      g.save();
+      g.fillStyle = 'rgba(0,0,0,0.34)';
+      g.beginPath();
+      g.ellipse(cwLeverX, cwLeverY + 3, 18, 9, 0, 0, Math.PI * 2);
+      g.fill();
+      box(cwLeverX - 10, cwLeverY - 24, 20, 24, pulled ? '#14532d' : '#2a1f0b');
+      box(cwLeverX - 4, cwLeverY - 34, 8, 12, pulled ? '#54d17a' : '#fbbf24');
       if (!pulled && nearP(cwLeverX, cwLeverY, 72)) {
-        text(`[${label('use')}]`, cwLeverX, cwLeverY - 48, '#fbbf24', 'center');
+        text(`[${label('use')}]`, cwLeverX, cwLeverY - 42, '#fbbf24', 'center');
       }
-      if (pulled) {
-        g.save();
-        g.fillStyle = '#334155';
-        g.fillRect(cwLeverX + 30, cwLeverY, 320, 12);
-        g.strokeStyle = '#fbbf24';
-        g.lineWidth = 1.5;
-        g.strokeRect(cwLeverX + 30, cwLeverY, 320, 12);
-        g.restore();
+      const hx = Math.round(a5.center.x + 80);
+      const hy = Math.round(a5.center.y);
+      const cleared = Boolean(cr.holdPlateCleared);
+      const prog = clamp((cr.holdPlateProgress || 0) / 1.5, 0, 1);
+      g.fillStyle = cleared ? 'rgba(84, 209, 122, 0.26)' : 'rgba(56, 189, 248, 0.22)';
+      g.beginPath();
+      g.ellipse(hx, hy, 56, 56 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = cleared ? '#54d17a' : '#38bdf8';
+      g.lineWidth = 2;
+      g.stroke();
+      if (!cleared && prog > 0) {
+        box(hx - 48, hy - 32, Math.round(96 * prog), 5, '#fbbf24');
       }
-      (cr.spanPlats || []).forEach((sp: any) => {
-        if (sp.state === 'cracking') {
-          text(`${Math.max(0, sp.t).toFixed(1)}s`, sp.x + sp.w / 2, sp.y - 7, '#fca5a5', 'center');
-        }
-      });
-      if (layout?.holdPlateX) {
-        const hx = layout.holdPlateX;
-        const hy = layout.holdPlateY || 344;
-        const cleared = Boolean(cr.holdPlateCleared);
-        const prog = clamp((cr.holdPlateProgress || 0) / 1.5, 0, 1);
-        g.save();
-        g.fillStyle = cleared ? 'rgba(84, 209, 122, 0.28)' : 'rgba(56, 189, 248, 0.22)';
-        g.fillRect(hx - 76, hy - 12, 152, 12);
-        g.strokeStyle = cleared ? '#54d17a' : '#38bdf8';
-        g.lineWidth = 2;
-        g.strokeRect(hx - 76, hy - 12, 152, 12);
-        if (!cleared && prog > 0) {
-          box(hx - 74, hy - 20, Math.round(148 * prog), 5, '#fbbf24');
-        }
-        if (!cleared && nearP(hx, hy, 88)) {
-          text(`[${label('use')}]`, hx, hy - 28, '#fde047', 'center');
-        }
-        if (showHints) {
-          text(cleared ? 'SPAN SEAL BROKEN ✓' : `BREAK SEAL (${(cr.holdPlateProgress || 0).toFixed(1)}s / 1.5s)`, hx, hy - 38, cleared ? '#54d17a' : '#fde047', 'center');
-        }
-        g.restore();
+      if (!cleared && nearP(hx, hy, 88)) {
+        text(`[${label('use')}]`, hx, hy - 40, '#fde047', 'center');
       }
-      if (showHints) text('ABYSSAL CHASM — KEEP MOVING', WW * 0.5, curFloor - 6, '#38bdf8', 'center');
+      if (showHints) {
+        text(cleared ? 'SPAN SEAL BROKEN ✓' : `BREAK SEAL (${(cr.holdPlateProgress || 0).toFixed(1)}s / 1.5s)`, hx, hy - 48, cleared ? '#54d17a' : '#fde047', 'center');
+      }
+      g.restore();
     }
 
-    // 6B. Stage 6 Heart — 4 Form I Anchors, Form III Dome Beam & Secret 6th Symbol Altar!
+    // 6B. Stage 6 Heart — 4 Radial Form I Anchors, Form III Dome Beam & Secret 6th Symbol Altar
     if (cr && cr.stage === 6 && layout?.isBossSegment) {
+      const a6 = getCisternStageAnchors(6);
       if (activeBoss && (cr.heartPhase || 1) === 1) {
-        const anchors = [
-          [760, 0],
-          [1340, 0],
-          [2060, 0],
-          [2640, 0]
+        const anchorPts = [
+          [410, 275],
+          [970, 275],
+          [410, 665],
+          [970, 665]
         ];
         g.save();
         g.strokeStyle = 'rgba(251, 191, 36, 0.45)';
         g.lineWidth = 2.5;
         g.setLineDash([8, 6]);
-        anchors.forEach(([ax, ay]) => {
+        anchorPts.forEach(([ax, ay]) => {
           g.beginPath();
           g.moveTo(ax, ay);
           g.lineTo(activeBoss.x, activeBoss.y - activeBoss.h * 0.5);
@@ -13214,16 +13909,17 @@ export function mountGearAndGrave(elements: {
       }
       if (cr.heartDomeClosed && cr.sealingPedestal) {
         g.save();
-        const dg = g.createLinearGradient(0, 0, 0, curFloor);
+        const sp = cr.sealingPedestal;
+        const dg = g.createLinearGradient(0, sp.y - 160, 0, sp.y);
         dg.addColorStop(0, 'rgba(251, 191, 36, 0.45)');
         dg.addColorStop(1, 'rgba(251, 191, 36, 0.08)');
         g.fillStyle = dg;
-        g.fillRect(cr.sealingPedestal.x - 36, 0, 72, curFloor);
+        g.fillRect(sp.x - 32, sp.y - 160, 64, 160);
         g.restore();
       }
       if (cr.continuity?.sixthSymbolFound) {
-        const ax6 = 560;
-        const ay6 = curFloor;
+        const ax6 = Math.round(a6.center.x - 190);
+        const ay6 = Math.round(a6.center.y);
         const att = !!cr.heartSixthAltarAttuned;
         box(ax6 - 18, ay6 - 24, 36, 24, att ? '#4a044e' : '#1e1b4b');
         drawCisternSymbolGlyph(g, 'fracture', ax6, ay6 - 48, 26, att ? 1.0 : 0.65, false);
@@ -13245,28 +13941,32 @@ export function mountGearAndGrave(elements: {
           if (showHints) text(isWardenEcho ? `${sym.name} (Drops Relic)` : sym.name, f.x, f.y - f.h - 40, isNext ? '#fde047' : sym.color, 'center');
         }
       }
-      if (f.isTetherHealer && !f.dead && activeBoss) {
+      if (f.isTetherHealer && !f.dead && activeBosses.length > 0) {
         g.save();
         g.strokeStyle = '#34d399';
         g.lineWidth = 2;
-        g.beginPath();
-        g.moveTo(f.x, f.y - f.h * 0.5);
-        g.lineTo(activeBoss.x, activeBoss.y - activeBoss.h * 0.5);
-        g.stroke();
+        activeBosses.forEach((tb) => {
+          g.beginPath();
+          g.moveTo(f.x, f.y - f.h * 0.5);
+          g.lineTo(tb.x, tb.y - tb.h * 0.5);
+          g.stroke();
+        });
         g.restore();
         if (showHints) text('HEALING BOSS — KILL!', f.x, f.y - f.h - 14, '#34d399', 'center');
       }
-      // Twins Pressure Refraction Tether Add: beam to boss + shrinking urgency bar (zero text!)
-      if (f.isTwinsTether && !f.dead && activeBoss) {
+      // Twins Pressure Refraction Tether Add: beam to living twins + shrinking urgency bar (zero text!)
+      if (f.isTwinsTether && !f.dead && activeBosses.length > 0) {
         const remPct = clamp(1 - (f.tetherT || 0) / Math.max(1, f.tetherMaxT || 13), 0, 1);
         g.save();
         g.strokeStyle = remPct < 0.3 ? '#f43f5e' : '#e879f9';
         g.lineWidth = remPct < 0.3 ? 2.6 : 1.8;
         g.setLineDash([5, 3]);
-        g.beginPath();
-        g.moveTo(f.x, f.y - f.h * 0.5);
-        g.lineTo(activeBoss.x, activeBoss.y - activeBoss.h * 0.5);
-        g.stroke();
+        activeBosses.forEach((tb) => {
+          g.beginPath();
+          g.moveTo(f.x, f.y - f.h * 0.5);
+          g.lineTo(tb.x, tb.y - tb.h * 0.5);
+          g.stroke();
+        });
         g.restore();
         box(f.x - 16, f.y - f.h - 14, 32, 4, '#0f172a');
         box(f.x - 16, f.y - f.h - 14, Math.round(32 * remPct), 4, remPct < 0.3 ? '#f43f5e' : '#e879f9');
@@ -13287,11 +13987,11 @@ export function mountGearAndGrave(elements: {
     if (st.coreRelic) {
       const r = st.coreRelic;
       g.save();
-      const beamG = g.createLinearGradient(0, 0, 0, r.y);
+      const beamG = g.createLinearGradient(0, r.y - 140, 0, r.y);
       beamG.addColorStop(0, 'rgba(251, 191, 36, 0.05)');
       beamG.addColorStop(1, 'rgba(251, 191, 36, 0.36)');
       g.fillStyle = beamG;
-      g.fillRect(r.x - 12, 0, 24, r.y);
+      g.fillRect(r.x - 12, r.y - 140, 24, 140);
       g.restore();
       box(r.x - 7, r.y - 7, 14, 14, '#fbbf24');
       box(r.x - 3, r.y - 3, 6, 6, '#ffffff');
@@ -13303,7 +14003,7 @@ export function mountGearAndGrave(elements: {
           text(`[${label('use')}]`, r.x, r.y - 16, '#fbbf24', 'center');
         }
       } else if (showHints) {
-        text('CARRYING RELIC → SEAL AT EAST PEDESTAL (x=5600)', r.x, r.y - 18, '#fde047', 'center');
+        text('CARRYING RELIC → SEAL AT PEDESTAL', r.x, r.y - 18, '#fde047', 'center');
       }
     }
 
@@ -13315,7 +14015,7 @@ export function mountGearAndGrave(elements: {
       g.lineWidth = 1.5;
       g.strokeRect(sp.x - 18, sp.y - 30, 36, 30);
       if (showHints) {
-        text(st.coreRelic?.carried ? `[${label('use')}] SEAL CORE RELIC!` : 'EAST SEALING PEDESTAL', sp.x, sp.y - 40, '#fbbf24', 'center');
+        text(st.coreRelic?.carried ? `[${label('use')}] SEAL CORE RELIC!` : 'SEALING PEDESTAL', sp.x, sp.y - 40, '#fbbf24', 'center');
       } else if (st.coreRelic?.carried && nearP(sp.x, sp.y, 80)) {
         text(`[${label('use')}]`, sp.x, sp.y - 40, '#fbbf24', 'center');
       }
@@ -13328,8 +14028,8 @@ export function mountGearAndGrave(elements: {
 
       // 8A. West Return Door
       if (nav.prevRoom && !layout.isSideWing) {
-        const bx = 82;
-        const by = layout.spawnY || curFloor;
+        const bx = cr.westGateX ?? 82;
+        const by = cr.westGateY ?? curFloor;
         box(bx - 18, by - 56, 36, 56, bossLocked ? '#1b1116' : '#0c2938');
         if (!bossLocked) box(bx - 12, by - 50, 24, 50, '#38bdf8');
         g.strokeStyle = bossLocked ? '#ef4444' : '#7dd3fc';
@@ -13340,72 +14040,29 @@ export function mountGearAndGrave(elements: {
         }
       }
 
-      // 8B. Manifested Encounter Archway(s) in THIS room (diegetic stone/violet-gold gate, zero sky beacon or nav banner!)
-      nav.localManifestedDoors.forEach((door: any) => {
-        const dx = door.x;
-        const dy = door.y;
-        const pulse = 0.65 + 0.35 * Math.sin(S.t * 4.5);
-        g.save();
-        g.fillStyle = `rgba(192, 132, 252, ${(0.18 * pulse).toFixed(3)})`;
-        g.fillRect(dx - 28, dy - 72, 56, 72);
-        g.restore();
-
-        box(dx - 24, dy - 66, 48, 66, bossLocked ? '#1b1116' : '#2e1065');
-        if (!bossLocked) {
-          box(dx - 16, dy - 58, 32, 58, '#a855f7');
-          box(dx - 8, dy - 50, 16, 50, '#fde047');
-        }
-        g.strokeStyle = bossLocked ? '#ef4444' : '#fde047';
-        g.lineWidth = 2;
-        g.strokeRect(dx - 24, dy - 66, 48, 66);
-        if (!bossLocked && nearP(dx, dy, 88)) {
-          text(`[${label('use')}]`, dx, dy - 74, '#fde047', 'center');
-        }
-      });
-
-      // 8C. East Segment / Forward Visited Door
+      // 8B. Single East Sluice Gate Policy:
+      // The monolithic 3D East Sluice Gate in S.exits (kind: 'cistern_gate') IS the sole doorway forward
+      // so no duplicate random purple portal or flat 2D box overlaps it.
+      const has3DEastSluiceGate = Array.isArray(S.exits) && S.exits.some((ex: any) => ex.kind === 'cistern_gate');
       const gx = cr.gateX;
       const gy = cr.gateY || curFloor;
       if (layout.returnSegmentId) {
-        box(gx - 18, gy - 56, 36, 56, '#2e1065');
-        box(gx - 12, gy - 50, 24, 50, '#c084fc');
-        g.strokeStyle = '#f0abfc';
+        box(gx - 18, gy - 56, 36, 56, '#142636');
+        box(gx - 12, gy - 50, 24, 50, '#38bdf8');
+        g.strokeStyle = '#7dd3fc';
         g.lineWidth = 2;
         g.strokeRect(gx - 18, gy - 56, 36, 56);
-        if (nearP(gx, gy, 84)) text(`[${label('use')}]`, gx, gy - 64, '#f0abfc', 'center');
-      } else if (layout.nextSegmentId) {
-        const lockedByPlate = Boolean(cr.stage === 5 && layout.holdPlateX && !cr.holdPlateCleared);
-        box(gx - 18, gy - 56, 36, 56, lockedByPlate ? '#1b1116' : '#0c3547');
-        if (!lockedByPlate) box(gx - 12, gy - 50, 24, 50, '#38bdf8');
-        g.strokeStyle = lockedByPlate ? '#ef4444' : '#d4a84f';
+        if (nearP(gx, gy, 84)) text(`[${label('use')}] RETURN`, gx, gy - 64, '#7dd3fc', 'center');
+      } else if (!has3DEastSluiceGate && (layout.nextSegmentId || nav.nextVisitedRoom)) {
+        const lockedByPlate = Boolean(cr.stage === 5 && !cr.holdPlateCleared);
+        const lockedDoor = lockedByPlate || bossLocked;
+        box(gx - 18, gy - 56, 36, 56, lockedDoor ? '#1b1116' : '#0c3547');
+        if (!lockedDoor) box(gx - 12, gy - 50, 24, 50, '#38bdf8');
+        g.strokeStyle = lockedDoor ? '#ef4444' : '#d4a84f';
         g.lineWidth = 2;
         g.strokeRect(gx - 18, gy - 56, 36, 56);
-        if (!lockedByPlate && nearP(gx, gy, 84)) {
+        if (!lockedDoor && nearP(gx, gy, 84)) {
           text(`[${label('use')}]`, gx, gy - 64, '#67e8f9', 'center');
-        }
-      } else if (nav.nextVisitedRoom) {
-        box(gx - 18, gy - 56, 36, 56, bossLocked ? '#1b1116' : '#0c3547');
-        if (!bossLocked) box(gx - 12, gy - 50, 24, 50, '#38bdf8');
-        g.strokeStyle = bossLocked ? '#ef4444' : '#d4a84f';
-        g.lineWidth = 2;
-        g.strokeRect(gx - 18, gy - 56, 36, 56);
-        if (!bossLocked && nearP(gx, gy, 84)) {
-          text(`[${label('use')}]`, gx, gy - 64, '#67e8f9', 'center');
-        }
-      } else if (cr.stage < 6) {
-        if (cr.stageClear) {
-          box(gx - 18, gy - 54, 36, 54, '#141925');
-          g.strokeStyle = '#475569';
-          g.lineWidth = 1.5;
-          g.strokeRect(gx - 18, gy - 54, 36, 54);
-        } else {
-          box(gx - 18, gy - 54, 36, 54, '#1b1116');
-          for (let bi = -12; bi <= 12; bi += 6) {
-            box(gx + bi - 1, gy - 52, 2, 52, '#4b5563');
-          }
-          g.strokeStyle = '#ef4444';
-          g.lineWidth = 1.5;
-          g.strokeRect(gx - 18, gy - 54, 36, 54);
         }
       }
     }
@@ -13418,10 +14075,10 @@ export function mountGearAndGrave(elements: {
     const st = cr || ra;
     if (!st || S.mode !== 'run') return 0;
     const showHints = Boolean(!cr || (cr.practice && cr.practiceHints));
-    const isStage1Flash = Boolean(cr && cr.stage === 1 && cr.flashT > 0 && cr.brazierSeq?.length === 3);
-    const isPillarFlash = Boolean(st.pillarFlashT > 0 && st.pillarSeq?.length === 3);
+    const isStage1Flash = Boolean(showHints && cr && cr.stage === 1 && cr.flashT > 0 && cr.brazierSeq?.length === 3);
+    const isPillarFlash = Boolean(showHints && (st.pillarFlashT > 0 || (cr?.depFlashT || 0) > 0) && st.pillarSeq?.length === 3);
     const showTopObj = Boolean(cr && (cr.pullState === 'countdown' || showHints));
-    let y = isStage1Flash || isPillarFlash ? (showHints ? 37 : 29) : showTopObj ? 21 : 4;
+    let y = isStage1Flash || isPillarFlash ? 37 : showTopObj ? 21 : 4;
     if (cr && Array.isArray(cr.visitedRooms) && cr.visitedRooms.length > 0) y += 13;
     if (cr && showHints && cr.stage === 3 && cr.savedEchoSeq?.length === 3) y += 28;
     if ((st.instability || 0) > 1) y += 13;
@@ -13429,11 +14086,189 @@ export function mountGearAndGrave(elements: {
     return y;
   }
 
+  // Shared Gear & Grave HUD Chrome Plate Renderer — visually unmistakable per-theme silhouette, bevel, sheen & ornaments!
+  function drawHudPlate(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pal: ReturnType<typeof resolveHudPalette>,
+    opts?: { accentBorder?: string; cut?: number; motif?: boolean; fillAlphaScale?: number }
+  ) {
+    const themeCut =
+      pal.motif === 'iron'
+        ? 0
+        : pal.motif === 'wave'
+          ? 5
+          : pal.motif === 'relic'
+            ? 6
+            : pal.motif === 'thorns'
+              ? 4
+              : 3;
+    const cut = Math.min(Math.floor(Math.min(w, h) * 0.35), opts?.cut !== undefined ? Math.max(themeCut === 0 ? 0 : 1, Math.min(opts.cut, themeCut)) : themeCut);
+    const edgeHi = opts?.accentBorder || pal.panelEdgeHi;
+    const edgeLo = pal.panelEdgeLo;
+    const userAlpha = clamp(typeof settings.hudBgAlpha === 'number' ? settings.hudBgAlpha : 0.9, 0.55, 0.98);
+    const fillScale = clamp((userAlpha / 0.9) * (opts?.fillAlphaScale ?? 1), 0.54, 1.05);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + cut, y);
+    ctx.lineTo(x + w - cut, y);
+    ctx.lineTo(x + w, y + cut);
+    ctx.lineTo(x + w, y + h - cut);
+    ctx.lineTo(x + w - cut, y + h);
+    ctx.lineTo(x + cut, y + h);
+    ctx.lineTo(x, y + h - cut);
+    ctx.lineTo(x, y + cut);
+    ctx.closePath();
+
+    // Tinted theme surface fill
+    ctx.globalAlpha = clamp(fillScale, 0.52, 0.98);
+    ctx.fillStyle = pal.panelFill;
+    ctx.fill();
+
+    // Distinct per-theme surface sheen & interior lighting
+    ctx.save();
+    ctx.clip();
+    const grad = ctx.createLinearGradient(x, y, x, y + h);
+    if (pal.motif === 'wave') {
+      // Cistern Glass: translucent aqua top reflection + diagonal glass glint
+      grad.addColorStop(0, 'rgba(103, 232, 249, 0.16)');
+      grad.addColorStop(0.45, 'rgba(56, 189, 248, 0.04)');
+      grad.addColorStop(1, 'rgba(3, 18, 30, 0.32)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.09)';
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.12, y);
+      ctx.lineTo(x + w * 0.28, y);
+      ctx.lineTo(x + w * 0.1, y + h);
+      ctx.lineTo(x - w * 0.06, y + h);
+      ctx.closePath();
+      ctx.fill();
+    } else if (pal.motif === 'iron') {
+      // Ashen Iron: stark forge-metal top ember rim + brushed steel dark base
+      grad.addColorStop(0, 'rgba(255, 110, 64, 0.12)');
+      grad.addColorStop(0.28, 'rgba(148, 163, 184, 0.04)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0.36)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = pal.barAccent;
+      ctx.globalAlpha = 0.78;
+      ctx.fillRect(x, y, w, 1.5);
+    } else if (pal.motif === 'thorns') {
+      // Thornmire: toxic emerald mire glow along top & bottom veins
+      grad.addColorStop(0, 'rgba(74, 222, 128, 0.15)');
+      grad.addColorStop(0.5, 'rgba(15, 34, 20, 0.0)');
+      grad.addColorStop(1, 'rgba(190, 242, 100, 0.09)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+    } else if (pal.motif === 'relic') {
+      // Relic Gold: imperial plum-and-gold cathedral luster + rose-gold inner border
+      grad.addColorStop(0, 'rgba(253, 224, 71, 0.18)');
+      grad.addColorStop(0.45, 'rgba(244, 114, 182, 0.05)');
+      grad.addColorStop(1, 'rgba(24, 10, 28, 0.34)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+      if (w >= 26 && h >= 12) {
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+      }
+    } else {
+      // Harbor Brass: warm nautical bronze sheen
+      grad.addColorStop(0, 'rgba(251, 191, 36, 0.14)');
+      grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.0)');
+      grad.addColorStop(1, 'rgba(12, 8, 4, 0.28)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+
+    // Outer heavy shadow outline
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = edgeLo;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Crisp bright theme border
+    ctx.globalAlpha = 0.92;
+    ctx.strokeStyle = edgeHi;
+    ctx.lineWidth = pal.motif === 'relic' || pal.motif === 'iron' ? 1.4 : 1.15;
+    ctx.stroke();
+
+    // Inner top highlight hairline + bottom dark crease
+    if (w >= 16 && h >= 10) {
+      ctx.globalAlpha = 0.46;
+      ctx.fillStyle = edgeHi;
+      ctx.fillRect(x + cut + 1, y + 1, Math.max(0, w - cut * 2 - 2), 1);
+      ctx.globalAlpha = 0.62;
+      ctx.fillStyle = edgeLo;
+      ctx.fillRect(x + cut + 1, y + h - 2, Math.max(0, w - cut * 2 - 2), 1);
+    }
+
+    // Bold Theme Motif Ornaments (instantly distinguishable in a blind screenshot!)
+    if (opts?.motif !== false && w >= 24 && h >= 12) {
+      ctx.fillStyle = pal.barAccent;
+      if (pal.motif === 'rivets') {
+        // Large nautical brass corner rivets
+        ctx.globalAlpha = 0.9;
+        ctx.fillRect(x + 2, y + 2, 2.5, 2.5);
+        ctx.fillRect(x + w - 4.5, y + 2, 2.5, 2.5);
+        ctx.fillRect(x + 2, y + h - 4.5, 2.5, 2.5);
+        ctx.fillRect(x + w - 4.5, y + h - 4.5, 2.5, 2.5);
+      } else if (pal.motif === 'wave') {
+        // Flowing aqua crest ribbon along top & bottom edges
+        ctx.globalAlpha = 0.72;
+        for (let wx = x + cut + 3; wx < x + w - cut - 5; wx += 7) {
+          ctx.fillRect(wx, y + 1, 4, 1.5);
+          ctx.fillRect(wx + 3, y + 2.5, 2.5, 1);
+        }
+        ctx.fillRect(x + cut + 4, y + h - 2.5, Math.max(0, w - cut * 2 - 8), 1);
+      } else if (pal.motif === 'iron') {
+        // Forged steel L-brackets at all 4 square corners
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(x, y, 6, 2);
+        ctx.fillRect(x, y, 2, 6);
+        ctx.fillRect(x + w - 6, y, 6, 2);
+        ctx.fillRect(x + w - 2, y, 2, 6);
+        ctx.fillRect(x, y + h - 2, 6, 2);
+        ctx.fillRect(x, y + h - 6, 2, 6);
+        ctx.fillRect(x + w - 6, y + h - 2, 6, 2);
+        ctx.fillRect(x + w - 2, y + h - 6, 2, 6);
+      } else if (pal.motif === 'thorns') {
+        // Diagonal thorn barbs + glowing mire pips
+        ctx.globalAlpha = 0.86;
+        ctx.fillRect(x + 2, y + 2, 5, 1.5);
+        ctx.fillRect(x + 2, y + 2, 1.5, 5);
+        ctx.fillRect(x + 5, y + 4, 2, 2);
+        ctx.fillRect(x + w - 7, y + h - 3.5, 5, 1.5);
+        ctx.fillRect(x + w - 3.5, y + h - 7, 1.5, 5);
+        ctx.fillRect(x + w - 7, y + h - 6, 2, 2);
+      } else if (pal.motif === 'relic') {
+        // Ornate double-gold corner filigree crowns
+        ctx.globalAlpha = 0.94;
+        ctx.fillRect(x + 2, y + 1.5, 7, 1.5);
+        ctx.fillRect(x + 1.5, y + 2, 1.5, 7);
+        ctx.fillRect(x + w - 9, y + 1.5, 7, 1.5);
+        ctx.fillRect(x + w - 3, y + 2, 1.5, 7);
+        ctx.fillRect(x + 2, y + h - 3, 7, 1.5);
+        ctx.fillRect(x + w - 9, y + h - 3, 7, 1.5);
+        ctx.fillStyle = '#f472b6';
+        ctx.fillRect(x + Math.round(w * 0.5) - 2, y + 1, 4, 2);
+      }
+    }
+    ctx.restore();
+  }
+
   function drawCisternAndReliquaryHud(g: CanvasRenderingContext2D) {
     const cr = S.cisternRaid;
     const ra = S.reliquaryArena;
     const st = cr || ra;
     if (!st) return;
+    const hudPal = resolveHudPalette(settings);
     const layout = cr ? getCisternStageLayout(cr.stage, cr.segmentId) : null;
     const showHints = Boolean(!cr || (cr.practice && cr.practiceHints));
 
@@ -13441,44 +14276,31 @@ export function mountGearAndGrave(elements: {
     const centerX = 250;
     let stackY = 4;
 
-    // 1. Sequence Flash Strip (pure symbols in live mode) OR Pull Countdown / Practice-Only Objective Strip
-    const isStage1Flash = Boolean(cr && cr.stage === 1 && cr.flashT > 0 && cr.brazierSeq?.length === 3);
-    const isPillarFlash = Boolean(st.pillarFlashT > 0 && st.pillarSeq?.length === 3);
+    // 1. Sequence Flash Strip (Practice Hints ONLY — in live raid, players watch the physical braziers/depositories flash + hear the chimes!)
+    const isStage1Flash = Boolean(showHints && cr && cr.stage === 1 && cr.flashT > 0 && cr.brazierSeq?.length === 3);
+    const isPillarFlash = Boolean(showHints && (st.pillarFlashT > 0 || (cr?.depFlashT || 0) > 0) && st.pillarSeq?.length === 3);
 
     if (isStage1Flash || isPillarFlash) {
       const seq: CisternSymbolId[] = isStage1Flash ? cr.brazierSeq : st.pillarSeq;
-      const passDur = 3.75;
-      const rem = isStage1Flash ? cr.flashT : st.pillarFlashT;
-      const elapsedInPass = ((passDur * 2 - rem) % passDur + passDur) % passDur;
-      const activeIdx = Math.floor(elapsedInPass / 1.25);
-      const inGap = elapsedInPass % 1.25 > 0.9;
-
+      const activeIdx = isStage1Flash ? (cr.brazierFlashActiveOrder ?? -1) : (cr?.depFlashActiveIdx ?? -1);
       const bw = 206;
-      const bh = showHints ? 32 : 24;
+      const bh = 32;
       const bx = Math.round(centerX - bw / 2);
-      box(bx, stackY, bw, bh, 'rgba(7, 24, 33, 0.95)');
-      g.strokeStyle = '#d4a84f';
-      g.lineWidth = 1.5;
-      g.strokeRect(bx + 0.5, stackY + 0.5, bw - 1, bh - 1);
+      drawHudPlate(g, bx, stackY, bw, bh, hudPal, { accentBorder: hudPal.barAccent, cut: 3 });
 
-      if (showHints) {
-        text(isStage1Flash ? 'MEMORIZE BRAZIER ORDER' : 'ECHO PILLAR SEQUENCE', centerX, stackY + 9, '#fde68a', 'center');
-      }
+      text(isStage1Flash ? 'PRACTICE: BRAZIER ORDER' : 'PRACTICE: DEPOSITORY ORDER', centerX, stackY + 9, hudPal.barAccent, 'center');
       seq.forEach((sid, idx) => {
         const sx = bx + 40 + idx * 63;
-        const sy = stackY + (showHints ? 21 : 12);
-        const litNow = idx === activeIdx && !inGap;
+        const sy = stackY + 21;
+        const litNow = idx === activeIdx;
         drawCisternSymbolGlyph(g, sid, sx, sy, litNow ? 16 : 12, litNow ? 0.9 : 0, !litNow);
-        if (idx < 2) text('→', sx + 31, sy + 3, '#64748b', 'center');
+        if (idx < 2) text('→', sx + 31, sy + 3, hudPal.textMuted, 'center');
       });
       stackY += bh + 2;
     } else if (cr && cr.pullState === 'countdown') {
       const bw = 156;
       const bx = Math.round(centerX - bw / 2);
-      box(bx, stackY, bw, 15, 'rgba(7, 24, 33, 0.92)');
-      g.strokeStyle = '#fbbf24';
-      g.lineWidth = 1;
-      g.strokeRect(bx + 0.5, stackY + 0.5, bw - 1, 14);
+      drawHudPlate(g, bx, stackY, bw, 15, hudPal, { accentBorder: '#fbbf24', cut: 2 });
       text(`PULLING IN ${Math.max(1, Math.ceil(cr.pullCountdown))}...`, centerX, stackY + 10, '#fde047', 'center');
       stackY += 17;
     } else if (cr && layout && showHints) {
@@ -13510,11 +14332,8 @@ export function mountGearAndGrave(elements: {
 
       const bw = 216;
       const bx = Math.round(centerX - bw / 2);
-      box(bx, stackY, bw, 15, 'rgba(7, 24, 33, 0.92)');
-      g.strokeStyle = '#94a3b8';
-      g.lineWidth = 1;
-      g.strokeRect(bx + 0.5, stackY + 0.5, bw - 1, 14);
-      text(objText.slice(0, 44), centerX, stackY + 10, '#7dd3fc', 'center');
+      drawHudPlate(g, bx, stackY, bw, 15, hudPal, { cut: 2 });
+      text(objText.slice(0, 44), centerX, stackY + 10, hudPal.textPrimary, 'center');
       stackY += 17;
     }
 
@@ -13523,17 +14342,14 @@ export function mountGearAndGrave(elements: {
       const nav = getCisternNavLinks(cr);
       const mw = 216;
       const mx = Math.round(centerX - mw / 2);
-      box(mx, stackY, mw, 11, 'rgba(5, 16, 24, 0.88)');
-      g.strokeStyle = 'rgba(56, 189, 248, 0.40)';
-      g.lineWidth = 1;
-      g.strokeRect(mx + 0.5, stackY + 0.5, mw - 1, 10);
+      drawHudPlate(g, mx, stackY, mw, 11, hudPal, { cut: 2, motif: false });
       const roomCodes = nav.rooms.map((r, i) => {
         const tag = r.label.split(':')[0];
         return i === nav.curIdx ? `[${tag}]` : tag;
       });
       const chainTxt = roomCodes.slice(-6).join('─');
       const vTag = (cr.vaultBlessings || 0) > 0 ? ` · ★V×${cr.vaultBlessings}` : '';
-      text(`${chainTxt}${vTag}`.slice(0, 44), centerX, stackY + 8, '#94a3b8', 'center');
+      text(`${chainTxt}${vTag}`.slice(0, 44), centerX, stackY + 8, hudPal.textMuted, 'center');
       stackY += 13;
     }
 
@@ -13542,11 +14358,8 @@ export function mountGearAndGrave(elements: {
       const rw = 198;
       const rx = Math.round(centerX - rw / 2);
       const bright = (cr.steleFlashedT || 0) > 0;
-      box(rx, stackY, rw, 26, bright ? 'rgba(46, 16, 101, 0.94)' : 'rgba(10, 20, 32, 0.9)');
-      g.strokeStyle = bright ? '#f0abfc' : '#a78bfa';
-      g.lineWidth = bright ? 1.5 : 1;
-      g.strokeRect(rx + 0.5, stackY + 0.5, rw - 1, 25);
-      text('STAGE II ECHO RECALL', centerX, stackY + 8, bright ? '#fde047' : '#c4b5fd', 'center');
+      drawHudPlate(g, rx, stackY, rw, 26, hudPal, { accentBorder: bright ? '#f0abfc' : hudPal.barAccent, cut: 3 });
+      text('STAGE II ECHO RECALL', centerX, stackY + 8, bright ? '#fde047' : hudPal.barAccent, 'center');
       cr.savedEchoSeq.forEach((sid: CisternSymbolId, idx: number) => {
         const sx = rx + 38 + idx * 60;
         const sy = stackY + 18;
@@ -13554,28 +14367,28 @@ export function mountGearAndGrave(elements: {
         const isNext = idx === (cr.galleryNextIdx || 0);
         drawCisternSymbolGlyph(g, sid, sx, sy, isNext ? 14 : 11, isNext || bright ? 0.85 : 0.25, done);
         if (done) text('✓', sx + 12, sy + 3, '#54d17a', 'left');
-        if (idx < 2) text('→', sx + 30, sy + 3, '#64748b', 'center');
+        if (idx < 2) text('→', sx + 30, sy + 3, hudPal.textMuted, 'center');
       });
       stackY += 28;
     }
 
-    // 2. Instability Gauge (Twins / Heart P2) — stacks cleanly beneath HUD strip
+    // 2. Instability Gauge (Twins / Heart P2) — themed via drawHudPlate
     if ((st.instability || 0) > 1) {
       const iw = 152;
       const ix = Math.round(centerX - iw / 2);
-      box(ix, stackY, iw, 11, 'rgba(20, 8, 34, 0.92)');
+      drawHudPlate(g, ix, stackY, iw, 11, hudPal, { accentBorder: st.instability > 70 ? '#ff3b5c' : '#c084fc', cut: 2, motif: false });
       box(ix + 1, stackY + 1, Math.round((iw - 2) * clamp(st.instability / 100, 0, 1)), 9, st.instability > 70 ? '#ff3b5c' : '#c084fc');
       text(`INSTABILITY ${Math.round(st.instability)}%`, centerX, stackY + 8, '#ffffff', 'center');
       stackY += 13;
     }
 
-    // 3. Orbiting Core Sync Countdown (10s in Cistern Raid, 8s standalone)
+    // 3. Orbiting Core Sync Countdown (10s in Cistern Raid, 8s standalone) — themed via drawHudPlate
     if (st.firstCoreDeadAt !== null && (st.coresDead || 0) < 3) {
       const syncMax = cr ? 10.0 : 8.0;
       const rem = Math.max(0, syncMax - (S.t - st.firstCoreDeadAt));
       const cw = 166;
       const cx = Math.round(centerX - cw / 2);
-      box(cx, stackY, cw, 11, 'rgba(42, 8, 18, 0.94)');
+      drawHudPlate(g, cx, stackY, cw, 11, hudPal, { accentBorder: rem < 3 ? '#ff3b5c' : '#fbbf24', cut: 2, motif: false });
       text(`CORE SYNC ${rem.toFixed(1)}s (${st.coresDead}/3)`, centerX, stackY + 8, rem < 3 ? '#ff3b5c' : '#fbbf24', 'center');
       stackY += 13;
     }
@@ -13647,11 +14460,12 @@ export function mountGearAndGrave(elements: {
       if (cr.practice) parts.push(cr.practiceHints ? 'PRAC·H' : 'PRAC');
       const line = parts.join(' · ');
       const rw = Math.min(256, Math.max(88, Math.ceil(g.measureText(line).width) + 12));
-      box(W - rw - 6, H - 14, rw, 11, 'rgba(7, 24, 33, 0.88)');
-      g.strokeStyle = pDelta.tier === 'under' ? 'rgba(255,93,108,0.65)' : attenPct < 100 ? 'rgba(251,191,36,0.55)' : 'rgba(110,231,255,0.35)';
-      g.lineWidth = 1;
-      g.strokeRect(W - rw - 5.5, H - 13.5, rw - 1, 10);
-      text(line, W - 10, H - 6, pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : '#7dd3fc', 'right');
+      drawHudPlate(g, W - rw - 6, H - 14, rw, 11, hudPal, {
+        accentBorder: pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : hudPal.panelEdgeHi,
+        cut: 2,
+        motif: false
+      });
+      text(line, W - 10, H - 6, pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : hudPal.textPrimary, 'right');
     }
   }
 
@@ -13699,12 +14513,12 @@ export function mountGearAndGrave(elements: {
     shots.length = 0;
     const burdens: TrialBurdenDef[] = S.trialBurdens || [];
     S.trialNoFlasks = burdens.some((b) => !!b.disablePotions);
-    // Lava floor burden
+    // Lava floor burden (true 3/4 isometric floor ellipses — never legacy 2D side-view strips!)
     if (burdens.some((b) => !!b.lavaFloor) && !(S.env || []).some((ev: any) => ev.kind === 'lava_pool')) {
       S.env = S.env || [];
       S.env.push(
-        { kind: 'lava_pool', x: 140, y: curFloor - 4, w: 180, h: 12, cd: 0, maxCd: 1, activeT: 0 },
-        { kind: 'lava_pool', x: 540, y: curFloor - 4, w: 180, h: 12, cd: 0, maxCd: 1, activeT: 0 }
+        { kind: 'lava_pool', x: Math.round(WW * 0.24), y: Math.round(WH * 0.36), w: 136, h: 76, cd: 0, maxCd: 1, activeT: 0 },
+        { kind: 'lava_pool', x: Math.round(WW * 0.62), y: Math.round(WH * 0.56), w: 136, h: 76, cd: 0, maxCd: 1, activeT: 0 }
       );
     }
     spawnBoss(waveNum === 4 ? 'warden' : waveNum === 3 ? 'elder' : waveNum === 2 ? 'matron' : 'gate');
@@ -13720,8 +14534,8 @@ export function mountGearAndGrave(elements: {
       if (hasteBonusPct > 0) b.spdMult *= 1 + hasteBonusPct / 100;
       if (burdens.some((x) => !!x.bossCopiesHighestRes)) b.armorBonus = Math.min(0.5, (b.armorBonus || 0) + 0.32);
       if (burdens.some((x) => !!x.volatileAdds)) {
-        spawnFoe('iron_bastion', { x: WW - 220, y: curFloor }, 2);
-        spawnFoe('arc_channeler', { x: WW - 140, y: curFloor }, 2);
+        spawnFoe('iron_bastion', { x: WW - 210, y: Math.round(WH * 0.36) }, 2);
+        spawnFoe('arc_channeler', { x: WW - 140, y: Math.round(WH * 0.64) }, 2);
       }
     }
     say(P.x, P.y - 40, `Trial II Wave ${waveNum}/4 Begins!`, '#ff9a47');
@@ -13747,21 +14561,46 @@ export function mountGearAndGrave(elements: {
       }
     }
   }
-  function dummy(x: number, group?: number) {
-    return { type: 'dummy', group: group ? 1 : 0, x, y: FLOOR, w: 14, h: 24, hp: 1e15, max: 1e15, vx: 0, vy: 0, st: {}, res: null, born: 0 };
+  function dummy(x: number, group?: number, y?: number) {
+    return {
+      type: 'dummy',
+      group: group ? 1 : 0,
+      x,
+      y: y !== undefined ? y : HUB_ISO.nodes.solo.y,
+      r: 11,
+      w: 16,
+      h: 24,
+      hp: 1e15,
+      max: 1e15,
+      vx: 0,
+      vy: 0,
+      st: {},
+      res: null,
+      born: 0
+    };
   }
   function toHub() {
     ensureCharShape(hero);
     refillFlasks();
+    HUB_ISO = buildDryHarborIso();
     S = { mode: 'hub', dps: [], t: 0 };
-    WW = HUB.w;
-    WH = H;
-    curFloor = FLOOR;
+    WW = HUB_ISO.ww;
+    WH = HUB_ISO.wh;
+    curFloor = HUB_ISO.wh - 54;
     PLATS = [];
-    SOLIDS = [];
+    SOLIDS = HUB_ISO.solids.map((s) => ({ ...s }));
+    ISO_DECALS = HUB_ISO.decals.slice();
+    ISO_PROPS = HUB_ISO.props.slice();
     clearAll();
-    resetPlayer(HUB.spawn, FLOOR);
-    foes = [dummy(HUB.solo), dummy(HUB.group - 18, 1), dummy(HUB.group, 1), dummy(HUB.group + 18, 1)];
+    resetPlayer(HUB_ISO.spawn.x, HUB_ISO.spawn.y);
+    const soloN = HUB_ISO.nodes.solo;
+    const grpN = HUB_ISO.nodes.group;
+    foes = [
+      dummy(soloN.x, 0, soloN.y),
+      dummy(grpN.x - 20, 1, grpN.y - 14),
+      dummy(grpN.x, 1, grpN.y + 4),
+      dummy(grpN.x + 20, 1, grpN.y - 14)
+    ];
     hydrateZoneSharedDrops();
     closeMenu();
     persist();
@@ -13778,14 +14617,17 @@ export function mountGearAndGrave(elements: {
   function enterEndgameHub() {
     ensureCharShape(hero);
     refillFlasks();
+    ENDGAME_HUB_ISO = buildEndgameHubIso();
     S = { mode: 'endgame_hub', dps: [], t: 0 };
-    WW = ENDGAME_HUB.w;
-    WH = H;
-    curFloor = FLOOR;
+    WW = ENDGAME_HUB_ISO.ww;
+    WH = ENDGAME_HUB_ISO.wh;
+    curFloor = ENDGAME_HUB_ISO.wh - 48;
     PLATS = [];
-    SOLIDS = [];
+    SOLIDS = ENDGAME_HUB_ISO.solids.map((s) => ({ ...s }));
+    ISO_DECALS = ENDGAME_HUB_ISO.decals.slice();
+    ISO_PROPS = ENDGAME_HUB_ISO.props.slice();
     clearAll();
-    resetPlayer(ENDGAME_HUB.spawn, FLOOR);
+    resetPlayer(ENDGAME_HUB_ISO.spawn.x, ENDGAME_HUB_ISO.spawn.y);
     foes = [];
     hydrateZoneSharedDrops();
     closeMenu();
@@ -14249,82 +15091,19 @@ export function mountGearAndGrave(elements: {
     x: number,
     y: number,
     halfW = 10,
-    h = 22,
-    opts?: { flyer?: boolean; keepY?: boolean }
+    _h = 22,
+    _opts?: { flyer?: boolean; keepY?: boolean }
   ): { x: number; y: number } {
-    const marginX = Math.max(26, halfW + 10);
-    const minY = Math.max(36, h + 14);
-    const origX = clamp(Number.isFinite(x) ? x : WW * 0.5, marginX, Math.max(marginX, WW - marginX));
-    const origY = clamp(Number.isFinite(y) ? y : curFloor, minY, curFloor);
-    if (!SOLIDS.length || !overlapsAnySolid(origX, origY, halfW, h, 2)) {
-      return { x: origX, y: origY };
-    }
-
-    // 1. Try stepping cleanly onto the top surface of the overlapping solid(s) (natural for stepped terraces/ledges!)
-    if (!opts?.keepY) {
-      let topY = origY;
-      for (let climb = 0; climb < 4; climb++) {
-        let hitB: any = null;
-        for (let i = 0; i < SOLIDS.length; i++) {
-          const b = SOLIDS[i];
-          if (origX + halfW + 2 > b.x && origX - halfW - 2 < b.x + b.w && topY > b.y + 1 && topY - h - 2 < b.y + b.h - 1) {
-            if (!hitB || b.y < hitB.y) hitB = b;
-          }
-        }
-        if (!hitB) break;
-        topY = opts?.flyer ? hitB.y - 18 : hitB.y;
-      }
-      if (topY >= minY && !overlapsAnySolid(origX, topY, halfW, h, 2)) {
-        return { x: origX, y: topY };
-      }
-    }
-
-    // 2. Collect horizontal candidate positions (edges of all solids + outward radial offsets) at origY
-    const candXs: number[] = [];
-    for (let i = 0; i < SOLIDS.length; i++) {
-      const b = SOLIDS[i];
-      candXs.push(b.x - halfW - 8, b.x + b.w + halfW + 8);
-    }
-    const steps = [24, 48, 80, 120, 168, 224, 290, 360, 440, 540, 660];
-    for (let s = 0; s < steps.length; s++) {
-      candXs.push(origX - steps[s], origX + steps[s]);
-    }
-
-    let bestPos: { x: number; y: number } | null = null;
-    let bestDist = Infinity;
-    const testYList = opts?.keepY ? [origY] : origY < curFloor ? [origY, curFloor] : [curFloor];
-    for (let yi = 0; yi < testYList.length; yi++) {
-      const ty = testYList[yi];
-      for (let ci = 0; ci < candXs.length; ci++) {
-        const cx = clamp(candXs[ci], marginX, Math.max(marginX, WW - marginX));
-        if (!overlapsAnySolid(cx, ty, halfW, h, 3)) {
-          const dist = Math.abs(cx - origX) + (ty !== origY ? 45 : 0);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestPos = { x: cx, y: ty };
-          }
-        }
-      }
-      if (bestPos) return bestPos;
-    }
-
-    // 3. Deterministic room sweep fallback along curFloor and walkable platforms so NOTHING ever spawns inside a solid!
-    for (let sx = marginX; sx <= WW - marginX; sx += 24) {
-      if (!overlapsAnySolid(sx, curFloor, halfW, h, 2)) {
-        const dist = Math.abs(sx - origX);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestPos = { x: sx, y: curFloor };
-        }
-      }
-    }
-    if (bestPos) return bestPos;
-    for (let pi = 0; pi < PLATS.length; pi++) {
-      const pl = PLATS[pi];
-      const px = clamp(pl.x + pl.w * 0.5, marginX, Math.max(marginX, WW - marginX));
-      if (!overlapsAnySolid(px, pl.y, halfW, h, 2)) return { x: px, y: pl.y };
-    }
-    return { x: origX, y: Math.max(minY, origY - h - 12) };
+    const r = Math.max(7, halfW);
+    return nudgeClearOfIsoSolids(
+      Number.isFinite(x) ? x : WW * 0.5,
+      Number.isFinite(y) ? y : WH * 0.55,
+      r,
+      SOLIDS as IsoSolid[],
+      WW,
+      WH,
+      28
+    );
   }
 
   function enterRoom(fromEdge?: 'left' | 'right' | 'top' | 'bottom', opts?: { joiningExistingZone?: boolean }) {
@@ -14358,45 +15137,31 @@ export function mountGearAndGrave(elements: {
     S.sideReturnDoor = null;
     S.sideFixtures = [];
     S.parentRoomSnapshot = null;
+    S.zoneRooms = null;
+    S.zoneCorridors = null;
+    S.actThemeId = null;
     S.fog = [];
     S.exitGraceT = 0.65;
     S.floodY = undefined;
+    S.floodInset = undefined;
     S.floodTick = 0;
 
     const regIdNow = (S.region || regionForDepth(S.depth).id) as RegionId;
     const regDefNow = REGIONS[regIdNow] || REGIONS.whisperwood;
 
     if (S.boss || S.trial) {
-      WW = BOSS_W;
-      WH = BOSS_H;
-      curFloor = BOSS_FLOOR;
-      SOLIDS = [];
-      PLATS = [
-        { x: 125, y: 255, w: 165, tier: 'mid', discovered: true },
-        { x: 395, y: 205, w: 170, tier: 'high', discovered: true },
-        { x: 670, y: 255, w: 165, tier: 'mid', discovered: true }
-      ];
-      // Add subtle moving aerial platform in Pinnacle & Endless Warden boss arenas
-      if (S.pinnacleBoss || (efStats && efStats.isBossFloor)) {
-        PLATS.push({
-          x: 340,
-          y: 138,
-          w: 96,
-          tier: 'high',
-          discovered: true,
-          moving: true,
-          baseX: 430,
-          baseY: 138,
-          moveAxis: 'x',
-          moveAmp: 160,
-          moveSpd: 1.05,
-          movePhase: 0,
-          dx: 0,
-          dy: 0
-        });
-      }
-      P.x = 64;
-      P.y = curFloor;
+      const bossArena: IsoArenaLayout = buildIsoBossArena(`${regIdNow}:${S.depth}:${S.pinnacleBoss || S.trial || 'boss'}`);
+      WW = bossArena.ww;
+      WH = bossArena.wh;
+      curFloor = WH - 42;
+      PLATS = [];
+      SOLIDS = bossArena.solids.map((s) => ({ ...s }));
+      ISO_DECALS = bossArena.decals.slice();
+      ISO_PROPS = bossArena.props.slice();
+      P.x = bossArena.spawn.x;
+      P.y = bossArena.spawn.y;
+      P.z = 0;
+      P.vz = 0;
       P.vx = 0;
       P.vy = 0;
       P.inv = 1;
@@ -14438,7 +15203,6 @@ export function mountGearAndGrave(elements: {
       const deferBossToExistingPeer =
         !!(opts?.joiningExistingZone && mpClient.inRoom && mpClient.hasRemotePeerInZone(curZBoss));
       if (isNetEnemyGuest() || deferBossToExistingPeer) {
-        // Guest OR leader teleporting into an active boss arena waits for the authoritative boss snapshot (never spawns a 2nd boss!)
         S.joiningExistingZone = deferBossToExistingPeer;
         hydrateZoneSharedDrops();
         mpClient.requestEnemiesSync(curZBoss);
@@ -14479,7 +15243,6 @@ export function mountGearAndGrave(elements: {
         return;
       }
       if (S.trial === 1) {
-        // Trial 1: Spectral Mirror Clone copying player's stats, speed, and skills, splitting into Ascendancy fragments at 70%/40% HP
         const mpMult = 1 + Math.max(0, mpClient.playerCount - 1);
         const mirrorHp = Math.max(900, Math.round(ST.maxLife * 7.5 + ST.damage * 24)) * mpMult;
         foes.push({
@@ -14505,8 +15268,9 @@ export function mountGearAndGrave(elements: {
           rarity: 3,
           affixes: ['frenzied'],
           mods: [],
-          x: WW - 140,
-          y: curFloor,
+          x: WW * 0.68,
+          y: WH * 0.5,
+          r: 16,
           w: 24,
           h: 34,
           hp: mirrorHp,
@@ -14525,7 +15289,6 @@ export function mountGearAndGrave(elements: {
           aggro: true
         });
       } else if (S.trial === 2) {
-        // Trial 2: Build-Your-Boss Draft Gauntlet (4 Waves)
         S.trialBurdens = [];
         S.trialNoFlasks = false;
         S.trialWave = 1;
@@ -14534,7 +15297,6 @@ export function mountGearAndGrave(elements: {
           if (!destroyed && S.mode === 'run' && S.runToken === tok2 && S.trial === 2) openTrial2BurdenDraft(1);
         }, 120);
       } else if (S.trial === 3) {
-        // Trial 3: Closing Sandstorm Walls accelerating haste & CDR for BOTH player & boss!
         S.sandstormL = 0;
         S.sandstormR = WW;
         spawnBoss('warden');
@@ -14543,7 +15305,6 @@ export function mountGearAndGrave(elements: {
           foes[0].color = '#f2c14e';
         }
       } else if (S.trial === 4) {
-        // Trial 4: Boss Rush of Act Guardians culminating in the Final Ascendancy Sovereign
         S.trialRushIdx = 0;
         spawnBoss('gate');
         if (foes[0]) {
@@ -14557,67 +15318,45 @@ export function mountGearAndGrave(elements: {
       if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
         emitZoneEnemiesSync(true);
       }
-      // Despawn & reload all active summons right beside the player in Boss / Trial / Pinnacle Arenas!
       rebuildPassiveMinions();
       return;
     }
 
+    // =========================================================================
+    // TRUE 3/4 ISOMETRIC MULTI-ROOM PROCEDURAL ZONE (PoE / Diablo Map Gen)
+    // =========================================================================
     const activeZId = currentZoneId();
     const activeZSeed = getZoneSeed(activeZId);
     const roomRng: () => number = createSeededRng(`${activeZSeed}:${activeZId}`);
-    const rngPick = <T,>(arr: T[]): T => arr[Math.floor(roomRng() * arr.length) % arr.length];
-    let i = Math.floor(roomRng() * VERTICAL_LAYOUTS.length) % VERTICAL_LAYOUTS.length;
-    if (i === S.last && VERTICAL_LAYOUTS.length > 1) {
-      i = (i + 1) % VERTICAL_LAYOUTS.length;
-    }
-    const flip = roomRng() < 0.5;
-    const widths = [2280, 2400, 2560];
-    const width = widths[Math.floor(roomRng() * widths.length) % widths.length];
-    S.last = i;
-    const lay = VERTICAL_LAYOUTS[i];
-    const k = width / EXPLORE_W_BASE;
-    WW = width;
-    WH = EXPLORE_H;
-    curFloor = EXPLORE_FLOOR;
-
-    SOLIDS = (lay.solids || []).map((sb) => {
-      const bx = flip ? EXPLORE_W_BASE - sb.x - sb.w : sb.x;
-      return { x: bx * k, y: sb.y, w: sb.w * k, h: sb.h, kind: sb.kind, discovered: false };
+    const wantsSpiritAlcove = Boolean(hero && (hero.soulUnlocked || sandboxActive) && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && roomRng() < 0.68);
+    const isoArena: IsoArenaLayout = buildIsoProceduralZone(`${activeZSeed}:${activeZId}`, regIdNow, {
+      depth: S.depth || 1,
+      roomIndex: S.room || 1,
+      isFinalStage: S.room >= totalRooms,
+      withSpiritAlcove: wantsSpiritAlcove,
+      tight: Boolean(S.endlessFloor || (astS && astS.mechanic === 'rising_water'))
     });
 
-    PLATS = lay.plats.map((q) => {
-      const px = flip ? EXPLORE_W_BASE - q.x - q.w : q.x;
-      return { x: px * k, y: q.y, w: q.w * k, tier: q.tier, discovered: false };
-    });
-
-    // Hollow Knight-style entrance placement matching the side the player crossed from
-    let spawnRawX = clamp((flip ? EXPLORE_W_BASE - lay.startX : lay.startX) * k, 46, WW - 46);
-    let spawnRawY = lay.startY;
-    if (fromEdge === 'right') {
-      const leftPlats = PLATS.filter((pl) => pl.x < 260);
-      const chosen = leftPlats.length ? leftPlats[0] : null;
-      spawnRawX = 48;
-      spawnRawY = chosen ? chosen.y : curFloor;
-      P.face = 1;
-    } else if (fromEdge === 'left') {
-      const rightPlats = PLATS.filter((pl) => pl.x + pl.w > WW - 260);
-      const chosen = rightPlats.length ? rightPlats[0] : null;
-      spawnRawX = WW - 48;
-      spawnRawY = chosen ? chosen.y : curFloor;
-      P.face = -1;
-    } else if (fromEdge === 'bottom') {
-      const highPlats = PLATS.filter((pl) => pl.tier === 'high');
-      const chosen = highPlats.length ? pick(highPlats) : null;
-      spawnRawX = chosen ? chosen.x + chosen.w / 2 : WW * 0.5;
-      spawnRawY = chosen ? chosen.y : 220;
-    } else if (fromEdge === 'top') {
-      spawnRawX = clamp(WW * 0.25, 60, WW - 60);
-      spawnRawY = curFloor;
+    WW = isoArena.ww;
+    WH = isoArena.wh;
+    curFloor = WH - 42;
+    PLATS = [];
+    SOLIDS = isoArena.solids.map((s) => ({ ...s }));
+    ISO_DECALS = isoArena.decals.slice();
+    ISO_PROPS = isoArena.props.slice();
+    S.zoneRooms = (isoArena.rooms || null) as IsoZoneRoom[] | null;
+    S.zoneCorridors = (isoArena.corridors || null) as IsoZoneCorridor[] | null;
+    S.actThemeId = isoArena.actThemeId || regIdNow;
+    if (Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0) {
+      S.zoneRooms[0].discovered = true;
+      S.zoneRooms[0].spawned = true;
     }
 
-    const pClear = nudgeClearOfSolids(spawnRawX, spawnRawY, 8, 20);
+    const pClear = nudgeClearOfSolids(isoArena.spawn.x, isoArena.spawn.y, 10, 18);
     P.x = pClear.x;
     P.y = pClear.y;
+    P.z = 0;
+    P.vz = 0;
     P.vx = 0;
     P.vy = 0;
     P.inv = 1.05;
@@ -14629,7 +15368,6 @@ export function mountGearAndGrave(elements: {
 
     const regId = regIdNow;
     const regPois = (REGIONS[regId]?.pois || []).filter((p: any) => p.kind !== 'secret_boss');
-    // Record current region & POI as visited on entry so Zone Map (incl. Cured Orchard) reveals explored rooms & pathways!
     if (hero) {
       hero.visitedRegions = Array.isArray(hero.visitedRegions) ? hero.visitedRegions : ['whisperwood'];
       if (!hero.visitedRegions.includes(regId)) hero.visitedRegions.push(regId);
@@ -14651,97 +15389,9 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Canonical entrance position (independent of fromEdge) so ALL co-op players generate identical gates, traps & interactables!
-    const canonRawX = clamp((flip ? EXPLORE_W_BASE - lay.startX : lay.startX) * k, 46, WW - 46);
-    const canonRawY = lay.startY;
-    const canonSpawn = nudgeClearOfSolids(canonRawX, canonRawY, 8, 20);
-
-    // Build distinct destinations per door so exits never all lead to the exact same room, AND enforce >=240px safe distance from canonical spawn!
+    const canonSpawn = { x: isoArena.spawn.x, y: isoArena.spawn.y };
     const usedDestKeys = new Set<string>();
     const otherPois = regPois.filter((p: any) => p.id !== S.poiId);
-    const farCandidates = [
-      ...PLATS.filter((pl) => pl.w >= 54 && Math.hypot(pl.x + pl.w / 2 - canonSpawn.x, pl.y - canonSpawn.y) >= 260).map((pl) => ({ x: pl.x + pl.w / 2, y: pl.y })),
-      { x: canonSpawn.x < WW * 0.5 ? WW - 56 : 56, y: curFloor }
-    ];
-    let fallbackCursor = 0;
-
-    // Guarantee every gateway sits solidly on the floor, a solid masonry ledge, or an immovable platform (NEVER floating!)
-    const groundExitPosition = (rawX: number, rawY: number): { x: number; y: number } => {
-      const cx = clamp(rawX, 42, WW - 42);
-      const cy = clamp(rawY, 64, curFloor);
-      if (cy >= curFloor - 22) {
-        return nudgeClearOfSolids(cx, curFloor, 12, 36, { keepY: true });
-      }
-      // 1. Prefer snapping cleanly onto a nearby static platform
-      let bestPlat: any = null;
-      let bestScore = Infinity;
-      for (let i = 0; i < PLATS.length; i++) {
-        const pl = PLATS[i];
-        if (pl.w < 48) continue;
-        const dy = Math.abs(pl.y - cy);
-        if (dy > 56) continue;
-        const dx = cx < pl.x ? pl.x - cx : cx > pl.x + pl.w ? cx - (pl.x + pl.w) : 0;
-        if (dx > 110) continue;
-        const sc = dy * 1.4 + dx;
-        if (sc < bestScore) {
-          bestScore = sc;
-          bestPlat = pl;
-        }
-      }
-      if (bestPlat) {
-        const snapX = clamp(cx, bestPlat.x + 22, bestPlat.x + bestPlat.w - 22);
-        const pos = nudgeClearOfSolids(snapX, bestPlat.y, 12, 36, { keepY: true });
-        if (pos.x >= bestPlat.x + 12 && pos.x <= bestPlat.x + bestPlat.w - 12 && !overlapsAnySolid(pos.x, bestPlat.y, 12, 36, 1)) {
-          bestPlat.noMove = true; // Lock platform so world gen never slides it out from under the gateway!
-          return { x: pos.x, y: bestPlat.y };
-        }
-      }
-      // 2. Otherwise check if sitting cleanly on top of a solid masonry structure
-      for (let i = 0; i < SOLIDS.length; i++) {
-        const b = SOLIDS[i];
-        if (b.w < 48 || b.y < 60) continue;
-        if (Math.abs(b.y - cy) <= 44 && cx >= b.x - 40 && cx <= b.x + b.w + 40) {
-          const sx = clamp(cx, b.x + 22, b.x + b.w - 22);
-          if (!overlapsAnySolid(sx, b.y, 12, 36, 1)) {
-            return { x: sx, y: b.y };
-          }
-        }
-      }
-      // 3. Fallback: nudge clear of solids and place a dedicated immovable stone landing platform directly underneath!
-      const pos = nudgeClearOfSolids(cx, cy, 12, 36, { keepY: true });
-      if (pos.y >= curFloor - 24) {
-        return { x: pos.x, y: curFloor };
-      }
-      const pw = 88;
-      const px = clamp(Math.round(pos.x - pw / 2), 12, Math.max(12, WW - pw - 12));
-      PLATS.push({
-        x: px,
-        y: pos.y,
-        w: pw,
-        tier: pos.y < curFloor * 0.5 ? 'high' : 'mid',
-        discovered: false,
-        noMove: true
-      });
-      return pos;
-    };
-
-    // Guarantee at least 2 distinct non-linear pathways inside the SAME Act (never cross-Act doors!)
-    const rawExitSpecs = lay.exits.slice();
-    if (S.room < totalRooms && rawExitSpecs.length < 2) {
-      const hasHigh = rawExitSpecs.some((e) => e.kind === 'high');
-      const hasLow = rawExitSpecs.some((e) => e.kind === 'low');
-      const altCand = farCandidates.find((c) => !rawExitSpecs.some((e) => Math.hypot(e.x * k - c.x, e.y - c.y) < 160)) || {
-        x: canonSpawn.x < WW * 0.5 ? WW - 96 : 96,
-        y: Math.max(96, curFloor - 120)
-      };
-      rawExitSpecs.push({
-        x: clamp(altCand.x / Math.max(0.1, k), 42, EXPLORE_W_BASE - 42),
-        y: altCand.y,
-        kind: !hasHigh ? 'high' : !hasLow ? 'low' : 'mid',
-        edge: undefined
-      });
-    }
-
     const wingFallbacks = [
       { kind: 'reliquary', name: 'Reliquary Vault', col: '#7fe0ff' },
       { kind: 'gauntlet', name: 'Sunken Gauntlet', col: '#ffe066' },
@@ -14749,38 +15399,28 @@ export function mountGearAndGrave(elements: {
       { kind: 'side_wing', name: 'Hidden Side Wing', col: '#f2c14e' }
     ];
 
-    S.exits = rawExitSpecs.map((ex, exIdx) => {
-      let rawEx = clamp((flip ? EXPLORE_W_BASE - ex.x : ex.x) * k, 42, WW - 42);
-      let rawEy = ex.y;
-      if (Math.hypot(rawEx - canonSpawn.x, rawEy - canonSpawn.y) < 240) {
-        const cand = farCandidates[fallbackCursor % farCandidates.length] || { x: canonSpawn.x < WW * 0.5 ? WW - 56 : 56, y: curFloor };
-        fallbackCursor++;
-        rawEx = clamp(cand.x, 42, WW - 42);
-        rawEy = cand.y;
-      }
-      const exPos = groundExitPosition(rawEx, rawEy);
-      let edgeSide = ex.edge;
-      if (flip && edgeSide === 'left') edgeSide = 'right';
-      else if (flip && edgeSide === 'right') edgeSide = 'left';
+    S.exits = isoArena.exits.map((ex, exIdx) => {
       if (S.room >= totalRooms) {
         return {
-          x: exPos.x,
-          y: exPos.y,
-          kind: ex.kind,
-          edge: edgeSide,
+          x: ex.x,
+          y: ex.y,
+          kind: 'boss',
+          edge: ex.edge,
           nextRegion: regId,
           poiId: S.poiId,
           poiKind: S.poiKind,
-          label: ex.kind === 'high' ? 'Upper Sanctum Gate' : ex.kind === 'low' ? 'Crypt Boss Stair' : 'Boss Sanctum',
+          label: 'BOSS GATE',
+          locked: true,
+          lockReason: 'CLEAR FOES',
           color: '#b99cff',
-          discovered: false
+          discovered: true
         };
       }
-      // Always stay inside the current Act (regId), offering 2-3 distinct non-linear wings & POIs within this Act!
       const nextPoi =
         otherPois.find((p: any) => !usedDestKeys.has(`poi:${p.id}`)) ||
         regPois.find((p: any) => !usedDestKeys.has(`poi:${p.id}`));
-      const pathPrefix = ex.kind === 'high' ? 'Upper Trail' : ex.kind === 'low' ? 'Lower Passage' : 'Main Path';
+      const isMainExit = exIdx === 0 || ex.kind === 'main';
+      const purposeTag = isMainExit ? 'CONTINUE' : 'SIDE WING';
       if (nextPoi) {
         usedDestKeys.add(`poi:${nextPoi.id}`);
         const pCol =
@@ -14792,70 +15432,45 @@ export function mountGearAndGrave(elements: {
                 ? '#ffe066'
                 : REGIONS[regId]?.palette?.accent || '#f2c14e';
         return {
-          x: exPos.x,
-          y: exPos.y,
-          kind: ex.kind,
-          edge: edgeSide,
+          x: ex.x,
+          y: ex.y,
+          kind: isMainExit ? 'main' : 'side',
+          edge: ex.edge,
           nextRegion: regId,
           poiId: nextPoi.id,
           poiKind: nextPoi.kind,
-          label: `${pathPrefix} -> ${nextPoi.name}`,
+          label: purposeTag,
           color: pCol,
-          discovered: false
+          discovered: true
         };
       }
       const fb = wingFallbacks[(exIdx + (S.room || 1)) % wingFallbacks.length];
       return {
-        x: exPos.x,
-        y: exPos.y,
-        kind: ex.kind,
-        edge: edgeSide,
+        x: ex.x,
+        y: ex.y,
+        kind: isMainExit ? 'main' : 'side',
+        edge: ex.edge,
         nextRegion: regId,
         poiId: `${regId}_${fb.kind}_${exIdx}`,
         poiKind: fb.kind,
-        label: `${pathPrefix} -> ${fb.name}`,
+        label: purposeTag,
         color: fb.col,
-        discovered: false
+        discovered: true
       };
     });
 
-    // Special Unique Astrolabe Mechanic: Rising Flood (The Drowning Cistern)
     if (astS && astS.mechanic === 'rising_water') {
-      S.floodY = curFloor + 26;
+      S.floodInset = 0.02;
       S.floodTick = 0;
-      // Guarantee smooth climbable stepping ledges all the way up to the high escape portal
-      const climbX = clamp(WW * 0.78, 360, WW - 240);
-      PLATS.push(
-        { x: clamp(P.x + 80, 60, WW - 260), y: curFloor - 72, w: 150, tier: 'mid', discovered: true },
-        { x: clamp(WW * 0.42, 180, WW - 360), y: curFloor - 148, w: 170, tier: 'mid', discovered: false },
-        { x: clamp(WW * 0.62, 220, WW - 320), y: curFloor - 224, w: 170, tier: 'high', discovered: false },
-        { x: climbX - 95, y: 122, w: 190, tier: 'high', discovered: false, noMove: true }
-      );
-      // Place elevated flood-escape exit on the summit platform
-      S.exits = [
-        {
-          x: climbX,
-          y: 122,
-          kind: 'high',
-          edge: 'top',
-          nextRegion: regId,
-          label: S.room >= roomsInCurrentRun() ? 'Escape Flood -> Boss Chamber' : 'Escape Flood -> Higher Cistern',
-          color: '#38bdf8',
-          discovered: true
-        },
-        ...S.exits.slice(0, 1)
-      ];
-      // Bonus high-ledge gilded chests as reward for climbing fast
-      S.chests.push(
-        { x: climbX - 58, y: 122, opened: false, kind: 'high', discovered: false },
-        { x: clamp(WW * 0.62 + 40, 240, WW - 200), y: curFloor - 224, opened: false, kind: 'high', discovered: false }
-      );
     }
 
     const stageTitle =
       !S.astrolabe && !efStats && REGIONS[regId]?.stageNames && REGIONS[regId].stageNames[(S.room || 1) - 1]
         ? `Stage ${S.room}/${CAMPAIGN_ROOMS} · ${REGIONS[regId].stageNames[(S.room || 1) - 1]}`
-        : lay.name;
+        : isoArena.name;
+    const enterActSpec = getCurrentActivityPower();
+    const enterEffPwr = getLiveHeroPower();
+    const enterPd = calcPowerDelta(enterEffPwr, enterActSpec.recommendedPower);
     S.chamberBanner = {
       region: S.astrolabe
         ? `${S.astrolabe.name} (${astrolabeDisplayLevel(S.astrolabe)})`
@@ -14864,329 +15479,182 @@ export function mountGearAndGrave(elements: {
           : REGIONS[regId].name,
       chamber:
         astS && astS.mechanic === 'rising_water'
-          ? 'RISING FLOOD — FIGHT UPWARD & ESCAPE!'
+          ? 'RISING FLOOD — HOLD THE INNER STONE & ESCAPE!'
           : efStats
-            ? `${REGIONS[regId].name} · ${lay.name}`
+            ? `${REGIONS[regId].name} · ${isoArena.name}`
             : stageTitle,
       act: S.astrolabe
-        ? `TIER ${astS?.tier || 1} ASTROLABE · ${astS && astS.xpPct >= 0 ? '+' : ''}${astS?.xpPct || 0}% XP · ${astS && astS.rarityPct >= 0 ? '+' : ''}${astS?.rarityPct || 0}% RAR · ${astS && astS.quantPct >= 0 ? '+' : ''}${astS?.quantPct || 0}% QTY`
+        ? `TIER ${astS?.tier || 1} ASTROLABE · ${astS && astS.xpPct >= 0 ? '+' : ''}${astS?.xpPct || 0}% XP`
         : efStats
           ? `ENDLESS · Lv ${100 + (efStats.floor - 1) * 2}`
           : mMod.count > 0
             ? `${REGIONS[regId].act} · +${mMod.count} MAP MODS`
             : REGIONS[regId].act,
-      t: 3.1,
-      max: 3.1
+      powerLine: `YOUR PWR ${enterEffPwr} · REC ${enterActSpec.recommendedPower} (${enterPd.label})`,
+      powerColor: enterPd.color,
+      t: 3.2,
+      max: 3.2
     };
+    sfx('shrine');
 
-    // Unique regional environmental hazards (deterministic seeded RNG + automatic safety zones around ALL gateways & player spawn!)
-    const trapMult = mMod.trapMult * (astS ? astS.trapMult : 1) * (efStats ? efStats.trapMult : 1);
-    const envSeedStr = `${activeZSeed}:${activeZId}:env`;
-    const envSafeZones: { x: number; y: number; r: number }[] = [
-      { x: canonSpawn.x, y: canonSpawn.y, r: 88 },
-      ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 84 }))
-    ];
-    S.env = generateRoomEnvironment(regId, WW, curFloor, PLATS, SOLIDS, trapMult, createSeededRng(envSeedStr), envSafeZones);
-
-    // Non-overlapping interactable placement registry (seeded with canonical spawn, exits, and any flood chests)
     const occupiedInteractables: { x: number; y: number; r: number }[] = [
-      { x: canonSpawn.x, y: canonSpawn.y, r: 56 },
-      ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 62 })),
-      ...(S.chests || []).map((ch: any) => ({ x: ch.x, y: ch.y, r: 28 }))
+      { x: canonSpawn.x, y: canonSpawn.y, r: 62 },
+      ...(S.exits || []).map((ex: any) => ({ x: ex.x, y: ex.y, r: 64 }))
     ];
-    const hitsAnySolidAt = (tx: number, ty: number, halfW: number, height: number) =>
-      SOLIDS.some((b) => tx + halfW > b.x && tx - halfW < b.x + b.w && ty > b.y && ty - height < b.y + b.h);
-    const isClearOfInteractables = (tx: number, ty: number, rad: number) =>
-      occupiedInteractables.every((o) => {
-        const dx = Math.abs(tx - o.x);
-        const dy = Math.abs(ty - o.y);
-        if (dy < 44 && dx < rad + o.r) return false;
-        return Math.hypot(dx, dy) >= rad + o.r;
+    if (isoArena.spiritAlcove) {
+      occupiedInteractables.push({
+        x: isoArena.spiritAlcove.cache.x,
+        y: isoArena.spiritAlcove.cache.y,
+        r: 72
       });
-    const surfaceSpanAt = (tx: number, ty: number, halfW: number): { minX: number; maxX: number; y: number } | null => {
-      if (Math.abs(ty - curFloor) <= 4) {
-        return { minX: Math.max(44, halfW + 24), maxX: Math.min(WW - 44, WW - halfW - 24), y: curFloor };
-      }
-      const plat = PLATS.find(
-        (pl) => !pl.moving && Math.abs(pl.y - ty) <= 8 && tx >= pl.x - 18 && tx <= pl.x + pl.w + 18 && pl.w >= halfW * 2 + 24
-      );
-      if (plat) {
-        return {
-          minX: clamp(plat.x + halfW + 10, 44, WW - 44),
-          maxX: clamp(plat.x + plat.w - halfW - 10, 44, WW - 44),
-          y: plat.y
-        };
-      }
-      return null;
-    };
-    const placeClearInteractable = (
-      prefX: number,
-      prefY: number,
-      rad: number,
-      halfW: number,
-      height: number
-    ): { x: number; y: number } | null => {
-      const trySurface = (baseX: number, span: { minX: number; maxX: number; y: number }): { x: number; y: number } | null => {
-        if (span.maxX < span.minX) return null;
-        const offsets = [0, 44, -44, 82, -82, 124, -124, 170, -170, 220, -220];
-        for (let oi = 0; oi < offsets.length; oi++) {
-          const cx = clamp(baseX + offsets[oi], span.minX, span.maxX);
-          if (!hitsAnySolidAt(cx, span.y, halfW, height) && isClearOfInteractables(cx, span.y, rad)) {
-            occupiedInteractables.push({ x: cx, y: span.y, r: rad });
-            return { x: cx, y: span.y };
-          }
-        }
-        return null;
-      };
-
-      // 1) Try preferred supporting surface first (keeps chests/secrets on intended ledges without falling off edges)
-      const clampedPrefX = clamp(prefX, 44, WW - 44);
-      const prefSpan = surfaceSpanAt(clampedPrefX, prefY, halfW);
-      if (prefSpan) {
-        const hit = trySurface(clampedPrefX, prefSpan);
-        if (hit) return hit;
-      }
-
-      // 2) Try nearby static platforms sorted by distance to preferred point
-      const staticPlats = PLATS.filter((pl) => !pl.moving && pl.w >= Math.max(76, halfW * 2 + 26)).sort(
-        (a, b) =>
-          Math.hypot(a.x + a.w * 0.5 - clampedPrefX, a.y - prefY) -
-          Math.hypot(b.x + b.w * 0.5 - clampedPrefX, b.y - prefY)
-      );
-      for (let pi = 0; pi < staticPlats.length; pi++) {
-        const pl = staticPlats[pi];
-        const hit = trySurface(clamp(clampedPrefX, pl.x + halfW + 10, pl.x + pl.w - halfW - 10), {
-          minX: clamp(pl.x + halfW + 10, 44, WW - 44),
-          maxX: clamp(pl.x + pl.w - halfW - 10, 44, WW - 44),
-          y: pl.y
-        });
-        if (hit) return hit;
-      }
-
-      // 3) Fall back to sweeping the main walkable floor so interactables never overlap or float
-      const floorSpan = { minX: Math.max(56, halfW + 24), maxX: Math.min(WW - 56, WW - halfW - 24), y: curFloor };
-      const floorHit = trySurface(clampedPrefX, floorSpan);
-      if (floorHit) return floorHit;
-      for (let xSweep = floorSpan.minX; xSweep <= floorSpan.maxX; xSweep += 54) {
-        if (!hitsAnySolidAt(xSweep, curFloor, halfW, height) && isClearOfInteractables(xSweep, curFloor, rad)) {
-          occupiedInteractables.push({ x: xSweep, y: curFloor, r: rad });
-          return { x: xSweep, y: curFloor };
+    }
+    const placeIsoInteractable = (prefX: number, prefY: number, rad = 34): { x: number; y: number } => {
+      const offsets = [
+        [0, 0],
+        [44, 0],
+        [-44, 0],
+        [0, 40],
+        [0, -40],
+        [68, 42],
+        [-68, -42],
+        [88, -36],
+        [-88, 36]
+      ];
+      for (let oi = 0; oi < offsets.length; oi++) {
+        const c = nudgeClearOfSolids(prefX + offsets[oi][0], prefY + offsets[oi][1], 14, 24);
+        if (occupiedInteractables.every((o) => Math.hypot(c.x - o.x, c.y - o.y) >= rad + o.r)) {
+          occupiedInteractables.push({ x: c.x, y: c.y, r: rad });
+          return c;
         }
       }
-      return null;
+      const fb = nudgeClearOfSolids(prefX, prefY, 14, 24);
+      occupiedInteractables.push({ x: fb.x, y: fb.y, r: rad });
+      return fb;
     };
 
-    // Exploration Chests & Hidden Room Secrets scattered across the expansive chamber (strictly non-overlapping!)
+    // Chests & Secrets placed cleanly across 2D arena wings
     const secretKinds = ['reliquary', 'shrine', 'spite_echo', 'vault'];
     const isReliqPoi = S.poiKind === 'reliquary';
-    lay.secrets.forEach((sc, idx) => {
-      const sx = clamp((flip ? EXPLORE_W_BASE - sc.x : sc.x) * k, 44, WW - 44);
-      let scAnchorX = sx;
-      if (isReliqPoi || idx < 2 || roomRng() < 0.72) {
-        const sPos = placeClearInteractable(sx, sc.y, 30, 12, 24);
-        if (sPos) {
-          scAnchorX = sPos.x;
-          S.secrets.push({
-            x: sPos.x,
-            y: sPos.y,
-            kind: isReliqPoi && idx === 0 ? 'reliquary' : secretKinds[idx % secretKinds.length],
-            opened: false,
-            discovered: false
-          });
-        }
+    isoArena.chestSpots.forEach((pt, idx) => {
+      if (idx === 0 || isReliqPoi || roomRng() < 0.72) {
+        const sPos = placeIsoInteractable(pt.x, pt.y, 32);
+        S.secrets.push({
+          x: sPos.x,
+          y: sPos.y,
+          kind: isReliqPoi && idx === 0 ? 'reliquary' : secretKinds[idx % secretKinds.length],
+          opened: false,
+          discovered: true
+        });
       }
-      if (isReliqPoi || idx <= 1 || roomRng() < 0.65) {
-        const cx = clamp(scAnchorX + (scAnchorX > WW / 2 ? -64 : 64), 44, WW - 44);
-        const cPos = placeClearInteractable(cx, sc.y, 26, 11, 16);
-        if (cPos) {
-          S.chests.push({ x: cPos.x, y: cPos.y, opened: false, kind: sc.kind, discovered: false });
-        }
+      if (idx <= 1 || isReliqPoi || roomRng() < 0.65) {
+        const cPos = placeIsoInteractable(pt.x + (pt.x > WW * 0.5 ? -56 : 56), pt.y + (pt.y > WH * 0.5 ? -36 : 36), 28);
+        S.chests.push({ x: cPos.x, y: cPos.y, opened: false, kind: idx === 0 ? 'high' : 'low', discovered: true });
       }
     });
 
-    // Ascendancy Trial Rift Altar reliably spawns whenever hero or area meets the Rite level threshold
+    const pickZoneRoomPoint = (
+      roles: string[],
+      fxFrac: number,
+      fyFrac: number,
+      inRoomX = 0.5,
+      inRoomY = 0.5
+    ): { x: number; y: number } => {
+      const zRooms: IsoZoneRoom[] | null = S.zoneRooms;
+      if (Array.isArray(zRooms) && zRooms.length > 0) {
+        for (let ri = 0; ri < roles.length; ri++) {
+          const rm = zRooms.find((r) => r.role === roles[ri]);
+          if (rm) {
+            return {
+              x: rm.x + clamp(inRoomX, 0.2, 0.8) * rm.w,
+              y: rm.y + clamp(inRoomY, 0.22, 0.78) * rm.h
+            };
+          }
+        }
+        const nonEntry = zRooms.find((r) => r.role !== 'entrance') || zRooms[0];
+        return {
+          x: nonEntry.x + clamp(inRoomX, 0.2, 0.8) * nonEntry.w,
+          y: nonEntry.y + clamp(inRoomY, 0.22, 0.78) * nonEntry.h
+        };
+      }
+      return { x: WW * fxFrac, y: WH * fyFrac };
+    };
+
     const clearedTrials = hero ? hero.trials || 0 : 0;
     const nextTrial = TRIAL_CONFIGS[clearedTrials];
     const al = areaLevel(S.depth);
     if (nextTrial && (al >= nextTrial.minAreaLvl || (hero && hero.lvl >= nextTrial.reqLvl))) {
-      const altAnchor = rngPick(lay.secrets);
-      const axRaw = clamp((flip ? EXPLORE_W_BASE - altAnchor.x : altAnchor.x) * k + (altAnchor.kind === 'low' ? 68 : -68), 54, WW - 54);
-      const aPos = placeClearInteractable(axRaw, altAnchor.y, 36, 13, 30);
-      if (aPos) {
-        S.trialAltar = {
-          x: aPos.x,
-          y: aPos.y,
-          tier: nextTrial.tier,
-          reqLvl: nextTrial.reqLvl,
-          name: nextTrial.name,
-          discovered: false
-        };
-      }
+      const tPt = pickZoneRoomPoint(['landmark', 'combat', 'exit'], 0.52, 0.24, 0.5, 0.32);
+      const aPos = placeIsoInteractable(tPt.x, tPt.y, 38);
+      S.trialAltar = {
+        x: aPos.x,
+        y: aPos.y,
+        tier: nextTrial.tier,
+        reqLvl: nextTrial.reqLvl,
+        name: nextTrial.name,
+        discovered: true
+      };
     }
 
-    // Campaign Rescuable Hub NPCs: ONLY spawn in non-boss explore rooms & ALWAYS grounded cleanly with zero overlap!
     S.rescueNpc = null;
     if (hero && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.endlessFloor && !S.astrolabe) {
       const campNpc = Object.values(CAMPAIGN_NPCS).find((n) => n.unlockRegion === regId && !n.requiresAscendancy1 && !hero.rescuedNpcs[n.id]);
       if (campNpc) {
-        const validPlats = PLATS.filter((pl) => !pl.moving && pl.w >= 96 && Math.abs(pl.x + pl.w / 2 - P.x) > 160);
-        let rx = clamp(WW * 0.58, 130, WW - 130);
-        let ry = curFloor;
-        if (validPlats.length) {
-          const chosenP = validPlats[Math.floor(validPlats.length / 2)];
-          rx = clamp(chosenP.x + chosenP.w * 0.5, 110, WW - 110);
-          ry = chosenP.y;
-        }
-        const npcPos = placeClearInteractable(rx, ry, 36, 14, 30);
-        if (npcPos) {
-          S.rescueNpc = {
-            npc: campNpc,
-            x: npcPos.x,
-            y: npcPos.y,
-            rescued: false,
-            needsSpirit: !!campNpc.puzzleRequired
-          };
-        }
+        const nPt = pickZoneRoomPoint(['landmark', 'treasure', 'combat'], 0.56, 0.72, 0.52, 0.65);
+        const npcPos = placeIsoInteractable(nPt.x, nPt.y, 38);
+        S.rescueNpc = {
+          npc: campNpc,
+          x: npcPos.x,
+          y: npcPos.y,
+          rescued: false,
+          needsSpirit: !!campNpc.puzzleRequired
+        };
       }
     }
 
-    // Spectral Form Puzzles / Spirit Levers in Explore Rooms (interactable ONLY in Spectral Form, strictly clear of chests & secrets!)
     S.spiritPuzzles = [];
-    if (hero && (hero.soulUnlocked || sandboxActive) && lay.secrets.length > 1) {
-      const spAnc = lay.secrets[lay.secrets.length - 1];
-      const spX = clamp((flip ? EXPLORE_W_BASE - spAnc.x : spAnc.x) * k + (spAnc.x > EXPLORE_W_BASE / 2 ? -88 : 88), 90, WW - 90);
-      const spPos = placeClearInteractable(spX, spAnc.y, 34, 13, 26);
-      if (spPos) {
-        S.spiritPuzzles.push({
-          x: spPos.x,
-          y: spPos.y,
-          solved: false,
-          onSolve: () => {
-            dropOnFloor(makeItem(S.depth || 1, { minRarity: 2 }), spPos.x, spPos.y, true);
-            hero.shards = (hero.shards || 0) + ri(1, 3);
-            if (Math.random() < 0.35) {
-              const rel = makeSoulRelic();
-              hero.soulRelicBag = hero.soulRelicBag || [];
-              hero.soulRelicBag.push(rel);
-              say(spPos.x, spPos.y - 42, `+ Spectral Relic: ${rel.name}!`, '#9bf2ea');
-            }
-            persist();
+    if (hero && (hero.soulUnlocked || sandboxActive)) {
+      const spPt = pickZoneRoomPoint(['treasure', 'landmark', 'combat'], 0.34, 0.74, 0.38, 0.62);
+      const spPos = placeIsoInteractable(spPt.x, spPt.y, 34);
+      S.spiritPuzzles.push({
+        x: spPos.x,
+        y: spPos.y,
+        solved: false,
+        onSolve: () => {
+          dropOnFloor(makeItem(S.depth || 1, { minRarity: 2 }), spPos.x, spPos.y, true);
+          hero.shards = (hero.shards || 0) + ri(1, 3);
+          if (Math.random() < 0.35) {
+            const rel = makeSoulRelic();
+            hero.soulRelicBag = hero.soulRelicBag || [];
+            hero.soulRelicBag.push(rel);
+            say(spPos.x, spPos.y - 42, `+ Spectral Relic: ${rel.name}!`, '#9bf2ea');
           }
-        });
-      }
+          persist();
+        }
+      });
     }
 
-    // Terrain-Integrated Spirit Barrier Caves & Alcoves (Built directly into SOLIDS — zero jump-around bypass!)
+    // Sealed 3-sided 2D Isometric Spirit Barrier Alcove (zero bypass!)
     S.spiritWalls = [];
-    if (hero && (hero.soulUnlocked || sandboxActive) && !S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom) {
-      const wallRng = createSeededRng(`${activeZSeed}:${activeZId}:spiritWall`);
-      if (wallRng() < 0.68) {
-        const styleRoll = wallRng();
-        const rightSide = wallRng() < 0.5;
-        const caveW = 148;
-        const caveH = 74;
-        const roofH = 34;
-        const backW = 24;
-        const wallW = 16;
-
-        let caveX = 0;
-        let caveFloorY = curFloor;
-        let wallX = 0;
-        let cacheX = 0;
-        let alcoveKind: 'side_cliff_cave' | 'mid_vault_alcove' | 'upper_grotto_cave' = 'side_cliff_cave';
-
-        if (styleRoll < 0.42) {
-          // 1) Side Cliff Cave: recessed directly into the left or right boundary wall with solid stone ceiling & walkable roof terrace
-          alcoveKind = 'side_cliff_cave';
-          caveFloorY = curFloor;
-          caveX = rightSide ? WW - caveW : 0;
-          wallX = rightSide ? caveX : caveX + caveW - wallW;
-          cacheX = rightSide ? WW - 54 : 54;
-          const roofY = caveFloorY - caveH - roofH;
-          // Solid sealed stone roof slab + overhanging cliff cap so player can NEVER jump over the barrier
-          SOLIDS.push({ x: caveX, y: roofY, w: caveW, h: roofH, kind: 'stone', discovered: false });
-          SOLIDS.push({ x: rightSide ? WW - backW : 0, y: roofY, w: backW, h: caveH + roofH, kind: 'stone', discovered: false });
-          // Stepped exterior platform so roof doubles as a natural combat terrace
-          const stepX = rightSide ? caveX - 92 : caveX + caveW + 10;
-          PLATS.push({ x: clamp(stepX, 24, WW - 110), y: roofY + 34, w: 82, tier: 'mid', discovered: false, noMove: true });
-        } else if (styleRoll < 0.76) {
-          // 2) Carved Mid-Room Stone Vault / Undercroft Cave: solid stone mound integrated into the center floor
-          alcoveKind = 'mid_vault_alcove';
-          caveFloorY = curFloor;
-          const rawMidX = Math.round(clamp(WW * (0.34 + wallRng() * 0.3), 260, WW - 260 - caveW));
-          // Avoid overlapping canonical spawn or exits
-          const tooCloseSpawn = Math.abs(rawMidX + caveW * 0.5 - canonSpawn.x) < 170;
-          caveX = tooCloseSpawn ? (canonSpawn.x < WW * 0.5 ? Math.round(WW * 0.62) : Math.round(WW * 0.28)) : rawMidX;
-          const openLeft = rightSide;
-          wallX = openLeft ? caveX : caveX + caveW - wallW;
-          const backX = openLeft ? caveX + caveW - backW : caveX;
-          cacheX = openLeft ? caveX + caveW - backW - 36 : caveX + backW + 36;
-          const roofY = caveFloorY - caveH - roofH;
-          // Solid stone roof + solid rear masonry wall sealing 3 sides; Spirit Wall seals the 4th side flush!
-          SOLIDS.push({ x: caveX, y: roofY, w: caveW, h: roofH, kind: 'stone', discovered: false });
-          SOLIDS.push({ x: backX, y: roofY, w: backW, h: caveH + roofH, kind: 'stone', discovered: false });
-          // Natural flanking stone step onto the vault roof
-          const flankX = openLeft ? caveX + caveW + 12 : caveX - 94;
-          PLATS.push({ x: clamp(flankX, 24, WW - 110), y: roofY + 36, w: 82, tier: 'mid', discovered: false, noMove: true });
-        } else {
-          // 3) Elevated Upper Cliff Grotto: carved high into the dungeon wall with solid stone floor, ceiling, and access ledges
-          alcoveKind = 'upper_grotto_cave';
-          caveFloorY = curFloor - 146;
-          caveX = rightSide ? WW - caveW : 0;
-          wallX = rightSide ? caveX : caveX + caveW - wallW;
-          cacheX = rightSide ? WW - 54 : 54;
-          const roofY = caveFloorY - caveH - 28;
-          // Solid stone grotto floor, solid ceiling, and solid outer wall
-          SOLIDS.push({ x: caveX, y: caveFloorY, w: caveW, h: 24, kind: 'stone', discovered: false });
-          SOLIDS.push({ x: caveX, y: roofY, w: caveW, h: 28, kind: 'stone', discovered: false });
-          SOLIDS.push({ x: rightSide ? WW - backW : 0, y: roofY, w: backW, h: caveH + 52, kind: 'stone', discovered: false });
-          // Guaranteed climbable stone steps leading directly up to the grotto mouth
-          const approachX = rightSide ? caveX - 98 : caveX + caveW + 8;
-          const lowerStepX = rightSide ? caveX - 180 : caveX + caveW + 96;
-          PLATS.push(
-            { x: clamp(approachX, 24, WW - 114), y: caveFloorY + 2, w: 92, tier: 'high', discovered: false, noMove: true },
-            { x: clamp(lowerStepX, 24, WW - 114), y: curFloor - 76, w: 96, tier: 'mid', discovered: false, noMove: true }
-          );
-        }
-
-        const caveMinX = caveX - 6;
-        const caveMaxX = caveX + caveW + 6;
-        const caveTopY = caveFloorY - caveH - roofH - 6;
-        const caveBotY = caveFloorY + 6;
-
-        // Clear any stray traps or conflicting interactables inside the newly carved stone cave
-        if (Array.isArray(S.env)) {
-          S.env = S.env.filter((ev: RoomEnvObject) => {
-            const ecx = ev.x + ev.w * 0.5;
-            const ecy = ev.y + ev.h * 0.5;
-            return !(ecx >= caveMinX && ecx <= caveMaxX && ecy >= caveTopY && ecy <= caveBotY);
-          });
-        }
-        // Keep player spawn cleanly outside the sealed stone cave
-        if (P.x >= caveMinX - 16 && P.x <= caveMaxX + 16 && P.y >= caveTopY && P.y <= caveBotY + 12) {
-          P.x = rightSide ? Math.max(48, caveX - 42) : Math.min(WW - 48, caveX + caveW + 42);
-          P.y = curFloor;
-        }
-
-        S.spiritWalls.push({
-          x: wallX,
-          y: caveFloorY - caveH,
-          w: wallW,
-          h: caveH,
-          caveX,
-          caveY: caveFloorY - caveH,
-          caveW,
-          caveH,
-          alcoveKind,
-          unlocked: false,
-          cacheX,
-          cacheY: caveFloorY,
-          cacheOpened: false
-        });
-      }
+    if (isoArena.spiritAlcove) {
+      const alv = isoArena.spiritAlcove;
+      S.spiritWalls.push({
+        x: alv.wall.x,
+        y: alv.wall.y,
+        w: alv.wall.w,
+        h: alv.wall.h,
+        caveX: alv.interior.x,
+        caveY: alv.interior.y,
+        caveW: alv.interior.w,
+        caveH: alv.interior.h,
+        alcoveKind: 'iso_shrine_alcove',
+        unlocked: false,
+        cacheX: alv.cache.x,
+        cacheY: alv.cache.y,
+        cacheOpened: false
+      });
     }
 
-    // Rare Special Side Room Door ("Secret Alcove / Scriptorium / Sanctum") deterministically seeded so ALL co-op players see it!
+    // Rare Private Side Room Alcove Doorway
     S.sideDoor = null;
     const sideDoorRng = createSeededRng(`${activeZSeed}:${activeZId}:sideDoor`);
     if (!S.boss && !S.trial && !S.secretBoss && !S.pinnacleBoss && !S.inSideRoom && sideDoorRng() < 0.24) {
@@ -15196,33 +15664,27 @@ export function mountGearAndGrave(elements: {
         { kind: 'alchemist_sanctum', name: 'Alchemist’s Sanctum', color: '#54d17a' }
       ];
       const flav = sdFlavors[Math.floor(sideDoorRng() * sdFlavors.length) % sdFlavors.length];
-      const sdPrefX = clamp(WW * (0.35 + sideDoorRng() * 0.34), 130, WW - 130);
-      const sdPos = placeClearInteractable(sdPrefX, curFloor, 42, 18, 38);
-      if (sdPos) {
-        S.sideDoor = {
-          x: sdPos.x,
-          y: sdPos.y,
-          kind: flav.kind,
-          name: flav.name,
-          color: flav.color,
-          entered: false,
-          discovered: false,
-          fixtures: null as any
-        };
-        // Clear any environmental spike/trap right on top of the Side Room doorway
-        if (Array.isArray(S.env)) {
-          S.env = S.env.filter((ev: RoomEnvObject) => Math.hypot(ev.x + ev.w / 2 - sdPos.x, ev.y + ev.h / 2 - sdPos.y) > 54);
-        }
-      }
+      const sdPt = pickZoneRoomPoint(['combat', 'treasure', 'landmark'], 0.44, 0.16, 0.5, 0.25);
+      const sdPos = placeIsoInteractable(sdPt.x, sdPt.y, 42);
+      S.sideDoor = {
+        x: sdPos.x,
+        y: sdPos.y,
+        kind: flav.kind,
+        name: flav.name,
+        color: flav.color,
+        entered: false,
+        discovered: true,
+        fixtures: null as any
+      };
     }
 
-    // Campaign Essence Bosses (4 bosses granting +25 permanent Base Essence each!)
+    // Campaign Essence Bosses
     S.essenceBossSpawned = false;
     if (!isNetEnemyGuest() && hero && !S.endlessFloor && !S.astrolabe && S.room === 2) {
       const eb = ESSENCE_BOSSES.find((b) => b.region === regId && !(hero.essenceBossesDefeated && hero.essenceBossesDefeated[b.id]));
       if (eb) {
-        const ebX = clamp(WW * 0.72, 160, WW - 140);
-        const ebPos = nudgeClearOfSolids(ebX, curFloor, 18, 36);
+        const ebPt = pickZoneRoomPoint(['elite', 'landmark', 'exit'], 0.68, 0.48, 0.5, 0.5);
+        const ebPos = nudgeClearOfSolids(ebPt.x, ebPt.y, 18, 34);
         const mpMult = 1 + Math.max(0, mpClient.playerCount - 1);
         const ebHp = Math.round(420 * hpScale(S.depth || 1) * 1.45 * mpMult);
         foes.push({
@@ -15246,6 +15708,7 @@ export function mountGearAndGrave(elements: {
           res: 'warded',
           x: ebPos.x,
           y: ebPos.y,
+          r: 16,
           w: 24,
           h: 34,
           hp: ebHp,
@@ -15261,16 +15724,17 @@ export function mountGearAndGrave(elements: {
           dash: 0,
           aggro: false,
           homeX: ebPos.x,
+          homeY: ebPos.y,
           patrolDir: -1
         });
         S.essenceBossSpawned = true;
       }
     }
 
-    // Expansive 5-Stage Campaign Acts: Stage 3 Mid-Act Vanguard Mini-Boss (guaranteed rare loot + draft reward!)
+    // Stage 3 Mid-Act Vanguard Mini-Boss
     if (!isNetEnemyGuest() && hero && !S.endlessFloor && !S.astrolabe && S.room === 3 && regDefNow.midBossName) {
-      const mbX = clamp(WW * 0.66, 180, WW - 160);
-      const mbPos = nudgeClearOfSolids(mbX, curFloor, 20, 38);
+      const mbPt = pickZoneRoomPoint(['elite', 'landmark', 'exit'], 0.64, 0.52, 0.5, 0.5);
+      const mbPos = nudgeClearOfSolids(mbPt.x, mbPt.y, 20, 38);
       const mpMult = 1 + Math.max(0, mpClient.playerCount - 1);
       const mbHp = Math.round(520 * hpScale(S.depth || 1) * 1.65 * mpMult);
       foes.push({
@@ -15294,6 +15758,7 @@ export function mountGearAndGrave(elements: {
         res: null,
         x: mbPos.x,
         y: mbPos.y,
+        r: 17,
         w: 28,
         h: 38,
         hp: mbHp,
@@ -15309,17 +15774,17 @@ export function mountGearAndGrave(elements: {
         dash: 0,
         aggro: false,
         homeX: mbPos.x,
+        homeY: mbPos.y,
         patrolDir: -1
       });
     }
 
-    S.fog = new Array(FOG_COLS * FOG_ROWS).fill(false);
+    S.fog = new Array(FOG_COLS * FOG_ROWS).fill(true);
     revealFog();
 
     const curZExp = currentZoneId();
     const deferExpToPeer = !!(opts?.joiningExistingZone && mpClient.inRoom && mpClient.hasRemotePeerInZone(curZExp));
     if (isNetEnemyGuest() || deferExpToPeer) {
-      // Guest or leader joining an active party room receives authoritative enemy population from the peer already inside
       S.joiningExistingZone = deferExpToPeer;
       hydrateZoneSharedDrops();
       mpClient.requestEnemiesSync(curZExp);
@@ -15329,37 +15794,57 @@ export function mountGearAndGrave(elements: {
         }
       }, 450);
     } else {
-      // Pre-populate foes throughout all wings, platforms, and vaults of the expansive chamber
-      const initCount = Math.min(S.need, Math.max(12, Math.floor(S.need * 0.9)));
+      const initCount = Math.min(S.need, Math.max(10, Math.floor(S.need * 0.85)));
+      const spots = isoArena.enemySpots.length ? isoArena.enemySpots : [{ x: WW * 0.65, y: WH * 0.5 }];
+      // Tactical Mixed-Role Pack Composition (tank/bruiser + melee skirmisher + ranged/caster per pack!)
+      const regPoolNow = REGION_ENEMIES[regId] || ['crypt_shambler', 'bone_acolyte', 'vault_gargoyle'];
+      const tankPool = regPoolNow.filter((id) => {
+        const d = ENEMY_TYPES[id];
+        return d && (d.role === 'bruiser' || d.hp >= 65 || String(d.sprite || '').includes('brute') || String(d.sprite || '').includes('bastion') || String(d.sprite || '').includes('golem'));
+      });
+      const rangedPool = regPoolNow.filter((id) => {
+        const d = ENEMY_TYPES[id];
+        return d && (d.behavior === 'shooter' || d.behavior === 'flyer' || d.role === 'caster' || String(d.role || '') === 'ranged' || String(d.role || '') === 'archer');
+      });
+      const meleePool = regPoolNow.filter((id) => {
+        const d = ENEMY_TYPES[id];
+        return d && d.behavior !== 'shooter' && d.behavior !== 'flyer' && !tankPool.includes(id);
+      });
+      const pickRoleType = (slotInPack: number): string => {
+        if (slotInPack === 0 && tankPool.length) return pick(tankPool);
+        if (slotInPack === 2 && rangedPool.length) return pick(rangedPool);
+        if (meleePool.length) return pick(meleePool);
+        return pick(regPoolNow);
+      };
       for (let kIdx = 0; kIdx < initCount; kIdx++) {
-        let sx = rnd(70, WW - 70);
-        let sy = curFloor;
-        if (PLATS.length && kIdx % 4 !== 0) {
-          const platCandidates = PLATS.filter((pl) => pl.w >= 95 && Math.abs(pl.x + pl.w / 2 - P.x) > 150);
-          const pl = platCandidates.length ? pick(platCandidates) : pick(PLATS);
-          sx = clamp(rnd(pl.x + 16, pl.x + pl.w - 16), 34, WW - 34);
-          sy = pl.y;
-        } else {
-          let tries = 0;
-          while (Math.abs(sx - P.x) < 190 && tries < 8) {
-            sx = rnd(70, WW - 70);
-            tries++;
-          }
+        const packIdx = Math.floor(kIdx / 3);
+        const slotInPack = kIdx % 3;
+        const baseSpot = spots[packIdx % spots.length];
+        const angOff = (slotInPack * Math.PI * 2) / 3 + packIdx * 0.5;
+        const radOff = slotInPack === 0 ? 12 : 34;
+        let sx = baseSpot.x + Math.cos(angOff) * radOff + rnd(-14, 14);
+        let sy = baseSpot.y + Math.sin(angOff) * radOff * 0.72 + rnd(-10, 10);
+        if (Math.hypot(sx - P.x, sy - P.y) < 165) {
+          sx = WW - P.x + rnd(-70, 70);
+          sy = clamp(WH * 0.5 + rnd(-120, 120), 64, WH - 64);
         }
-        const fPos = nudgeClearOfSolids(sx, sy, 10, 22);
-        spawnFoe(undefined, { x: fPos.x, y: fPos.y });
+        const fPos = nudgeClearOfSolids(sx, sy, 12, 22);
+        spawnFoe(pickRoleType(slotInPack), { x: fPos.x, y: fPos.y });
         if (foes.length) foes[foes.length - 1].born = 0;
       }
       if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
         emitZoneEnemiesSync(true);
       }
     }
-    // Despawn & reload all active summons right beside the player when loading into any new room/zone!
     rebuildPassiveMinions();
   }
 
   function beginRoomTransition(exitObj?: any) {
     if (S.trans) return;
+    if (P && (P.spectral || P.bodyActive)) {
+      P.spectral = false;
+      P.bodyActive = false;
+    }
     const edge: 'left' | 'right' | 'top' | 'bottom' =
       (exitObj && exitObj.edge) || (exitObj && exitObj.kind === 'high' ? 'top' : exitObj && exitObj.kind === 'low' ? 'bottom' : 'right');
     const dirX = edge === 'left' ? -1 : edge === 'right' ? 1 : P ? P.face : 1;
@@ -15381,14 +15866,14 @@ export function mountGearAndGrave(elements: {
   function enterSideRoom() {
     if (!S || S.mode !== 'run' || !S.sideDoor || S.inSideRoom || !P) return;
     const sd = S.sideDoor;
-    // Create all 3 choice fixtures once — claiming ANY ONE seals the other two!
+    const sideArena = buildIsoBiomeArena(`side:${sd.kind}`, 'left', { isSideRoom: true });
     if (!sd.fixtures) {
       sd.fixtures = [
         {
           id: 'buff_shrine',
           kind: 'buff_shrine',
           x: 215,
-          y: 232,
+          y: 168,
           name: sd.kind === 'alchemist_sanctum' ? 'Alchemist’s Blessing Brazier' : 'Sanctum Brazier (+Run Buff & Heal)',
           color: sd.kind === 'alchemist_sanctum' ? '#54d17a' : '#d9a8ff',
           used: false
@@ -15396,8 +15881,8 @@ export function mountGearAndGrave(elements: {
         {
           id: 'relic_chest',
           kind: 'relic_chest',
-          x: 328,
-          y: 232,
+          x: 325,
+          y: 152,
           name: sd.kind === 'alchemist_sanctum' ? 'Flask & Orb Reliquary' : 'Gilded Relic Cache',
           color: '#7fe0ff',
           used: false
@@ -15405,8 +15890,8 @@ export function mountGearAndGrave(elements: {
         {
           id: 'boon_altar',
           kind: 'boon_altar',
-          x: 438,
-          y: 232,
+          x: 428,
+          y: 168,
           name: 'Lectern of Chosen Boons',
           color: '#ffe066',
           used: false
@@ -15420,6 +15905,8 @@ export function mountGearAndGrave(elements: {
       curFloor,
       PLATS,
       SOLIDS,
+      ISO_DECALS,
+      ISO_PROPS,
       foes,
       drops,
       shots,
@@ -15433,6 +15920,7 @@ export function mountGearAndGrave(elements: {
       secrets: S.secrets,
       exits: S.exits,
       spiritPuzzles: S.spiritPuzzles,
+      spiritWalls: S.spiritWalls,
       trialAltar: S.trialAltar,
       rescueNpc: S.rescueNpc,
       sideDoor: sd,
@@ -15444,18 +15932,26 @@ export function mountGearAndGrave(elements: {
       exitGraceT: S.exitGraceT,
       fog: S.fog,
       floodY: S.floodY,
+      floodInset: S.floodInset,
       floodTick: S.floodTick,
+      zoneRooms: S.zoneRooms,
+      zoneCorridors: S.zoneCorridors,
+      actThemeId: S.actThemeId,
       returnX: sd.x,
       returnY: sd.y,
       cam,
       camY
     };
 
-    WW = 520;
-    WH = 270;
-    curFloor = 232;
+    WW = sideArena.ww;
+    WH = sideArena.wh;
+    curFloor = WH - 34;
     PLATS = [];
-    SOLIDS = [];
+    SOLIDS = sideArena.solids.map((s) => ({ ...s }));
+    ISO_DECALS = sideArena.decals.slice();
+    ISO_PROPS = sideArena.props.slice();
+    S.zoneRooms = null;
+    S.zoneCorridors = null;
     foes = [];
     drops = Array.isArray(sd.savedDrops) ? sd.savedDrops.slice() : [];
     shots.length = 0;
@@ -15468,15 +15964,20 @@ export function mountGearAndGrave(elements: {
     S.secrets = [];
     S.exits = [];
     S.spiritPuzzles = [];
+    S.spiritWalls = [];
     S.trialAltar = null;
     S.rescueNpc = null;
     S.inSideRoom = true;
     S.sideRoomKind = sd.kind;
-    S.sideReturnDoor = { x: 68, y: curFloor };
+    S.sideReturnDoor = { x: 74, y: Math.round(WH * 0.56) };
     S.sideFixtures = sd.fixtures;
     S.exitGraceT = 0.45;
-    P.x = 104;
-    P.y = curFloor;
+    P.spectral = false;
+    P.bodyActive = false;
+    P.x = 122;
+    P.y = Math.round(WH * 0.56);
+    P.z = 0;
+    P.vz = 0;
     P.vx = 0;
     P.vy = 0;
     P.face = 1;
@@ -15492,20 +15993,20 @@ export function mountGearAndGrave(elements: {
       max: 3.0
     };
     rebuildPassiveMinions();
-    // Broadcast new private alcove zoneId immediately so this player leaves the parent map in co-op!
     forceEmitLocalMovement();
   }
 
   function exitSideRoom() {
     if (!S || !S.inSideRoom || !S.parentRoomSnapshot || !P) return;
     const snap = S.parentRoomSnapshot;
-    // Keep any floor drops left in side room on snapshot so player can re-enter if bag was full
     snap.sideDoor.savedDrops = drops.slice();
     WW = snap.WW;
     WH = snap.WH;
     curFloor = snap.curFloor;
     PLATS = snap.PLATS;
     SOLIDS = snap.SOLIDS;
+    ISO_DECALS = snap.ISO_DECALS || [];
+    ISO_PROPS = snap.ISO_PROPS || [];
     foes = snap.foes;
     drops = snap.drops;
     shots = snap.shots;
@@ -15519,6 +16020,7 @@ export function mountGearAndGrave(elements: {
     S.secrets = snap.secrets;
     S.exits = snap.exits;
     S.spiritPuzzles = snap.spiritPuzzles;
+    S.spiritWalls = snap.spiritWalls || [];
     S.trialAltar = snap.trialAltar;
     S.rescueNpc = snap.rescueNpc;
     S.sideDoor = snap.sideDoor;
@@ -15530,7 +16032,11 @@ export function mountGearAndGrave(elements: {
     S.exitGraceT = 0.6;
     S.fog = snap.fog;
     S.floodY = snap.floodY;
+    S.floodInset = snap.floodInset;
     S.floodTick = snap.floodTick;
+    S.zoneRooms = snap.zoneRooms || null;
+    S.zoneCorridors = snap.zoneCorridors || null;
+    S.actThemeId = snap.actThemeId || null;
     S.inSideRoom = false;
     S.sideRoomKind = null;
     S.sideReturnDoor = null;
@@ -15538,6 +16044,8 @@ export function mountGearAndGrave(elements: {
     S.parentRoomSnapshot = null;
     P.x = snap.returnX;
     P.y = snap.returnY;
+    P.z = 0;
+    P.vz = 0;
     P.vx = 0;
     P.vy = 0;
     P.inv = Math.max(P.inv || 0, 0.9);
@@ -18570,26 +19078,42 @@ export function mountGearAndGrave(elements: {
       elemRatio = Math.max(elemRatio, 0.72);
     }
 
-    let x = pos ? pos.x : P.x + (Math.random() < 0.5 ? -1 : 1) * rnd(150, 320);
-    if (!pos && (x < 30 || x > WW - 30)) x = P.x * 2 - x;
-    x = clamp(x, 26, WW - 26);
-    let sy = pos ? pos.y : curFloor;
-    if (!pos) {
-      if (def.behavior === 'flyer' || def.behavior === 'valkyrie') sy = clamp(P.y + rnd(-130, 50), 70, curFloor - 34);
-      else if (PLATS.length && Math.random() < 0.58) {
-        const nearPlats = PLATS.filter((pl) => Math.abs(pl.y - P.y) < 190);
-        const pl = nearPlats.length ? pick(nearPlats) : pick(PLATS);
-        x = clamp(rnd(pl.x + 12, pl.x + pl.w - 12), 24, WW - 24);
-        sy = pl.y;
-      }
-    } else if ((def.behavior === 'flyer' || def.behavior === 'valkyrie') && sy >= curFloor - 10) {
-      sy = clamp(curFloor - rnd(38, 120), 80, curFloor - 30);
+    const angRand = Math.random() * Math.PI * 2;
+    let x = pos ? pos.x : P.x + Math.cos(angRand) * rnd(160, 290);
+    let sy = pos ? pos.y : P.y + Math.sin(angRand) * rnd(130, 220);
+    if (!pos && Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0 && P) {
+      const zRooms: IsoZoneRoom[] = S.zoneRooms;
+      const candidateRooms = zRooms.filter((r) => r.role !== 'entrance' || zRooms.length === 1);
+      // Prefer a room near the player that isn't right on top of them
+      const sorted = candidateRooms
+        .slice()
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x + a.w * 0.5 - P.x, a.y + a.h * 0.5 - P.y) -
+            Math.hypot(b.x + b.w * 0.5 - P.x, b.y + b.h * 0.5 - P.y)
+        );
+      const chosen = sorted[Math.min(sorted.length - 1, Math.floor(Math.random() * Math.min(3, sorted.length)))] || zRooms[0];
+      x = clamp(chosen.x + 48 + Math.random() * Math.max(40, chosen.w - 96), chosen.x + 42, chosen.x + chosen.w - 42);
+      sy = clamp(chosen.y + 48 + Math.random() * Math.max(40, chosen.h - 96), chosen.y + 42, chosen.y + chosen.h - 42);
+    }
+    x = clamp(x, 42, WW - 42);
+    sy = clamp(sy, 54, WH - 42);
+    // Guarantee normal spawns never pop directly inside the player (>= 90px clearance)!
+    if (P && !isPackExtra && Math.hypot(x - P.x, sy - P.y) < 92) {
+      const pushA = Math.atan2(sy - P.y, x - P.x) || angRand;
+      x = clamp(P.x + Math.cos(pushA) * 108, 42, WW - 42);
+      sy = clamp(P.y + Math.sin(pushA) * 90, 54, WH - 42);
     }
 
     const ew = Math.round((def.w + 2) * rMeta.scale);
     const eh = Math.round(def.h * rMeta.scale);
-    const isFlyerType = def.behavior === 'flyer' || def.behavior === 'valkyrie';
-    const clearPos = nudgeClearOfSolids(x, sy, ew / 2 + 2, eh, { flyer: isFlyerType });
+    const famStr = String(def.sprite || def.id || '').toLowerCase();
+    const isHeavyBase = famStr.includes('bastion') || famStr.includes('knight') || famStr.includes('colossus') || famStr.includes('brute');
+    const tierR = rarity >= 3 ? 14 : rarity === 2 ? 12.5 : isHeavyBase ? 13.5 : 10.5;
+    const er = Math.max(9, Math.round(Math.max(ew * 0.48, tierR)));
+    // Hard QA guarantee: clamp EVERY enemy spawn strictly inside walkable zone rooms/corridors before solid nudging!
+    const navClamped = clampToWalkableZoneNav(x, sy, er + 2, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH);
+    const clearPos = nudgeClearOfIsoSolids(navClamped.x, navClamped.y, er + 2, SOLIDS as IsoSolid[], WW, WH, 36);
     x = clearPos.x;
     sy = clearPos.y;
 
@@ -18622,6 +19146,9 @@ export function mountGearAndGrave(elements: {
       res: affixes[0] || null,
       x,
       y: sy,
+      z: 0,
+      vz: 0,
+      r: er,
       w: ew,
       h: eh,
       hp,
@@ -18637,14 +19164,16 @@ export function mountGearAndGrave(elements: {
       dash: 0,
       aggro: false,
       homeX: x,
+      homeY: sy,
+      seed: Math.random() * 6.28,
       patrolDir: Math.random() < 0.5 ? -1 : 1
     };
     foes.push(e);
 
-    // Weak swarm types spawn in coordinated packs!
     if (!isPackExtra && def.packSize && def.packSize > 1 && foes.length < 15) {
       for (let pk = 1; pk < def.packSize; pk++) {
-        spawnFoe(typeId, { x: clamp(x + (pk % 2 === 0 ? 1 : -1) * (16 + pk * 8), 26, WW - 26), y: sy }, 0, [], true);
+        const pa = (pk * Math.PI * 2) / def.packSize;
+        spawnFoe(typeId, { x: clamp(x + Math.cos(pa) * 26, 42, WW - 42), y: clamp(sy + Math.sin(pa) * 20, 54, WH - 42) }, 0, [], true);
       }
     }
   }
@@ -18780,8 +19309,11 @@ export function mountGearAndGrave(elements: {
         rarity: 3,
         affixes: bossAffixes,
         mods: bossMods,
-        x: WW - 125 - bi * 65,
-        y: B.spr === 'flyer' || B.spr === 'valkyrie' ? curFloor - 38 : curFloor,
+        x: Math.round(WW * 0.68 - bi * 74),
+        y: Math.round(WH * (bossCount > 1 ? (bi === 0 ? 0.38 : 0.62) : 0.5)),
+        z: 0,
+        vz: 0,
+        r: Math.max(15, Math.round((B.w || 28) * 0.55)),
         w: B.w,
         h: B.h,
         hp: twinHp,
@@ -18812,7 +19344,7 @@ export function mountGearAndGrave(elements: {
     }
     if (S.trial && S.trial !== 1 && S.trial !== 2 && S.trial !== 4) {
       for (let gIdx = 0; gIdx < 2; gIdx++) {
-        spawnFoe(gIdx === 0 ? 'iron_bastion' : 'arc_channeler', { x: WW - 180 + gIdx * 60, y: curFloor }, 2);
+        spawnFoe(gIdx === 0 ? 'iron_bastion' : 'arc_channeler', { x: WW * 0.72, y: WH * (gIdx === 0 ? 0.34 : 0.66) }, 2);
       }
     }
   }
@@ -18878,7 +19410,15 @@ export function mountGearAndGrave(elements: {
     resPct: number;
     finalDmg: number;
   } | null = null;
-  let showDummyOverlay = true;
+  let showDummyOverlay = settings.showDummyOverlay !== false;
+  function toggleDummyOverlay(silent = false) {
+    showDummyOverlay = !showDummyOverlay;
+    settings = { ...settings, showDummyOverlay };
+    saveSettings(settings);
+    if (!silent && P) {
+      say(P.x, P.y - 34, showDummyOverlay ? 'Smart Dummy Overlay: ON' : 'Smart Dummy Overlay: HIDDEN', '#7fe0ff');
+    }
+  }
   let dummySessionStart = 0;
   let dummyLastHitAt = 0;
   let dummyRollingHits: Array<[number, number]> = [];
@@ -19165,7 +19705,7 @@ export function mountGearAndGrave(elements: {
         return;
       }
       const sw = S.reliquaryArena?.stillWater;
-      const inStillWater = sw && P && Math.hypot(P.x - sw.x, P.y - curFloor) <= (sw.r || 64);
+      const inStillWater = sw && P && Math.hypot(P.x - sw.x, P.y - (sw.y ?? curFloor)) <= (sw.r || 64);
       if (inStillWater) {
         e.raidMirrorShield = false;
         e.mirrorShieldCooldown = 9.5;
@@ -19317,6 +19857,14 @@ export function mountGearAndGrave(elements: {
     } else {
       e.hp -= finalAmt;
     }
+    if (e.twinGroupId) {
+      foes.forEach((sib) => {
+        if (sib !== e && !sib.dead && sib.twinGroupId === e.twinGroupId) {
+          sib.hp = isNetEnemyGuest() ? Math.max(1, e.hp) : Math.max(0, e.hp);
+          sib.hitAt = S.t;
+        }
+      });
+    }
     e.hitAt = S.t;
     // Cistern Raid bespoke hit FX: brine spray / mirror glass slivers / salt shards (never generic orange sparks!)
     if (e.cisternKind || e.reliquaryBossId || S.cisternRaid) {
@@ -19342,13 +19890,13 @@ export function mountGearAndGrave(elements: {
         e.splitStage = 1;
         say(e.x, e.y - e.h - 18, 'MIRROR SPLITS · ASCENDANCY FRAGMENT!', '#9bf2ea');
         fx.push({ ring: [e.x, e.y - 16, 60], c: '#9bf2ea', t: 0.35, maxT: 0.35 });
-        spawnFoe('arc_channeler', { x: clamp(e.x - 70, 50, WW - 50), y: curFloor }, 2);
+        spawnFoe('arc_channeler', { x: clamp(e.x - 70, 50, WW - 50), y: clamp(e.y, 54, WH - 44) }, 2);
       } else if (e.splitStage === 1 && hpPct <= 0.4) {
         e.splitStage = 2;
         say(e.x, e.y - e.h - 18, 'MIRROR FRACTURES · DUAL FRAGMENTS!', '#c084fc');
         fx.push({ ring: [e.x, e.y - 16, 75], c: '#c084fc', t: 0.35, maxT: 0.35 });
-        spawnFoe('iron_bastion', { x: clamp(e.x - 80, 50, WW - 50), y: curFloor }, 2);
-        spawnFoe('arc_channeler', { x: clamp(e.x + 80, 50, WW - 50), y: curFloor }, 2);
+        spawnFoe('iron_bastion', { x: clamp(e.x - 80, 50, WW - 50), y: clamp(e.y - 34, 54, WH - 44) }, 2);
+        spawnFoe('arc_channeler', { x: clamp(e.x + 80, 50, WW - 50), y: clamp(e.y + 34, 54, WH - 44) }, 2);
       }
     }
     if (e.type !== 'dummy' && e.type !== 'boss') {
@@ -19656,7 +20204,25 @@ export function mountGearAndGrave(elements: {
     const hitSrcLabel = activeDmgSource || (isProj ? 'Weapon Attack' : 'Weapon Attack');
     hurt(e, d, hitCol, hitSrcLabel, critTier);
     const dealt = Math.max(0, beforeHp - e.hp);
-    sfx(crit ? 'crit' : 'hit');
+    // Flinch policy: trash staggers briefly on direct hits; elites (rarity >= 2), bosses & raid units keep attacking!
+    if (dealt > 0 && !chained && (e.rarity || 0) === 0 && e.type !== 'boss' && e.type !== 'dummy' && !isCisternRaidEnemy(e) && (e.wind || 0) <= 0) {
+      e.flinchT = Math.max(e.flinchT || 0, 0.1);
+      const kbA = Math.atan2(e.y - P.y, e.x - P.x);
+      e.vx = Math.cos(kbA) * 85;
+      e.vy = Math.sin(kbA) * 85;
+    }
+    // Material-matched hit sound family (metal / glass / wet / bone) + crit resonance
+    const hitFam = String(e.cisternKind || e.spr || e.sprite || e.defId || '').toLowerCase();
+    const matHitSfx =
+      hitFam.includes('glass') || hitFam.includes('mirror') || hitFam.includes('bell') || e.isRefractionCrystal
+        ? 'hit_glass'
+        : hitFam.includes('dredger') || hitFam.includes('sentinel') || hitFam.includes('bastion') || hitFam.includes('knight') || hitFam.includes('golem') || hitFam.includes('brass')
+          ? 'hit_metal'
+          : hitFam.includes('brine') || hitFam.includes('larva') || hitFam.includes('slime') || hitFam.includes('marsh')
+            ? 'hit_wet'
+            : 'hit_bone';
+    sfx(crit ? 'crit' : matHitSfx);
+    if (crit) sfx(matHitSfx);
     const hitX = e.x;
     const hitY = e.y - e.h / 2;
     const trCol = sup && sup.colors.length ? sup.colors[0] : weaponTrailColor();
@@ -20291,8 +20857,18 @@ export function mountGearAndGrave(elements: {
 
   function dropOnFloor(it: any, x: number, y?: number, bypassFilter = false, localOnly = false) {
     if (!it) return;
-    const dropX = clamp(x, 22, WW - 22);
-    const dropY = y !== undefined && y <= curFloor ? y : curFloor;
+    const clampedDrop = clampToWalkableZoneNav(
+      clamp(x, 36, WW - 36),
+      y !== undefined ? clamp(y, 38, WH - 34) : curFloor,
+      12,
+      S?.zoneRooms,
+      S?.zoneCorridors,
+      SOLIDS as IsoSolid[],
+      WW,
+      WH
+    );
+    const dropX = clampedDrop.x;
+    const dropY = clampedDrop.y;
     let dropId: string | undefined;
     if (mpClient.inRoom && !localOnly) {
       dropId = `dr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -20330,7 +20906,7 @@ export function mountGearAndGrave(elements: {
     });
     hero.astrolabes.push(ast);
     const ts = mapTierScaling(ast.tier);
-    const col = ast.rar === 4 ? '#ff9a47' : ast.tier >= 8 ? ts.color : ast.rar === 3 ? '#ffe066' : ast.rar === 2 ? '#7fa8ff' : '#60a5fa';
+    const col = ast.rar === 4 ? '#ff6b1a' : ast.tier >= 8 ? ts.color : ast.rar === 3 ? '#fde047' : ast.rar === 2 ? '#66b8ff' : '#60a5fa';
     const prefix = o.labelPrefix || '+ Astrolabe:';
     say(x, y - 48, `${prefix} ${ast.name} (${astrolabeDisplayLevel(ast)})`, col);
   }
@@ -20338,6 +20914,14 @@ export function mountGearAndGrave(elements: {
   function kill(e: any) {
     if (e.dead || e.type === 'dummy' || (isNetEnemyGuest() && e.netId)) return;
     e.dead = true;
+    if (e.twinGroupId) {
+      foes.forEach((sib) => {
+        if (sib !== e && !sib.dead && sib.twinGroupId === e.twinGroupId) {
+          sib.dead = true;
+          sib.hp = 0;
+        }
+      });
+    }
     if (e.isBossConstruct) {
       const cCol = e.color || '#ffe066';
       sfx('hit');
@@ -20629,7 +21213,18 @@ export function mountGearAndGrave(elements: {
       bossArenaObjs = [];
       clouds = [];
       refillFlasks();
-      const dropOriginX = clamp(e.x, 70, WW - 110);
+      const bossDropPt = clampToWalkableZoneNav(
+        clamp(e.x, 70, WW - 110),
+        clamp(e.y || curFloor, 64, WH - 58),
+        16,
+        S?.zoneRooms,
+        S?.zoneCorridors,
+        SOLIDS as IsoSolid[],
+        WW,
+        WH
+      );
+      const dropOriginX = bossDropPt.x;
+      const dropOriginY = bossDropPt.y;
       const efLootBonus = efStats ? Math.round((efStats.lootMult - 1) * 100) : 0;
       let count = 2 + (d > 2 ? 1 : 0) + (e.secretBossId ? 1 : 0);
       if (S.astrolabe && astS) {
@@ -20645,10 +21240,10 @@ export function mountGearAndGrave(elements: {
         dropOnFloor(
           makeItem(d, { boss: true, minRarity: bossMinRar }),
           dropOriginX + (j - 1) * 26,
-          curFloor
+          dropOriginY
         );
       }
-      if (Math.random() < 0.7) dropOnFloor(makeFlask(d), dropOriginX + count * 22, curFloor);
+      if (Math.random() < 0.7) dropOnFloor(makeFlask(d), dropOriginX + count * 22, dropOriginY);
       if (e.pinnacleBossId && PINNACLE_BOSS_BY_ID[e.pinnacleBossId]) {
         const pb = PINNACLE_BOSS_BY_ID[e.pinnacleBossId];
         const pTier = Math.max(1, e.pinnacleTier || S.pinnacleTier || 1);
@@ -20660,8 +21255,8 @@ export function mountGearAndGrave(elements: {
             pUniq.mods = pUniq.mods.map((m: any) => [m[0], Math.max(1, Math.round(m[1] * pScale.uniqueRollMult)), m[2], m[3], m[4]]);
           }
           if (pUniq.dmg) pUniq.dmg = Math.max(1, Math.round(pUniq.dmg * pScale.uniqueRollMult));
-          dropOnFloor(pUniq, dropOriginX, curFloor);
-          say(P.x, P.y - 110, `T${pTier} PINNACLE UNIQUE! ${pUniq.name} (${Math.round(pScale.uniqueRollMult * 100)}% Roll)`, '#ff9a47');
+          dropOnFloor(pUniq, dropOriginX, dropOriginY);
+          say(P.x, P.y - 110, `T${pTier} PINNACLE UNIQUE! ${pUniq.name} (${Math.round(pScale.uniqueRollMult * 100)}% Roll)`, '#ff6b1a');
         }
       }
       broadcastCoopProgress({ deep: Math.max(hero.deep || 1, d + 1), best: Math.max(save.best || 1, d), bossKilled: e.bossId || e.name });
@@ -20670,7 +21265,19 @@ export function mountGearAndGrave(elements: {
       });
       shots.length = 0;
       S.door = true;
-      S.bossExit = { x: WW - 54, y: curFloor };
+      const bossRoom = Array.isArray(S?.zoneRooms)
+        ? S.zoneRooms.find((r: any) => r.role === 'boss' || r.role === 'landmark')
+        : null;
+      S.bossExit = clampToWalkableZoneNav(
+        bossRoom ? bossRoom.x + bossRoom.w - 42 : clamp(WW - 90, 80, WW - 60),
+        bossRoom ? bossRoom.y + bossRoom.h * 0.5 : dropOriginY,
+        16,
+        S?.zoneRooms,
+        S?.zoneCorridors,
+        SOLIDS as IsoSolid[],
+        WW,
+        WH
+      );
       sfx('loot');
     } else {
       const astQtyMult = astS
@@ -20745,6 +21352,12 @@ export function mountGearAndGrave(elements: {
     const astS = S.astStats || null;
 
     notifyQuestProgress({ type: 'enemy_kill', amount: 1, depth: d });
+    if (ctx.pinnacleBossId || ctx.reliquaryBossId || ctx.raidBossId) {
+      const wkP = getWeeklyFeaturedChase(hero, save).weekKey;
+      hero.weeklyChaseProgress = hero.weeklyChaseProgress || {};
+      hero.weeklyChaseProgress[wkP] = hero.weeklyChaseProgress[wkP] || {};
+      hero.weeklyChaseProgress[wkP].pinnacles = (hero.weeklyChaseProgress[wkP].pinnacles || 0) + 1;
+    }
     // Flux Weaver Harbinger rare enemy & Boss Brand Flux + Unattuned Weapon Brand drops (post-2nd Ascendancy)
     if (ctx.typeId === 'flux_harbinger') {
       notifyQuestProgress({ type: 'flux_weaver_kill', amount: 1, depth: d });
@@ -20767,12 +21380,13 @@ export function mountGearAndGrave(elements: {
       const isRaid = !!ctx.raidBossId;
       const fluxGain = isRaid ? ri(18, 34) : isPinnacle ? ri(14, 28) : isLadder ? ri(10, 20) : ri(4, 9);
       const brandChance = isRaid ? 0.14 : isPinnacle ? 0.12 : isLadder ? 0.09 : 0.04;
+      const bOriginY = clamp(ctx.y || curFloor, 64, WH - 58);
       hero.brandFlux = (hero.brandFlux || 0) + fluxGain;
-      say(ctx.x, curFloor - 118, `+${fluxGain} Brand Flux`, '#e879f9');
+      say(ctx.x, bOriginY - 118, `+${fluxGain} Brand Flux`, '#e879f9');
       if (Math.random() < brandChance) {
         hero.brandBag = hero.brandBag || [];
         hero.brandBag.push(createUnattunedBrand());
-        say(ctx.x, curFloor - 144, '✦ RARE UNATTUNED WEAPON BRAND! ✦', '#f472b6');
+        say(ctx.x, bOriginY - 144, '✦ RARE UNATTUNED WEAPON BRAND! ✦', '#f472b6');
       }
       // Rare PoE2-style Lineage Support Gem drops from Endgame / Pinnacle / Ladder / Raid Bosses
       const linChance = isRaid ? 0.16 : isPinnacle ? 0.14 : isLadder ? 0.10 : areaLevel(d) >= 45 ? 0.045 : 0;
@@ -20784,13 +21398,13 @@ export function mountGearAndGrave(elements: {
           hero.supports = hero.supports || {};
           hero.supports[lid] = Math.min(5, (hero.supports[lid] || 0) + 1);
           const lg = SUPPORT_GEMS[lid];
-          say(ctx.x, curFloor - 168, `✦ LINEAGE SUPPORT! ${lg.name} (Rk ${hero.supports[lid]}) ✦`, '#fde047');
+          say(ctx.x, bOriginY - 168, `✦ LINEAGE SUPPORT! ${lg.name} (Rk ${hero.supports[lid]}) ✦`, '#fde047');
         } else if (linEssIds.length) {
           const eid = pick(linEssIds);
           hero.essenceSupports = hero.essenceSupports || {};
           hero.essenceSupports[eid] = Math.min(5, (hero.essenceSupports[eid] || 0) + 1);
           const eg = ESSENCE_SUPPORTS[eid];
-          say(ctx.x, curFloor - 168, `✦ LINEAGE AURA SUPPORT! ${eg.name} (Rk ${hero.essenceSupports[eid]}) ✦`, '#fde047');
+          say(ctx.x, bOriginY - 168, `✦ LINEAGE AURA SUPPORT! ${eg.name} (Rk ${hero.essenceSupports[eid]}) ✦`, '#fde047');
         }
       }
     }
@@ -20842,6 +21456,7 @@ export function mountGearAndGrave(elements: {
       }
       hero.bossKills = (hero.bossKills || 0) + 1;
       const dropOriginX = clamp(ctx.x, 70, WW - 110);
+      const dropOriginY = clamp(ctx.y || curFloor, 64, WH - 58);
       const astCraftScale = astS ? astS.lootQuantMult : 1;
       const craftMult = Math.max(
         0.55,
@@ -20858,17 +21473,17 @@ export function mountGearAndGrave(elements: {
           st.astrolabesCleared += 1;
           if (curTier > st.maxAstrolabeTier) st.maxAstrolabeTier = curTier;
         }, true);
-        grantAstrolabeDrop(dropOriginX, curFloor, {
+        grantAstrolabeDrop(dropOriginX, dropOriginY, {
           tier: nextTier,
           region: Math.random() < 0.55 ? S.astrolabe.region : undefined,
           labelPrefix: nextTier > curTier ? `TIER UP! +T${nextTier}` : `MAX TIER! +T10`
         });
         if (Math.random() < 0.42) {
-          grantAstrolabeDrop(dropOriginX + 26, curFloor - 14, { tier: curTier });
+          grantAstrolabeDrop(dropOriginX + 26, dropOriginY - 14, { tier: curTier });
         }
       } else if (isEndgameUnlocked(hero) || alCur >= 80) {
         const starterTier = (hero.maxMapTierCleared || 0) >= 6 && Math.random() < 0.25 ? 2 : 1;
-        grantAstrolabeDrop(dropOriginX, curFloor, { tier: starterTier });
+        grantAstrolabeDrop(dropOriginX, dropOriginY, { tier: starterTier });
       }
       const bossShardsGain = Math.max(1, Math.round((ri(1, 3) + (ctx.secretBossId ? 2 : 0)) * craftMult));
       hero.shards = (hero.shards || 0) + bossShardsGain;
@@ -20889,42 +21504,42 @@ export function mountGearAndGrave(elements: {
       if (Math.random() < 0.62 * craftMult) hero.craft.regal = (hero.craft.regal || 0) + 1;
       if (alCur >= 18 && Math.random() < 0.22 * craftMult) {
         hero.craft.sovereign = (hero.craft.sovereign || 0) + 1;
-        say(dropOriginX, curFloor - 30, '+1 Gilded Sovereign Orb', '#facc15');
+        say(dropOriginX, dropOriginY - 30, '+1 Gilded Sovereign Orb', '#facc15');
       }
       if (Math.random() < 0.36 * craftMult) hero.craft.aug = (hero.craft.aug || 0) + 1;
       if (alCur >= 20 && Math.random() < 0.18 * craftMult) {
         hero.craft.augGreater = (hero.craft.augGreater || 0) + 1;
-        say(dropOriginX, curFloor - 38, '+1 Cobalt Augment (Blue)', '#7fa8ff');
+        say(dropOriginX, dropOriginY - 38, '+1 Cobalt Augment (Blue)', '#7fa8ff');
       }
       if (alCur >= 52 && Math.random() < 0.08 * craftMult) {
         hero.craft.augExalted = (hero.craft.augExalted || 0) + 1;
-        say(dropOriginX, curFloor - 50, '+1 Exalted Augment (Yellow)!', '#ff9a47');
+        say(dropOriginX, dropOriginY - 50, '+1 Exalted Augment (Yellow)!', '#fde047');
       }
       if (alCur >= 85 && Math.random() < 0.018 * craftMult) {
         hero.craft.augMythic = (hero.craft.augMythic || 0) + 1;
-        say(dropOriginX, curFloor - 62, '+1 APEX AUGMENT!', '#ffe066');
+        say(dropOriginX, dropOriginY - 62, '+1 APEX AUGMENT!', '#ffe066');
       }
       if (alCur >= 45 && Math.random() < 0.055 * craftMult) {
         hero.craft.annul = (hero.craft.annul || 0) + 1;
-        say(dropOriginX, curFloor - 44, '+1 Orb of Annulment', '#ff5d6c');
+        say(dropOriginX, dropOriginY - 44, '+1 Orb of Annulment', '#ff5d6c');
       }
       if (alCur >= 75 && Math.random() < 0.014 * craftMult) {
         hero.craft.lock = (hero.craft.lock || 0) + 1;
-        say(dropOriginX, curFloor - 70, '+1 FRACTURING SEAL!', '#ffe066');
+        say(dropOriginX, dropOriginY - 70, '+1 FRACTURING SEAL!', '#ffe066');
       }
       if (alCur >= 35 && Math.random() < 0.055 * craftMult) {
         hero.craft.linker = (hero.craft.linker || 0) + 1;
-        say(dropOriginX, curFloor - 56, '+1 Linker Prism', '#54d17a');
+        say(dropOriginX, dropOriginY - 56, '+1 Linker Prism', '#54d17a');
       }
       if (Math.random() < 0.15 * craftMult) {
         hero.craft.corrupt = (hero.craft.corrupt || 0) + 1;
-        say(dropOriginX, curFloor - 82, '+1 Orb of Corruption', '#ff3b5c');
+        say(dropOriginX, dropOriginY - 82, '+1 Orb of Corruption', '#ff3b5c');
       }
       if (Math.random() < 0.22 * craftMult) {
         const oid = rollRandomOmenId(alCur);
         hero.omens = hero.omens || {};
         hero.omens[oid] = (hero.omens[oid] || 0) + 1;
-        say(dropOriginX + 18, curFloor - 92, `+1 ${CRAFTING_OMENS[oid].name}`, CRAFTING_OMENS[oid].color);
+        say(dropOriginX + 18, dropOriginY - 92, `+1 ${CRAFTING_OMENS[oid].name}`, CRAFTING_OMENS[oid].color);
       }
       if (Math.random() < 0.30 * craftMult) hero.craft.reforge = (hero.craft.reforge || 0) + 1;
 
@@ -20936,13 +21551,13 @@ export function mountGearAndGrave(elements: {
         const gDef = LEGENDARY_GEMS_BY_ID[droppedGem.gemId];
         hero.gemBag.push(droppedGem);
         if (gDef) {
-          say(dropOriginX - 10, curFloor - 106, `LEGENDARY GEM! ${gDef.name} (${formatGemStars(droppedGem)})`, gDef.tier === 5 ? '#ffe066' : gDef.color);
+          say(dropOriginX - 10, dropOriginY - 106, `LEGENDARY GEM! ${gDef.name} (${formatGemStars(droppedGem)})`, gDef.tier === 5 ? '#ffe066' : gDef.color);
         }
         persist(true);
       }
       if (Math.random() < 0.35) dropSkillTome(d);
       if (Math.random() < 0.48) dropSupportGem(d);
-      if (!S.trial && Math.random() < 0.32) grantRandomEssenceSkillUnlock(dropOriginX, curFloor, true);
+      if (!S.trial && Math.random() < 0.32) grantRandomEssenceSkillUnlock(dropOriginX, dropOriginY, true);
       rune();
       hero.deep = Math.max(hero.deep || 1, d);
       if (d > save.best) save.best = d;
@@ -20971,7 +21586,7 @@ export function mountGearAndGrave(elements: {
             ? 0.035 + mMod.keyDropBonus / 100
             : 0;
         if (keyOdds > 0 && Math.random() < keyOdds) {
-          dropPinnacleKey(dropOriginX, curFloor);
+          dropPinnacleKey(dropOriginX, dropOriginY);
         }
       }
 
@@ -21027,7 +21642,7 @@ export function mountGearAndGrave(elements: {
         }
         if (Math.random() < 0.35 + pTier * 0.04) {
           hero.craft.augExalted = (hero.craft.augExalted || 0) + 1;
-          if (P) say(P.x, P.y - 76, '+1 Exalted Augment', '#ff9a47');
+          if (P) say(P.x, P.y - 76, '+1 Exalted Augment', '#fde047');
         }
         if (Math.random() < 0.06 + pTier * 0.025) {
           hero.craft.augMythic = (hero.craft.augMythic || 0) + 1;
@@ -21165,20 +21780,20 @@ export function mountGearAndGrave(elements: {
         const tkId = TRIAL_KEY_FOR_TIER[tkTier];
         if (tkId && Math.random() < 0.14 * craftMult) {
           hero.trialKeys[tkId] = (hero.trialKeys[tkId] || 0) + 1;
-          say(dropOriginX, curFloor - 76, `TRIAL KEY! +1 ${TRIAL_KEYS[tkId].name}`, TRIAL_KEYS[tkId].color);
+          say(dropOriginX, dropOriginY - 76, `TRIAL KEY! +1 ${TRIAL_KEYS[tkId].name}`, TRIAL_KEYS[tkId].color);
         }
         if (Math.random() < (ctx.pinnacleBossId ? 0.45 : raidDef ? 0.5 : 0.08) * craftMult) {
           const forceRar = Math.random() < (ctx.pinnacleBossId ? 0.11 : 0.03) ? (4 as const) : undefined;
           const jw = makeSkillJewel(alBoss, forceRar);
           hero.jewelBag = hero.jewelBag || [];
           hero.jewelBag.push(jw);
-          say(dropOriginX, curFloor - 92, `JEWEL DROP! ${jw.name}`, jw.rar === 4 ? '#ff9a47' : '#ffe066');
+          say(dropOriginX, dropOriginY - 92, `JEWEL DROP! ${jw.name}`, jw.rar === 4 ? '#ff6b1a' : '#fde047');
         }
         // Track Secret Mythic Yamato Quest ("The Severed Horizon") progress
         if (hero.yamatoQuest && hero.yamatoQuest.stage === 1) {
           if (ctx.pinnacleBossId) {
             hero.yamatoQuest.pinnacleCount = Math.min(5, (hero.yamatoQuest.pinnacleCount || 0) + 1);
-            say(dropOriginX, curFloor - 112, `✦ SEVERED SHEATH HUMS (${hero.yamatoQuest.pinnacleCount}/5 PINNACLES)`, '#7fe0ff');
+            say(dropOriginX, dropOriginY - 112, `✦ SEVERED SHEATH HUMS (${hero.yamatoQuest.pinnacleCount}/5 PINNACLES)`, '#7fe0ff');
           }
           if (d >= 25) {
             hero.yamatoQuest.depthPeak = Math.max(hero.yamatoQuest.depthPeak || 0, d);
@@ -22156,15 +22771,17 @@ export function mountGearAndGrave(elements: {
     joyAngle: 0,
     joyMag: 0
   };
+  let moveJoyX = 0;
+  let moveJoyY = 0;
   let forceTouchHud = false;
   let MAP: Record<string, string> = {};
   const REMAPPABLE_ACTIONS: { id: RemappableActionId; label: string }[] = [
-    { id: 'left', label: 'Move Left' },
-    { id: 'right', label: 'Move Right' },
-    { id: 'jump', label: 'Jump' },
-    { id: 'down', label: 'Drop Through Platform' },
+    { id: 'left', label: 'Move West (Left)' },
+    { id: 'right', label: 'Move East (Right)' },
+    { id: 'jump', label: 'Move North (Up)' },
+    { id: 'down', label: 'Move South (Down)' },
     { id: 'attack', label: 'Basic Attack' },
-    { id: 'dodge', label: 'Dodge Roll' },
+    { id: 'dodge', label: '360° Dodge Roll' },
     { id: 'parry', label: 'Parry / Guard' },
     { id: 'use', label: 'Interact / Revive / Use' },
     { id: 'flask', label: 'Drink Flask' },
@@ -22192,7 +22809,11 @@ export function mountGearAndGrave(elements: {
       arrowleft: 'left',
       arrowright: 'right',
       arrowdown: 'down',
-      arrowup: 'jump',
+      arrowup: 'up',
+      w: 'up',
+      s: 'down',
+      a: 'left',
+      d: 'right',
       ' ': 'jump',
       shift: 'dodge',
       escape: 'esc',
@@ -22207,11 +22828,18 @@ export function mountGearAndGrave(elements: {
     };
     (Object.keys(kb) as RemappableActionId[]).forEach((act) => {
       const k = String(kb[act] || '').toLowerCase();
-      if (k) next[k] = act;
+      if (!k) return;
+      // In 3/4 isometric mode, W / jump-key acts as Move North (up) while Space performs tactical Hop!
+      if (act === 'jump') {
+        next[k] = k === ' ' ? 'jump' : 'up';
+      } else {
+        next[k] = act;
+      }
     });
+    next[' '] = 'jump';
     MAP = next;
     HINTS.keys =
-      `Move ${fmtKeyLabel(kb.left)}/${fmtKeyLabel(kb.right)} · Jump ${fmtKeyLabel(kb.jump)}/Space · ` +
+      `Move ${fmtKeyLabel(kb.jump)}/${fmtKeyLabel(kb.left)}/${fmtKeyLabel(kb.down)}/${fmtKeyLabel(kb.right)} · Hop Space · ` +
       `Aim+LMB/${fmtKeyLabel(kb.attack)} · Parry RMB/${fmtKeyLabel(kb.parry)} · Dodge ${fmtKeyLabel(kb.dodge)} · ` +
       `Skills ${fmtKeyLabel(kb.s1)}/${fmtKeyLabel(kb.s2)}/${fmtKeyLabel(kb.s3)}/${fmtKeyLabel(kb.s4)}/${fmtKeyLabel(kb.s5)} · ` +
       `Flask ${fmtKeyLabel(kb.flask)}/1-5 · Soul [${fmtKeyLabel(kb.spectral)}] · Recall [${fmtKeyLabel(kb.recall)}] · ` +
@@ -22255,8 +22883,10 @@ export function mountGearAndGrave(elements: {
     touchPad.classList.add('touch-layout-editing');
     const soulBtn = document.getElementById('pad-soul-btn');
     const recBtn = document.getElementById('pad-recall-btn');
+    const dumBtn = document.getElementById('pad-dummy-btn');
     if (soulBtn) soulBtn.hidden = false;
     if (recBtn) recBtn.hidden = false;
+    if (dumBtn) dumBtn.hidden = false;
     applyTouchLayout();
 
     const dragState: { key: string; el: HTMLElement; sx: number; sy: number; ox: number; oy: number }[] = [];
@@ -22460,7 +23090,7 @@ export function mountGearAndGrave(elements: {
     const br = parseInt(bgHex.slice(0, 2), 16) || 16;
     const bg = parseInt(bgHex.slice(2, 4), 16) || 19;
     const bb = parseInt(bgHex.slice(4, 6), 16) || 30;
-    const hudAlpha = clamp(typeof settings.hudBgAlpha === 'number' ? settings.hudBgAlpha : 0.94, 0.55, 0.98);
+    const hudAlpha = clamp(typeof settings.hudBgAlpha === 'number' ? settings.hudBgAlpha : 0.9, 0.55, 0.98);
     const rootStyle = document.documentElement.style;
     rootStyle.setProperty('--bg', pal.bg);
     rootStyle.setProperty('--panel', pal.panel);
@@ -22470,6 +23100,14 @@ export function mountGearAndGrave(elements: {
     rootStyle.setProperty('--fg', pal.fg);
     rootStyle.setProperty('--dim', pal.dim);
     rootStyle.setProperty('--menu-bg', `rgba(${br}, ${bg}, ${bb}, ${hudAlpha.toFixed(2)})`);
+    rootStyle.setProperty('--hud-panel-fill', pal.panelFill);
+    rootStyle.setProperty('--hud-edge-hi', pal.panelEdgeHi);
+    rootStyle.setProperty('--hud-edge-lo', pal.panelEdgeLo);
+    rootStyle.setProperty('--hud-btn-face', pal.buttonFace);
+    rootStyle.setProperty('--hud-btn-edge', pal.buttonEdge);
+    rootStyle.setProperty('--hud-accent', pal.barAccent);
+    rootStyle.setProperty('--hud-text', pal.textPrimary);
+    rootStyle.setProperty('--hud-muted', pal.textMuted);
     const aaSpec = resolveAntiAliasSpec(settings.antiAlias, settings.pixelSharp);
     RENDER_SCALE = aaSpec.renderScale;
     const targetW = Math.round(W * RENDER_SCALE);
@@ -22582,6 +23220,16 @@ export function mountGearAndGrave(elements: {
           if (recallBtn.textContent !== wantRec) recallBtn.textContent = wantRec;
         }
       }
+      const dummyBtn = document.getElementById('pad-dummy-btn');
+      if (dummyBtn) {
+        const inHub = Boolean(S && S.mode === 'hub');
+        dummyBtn.hidden = !inHub;
+        if (inHub) {
+          dummyBtn.classList.toggle('dummy-off', !showDummyOverlay);
+          const wantDum = showDummyOverlay ? 'Dummy: ON' : 'Dummy: OFF';
+          if (dummyBtn.textContent !== wantDum) dummyBtn.textContent = wantDum;
+        }
+      }
       const joyAimBase = touchPad.querySelector('#joy-aim');
       const isLockedTarget = !P.spectral && lockOnActive && !!lockedFoe && !lockedFoe.dead;
       if (joyAimBase) joyAimBase.classList.toggle('locked-fire', isLockedTarget);
@@ -22625,7 +23273,12 @@ export function mountGearAndGrave(elements: {
       const t = e.changedTouches[i];
       if (e.type === 'touchstart') {
         const hit = document.elementFromPoint(t.clientX, t.clientY);
-        if (joyMoveEl && (hit === joyMoveEl || joyMoveEl.contains(hit)) && moveTouchId === null) {
+        const btnEl = hit ? (hit.closest('[data-k]') as HTMLElement | null) : null;
+        if (btnEl && touchPad.contains(btnEl)) {
+          // Priority 1: Exact skill/dodge/interact buttons NEVER get swallowed by aim or move joysticks
+          const kAttr = btnEl.getAttribute('data-k');
+          if (kAttr) btnTouches.set(t.identifier, kAttr);
+        } else if (joyMoveEl && (hit === joyMoveEl || joyMoveEl.contains(hit)) && moveTouchId === null) {
           moveTouchId = t.identifier;
           moveFlickArmed = true;
           // Mobile Enhanced Controls: Double-tap movement joystick within 300ms to Dodge!
@@ -22640,12 +23293,6 @@ export function mountGearAndGrave(elements: {
           }
         } else if (joyAimEl && (hit === joyAimEl || joyAimEl.contains(hit)) && aimTouchId === null) {
           aimTouchId = t.identifier;
-        } else if (hit) {
-          const btnEl = hit.closest('[data-k]') as HTMLElement | null;
-          if (btnEl && touchPad.contains(btnEl)) {
-            const kAttr = btnEl.getAttribute('data-k');
-            if (kAttr) btnTouches.set(t.identifier, kAttr);
-          }
         }
       } else if (e.type === 'touchend' || e.type === 'touchcancel') {
         if (t.identifier === moveTouchId) {
@@ -22684,19 +23331,19 @@ export function mountGearAndGrave(elements: {
             dx = (dx / d) * maxR;
             dy = (dy / d) * maxR;
           }
+          // Full 360° analog planar movement on left touch stick
+          const mag = Math.min(1, d / maxR);
+          if (mag > 0.16) {
+            moveJoyX = dx / maxR;
+            moveJoyY = dy / maxR;
+          } else {
+            moveJoyX = 0;
+            moveJoyY = 0;
+          }
           if (dx < -9) now.left = true;
           if (dx > 9) now.right = true;
-          if (dy > 20) now.down = true;
-          // Mobile Enhanced Controls: Flick movement thumbstick upward to Jump & Double Jump!
-          if (settings.mobileFlickControls) {
-            if (dy < -20 && moveFlickArmed) {
-              moveFlickArmed = false;
-              pressed.jump = true;
-              now.jump = true;
-            } else if (dy > -10) {
-              moveFlickArmed = true;
-            }
-          }
+          if (dy < -9) now.up = true;
+          if (dy > 9) now.down = true;
           updateJoystickVisual('joy-move', dx, dy, true);
           break;
         }
@@ -22705,6 +23352,8 @@ export function mountGearAndGrave(elements: {
     if (!moveFound) {
       moveTouchId = null;
       moveFlickArmed = true;
+      moveJoyX = 0;
+      moveJoyY = 0;
       updateJoystickVisual('joy-move', 0, 0, false);
     }
 
@@ -22756,7 +23405,7 @@ export function mountGearAndGrave(elements: {
       if (on) x.classList.add('on');
       else x.classList.remove('on');
     });
-    ['left', 'right', 'down', 'jump', 'dodge', 'attack', 'use', 'flask', 's1', 's2', 's3', 'bag', 'spectral', 'lockon', 'recall'].forEach((k) => {
+    ['left', 'right', 'up', 'down', 'jump', 'dodge', 'parry', 'attack', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'bag', 'spectral', 'lockon', 'recall', 'reload', 'dummy'].forEach((k) => {
       const on = !!now[k];
       if (on !== !!held[k]) {
         keys[k] = on;
@@ -22803,10 +23452,10 @@ export function mountGearAndGrave(elements: {
       if (cisternWipeBeat) {
         desired = 'cistern_wipe';
         fadeOpts = { hardCut: true };
-      } else if ((cr.heartSilenceT || 0) > 0) {
-        // 1.8s stillness after killing The Heart before Vault resolution blooms
+      } else if ((cr.heartSilenceT || 0) > 0 || (cr.phaseTransitionT || 0) > 0.9) {
+        // Negative-space silence beat during Heart death stillness or dramatic boss phase-drop transitions!
         desired = 'silence';
-        fadeOpts = { fadeSec: 0.45 };
+        fadeOpts = { fadeSec: 0.35 };
       } else if (cr.stage === 6 && cr.stageClear) {
         desired = 'cistern_aftermath';
         fadeOpts = { fadeSec: 3.4 };
@@ -22850,14 +23499,24 @@ export function mountGearAndGrave(elements: {
           }
         }
       } else if (cr.stage === 1 && !cr.brazierFirstLit && !cr.stageClear) {
-        // First steps in The Cistern: low drones, water, distant metal
+        // Stage 1: Flooded Intake — low subterranean drones, water, distant metal
         desired = 'cistern_approach';
         fadeOpts = { fadeSec: 3.0 };
+      } else if (cr.stage === 3) {
+        // Stage 3: Whispering Gallery — gothic choir nave resonance
+        desired = 'cistern_gallery';
+        fadeOpts = { fadeSec: 2.6 };
+        dynIntensity = cr.stageClear ? 0.15 : 0.35;
+      } else if (cr.stage === 5) {
+        // Stage 5: Abyssal Viaduct Span — wind-swept brass pendulum propulsion
+        desired = 'cistern_span';
+        fadeOpts = { fadeSec: 2.4 };
+        dynIntensity = cr.holdPlateCleared ? 0.25 : 0.65;
       } else {
-        // Between encounters: melody enters slowly with cavernous scale
+        // Between encounters: cavernous cistern exploration bed
         desired = 'cistern_explore';
         fadeOpts = { fadeSec: 3.2 };
-        dynIntensity = cr.stage === 5 ? 0.35 : 0.15;
+        dynIntensity = 0.22;
       }
     } else if (S.mode === 'run') {
       const liveReliquaryBoss = S.reliquaryArena
@@ -23084,8 +23743,17 @@ export function mountGearAndGrave(elements: {
       P.aimAngle = Math.atan2(ray, rax);
       P.aimActive = true;
     }
+    // Full 360° left-stick analog planar movement for gamepads
+    const lMag = Math.hypot(ax, ay);
+    if (lMag > 0.22) {
+      moveJoyX = clamp(ax, -1, 1);
+      moveJoyY = clamp(ay, -1, 1);
+    } else if (moveTouchId === null) {
+      moveJoyX = 0;
+      moveJoyY = 0;
+    }
 
-    ['left', 'right', 'down', 'jump', 'attack', 'dodge', 'parry', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'recall', 'reload', 'bag', 'spectral', 'map'].forEach((k) => {
+    ['left', 'right', 'up', 'down', 'jump', 'attack', 'dodge', 'parry', 'use', 'flask', 's1', 's2', 's3', 's4', 's5', 'recall', 'reload', 'bag', 'spectral', 'map'].forEach((k) => {
       if (now[k] !== !!padPrev[k]) {
         keys[k] = now[k];
         if (now[k]) pressed[k] = true;
@@ -23101,156 +23769,42 @@ export function mountGearAndGrave(elements: {
     while (d < -Math.PI) d += Math.PI * 2;
     return d;
   }
-  function physics(o: any, dt: number, usePlats: boolean) {
-    const ox = o.x;
-    const oy = o.y;
-    const hw = (o.w || 10) / 2;
-    const oh = o.h || 18;
-    let wallDir = 0;
-    o.x += o.vx * dt;
-    if (SOLIDS.length) {
-      for (let i = 0; i < SOLIDS.length; i++) {
-        const b = SOLIDS[i];
-        // Full vertical span check (no bottom gap!) so wall-sliding to the bottom of a tall wall never clips inside
-        if (o.x + hw > b.x && o.x - hw < b.x + b.w && oy > b.y + 2 && oy - oh < b.y + b.h) {
-          if (ox + hw <= b.x + 2 || (ox - hw < b.x + b.w - 2 && o.x < b.x + b.w / 2)) {
-            o.x = b.x - hw;
-            wallDir = 1;
-          } else {
-            o.x = b.x + b.w + hw;
-            wallDir = -1;
-          }
-          o.vx = 0;
-        }
-      }
-    }
-    o.vy += 700 * dt;
-    o.y += o.vy * dt;
-    let land = false;
-    if (o.y >= curFloor) {
-      o.y = curFloor;
+  function physics(o: any, dt: number, _usePlats: boolean) {
+    const pad = isAnyHubMode() ? 22 : 24;
+    if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) {
+      const safe = nudgeClearOfIsoSolids(Math.round(WW * 0.5), Math.round(WH * 0.5), o.r || 12, SOLIDS as IsoSolid[], WW, WH, pad + 6);
+      o.x = safe.x;
+      o.y = safe.y;
+      o.vx = 0;
       o.vy = 0;
-      land = true;
     }
-    if (SOLIDS.length) {
-      for (let i = 0; i < SOLIDS.length; i++) {
-        const b = SOLIDS[i];
-        if (o.x + hw > b.x + 1 && o.x - hw < b.x + b.w - 1) {
-          if (o.vy >= 0 && oy <= b.y + 4 && o.y >= b.y) {
-            o.y = b.y;
-            o.vy = 0;
-            land = true;
-          } else if (o.vy < 0 && oy - oh >= b.y + b.h - 4 && o.y - oh < b.y + b.h) {
-            o.y = b.y + b.h + oh;
-            o.vy = 0;
-          }
+    const res = resolveIsoPhysics(o, dt, SOLIDS as IsoSolid[], WW, WH, {
+      pad,
+      spiritWalls: S?.spiritWalls,
+      isPlayer: o === P,
+      spectral: o === P && !!P.spectral,
+      onSpiritWallBlock: (sw) => {
+        if ((P.soulWallHintCd || 0) <= 0) {
+          P.soulWallHintCd = 2.0;
+          say(sw.x + sw.w / 2, sw.y - 12, 'SPIRIT WALL · PHASE THROUGH IN SOUL FORM [R]!', '#9bf2ea');
         }
       }
-      // Minimum-Translation-Vector (MTV) de-embed: ALWAYS resolve along the smallest penetration axis
-      // so touching the bottom or side of a tall wall pushes out 1-2px sideways/downward instead of teleporting to the top!
-      for (let iter = 0; iter < 3; iter++) {
-        let resolvedAny = false;
-        for (let i = 0; i < SOLIDS.length; i++) {
-          const b = SOLIDS[i];
-          if (o.x + hw > b.x && o.x - hw < b.x + b.w && o.y > b.y && o.y - oh < b.y + b.h) {
-            const penL = o.x + hw - b.x;
-            const penR = b.x + b.w - (o.x - hw);
-            const penU = o.y - b.y;
-            const penD = b.y + b.h - (o.y - oh);
-            const minHoriz = Math.min(penL, penR);
-            const minVert = Math.min(penU, penD);
-            if (minHoriz <= minVert) {
-              if (penL <= penR) {
-                o.x = b.x - hw;
-                wallDir = 1;
-                if (o.vx > 0) o.vx = 0;
-              } else {
-                o.x = b.x + b.w + hw;
-                wallDir = -1;
-                if (o.vx < 0) o.vx = 0;
-              }
-            } else if (penD < penU) {
-              o.y = b.y + b.h + oh;
-              if (o.vy < 0) o.vy = 0;
-            } else {
-              o.y = b.y;
-              if (o.vy > 0) o.vy = 0;
-              land = true;
-            }
-            resolvedAny = true;
-          }
-        }
-        if (!resolvedAny) break;
+    });
+    // Out-of-bounds / pit / legacy-save safety soft-reset for local player
+    if (o === P) {
+      const outOfBounds = o.x < pad - 2 || o.x > WW - pad + 2 || o.y < pad - 2 || o.y > WH - pad + 2;
+      if (outOfBounds) {
+        const safe = nudgeClearOfIsoSolids(clamp(o.x, pad + 8, WW - pad - 8), clamp(o.y, pad + 8, WH - pad - 8), o.r || 11, SOLIDS as IsoSolid[], WW, WH, pad + 6);
+        o.x = safe.x;
+        o.y = safe.y;
       }
     }
-    // Soul-Only Spirit Barrier Walls: Solid to mortal bodies, completely permeable in Soul Form [R]!
-    if (o === P && !P.spectral && Array.isArray(S?.spiritWalls) && S.spiritWalls.length) {
-      for (let wi = 0; wi < S.spiritWalls.length; wi++) {
-        const sw = S.spiritWalls[wi];
-        if (sw.unlocked) continue;
-        if (o.x + hw > sw.x && o.x - hw < sw.x + sw.w && o.y > sw.y && o.y - oh < sw.y + sw.h) {
-          const penL = o.x + hw - sw.x;
-          const penR = sw.x + sw.w - (o.x - hw);
-          if (penL <= penR) {
-            o.x = sw.x - hw;
-            if (o.vx > 0) o.vx = 0;
-          } else {
-            o.x = sw.x + sw.w + hw;
-            if (o.vx < 0) o.vx = 0;
-          }
-          if ((P.soulWallHintCd || 0) <= 0) {
-            P.soulWallHintCd = 2.0;
-            say(sw.x + sw.w / 2, sw.y - 10, 'SPIRIT WALL · PHASE THROUGH IN SOUL FORM [R]!', '#9bf2ea');
-          }
-        }
-      }
-    }
-    let standPlat: any = null;
-    if (!land && usePlats && o.vy >= 0 && !(o === P && P.dropT > 0)) {
-      PLATS.forEach((p) => {
-        const tol = p.moving ? 6 : 2;
-        if (oy <= p.y + tol && o.y >= p.y - (p.moving ? 2 : 0) && o.x > p.x - 4 && o.x < p.x + p.w + 4) {
-          o.y = p.y;
-          o.vy = 0;
-          land = true;
-          standPlat = p;
-        }
-      });
-    }
-    o.standPlat = standPlat;
-    if (o.x <= 8) {
-      o.x = 8;
-      if (!land) wallDir = -1;
-    } else if (o.x >= WW - 8) {
-      o.x = WW - 8;
-      if (!land) wallDir = 1;
-    }
-    // Check 2px adjacency to SOLIDS or room edges while airborne for reliable wall-slide / wall-jump
-    if (!land && wallDir === 0) {
-      if (o.x <= 10.5) wallDir = -1;
-      else if (o.x >= WW - 10.5) wallDir = 1;
-      else if (SOLIDS.length) {
-        for (let i = 0; i < SOLIDS.length; i++) {
-          const b = SOLIDS[i];
-          if (o.y > b.y + 4 && o.y - oh < b.y + b.h - 4) {
-            if (Math.abs(o.x + hw - b.x) <= 2.5) {
-              wallDir = 1;
-              break;
-            }
-            if (Math.abs(o.x - hw - (b.x + b.w)) <= 2.5) {
-              wallDir = -1;
-              break;
-            }
-          }
-        }
-      }
-    }
-    o.onGround = land;
-    o.wallDir = land ? 0 : wallDir;
-    return land;
+    return res.landed || o.z <= 0.2;
   }
   function touching(a: any, b: any) {
-    return Math.abs(a.x - b.x) < (a.w + b.w) / 2 && a.y > b.y - b.h && b.y > a.y - a.h;
+    const ra = Number(a.r || (a.w ? a.w * 0.45 : 9));
+    const rb = Number(b.r || (b.w ? b.w * 0.45 : 10));
+    return Math.hypot(a.x - b.x, a.y - b.y) < ra + rb + 2;
   }
 
   function syncCrossbowAmmo() {
@@ -23398,9 +23952,31 @@ export function mountGearAndGrave(elements: {
     const swingDur = clamp(effAtkCd * 0.86, isYamato ? 0.072 : 0.06, 0.28);
     P.comboSwingDur = swingDur;
 
-    const ang = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
-    P.face = Math.cos(ang) >= 0 ? 1 : -1;
+    let ang = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
     const B = BASES[ST.weapon] || {};
+    // 3/4 Isometric Melee Sticky Target Assist: gently magnetize swing angle toward nearest foe in front cone
+    if (isMelee(ST.weapon) && !(lockOnActive && lockedFoe && !lockedFoe.dead)) {
+      const assistReach = ((B.reach || 22) * (isYamato ? 1.45 : 1.25)) + 34;
+      let bestScore = Infinity;
+      let bestAng: number | null = null;
+      for (let i = 0; i < foes.length; i++) {
+        const f = foes[i];
+        if (!f || f.dead || f.born > 0) continue;
+        const d = Math.hypot(f.x - P.x, f.y - P.y);
+        if (d > assistReach + (f.r || 12)) continue;
+        const aTo = Math.atan2(f.y - P.y, f.x - P.x);
+        const da = Math.abs(angleDiff(aTo, ang));
+        if (da <= 0.68) {
+          const score = d + da * 38;
+          if (score < bestScore) {
+            bestScore = score;
+            bestAng = aTo;
+          }
+        }
+      }
+      if (bestAng !== null) ang = bestAng;
+    }
+    P.face = Math.cos(ang) >= 0 ? 1 : -1;
     const trCol = isYamato
       ? '#38bdf8'
       : basicSup && basicSup.colors.length
@@ -23414,12 +23990,16 @@ export function mountGearAndGrave(elements: {
       const isDaggerFam = isDagger(wepB) || wepB === 'scimitar' || wepB === 'cutlass';
       const baseReach =
         (B.reach || 22) *
-        (1 + (B.two ? ST.twoHandReachPct / 100 : 0) + (ST.aoePct + (basicSup ? basicSup.aoePct : 0)) * 0.003) *
-        (isYamato ? 1.32 : 1);
+        0.56 *
+        (1 + (B.two ? ST.twoHandReachPct / 100 : 0) + (ST.aoePct + (basicSup ? basicSup.aoePct : 0)) * 0.0022) *
+        (isYamato ? 1.24 : 1);
       let reach = baseReach;
       let hitMult = 1.0;
-      let coneHalf = 1.25;
+      let coneHalf = isHammer ? 1.02 : 0.85;
       let extraCritDmg = 0;
+      // Crisp forward melee step-in commitment on every swing
+      P.vx += Math.cos(ang) * 34;
+      P.vy += Math.sin(ang) * 34;
 
       if (isYamato) {
         if (comboStep === 0) {
@@ -23563,10 +24143,12 @@ export function mountGearAndGrave(elements: {
 
       foes.slice().forEach((e) => {
         const dx = e.x - P.x,
-          dy = e.y - e.h / 2 - (P.y - 10),
+          dy = e.y - P.y,
           dist = Math.hypot(dx, dy),
-          angTo = Math.atan2(dy, dx);
-        if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < coneHalf)) {
+          angTo = Math.atan2(dy, dx),
+          eRad = Number(e.r || (e.w ? e.w * 0.5 : 10));
+        // Tight directional 3/4 melee cone (no free behind-the-player hits!)
+        if (dist < 9 + eRad * 0.45 || (dist < reach + eRad + 4 && Math.abs(angleDiff(angTo, ang)) < coneHalf)) {
           strike(e, hitMult * apsOverflow, false, false, basicSup, extraCritDmg);
           if (!isYamato && comboStep === 1 && isDaggerFam && !e.dead) {
             strike(e, hitMult * apsOverflow, true, false, basicSup, extraCritDmg);
@@ -23574,39 +24156,37 @@ export function mountGearAndGrave(elements: {
         }
       });
 
-      // YAMATO 5-Hit Electric-Blue Spatial Cuts:
-      // Hits 1–4: Small, clean singular blue spatial setup cuts — NO sphere, NO ring, NO screen shake!
+      // YAMATO 5-Hit Electric-Blue Planar Spatial Cuts:
+      // Hits 1–4: Crisp singular blue spatial setup slices on the 2D floor plane.
       // Hit 5 ONLY: JUDGMENT CUT END — massive shattered sapphire multi-slash dimensional sphere + shake!
       if (isYamato) {
         if (comboStep < 4) {
           const sliceAngles = [0.02, -0.88, 0.88, Math.PI * 0.5];
           const sliceDists = [1.05, 1.15, 1.12, 1.28];
-          const sliceRads = [0.28, 0.32, 0.34, 0.38];
+          const sliceRads = [0.3, 0.34, 0.36, 0.4];
           const sliceCols = ['#38bdf8', '#60a5fa', '#7fe0ff', '#bae6fd'];
           const sliceAng = ang + sliceAngles[comboStep] * P.face + (Math.random() - 0.5) * 0.08;
           const jcDist = reach * sliceDists[comboStep];
           const jx = P.x + Math.cos(ang) * jcDist;
-          const jy = P.y - 10 + Math.sin(ang) * jcDist * 0.65;
-          const jcRad = Math.max(15, reach * sliceRads[comboStep]);
-          fx.push({ yamatoCut: [jx, jy, jcRad, 1, sliceAng], c: sliceCols[comboStep], t: 0.14, maxT: 0.14 });
+          const jy = P.y + Math.sin(ang) * jcDist;
+          const jcRad = Math.max(18, reach * sliceRads[comboStep]);
+          fx.push({ yamatoCut: [jx, jy - 8, jcRad, 1, sliceAng], c: sliceCols[comboStep], t: 0.14, maxT: 0.14 });
           foes.slice().forEach((e) => {
-            if (!e.dead && Math.hypot(e.x - jx, e.y - e.h / 2 - jy) < Math.max(28, jcRad * 1.45) + e.w * 0.55) {
+            if (!e.dead && Math.hypot(e.x - jx, e.y - jy) < Math.max(30, jcRad * 1.48) + (e.r || e.w * 0.5)) {
               strike(e, (0.48 + comboStep * 0.06) * apsOverflow, true, false, basicSup, 22);
             }
           });
         } else {
-          // Hit 5 ONLY: Judgment Cut End — shattered blue multi-slash dimensional sphere ahead of the wielder
-          const jceX = P.x + Math.cos(ang) * (reach * 1.18);
-          const jceY = P.y - 12 + Math.sin(ang) * (reach * 0.45);
-          const jceRad = Math.max(82, reach * 1.98);
-          fx.push({ yamatoCut: [jceX, jceY, jceRad, 13, ang], c: '#38bdf8', t: 0.44, maxT: 0.44 });
-          fx.push({ ring: [jceX, jceY, jceRad], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
-          // Crisp hip-sheath click glint on wielder
+          const jceX = P.x + Math.cos(ang) * (reach * 1.16);
+          const jceY = P.y + Math.sin(ang) * (reach * 1.16);
+          const jceRad = Math.max(84, reach * 1.98);
+          fx.push({ yamatoCut: [jceX, jceY - 10, jceRad, 13, ang], c: '#38bdf8', t: 0.44, maxT: 0.44 });
+          fx.push({ ring: [jceX, jceY - 8, jceRad], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
           fx.push({ star: [P.x - P.face * 5, P.y - 9, 13], c: '#e0f2fe', t: 0.18, maxT: 0.18 });
           addShake(5.5, 0.2);
-          burstParticles(jceX, jceY, 24, '#38bdf8', 70, 235, { grav: 0, size: 2.7, altCol: '#e0f2fe', life: 0.38 });
+          burstParticles(jceX, jceY - 8, 24, '#38bdf8', 70, 235, { grav: 0, size: 2.7, altCol: '#e0f2fe', life: 0.38 });
           foes.slice().forEach((e) => {
-            if (!e.dead && Math.hypot(e.x - jceX, e.y - e.h / 2 - jceY) < jceRad + e.w * 0.5) {
+            if (!e.dead && Math.hypot(e.x - jceX, e.y - jceY) < jceRad * 1.18 + (e.r || e.w * 0.5)) {
               strike(e, 0.95 * apsOverflow, true, false, basicSup, 55);
             }
           });
@@ -23995,16 +24575,14 @@ export function mountGearAndGrave(elements: {
     } else {
       P.swing = swingDur;
       P.swingAngle = ang;
-      if (!usingXbow) {
-        P.bowDrawMax = clamp(effAtkCd * 0.82, 0.06, 0.24);
-        P.bowDrawT = P.bowDrawMax;
-      }
+      P.bowDrawMax = clamp(effAtkCd * 0.82, 0.07, 0.24);
+      P.bowDrawT = P.bowDrawMax;
       sfx('shoot');
       burstParticles(P.x + Math.cos(ang) * 8, P.y - 10 + Math.sin(ang) * 8, 5 + comboStep * 2, comboStep === 2 ? '#fde047' : trCol, 35, 105, { ang, spread: 0.7, grav: 35, life: 0.2 });
       const isRepeater = ST.weapon === 'repeater_crossbow';
       const baseShots = (isRepeater ? 2 : 1) + (comboStep === 1 ? 1 : 0);
       let arrowCount = baseShots + extraProj;
-      const comboMult = (comboStep === 2 ? 1.38 : arrowCount > 1 ? (isRepeater ? 0.66 : 0.72) : 1) * apsOverflow;
+      const comboMult = (comboStep === 2 ? 1.44 : arrowCount > 1 ? (isRepeater ? 0.72 : 0.78) : 1.14) * apsOverflow;
       const comboPierceBonus = comboStep === 2 ? 1 : 0;
       if (arrowCount > 1) {
         const spreadStep = isRepeater ? 0.08 : 0.11;
@@ -24016,7 +24594,7 @@ export function mountGearAndGrave(elements: {
         shoot(0, comboMult, false, false, false, basicSup, comboPierceBonus);
       }
       if (ST.deadeye3rd && P.shotCount % 3 === 2) {
-        shoot(-0.12, 0.75, false, false, false, basicSup);
+        shoot(-0.12, 0.8, false, false, false, basicSup);
         arrowCount++;
       }
       if (mpClient.inRoom) {
@@ -24029,7 +24607,7 @@ export function mountGearAndGrave(elements: {
           color: trCol,
           count: arrowCount,
           spread: isRepeater ? 0.08 : 0.13,
-          spd: B.spd || (isCrossbow(ST.weapon) ? 440 : 350)
+          spd: B.spd || (isCrossbow(ST.weapon) ? 720 : 660)
         });
       }
       if (usingXbow) {
@@ -24118,7 +24696,7 @@ export function mountGearAndGrave(elements: {
     extraPierce = 0
   ) {
     const B = BASES[ST.weapon] || {};
-    const spd = wave ? 260 : (B.spd || (magic ? 210 : isCrossbow(ST.weapon) ? 440 : 350)) * (extraPierce > 0 ? 1.15 : 1);
+    const spd = wave ? 260 : (B.spd || (magic ? 250 : isCrossbow(ST.weapon) ? 720 : 660)) * (extraPierce > 0 ? 1.12 : 1);
     const baseAng = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
     const ang = baseAng + angleOffset;
     const sup = supOverride || null;
@@ -24232,16 +24810,16 @@ export function mountGearAndGrave(elements: {
 
     updateCisternScreenSpray(dt);
 
-    // Scripted Cistern Vista Camera Beat (brief 3.4s architectural breath — soft pause only for first 1.6s, skippable after 1.3s)
+    // Scripted Cistern Vista Camera Beat (~2.15s architectural pan onto real landmark — skippable after 0.9s)
     if (S.cisternRaid?.vista) {
       const v = S.cisternRaid.vista;
       v.t += dt;
-      if (!v.whisperSent && v.t >= 0.65) {
+      if (!v.whisperSent && v.t >= 0.75) {
         v.whisperSent = true;
-        queueCisternWhisper(v.whisper, 5.0, { id: v.id });
+        if (v.whisper) queueCisternWhisper(v.whisper, 4.6, { id: v.id });
       }
       if (P) P.inv = Math.max(P.inv || 0, 0.35);
-      if (v.t >= 1.3 && (pressed.jump || pressed.dodge || pressed.attack)) {
+      if (v.t >= 0.9 && (pressed.jump || pressed.dodge || pressed.attack)) {
         v.lockT = 0;
       }
       if (v.t >= v.maxT) {
@@ -25066,20 +25644,19 @@ export function mountGearAndGrave(elements: {
 
     const minionCollidesSolid = (mx: number, my: number): boolean => {
       if (!SOLIDS.length) return false;
-      const hw = 6;
-      const hh = 14;
+      const r = 7;
       for (let bi = 0; bi < SOLIDS.length; bi++) {
         const b = SOLIDS[bi];
-        if (mx + hw > b.x && mx - hw < b.x + b.w && my > b.y && my - hh < b.y + b.h) return true;
+        if (b.kind === 'water' || b.kind === 'chasm' || b.kind === 'basin') continue;
+        if (mx + r > b.x && mx - r < b.x + b.w && my + r > b.y && my - r < b.y + b.h) return true;
       }
       return false;
     };
 
-    // Passive Essence Minions AI (Summoner & Sceptre innate minions) with Wall Collision, LOS Checks, Player Leashing & Cast-On Triggers
+    // Passive Essence Minions AI (3/4 Planar Orbital Steering, Obstacle Avoidance, LOS Checks & Player Leashing)
     if (minions.length && S.mode !== 'dead') {
       const mSpdMult = 1 + (ST.minionSpdPct || 0) / 100;
       const mDmgMult = 1 + (ST.minionDmgPct || 0) / 100;
-      // When detached in Soul Mode, passive minions anchor & guard around your resting Mortal Body!
       const anchorX = P.spectral && P.bodyActive && Number.isFinite(P.bodyX) ? P.bodyX : P.x;
       const anchorY = P.spectral && P.bodyActive && Number.isFinite(P.bodyY) ? P.bodyY : P.y;
       const validMark =
@@ -25087,7 +25664,7 @@ export function mountGearAndGrave(elements: {
         !S.minionMark.dead &&
         S.minionMark.born <= 0 &&
         (S.minionMarkT || 0) > 0 &&
-        Math.hypot(S.minionMark.x - anchorX, S.minionMark.y - anchorY) < (S.minionMark.type === 'dummy' ? 230 : 280)
+        Math.hypot(S.minionMark.x - anchorX, S.minionMark.y - anchorY) < (S.minionMark.type === 'dummy' ? 250 : 300)
           ? S.minionMark
           : null;
       minions.forEach((m, mi) => {
@@ -25095,7 +25672,7 @@ export function mountGearAndGrave(elements: {
           m.respawnT -= dt;
           if (m.respawnT <= 0) {
             m.hp = m.maxHp;
-            const rs = nudgeClearOfSolids(clamp(anchorX + (mi % 2 === 0 ? -24 : 24), 20, WW - 20), anchorY, 7, 16);
+            const rs = nudgeClearOfSolids(clamp(anchorX + (mi % 2 === 0 ? -24 : 24), 24, WW - 24), anchorY, 8, 16);
             m.x = rs.x;
             m.y = rs.y;
           }
@@ -25104,22 +25681,22 @@ export function mountGearAndGrave(elements: {
         const bp = MINION_BLUEPRINTS[m.archId as MinionArchetypeId];
         if (!bp) return;
         const isFlying = bp.role === 'flyer';
-        const homeX = clamp(anchorX + (mi % 2 === 0 ? -1 : 1) * (24 + Math.floor(mi / 2) * 18), 20, WW - 20);
-        const homeY = isFlying ? Math.max(40, anchorY - 24 - (mi % 3) * 8) : anchorY;
-        // Teleport / Leash minion immediately if it gets too far from its anchor or wedged inside geometry
-        if (Math.hypot(m.x - anchorX, m.y - anchorY) > 295 || minionCollidesSolid(m.x, m.y)) {
+        const orbitAng = S.t * 0.9 + (mi * Math.PI * 2) / Math.max(1, minions.length);
+        const orbitRad = 28 + Math.floor(mi / 4) * 16;
+        const homeX = clamp(anchorX + Math.cos(orbitAng) * orbitRad, 24, WW - 24);
+        const homeY = clamp(anchorY + Math.sin(orbitAng) * orbitRad * 0.78, 36, WH - 24);
+        if (Math.hypot(m.x - anchorX, m.y - anchorY) > 310 || (!isFlying && minionCollidesSolid(m.x, m.y))) {
           fx.push({ ring: [m.x, m.y - 10, 12], c: bp.color, t: 0.16, maxT: 0.16 });
-          const safeHome = nudgeClearOfSolids(homeX, homeY, 7, 16, { flyer: isFlying });
+          const safeHome = nudgeClearOfSolids(homeX, homeY, 8, 16, { flyer: isFlying });
           m.x = safeHome.x;
           m.y = safeHome.y;
           m.face = P.face || 1;
           fx.push({ ring: [m.x, m.y - 10, 14], c: '#c98aff', t: 0.18, maxT: 0.18 });
           burstParticles(m.x, m.y - 10, 5, bp.color, 25, 75, { grav: 0, altCol: '#ffffff', life: 0.2, size: 2 });
         }
-        // Only target foes with real Line-of-Sight from the minion or its owner anchor (no wall-cheese!)
         const canSeeFoe = (f: any) =>
-          hasLineOfSight(m.x, m.y - 10, f.x, f.y - f.h * 0.5) ||
-          hasLineOfSight(anchorX, anchorY - 12, f.x, f.y - f.h * 0.5);
+          hasLineOfSight(m.x, m.y, f.x, f.y) ||
+          hasLineOfSight(anchorX, anchorY, f.x, f.y);
         const target =
           (validMark && canSeeFoe(validMark) ? validMark : null) ||
           foes
@@ -25127,29 +25704,22 @@ export function mountGearAndGrave(elements: {
               (f) =>
                 !f.dead &&
                 f.born <= 0 &&
-                Math.hypot(f.x - anchorX, f.y - anchorY) < (f.type === 'dummy' ? 210 : 265) &&
+                Math.hypot(f.x - anchorX, f.y - anchorY) < (f.type === 'dummy' ? 230 : 285) &&
                 canSeeFoe(f)
             )
             .sort((a, b) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y))[0];
         const tx = target ? target.x : homeX;
-        const ty = target ? (isFlying ? Math.max(40, target.y - target.h - 14) : target.y) : homeY;
+        const ty = target ? target.y : homeY;
         const dist = Math.hypot(tx - m.x, ty - m.y);
         const spd = bp.speed * mSpdMult;
-        if (dist > (target ? bp.range * 0.78 : 14)) {
-          const stepX = ((tx - m.x) / Math.max(1, dist)) * spd * dt;
-          const stepY = ((ty - m.y) / Math.max(1, dist)) * spd * dt;
-          const nextX = clamp(m.x + stepX, 16, WW - 16);
-          if (!minionCollidesSolid(nextX, m.y)) {
-            m.x = nextX;
-          } else if (!minionCollidesSolid(nextX, Math.max(36, m.y - 8))) {
-            // Allow stepping up a tiny ledge lip without phasing through full walls
-            m.x = nextX;
-            m.y = Math.max(36, m.y - 8);
-          }
-          const nextY = clamp(m.y + stepY, 36, curFloor);
-          if (!minionCollidesSolid(m.x, nextY)) {
-            m.y = nextY;
-          }
+        if (dist > (target ? bp.range * 0.76 : 12)) {
+          const stDir = isFlying
+            ? { ux: (tx - m.x) / Math.max(1, dist), uy: (ty - m.y) / Math.max(1, dist) }
+            : steerIsoDirection(m.x, m.y, tx, ty, 7, SOLIDS as IsoSolid[], 24);
+          const nextX = clamp(m.x + stDir.ux * spd * dt, 22, WW - 22);
+          const nextY = clamp(m.y + stDir.uy * spd * dt, 34, WH - 22);
+          if (isFlying || !minionCollidesSolid(nextX, m.y)) m.x = nextX;
+          if (isFlying || !minionCollidesSolid(m.x, nextY)) m.y = nextY;
           m.face = tx >= m.x ? 1 : -1;
         }
         m.cd = Math.max(0, (m.cd || 0) - dt * mSpdMult);
@@ -25222,15 +25792,19 @@ export function mountGearAndGrave(elements: {
       statsDirty = false;
     }
 
-    // Rising Flood Mechanic (Unique Astrolabe: The Drowning Cistern)
-    if (S.mode === 'run' && !S.done && !S.boss && S.astStats?.mechanic === 'rising_water' && S.floodY !== undefined) {
-      const riseSpd = 12.5 + Math.max(0, (S.room || 1) - 1) * 1.4;
-      S.floodY = Math.max(76, S.floodY - riseSpd * dt);
-      if (P.y > S.floodY + 8) {
-        P.vx *= 0.92;
+    // Rising Flood Mechanic (3/4 Isometric Shrinking Perimeter Tide — Unique Astrolabe: The Drowning Cistern)
+    if (S.mode === 'run' && !S.done && !S.boss && S.astStats?.mechanic === 'rising_water' && S.floodInset !== undefined) {
+      const riseSpd = 0.011 + Math.max(0, (S.room || 1) - 1) * 0.0018;
+      S.floodInset = Math.min(0.36, (S.floodInset || 0) + riseSpd * dt);
+      const ix = WW * S.floodInset;
+      const iy = WH * S.floodInset;
+      const inFlood = P.x < ix || P.x > WW - ix || P.y < iy || P.y > WH - iy;
+      if (inFlood) {
+        P.vx *= 0.9;
+        P.vy *= 0.9;
         S.floodTick = (S.floodTick || 0) + dt;
         if (Math.random() < dt * 8 && fx.length < MAX_FX) {
-          fx.push({ p: [P.x + rnd(-8, 8), P.y - rnd(4, 16), rnd(-10, 10), -rnd(22, 48)], c: '#7fe0ff', t: 0.45, maxT: 0.45, sz: 2.5, grav: -30 });
+          fx.push({ p: [P.x + rnd(-8, 8), P.y - rnd(4, 14), rnd(-10, 10), -rnd(22, 48)], c: '#7fe0ff', t: 0.45, maxT: 0.45, sz: 2.5, grav: -30 });
         }
         if (S.floodTick >= 0.72) {
           S.floodTick = 0;
@@ -25239,7 +25813,7 @@ export function mountGearAndGrave(elements: {
             recordPlayerDamageSource({ name: 'Rising Floodwater', act: 'Drowning' }, drownDmg, 'cold', 'Environmental Hazard');
             P.hp -= drownDmg;
             sfx('hurt');
-            say(P.x, P.y - 26, `-${drownDmg} DROWNING! CLIMB UP!`, '#38bdf8');
+            say(P.x, P.y - 26, `-${drownDmg} FLOOD TIDE! MOVE INWARD!`, '#38bdf8');
             if (P.hp <= 0) {
               die();
               return;
@@ -25311,6 +25885,7 @@ export function mountGearAndGrave(elements: {
       if (pressed.s1) useSkill(0);
       if (pressed.lockon) toggleMobileLockOn();
       if (pressed.recall) startOrToggleRecall();
+      if (pressed.dummy && S.mode === 'hub') toggleDummyOverlay();
     }
 
     // Crossbow Magazine Sync, Reload Timer & Manual Reload
@@ -25439,32 +26014,46 @@ export function mountGearAndGrave(elements: {
       if (pressed.s5) useSkill(4);
     }
 
-    // Momentum & Movement Engine (smooth acceleration, air momentum preservation, wall-slide, wall-jump, variable jump)
+    // 3/4 Isometric 360° Planar Movement Engine (WASD / Arrows / Twin-Stick + Tactical Hop + 360° Dodge Roll)
     const isCarryingCoreRelic = Boolean(
       S.cisternRaid?.coreRelic?.carried &&
         (!mpClient.inRoom || !S.cisternRaid.coreRelic.carrierId || S.cisternRaid.coreRelic.carrierId === mpClient.localPlayerId)
     );
-    const dir = uiOpen ? 0 : (keys.right ? 1 : 0) - (keys.left ? 1 : 0),
-      chillMult = P.chillT > 0 ? 0.72 : 1,
-      hubBoost = isAnyHubMode() ? 1.38 : 1,
+    let dirX = uiOpen ? 0 : (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    let dirY = uiOpen ? 0 : (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+    if (!uiOpen && Math.hypot(moveJoyX, moveJoyY) > 0.16) {
+      dirX = moveJoyX;
+      dirY = moveJoyY;
+    }
+    const dirLen = Math.hypot(dirX, dirY);
+    if (dirLen > 1) {
+      dirX /= dirLen;
+      dirY /= dirLen;
+    }
+    const chillMult = P.chillT > 0 ? 0.72 : 1,
+      hubBoost = isAnyHubMode() ? 1.32 : 1,
       relicCarryMult = isCarryingCoreRelic ? 0.78 : 1,
-      spd = (112 + (ST.baseMoveFlat || 0)) * (1 + ST.move / 100) * chillMult * hubBoost * relicCarryMult;
-    if (dir && P.roll <= 0 && !aimInput.joyActive) P.face = dir;
+      spd = (118 + (ST.baseMoveFlat || 0)) * (1 + ST.move / 100) * chillMult * hubBoost * relicCarryMult;
+    if (dirLen > 0.12 && P.roll <= 0 && !aimInput.joyActive) {
+      if (Math.abs(dirX) > 0.15) P.face = dirX > 0 ? 1 : -1;
+      P.moveAngle = Math.atan2(dirY, dirX);
+    }
 
     const dreadVault = boonRank('curse_dread_vault');
     if (P.roll > 0) {
-      const rollSpd = (dreadVault > 0 ? 320 : 278) * (isCarryingCoreRelic ? 0.72 : 1);
-      P.vx = P.face * rollSpd;
-      // Perfect Dodge detection: dodging cleanly past an incoming shot or active enemy wind-up grants +25% Move & +15% Damage for 2.5s
+      const rollSpd = (dreadVault > 0 ? 315 : 275) * (isCarryingCoreRelic ? 0.72 : 1);
+      const rAng = P.rollAngle !== undefined ? P.rollAngle : P.moveAngle !== undefined ? P.moveAngle : P.face >= 0 ? 0 : Math.PI;
+      P.vx = Math.cos(rAng) * rollSpd;
+      P.vy = Math.sin(rAng) * rollSpd;
       if (S.mode === 'run' && (P.perfectDodgeCd || 0) <= 0) {
         const dodgedThreat =
-          shots.some((s) => !s.mine && Math.hypot(s.x - P.x, s.y - (P.y - 10)) < 26) ||
-          foes.some((f) => !f.dead && f.wind > 0 && Math.hypot(f.x - P.x, f.y - P.y) < (f.w || 20) + 46);
+          shots.some((s) => !s.mine && Math.hypot(s.x - P.x, s.y - P.y) < 28) ||
+          foes.some((f) => !f.dead && f.wind > 0 && Math.hypot(f.x - P.x, f.y - P.y) < (f.r || 14) + 52);
         if (dodgedThreat) {
           P.perfectDodgeT = 2.5;
           P.perfectDodgeCd = 3.0;
           markStatsDirty();
-          fx.push({ ring: [P.x, P.y - 10, 26], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+          fx.push({ ring: [P.x, P.y - 8, 26], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
           say(P.x, P.y - 32, 'PERFECT DODGE! +25% SPD · +15% DMG', '#7fe0ff');
           if ((ST?.dodgeDotCleanse || 0) > 0 && shavePlayerDots(1.5)) {
             say(P.x, P.y - 46, 'AILMENT SHAVED (-1.5s)!', '#34d399');
@@ -25472,22 +26061,28 @@ export function mountGearAndGrave(elements: {
           chargeCastOnMeter('cast_on_evade', 30);
         }
       }
-    } else if (P.wallJumpLock > 0) {
-      // Preserve crisp wall-jump horizontal kick briefly while allowing light air steering
-      if (dir) P.vx += dir * 420 * dt;
     } else {
-      const targetVx = dir * spd;
-      const accel = P.onGround ? (P.onFrost ? (dir ? 320 : 190) : dir ? 1280 : 1480) : dir ? 780 : 260;
-      if (P.vx < targetVx) P.vx = Math.min(targetVx, P.vx + accel * dt);
-      else if (P.vx > targetVx) P.vx = Math.max(targetVx, P.vx - accel * dt);
+      const targetVx = dirX * spd;
+      const targetVy = dirY * spd;
+      const accel = P.onFrost ? (dirLen > 0.05 ? 360 : 210) : dirLen > 0.05 ? 1420 : 1620;
+      const dvx = targetVx - (P.vx || 0);
+      const dvy = targetVy - (P.vy || 0);
+      const dv = Math.hypot(dvx, dvy);
+      if (dv <= accel * dt || dv < 0.01) {
+        P.vx = targetVx;
+        P.vy = targetVy;
+      } else {
+        P.vx += (dvx / dv) * accel * dt;
+        P.vy += (dvy / dv) * accel * dt;
+      }
     }
 
-    // Build momentum while sprinting or chaining wall-jumps/dodges
-    if (Math.abs(P.vx) > spd * 0.82 && dir !== 0) {
+    const moveSpd = Math.hypot(P.vx || 0, P.vy || 0);
+    if (moveSpd > spd * 0.8 && dirLen > 0.2) {
       P._momBuild = (P._momBuild || 0) + dt;
       if (P._momBuild >= 0.75) {
         P._momBuild = 0;
-        const nextMom = 1; // Strict 1-stack cap (timer refresh only)
+        const nextMom = 1;
         if (nextMom !== P.momentum) {
           P.momentum = nextMom;
           ST = stats();
@@ -25500,19 +26095,23 @@ export function mountGearAndGrave(elements: {
       P._momBuild = Math.max(0, (P._momBuild || 0) - dt * 0.7);
     }
 
-    if (Math.abs(P.vx) > 12 && P.onGround) {
+    if (moveSpd > 14 && (P.z || 0) <= 0.5) {
       const prevStep = Math.floor(P.walkT / 3.4);
       P.walkT += dt * 11;
-      if (Math.floor(P.walkT / 3.4) !== prevStep) sfx('step');
+      if (Math.floor(P.walkT / 3.4) !== prevStep) {
+        const regStr = String(S.region || '');
+        const stepSfx =
+          S.cisternRaid || S.reliquaryArena || regStr === 'blight_marsh' || regStr === 'sunken_aqueduct'
+            ? 'step_wet'
+            : S.mode === 'endgame_hub' || regStr === 'brass_foundry' || regStr === 'clockwork_spire'
+              ? 'step_metal'
+              : 'step_stone';
+        sfx(stepSfx);
+      }
     } else P.walkT = 0;
 
-    if (!uiOpen && (pressed.down || (keys.down && Math.abs(P.vy) < 4)) && P.y < curFloor - 2) {
-      P.dropT = 0.24;
-      P.y += 2;
-    }
-
     if (lockOnActive && lockedFoe && !lockedFoe.dead) {
-      P.aimAngle = Math.atan2(lockedFoe.y - lockedFoe.h * 0.5 - (P.y - 10), lockedFoe.x - P.x);
+      P.aimAngle = Math.atan2(lockedFoe.y - P.y, lockedFoe.x - P.x);
       if (aimInput.joyActive || keys.attack || pressed.attack || pressed.s1 || pressed.s2 || pressed.s3 || pressed.s4 || pressed.s5) {
         P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
       }
@@ -25525,89 +26124,21 @@ export function mountGearAndGrave(elements: {
       const zScale = camZoom > 0 ? camZoom : 1;
       const wx = cam + aimInput.mouseX / zScale;
       const wy = camY + aimInput.mouseY / zScale;
-      P.aimAngle = Math.atan2(wy - (P.y - 10), wx - P.x);
+      P.aimAngle = Math.atan2(wy - P.y, wx - P.x);
       P.aimActive = true;
+    } else if (dirLen > 0.15) {
+      P.aimAngle = Math.atan2(dirY, dirX);
     } else if (!P.aimActive) {
       P.aimAngle = P.face > 0 ? 0 : Math.PI;
     }
 
-    // Wall-slide check while airborne against walls/solids
-    P.wallSlide = !P.onGround && P.wallDir !== 0 && P.vy > 0 && P.roll <= 0;
-    if (P.wallSlide) {
-      P.vy = Math.min(P.vy, 76);
-      if (Math.random() < 0.28) {
-        fx.push({ ring: [P.x + P.wallDir * 5, P.y - 8, 3], c: '#cfd6eb', t: 0.14 });
-      }
-    }
-
-    // Jump buffering, Coyote Time, Wall-Jump & Variable Jump Height
-    if (!uiOpen && pressed.jump) P.jumpBuf = 0.14;
-    const maxJumps = hasU('sky') ? 3 : 2;
-    const jumpMult = 1 + (ST.jumpHeightPct || 0) / 100;
-    if (P.jumpBuf > 0) {
-      if (P.onGround || P.coyoteT > 0) {
-        P.vy = Math.round(-260 * jumpMult);
-        P.jumpHoldT = 0.28;
-        P.jumps = maxJumps - 1;
-        P.onGround = false;
-        P.coyoteT = 0;
-        P.jumpBuf = 0;
-        sfx('jump');
-        burstParticles(P.x, P.y - 1, 5, '#cfd6eb', 25, 70, { grav: 120, size: 2, life: 0.22 });
-        if (Math.abs(P.vx) > spd * 0.7) P.vx *= 1.08;
-      } else if (P.wallDir !== 0) {
-        // Wall-Jump off room wall or solid pillar!
-        const pushDir = -P.wallDir;
-        P.vx = pushDir * Math.max(198, spd * 1.48);
-        P.face = pushDir;
-        P.vy = Math.round(-270 * jumpMult);
-        P.jumpHoldT = 0.26;
-        P.wallJumpLock = 0.14;
-        P.jumps = Math.max(P.jumps, 1);
-        P.wallSlide = false;
-        P.jumpBuf = 0;
-        P.momentum = 1; // Strict 1-stack cap
-        P.momentumT = 3.0;
-        sfx('walljump');
-        fx.push({ ring: [P.x - pushDir * 5, P.y - 9, 14], c: '#7fe0ff', t: 0.2, maxT: 0.2 });
-        burstParticles(P.x - pushDir * 5, P.y - 9, 8, '#7fe0ff', 40, 120, { grav: 110, altCol: '#ffffff', size: 2.2 });
-        const wrk = boonRank('boon_wallrunner');
-        if (wrk > 0 && !P.spectral) {
-          P.wallBuffT = 4.5;
-          blast(P.x, P.y - 10, 48 + wrk * 8, 0.55 + wrk * 0.2, '#7fe0ff');
-        }
-        const canRollTrigWall = (key: string, cdSec: number): boolean => {
-          if (sbFlags().noCooldowns) return true;
-          if (!P.rollTrigCds) P.rollTrigCds = {};
-          if ((P.rollTrigCds[key] || 0) > 0) return false;
-          P.rollTrigCds[key] = cdSec;
-          return true;
-        };
-        if (dreadVault > 0 && !P.spectral && canRollTrigWall('dreadVault', 8)) {
-          blast(P.x, P.y - 10, 56, 0.75 * dreadVault, '#c98aff');
-        }
-        ST = stats();
-      } else if (P.jumps > 0) {
-        // Air jump with momentum carry
-        P.vy = Math.round(-246 * jumpMult);
-        P.jumpHoldT = 0.22;
-        P.jumps--;
-        P.jumpBuf = 0;
-        sfx('jump');
-        fx.push({ ring: [P.x, P.y - 2, 12], c: '#a4b4d4', t: 0.16, maxT: 0.16 });
-        burstParticles(P.x, P.y - 2, 6, '#a4b4d4', 30, 85, { grav: 80, size: 2, life: 0.22 });
-      }
-    }
-
-    // Hold jump for first ~0.28s for higher apex; release early for crisp short hop
-    if (P.jumpHoldT > 0) {
-      if (keys.jump && P.vy < 0) {
-        P.vy -= 510 * dt;
-        P.jumpHoldT -= dt;
-      } else {
-        if (P.vy < -115) P.vy *= 0.64;
-        P.jumpHoldT = 0;
-      }
+    // Tactical Short Hop (Space) over ground shockwaves & pools — purely on z-height, never platform traversal!
+    if (!uiOpen && pressed.jump && (P.z || 0) <= 1) {
+      P.vz = 215;
+      P.z = 1;
+      P.onGround = false;
+      sfx('jump');
+      burstParticles(P.x, P.y, 4, '#cfd6eb', 20, 60, { grav: 110, size: 1.8, life: 0.2 });
     }
 
     if (!uiOpen && pressed.dodge && (sbFlags().noCooldowns || P.rollCd <= 0)) {
@@ -25620,6 +26151,8 @@ export function mountGearAndGrave(elements: {
       };
       const baseRollDur = dreadVault > 0 ? 0.28 : 0.22;
       P.roll = isCarryingCoreRelic ? baseRollDur * 0.65 : baseRollDur;
+      P.rollAngle = dirLen > 0.12 ? Math.atan2(dirY, dirX) : P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI;
+      P.face = Math.cos(P.rollAngle) >= 0 ? 1 : -1;
       P.inv = Math.max(P.inv, dreadVault > 0 ? 0.36 : 0.3);
       const dreadCdMult = dreadVault > 0 ? 1 + dreadVault * 0.4 : 1;
       P.rollCd = sbFlags().noCooldowns ? 0 : (0.7 * dreadCdMult) / Math.max(0.35, 1 + ST.dodgeCd / 100);
@@ -25631,7 +26164,7 @@ export function mountGearAndGrave(elements: {
       } else if (canRollTrig('open', 6)) {
         P.open = 1.0;
       }
-      P.momentum = 1; // Strict 1-stack cap
+      P.momentum = 1;
       P.momentumT = 2.6;
       sfx('dodge');
       recordClientTriumphStat((st) => {
@@ -25718,13 +26251,10 @@ export function mountGearAndGrave(elements: {
         attack();
       }
     }
-    const wasAir = !P.onGround && P.vy > 75;
+    const wasAir = (P.z || 0) > 4;
     const landed = physics(P, dt, true);
-    if (landed) {
-      if (wasAir) sfx('land');
-      P.jumps = maxJumps;
-      P.coyoteT = 0.12;
-      P.wallSlide = false;
+    if (landed && wasAir) {
+      sfx('land');
     }
     revealFog();
 
@@ -25800,7 +26330,7 @@ export function mountGearAndGrave(elements: {
               }
               drops.splice(di, 1);
               sfx('loot');
-              say(P.x, P.y - 30, 'Picked up ' + dObj.item.name, ['#ddd', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][dObj.item.rar]);
+              say(P.x, P.y - 30, 'Picked up ' + dObj.item.name, ['#ddd', '#54d17a', '#66b8ff', '#fde047', '#ff6b1a', '#ff5cd6'][dObj.item.rar || 0]);
               return;
             } else {
               say(P.x, P.y - 30, 'Bag still full! [' + label('bag') + ']', '#ff5d6c');
@@ -25917,9 +26447,18 @@ export function mountGearAndGrave(elements: {
         return;
       }
       if (S.mode === 'run' && S.door && S.exits && S.exits.length) {
+        const bossReqKills = Math.max(4, Math.floor((S.need || 12) * 0.6));
+        const bossGateLocked = !S.roomCleared && (S.kills || 0) < bossReqKills;
         for (let ei = 0; ei < S.exits.length; ei++) {
           const ex = S.exits[ei];
+          if (ex.kind === 'cistern_gate') continue;
           if (Math.hypot(P.x - ex.x, P.y - ex.y) < 38) {
+            if (ex.kind === 'boss' && bossGateLocked) {
+              const rem = Math.max(1, bossReqKills - (S.kills || 0));
+              say(ex.x, ex.y - 34, `BOSS GATE LOCKED — CLEAR ${rem} FOES`, '#fbbf24');
+              sfx('deny');
+              return;
+            }
             beginRoomTransition(ex);
             return;
           }
@@ -25927,20 +26466,41 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Hollow Knight-style seamless edge passageway transition when walking straight into an open edge doorway
+    // Keep Boss Gate & Cistern Gate lock state synchronized for isoWorldPass AND physical SOLIDS barriers!
+    if (S.mode === 'run' && S.exits && S.exits.length) {
+      const bossReqKills = Math.max(4, Math.floor((S.need || 12) * 0.6));
+      const bossGateLocked = !S.roomCleared && (S.kills || 0) < bossReqKills;
+      const rem = Math.max(1, bossReqKills - (S.kills || 0));
+      S.exits.forEach((ex: any) => {
+        if (ex.kind === 'boss') {
+          ex.locked = bossGateLocked;
+          ex.lockReason = bossGateLocked ? `CLEAR ${rem} FOES` : undefined;
+        }
+      });
+    }
+    if (S.mode === 'run') syncLockedDoorSolids();
+
+    // 3/4 Isometric Seamless N/S/E/W Edge Passageway Transition
     if (S.exitGraceT > 0) S.exitGraceT -= dt;
     if (S.chamberBanner && S.chamberBanner.t > 0) S.chamberBanner.t -= dt;
     if (!uiOpen && S.mode === 'run' && S.door && !S.trans && (S.exitGraceT || 0) <= 0 && S.exits && S.exits.length) {
       for (let ei = 0; ei < S.exits.length; ei++) {
         const ex = S.exits[ei];
-        if (!ex.edge) continue;
-        const dxEx = Math.abs(P.x - ex.x);
-        const dyEx = Math.abs(P.y - ex.y);
-        if (ex.edge === 'right' && dxEx < 20 && dyEx < 34 && (keys.right || P.vx > 15)) {
+        if (!ex.edge || ex.kind === 'cistern_gate' || ex.locked) continue;
+        const dEx = Math.hypot(P.x - ex.x, P.y - ex.y);
+        if (ex.edge === 'right' && dEx < 30 && (keys.right || P.vx > 15)) {
           beginRoomTransition(ex);
           return;
         }
-        if (ex.edge === 'left' && dxEx < 20 && dyEx < 34 && (keys.left || P.vx < -15)) {
+        if (ex.edge === 'left' && dEx < 30 && (keys.left || P.vx < -15)) {
+          beginRoomTransition(ex);
+          return;
+        }
+        if (ex.edge === 'top' && dEx < 30 && (keys.up || P.vy < -15)) {
+          beginRoomTransition(ex);
+          return;
+        }
+        if (ex.edge === 'bottom' && dEx < 30 && (keys.down || P.vy > 15)) {
           beginRoomTransition(ex);
           return;
         }
@@ -25951,82 +26511,102 @@ export function mountGearAndGrave(elements: {
       S.dps = S.dps.filter((h: any) => S.t - h[0] < 4);
       if (!uiOpen && pressed.use) {
         const hasNpc = (id: HubNpcId) => !!(sandboxActive || (hero && hero.rescuedNpcs && hero.rescuedNpcs[id]));
-        const hubActions: { x: number; run: () => void }[] = [
-          { x: HUB.leave, run: () => title() },
-          { x: HUB.stash, run: () => stashMenu() },
-          { x: HUB.spite, run: () => spiteMenu() },
-          { x: HUB.vessa, run: () => openVessaModal() },
-          { x: HUB.shop, run: () => shopMenu() },
+        const hn = HUB_ISO.nodes;
+        const hubActions: { id: string; x: number; y: number; run: () => void }[] = [
+          { id: 'leave', x: hn.leave.x, y: hn.leave.y, run: () => title() },
+          { id: 'stash', x: hn.stash.x, y: hn.stash.y, run: () => stashMenu() },
+          { id: 'spite', x: hn.spite.x, y: hn.spite.y, run: () => spiteMenu() },
+          { id: 'vessa', x: hn.vessa.x, y: hn.vessa.y, run: () => openVessaModal() },
+          { id: 'shop', x: hn.shop.x, y: hn.shop.y, run: () => shopMenu() },
           {
-            x: HUB.blacksmith,
+            id: 'blacksmith',
+            x: hn.blacksmith.x,
+            y: hn.blacksmith.y,
             run: () =>
               hasNpc('blacksmith')
                 ? openBlacksmithModal()
-                : say(HUB.blacksmith, curFloor - 38, 'Rescue Ironjaw Torvald in Act I Whisperwood!', '#f59e0b')
+                : say(hn.blacksmith.x, hn.blacksmith.y - 32, 'Rescue Ironjaw Torvald in Act I Whisperwood!', '#f59e0b')
           },
           {
-            x: HUB.scribe,
+            id: 'scribe',
+            x: hn.scribe.x,
+            y: hn.scribe.y,
             run: () =>
               hasNpc('scribe')
                 ? openScribeModal()
-                : say(HUB.scribe, curFloor - 38, 'Rescue Lyra of the Prism in Act I Whisperwood!', '#a855f7')
+                : say(hn.scribe.x, hn.scribe.y - 32, 'Rescue Lyra of the Prism in Act I Whisperwood!', '#a855f7')
           },
           {
-            x: HUB.apothecary,
+            id: 'apothecary',
+            x: hn.apothecary.x,
+            y: hn.apothecary.y,
             run: () =>
               hasNpc('apothecary')
                 ? openApothecaryModal()
-                : say(HUB.apothecary, curFloor - 38, 'Rescue Apothecary Vex in Act II Moss Crypt!', '#4ade80')
+                : say(hn.apothecary.x, hn.apothecary.y - 32, 'Rescue Apothecary Vex in Act II Moss Crypt!', '#4ade80')
           },
-          { x: HUB.mirror, run: () => mirrorMenu() },
-          { x: HUB.party, run: () => openMultiplayerModal() },
-          { x: HUB.forecast, run: () => openForecastModal() },
-          { x: HUB.pipe, run: () => openKeeperPipeModal() },
+          { id: 'mirror', x: hn.mirror.x, y: hn.mirror.y, run: () => mirrorMenu() },
+          { id: 'party', x: hn.party.x, y: hn.party.y, run: () => openMultiplayerModal() },
+          { id: 'forecast', x: hn.forecast.x, y: hn.forecast.y, run: () => openForecastModal() },
+          { id: 'pipe', x: hn.pipe.x, y: hn.pipe.y, run: () => openKeeperPipeModal() },
           {
-            x: HUB.cartographer,
+            id: 'cartographer',
+            x: hn.cartographer.x,
+            y: hn.cartographer.y,
             run: () =>
               hasNpc('cartographer')
                 ? openCartographerModal()
-                : say(HUB.cartographer, curFloor - 38, 'Rescue Orin Star-Chart in Act III Sunken Aqueduct!', '#38bdf8')
+                : say(hn.cartographer.x, hn.cartographer.y - 32, 'Rescue Orin Star-Chart in Act III Sunken Aqueduct!', '#38bdf8')
           },
           {
-            x: HUB.classmaster,
+            id: 'classmaster',
+            x: hn.classmaster.x,
+            y: hn.classmaster.y,
             run: () =>
               hasNpc('classmaster')
                 ? openClassMasterModal()
-                : say(HUB.classmaster, curFloor - 38, 'Rescue Warden Kaelen in Act IV Thornmire!', '#ef4444')
+                : say(hn.classmaster.x, hn.classmaster.y - 32, 'Rescue Warden Kaelen in Act IV Thornmire!', '#ef4444')
           },
-          ...(hasNpc('spirit_broker') ? [{ x: HUB.spirit_broker, run: () => openSpiritBrokerModal() }] : []),
-          { x: HUB.vow, run: () => openVowModal(false) },
-          { x: HUB.cale, run: () => openCaleModal() },
-          ...(sandboxActive ? [{ x: HUB.sandbox, run: () => sandboxMenu() }] : []),
-          { x: HUB.portal, run: () => worldMapMenu() },
-          { x: HUB.endgame, run: () => enterEndgameHub() }
+          ...(hasNpc('spirit_broker') ? [{ id: 'spirit_broker', x: hn.spirit_broker.x, y: hn.spirit_broker.y, run: () => openSpiritBrokerModal() }] : []),
+          { id: 'vow', x: hn.vow.x, y: hn.vow.y, run: () => openVowModal(false) },
+          { id: 'cale', x: hn.cale.x, y: hn.cale.y, run: () => openCaleModal() },
+          ...(sandboxActive ? [{ id: 'sandbox', x: hn.sandbox.x, y: hn.sandbox.y, run: () => sandboxMenu() }] : []),
+          { id: 'portal', x: hn.portal.x, y: hn.portal.y, run: () => worldMapMenu() },
+          { id: 'endgame', x: hn.endgame.x, y: hn.endgame.y, run: () => enterEndgameHub() }
         ];
-        let best: { x: number; run: () => void } | null = null;
-        let bestDist = 46;
+        let best: { id: string; x: number; y: number; run: () => void } | null = null;
+        let bestScore = Infinity;
+        const fAng = P.aimAngle !== undefined ? P.aimAngle : P.moveAngle !== undefined ? P.moveAngle : P.face >= 0 ? 0 : Math.PI;
+        const fxDir = Math.cos(fAng), fyDir = Math.sin(fAng);
         for (let i = 0; i < hubActions.length; i++) {
-          const dist = Math.abs(P.x - hubActions[i].x);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = hubActions[i];
+          const dx = hubActions[i].x - P.x, dy = hubActions[i].y - P.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 56) {
+            const facingDot = dist > 1 ? (dx * fxDir + dy * fyDir) / dist : 1;
+            const score = dist - facingDot * 14;
+            if (score < bestScore) {
+              bestScore = score;
+              best = hubActions[i];
+            }
           }
         }
         if (best) {
           best.run();
-          if (best.x === HUB.leave || best.x === HUB.endgame) return;
+          if (best.id === 'leave' || best.id === 'endgame') return;
         }
       }
     } else if (S.mode === 'endgame_hub') {
       if (!uiOpen && pressed.use) {
         const portals = getActiveSanctumPortals();
-        const egActions: { x: number; run: () => void }[] = [
-          { x: ENDGAME_HUB.returnPortal, run: () => toHub() },
-          { x: ENDGAME_HUB.stash, run: () => stashMenu() },
-          { x: ENDGAME_HUB.merchant, run: () => openEndgameMerchantModal() },
-          { x: ENDGAME_HUB.mapDevice, run: () => openAstrolabeDeviceModal() },
+        const en = ENDGAME_HUB_ISO.nodes;
+        const egActions: { x: number; y: number; run: () => void }[] = [
+          { x: en.returnPortal.x, y: en.returnPortal.y, run: () => toHub() },
+          { x: en.stash.x, y: en.stash.y, run: () => stashMenu() },
+          { x: en.merchant.x, y: en.merchant.y, run: () => openEndgameMerchantModal() },
+          { x: en.mapDevice.x, y: en.mapDevice.y, run: () => openAstrolabeDeviceModal() },
           {
-            x: ENDGAME_HUB.spireGate,
+            x: en.spireGate.x,
+            y: en.spireGate.y,
             run: () => {
               if (!isEndgameUnlocked(hero) && !sandboxActive) {
                 say(P.x, P.y - 36, 'Clear Campaign (Depth 20) or reach Lv 100 to enter Abyssal Spire!', '#ff9a47');
@@ -26038,7 +26618,8 @@ export function mountGearAndGrave(elements: {
         ];
         if (portals.length > 0) {
           egActions.push({
-            x: ENDGAME_HUB.activePortal,
+            x: en.activePortal.x,
+            y: en.activePortal.y,
             run: () => {
               if (portals.length === 1) enterSharedAstrolabePortal(portals[0]);
               else openAstrolabeDeviceModal();
@@ -26046,27 +26627,37 @@ export function mountGearAndGrave(elements: {
           });
         }
         PINNACLE_BOSSES.forEach((pb, pIdx) => {
-          const px = ENDGAME_HUB.pinnacleStart + pIdx * ENDGAME_HUB.pinnacleStep;
+          const pPos = ENDGAME_HUB_ISO.pinnaclePositions[pIdx] || { x: 205 + pIdx * 112, y: 112 };
           egActions.push({
-            x: px,
+            x: pPos.x,
+            y: pPos.y,
             run: () => openPinnacleKeyAltar(pb.id, () => closeMenu())
           });
         });
         egActions.push({
-          x: ENDGAME_HUB.reliquaryGate,
+          x: en.reliquaryGate.x,
+          y: en.reliquaryGate.y,
           run: () => openReliquaryAndCisternModal(() => closeMenu())
         });
         egActions.push({
-          x: ENDGAME_HUB.triumphsLectern,
+          x: en.triumphsLectern.x,
+          y: en.triumphsLectern.y,
           run: () => openTriumphsModal(() => closeMenu())
         });
-        let best: { x: number; run: () => void } | null = null;
-        let bestDist = 48;
+        let best: { x: number; y: number; run: () => void } | null = null;
+        let bestScore = Infinity;
+        const fAng = P.aimAngle !== undefined ? P.aimAngle : P.moveAngle !== undefined ? P.moveAngle : P.face >= 0 ? 0 : Math.PI;
+        const fxDir = Math.cos(fAng), fyDir = Math.sin(fAng);
         for (let i = 0; i < egActions.length; i++) {
-          const dist = Math.abs(P.x - egActions[i].x);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = egActions[i];
+          const dx = egActions[i].x - P.x, dy = egActions[i].y - P.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 58) {
+            const facingDot = dist > 1 ? (dx * fxDir + dy * fyDir) / dist : 1;
+            const score = dist - facingDot * 14;
+            if (score < bestScore) {
+              bestScore = score;
+              best = egActions[i];
+            }
           }
         }
         if (best) best.run();
@@ -26076,6 +26667,10 @@ export function mountGearAndGrave(elements: {
       if (S.kills >= S.need) {
         if (!foes.length && !S.roomCleared) {
           S.roomCleared = true;
+          const wkD = getWeeklyFeaturedChase(hero, save).weekKey;
+          hero.weeklyChaseProgress = hero.weeklyChaseProgress || {};
+          hero.weeklyChaseProgress[wkD] = hero.weeklyChaseProgress[wkD] || {};
+          hero.weeklyChaseProgress[wkD].depths = (hero.weeklyChaseProgress[wkD].depths || 0) + 1;
           const bonusGold = Math.round(14 + S.depth * 6);
           hero.gold = (hero.gold || 0) + bonusGold;
           const gotRoomShard = Math.random() < 0.5;
@@ -26097,8 +26692,9 @@ export function mountGearAndGrave(elements: {
       h.t -= dt;
       if (h.t <= 0 && !h.hit) {
         h.hit = true;
-        const hy = h.y !== undefined ? h.y : curFloor;
-        if (Math.abs(P.x - h.x) < 22 && Math.abs(P.y - hy) < 68) {
+        const hy = h.y !== undefined ? h.y : WH * 0.5;
+        const hRad = h.r || 28;
+        if (Math.hypot(P.x - h.x, P.y - hy) < hRad) {
           damagePlayer(h.dmg, h.src || { name: h.name || 'Arena Hazard', act: h.act || 'Hazard' }, h.chill, h.elem || 'light', h.elemRatio ?? 0.85);
         }
       }
@@ -26106,6 +26702,37 @@ export function mountGearAndGrave(elements: {
     hazards = hazards.filter((h) => h.t > -0.25);
 
     if (S.mode === 'run') {
+      // Multi-room zone discovery & thematic room entry callouts
+      if (Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0 && P) {
+        for (let zi = 0; zi < S.zoneRooms.length; zi++) {
+          const rm: IsoZoneRoom = S.zoneRooms[zi];
+          if (!rm.discovered && P.x >= rm.x - 16 && P.x <= rm.x + rm.w + 16 && P.y >= rm.y - 16 && P.y <= rm.y + rm.h + 16) {
+            rm.discovered = true;
+            if (rm.role === 'landmark' || rm.role === 'treasure' || rm.role === 'elite' || rm.role === 'exit') {
+              const col =
+                rm.role === 'treasure'
+                  ? '#ffe066'
+                  : rm.role === 'elite'
+                    ? '#ff7a3d'
+                    : rm.role === 'exit'
+                      ? '#7fe0ff'
+                      : '#d9a8ff';
+              say(P.x, P.y - 36, rm.name, col);
+              if (rm.role === 'landmark' && !S.cisternRaid) {
+                sfx('shrine');
+                S.chamberBanner = {
+                  region: rm.name,
+                  chamber: 'LANDMARK VISTA DISCOVERED',
+                  act: S.zoneRooms.length > 1 ? `${S.zoneRooms.length}-CHAMBER ZONE` : 'EXPEDITION',
+                  t: 2.6,
+                  maxT: 2.6,
+                  accent: '#d9a8ff'
+                };
+              }
+            }
+          }
+        }
+      }
       const bCtx = makeBossCtx();
       if (bossArenaObjs.length) updateBossArenaObjects(dt, bCtx);
       const activeBoss = foes.find((f) => f.type === 'boss' && !f.dead && !(f.born > 0));
@@ -26116,36 +26743,37 @@ export function mountGearAndGrave(elements: {
       else if (S.reliquaryArena) updateReliquaryArena(dt);
     }
 
-    // Regional Environmental Hazards & Interactive Aspects (lava, geysers, poison bushes, dart traps, shock pylons, updraft vents, frost patches)
+    // Regional Environmental Hazards & Interactive Aspects (true 3/4 isometric floor-plane overlap + Z-hop clearance!)
     P.onFrost = false;
     if (S.mode === 'run' && S.env && S.env.length) {
       const envDmgBase = 12 * dmgScale(S.depth || 1) * activeMapModStats().enemyDmgMult * (activeEndlessStats()?.dmgMult || 1);
-      S.env.forEach((ev: RoomEnvObject) => {
+      const onFloor = (P.z || 0) <= 8;
+      S.env.forEach((ev: any) => {
+        const cx = ev.x + (ev.w || 40) * 0.5;
+        const cy = ev.y + (ev.h || 24) * 0.5;
+        const rx = Math.max(16, (ev.w || 40) * 0.5);
+        const ry = Math.max(12, (ev.h || 24) * 0.5);
+        const inEllipse = ((P.x - cx) / rx) ** 2 + ((P.y - cy) / ry) ** 2 <= 1;
+
         if (ev.kind === 'lava_pool') {
-          if (!P.spectral && P.x + P.w / 2 > ev.x + 2 && P.x - P.w / 2 < ev.x + ev.w - 2 && P.y >= ev.y) {
+          if (!P.spectral && onFloor && inEllipse) {
             damagePlayer(envDmgBase * 1.15, { name: 'Lava Pool', act: 'Environmental Hazard' }, false, 'fire', 0.95);
             if (Math.random() < 0.35) burstParticles(P.x, P.y - 4, 3, '#ff7a3d', 30, 85, { grav: 120, altCol: '#ffe066', size: 2 });
           }
         } else if (ev.kind === 'frost_patch') {
-          if (!P.spectral && P.onGround && P.x > ev.x && P.x < ev.x + ev.w && P.y >= ev.y - 2 && P.y <= ev.y + ev.h + 4) {
+          if (!P.spectral && onFloor && inEllipse) {
             P.onFrost = true;
           }
         } else if (ev.kind === 'updraft_vent') {
-          if (P.x + 6 > ev.x && P.x - 6 < ev.x + ev.w && P.y <= ev.y + ev.h + 4 && P.y >= ev.y) {
-            P.vy = Math.max(-295, Math.min(P.vy - 920 * dt, -145));
-            P.onGround = false;
-            P.jumps = Math.max(P.jumps, 1);
+          if (inEllipse && (P.z || 0) < 42) {
+            P.vz = Math.max(P.vz || 0, 210);
+            P.z = Math.max(P.z || 0, 2);
             if (Math.random() < 0.3) burstParticles(P.x, P.y - 4, 2, '#9ce8ff', 20, 60, { grav: -160, size: 2, life: 0.25 });
           }
         } else if (ev.kind === 'poison_bush') {
           ev.cd -= dt;
-          if (!P.spectral && P.x + P.w / 2 > ev.x && P.x - P.w / 2 < ev.x + ev.w && P.y > ev.y && P.y - P.h < ev.y + ev.h) {
+          if (!P.spectral && onFloor && inEllipse) {
             P.chillT = Math.max(P.chillT || 0, 0.4);
-            if (ev.isWall) {
-              // Gentle knock-off away from thorny wall so player doesn't get trapped on wall-slide
-              const pushDir = ev.wallSide === 'left' ? 1 : -1;
-              P.vx = pushDir * 125;
-            }
             if (P.inv <= 0) {
               damagePlayer(envDmgBase * 0.72, { name: 'Poison Thorns', act: 'Environmental Hazard' }, false, ev.elem || 'chaos', 0.75);
               burstParticles(P.x, P.y - 10, 5, '#8ee05a', 25, 75, { grav: 60, size: 2.2 });
@@ -26153,76 +26781,46 @@ export function mountGearAndGrave(elements: {
           }
           if (ev.cd <= 0) {
             ev.cd = ev.maxCd || 2.8;
-            if (ev.isWall) {
-              const spX = ev.wallSide === 'left' ? ev.x + ev.w : ev.x;
-              const spY = ev.y + Math.random() * Math.max(8, ev.h);
-              burstParticles(spX, spY, 4, '#8ee05a', 18, 52, { grav: -15, size: 2.1, life: 0.42 });
-            } else {
-              const spX = ev.x + 8 + Math.random() * Math.max(6, ev.w - 16);
-              burstParticles(spX, ev.y + 2, 5, '#8ee05a', 15, 55, { grav: -35, size: 2.2, life: 0.4 });
-            }
+            burstParticles(cx + rnd(-rx * 0.5, rx * 0.5), cy, 4, '#8ee05a', 15, 52, { grav: -30, size: 2.1, life: 0.4 });
           }
         } else if (ev.kind === 'falling_shard') {
-          const anchorY = ev.baseY ?? ev.y;
           if (ev.cd > 0) {
-            // Respawning crystal/stalactite on ceiling
             ev.cd = Math.max(0, ev.cd - dt);
             if (ev.cd <= 0) {
-              ev.dropY = anchorY;
-              ev.dropVy = 0;
+              ev.dropZ = 150;
+              ev.dropVz = 0;
               ev.activeT = 0;
             }
           } else if (ev.activeT === 0) {
-            // Idle hanging — trigger shake telegraph when player walks underneath!
-            if (!P.spectral && Math.abs(P.x - (ev.x + ev.w / 2)) < 62 && P.y > anchorY) {
+            if (!P.spectral && Math.hypot(P.x - cx, P.y - cy) < 76) {
               ev.activeT = 0.46;
             }
           } else if (ev.activeT > 0) {
-            // Shaking telegraph before drop
             ev.activeT -= dt;
             if (ev.activeT <= 0) {
-              ev.activeT = -1; // Falling!
-              ev.dropY = anchorY;
-              ev.dropVy = 85;
+              ev.activeT = -1;
+              ev.dropZ = 150;
+              ev.dropVz = 90;
             }
           } else {
-            // Falling toward floor or solid below
-            ev.dropVy = Math.min(480, (ev.dropVy || 85) + 740 * dt);
-            ev.dropY = (ev.dropY ?? anchorY) + ev.dropVy * dt;
-            const sy = ev.dropY;
-            const hitPlayer =
-              !P.spectral &&
-              P.x + P.w / 2 > ev.x + 1 &&
-              P.x - P.w / 2 < ev.x + ev.w - 1 &&
-              P.y > sy &&
-              P.y - P.h < sy + ev.h;
-            let hitSolid = sy + ev.h >= curFloor;
-            if (!hitSolid) {
-              for (let si = 0; si < SOLIDS.length; si++) {
-                const s = SOLIDS[si];
-                if (ev.x + ev.w - 2 > s.x && ev.x + 2 < s.x + s.w && sy + ev.h >= s.y && sy < s.y + s.h) {
-                  hitSolid = true;
-                  break;
-                }
+            ev.dropVz = Math.min(480, (ev.dropVz || 90) + 740 * dt);
+            ev.dropZ = Math.max(0, (ev.dropZ ?? 150) - ev.dropVz * dt);
+            if (ev.dropZ <= 2) {
+              if (!P.spectral && Math.hypot(P.x - cx, P.y - cy) < 26) {
+                damagePlayer(envDmgBase * 1.15, { name: 'Falling Shard', act: 'Environmental Hazard' }, ev.elem === 'cold', ev.elem || 'phys', ev.elem === 'phys' ? 0.2 : 0.8);
               }
-            }
-            if (hitPlayer) {
-              damagePlayer(envDmgBase * 1.15, { name: 'Falling Shard', act: 'Environmental Hazard' }, ev.elem === 'cold', ev.elem || 'phys', ev.elem === 'phys' ? 0.2 : 0.8);
-              hitSolid = true;
-            }
-            if (hitSolid) {
               const sCol = ev.elem === 'fire' ? '#ff7a3d' : ev.elem === 'cold' ? '#7fe0ff' : ev.elem === 'void' ? '#c98aff' : ev.elem === 'light' ? '#ffe066' : '#d8e4f2';
-              burstParticles(ev.x + ev.w / 2, Math.min(curFloor - 4, sy + ev.h), 9, sCol, 45, 130, { grav: 240, size: 2.3, life: 0.36 });
+              burstParticles(cx, cy - 4, 9, sCol, 45, 130, { grav: 240, size: 2.3, life: 0.36 });
               ev.activeT = 0;
               ev.cd = ev.maxCd || 3.4;
-              ev.dropY = anchorY;
-              ev.dropVy = 0;
+              ev.dropZ = 150;
+              ev.dropVz = 0;
             }
           }
         } else if (ev.kind === 'magma_geyser') {
           if (ev.activeT > 0) {
             ev.activeT -= dt;
-            if (!P.spectral && P.x + P.w / 2 > ev.x - 2 && P.x - P.w / 2 < ev.x + ev.w + 2 && P.y > ev.y - ev.h && P.y - P.h < ev.y) {
+            if (!P.spectral && Math.hypot(P.x - cx, P.y - cy) < rx + 8) {
               damagePlayer(envDmgBase * 1.25, { name: 'Magma Geyser', act: 'Environmental Hazard' }, false, 'fire', 0.95);
             }
           } else {
@@ -26230,18 +26828,18 @@ export function mountGearAndGrave(elements: {
             if (ev.cd <= 0) {
               ev.activeT = 1.05;
               ev.cd = ev.maxCd || 3.2;
-              burstParticles(ev.x + ev.w / 2, ev.y - 10, 12, '#ff7a3d', 50, 150, { ang: -Math.PI / 2, spread: 0.5, grav: 120, altCol: '#ffe066', size: 2.6 });
+              burstParticles(cx, cy - 10, 12, '#ff7a3d', 50, 150, { ang: -Math.PI / 2, spread: 0.5, grav: 120, altCol: '#ffe066', size: 2.6 });
             }
           }
         } else if (ev.kind === 'dart_trap') {
-          if (Math.abs(P.x - ev.x) < 440) {
+          if (Math.hypot(P.x - cx, P.y - cy) < 420) {
             ev.cd -= dt;
             if (ev.cd <= 0) {
               ev.cd = ev.maxCd || 2.4;
               const dDir = ev.dir || 1;
               shots.push({
                 x: ev.x + (dDir > 0 ? ev.w : 0),
-                y: ev.y + ev.h * 0.5,
+                y: cy,
                 vx: dDir * 225,
                 vy: 0,
                 dmg: envDmgBase * 0.95,
@@ -26251,20 +26849,20 @@ export function mountGearAndGrave(elements: {
                 elemRatio: ev.elem === 'phys' ? 0.15 : 0.75,
                 src: { name: 'Dart Trap', act: 'Environmental Hazard' }
               });
-              fx.push({ ring: [ev.x + (dDir > 0 ? ev.w : 0), ev.y + ev.h * 0.5, 8], c: '#ffe066', t: 0.14 });
+              fx.push({ ring: [ev.x + (dDir > 0 ? ev.w : 0), cy, 8], c: '#ffe066', t: 0.14 });
             }
           }
         } else if (ev.kind === 'shock_pylon') {
           if (ev.activeT > 0) {
             ev.activeT -= dt;
-          } else if (Math.hypot(P.x - ev.x, P.y - (ev.y + ev.h)) < 310) {
+          } else if (Math.hypot(P.x - cx, P.y - cy) < 310) {
             ev.cd -= dt;
             if (ev.cd <= 0) {
               ev.activeT = 0.3;
               ev.cd = ev.maxCd || 3.0;
               const pCol = ev.elem === 'chaos' ? '#e056fd' : '#ffe066';
-              fx.push({ ring: [ev.x + ev.w / 2, ev.y + 6, 68], c: pCol, t: 0.28, maxT: 0.28 });
-              if (!P.spectral && Math.hypot(P.x - (ev.x + ev.w / 2), P.y - 10 - (ev.y + 6)) < 68) {
+              fx.push({ ring: [cx, cy, 66], c: pCol, t: 0.28, maxT: 0.28 });
+              if (!P.spectral && Math.hypot(P.x - cx, P.y - cy) < 66) {
                 damagePlayer(envDmgBase * 1.12, { name: 'Shock Pylon', act: 'Environmental Hazard' }, false, ev.elem || 'light', 0.9);
               }
             }
@@ -26369,12 +26967,20 @@ export function mountGearAndGrave(elements: {
       }
       // Bosses & Cistern Raid units keep Frozen debuff for shatter/proc synergy without getting perma-frozen.
       // Raid units only briefly stagger on real CC interrupts when not hyper-armored (capped <=0.48s + 3.5s immunity).
+      // Flinch policy: trash briefly recoils for 0.10s on direct hits; elites (rarity >= 2), bosses & raid units ignore flinch/stun-lock!
+      if ((e.flinchT || 0) > 0) {
+        e.flinchT = Math.max(0, e.flinchT - dt);
+        e.vx *= 0.82;
+        e.vy *= 0.82;
+        physics(e, dt, true);
+        return;
+      }
       if (
         e.type === 'dummy' ||
         S.mode !== 'run' ||
         (isCisternUnit
           ? !isUnstoppableBoss(e) && !hasCisternHyperArmor(e) && has(e, 'stun')
-          : e.type !== 'boss' && !isUnstoppableBoss(e) && (has(e, 'freeze') || has(e, 'stun')))
+          : e.type !== 'boss' && !isUnstoppableBoss(e) && (e.rarity || 0) < 2 && (has(e, 'freeze') || has(e, 'stun')))
       )
         return;
       if (isNetEnemyGuest()) {
@@ -26393,8 +26999,8 @@ export function mountGearAndGrave(elements: {
         const ageSec = Math.min(0.45, Math.max(0, (performance.now() - (e.netUpdatedAt || performance.now())) / 1000));
         const decay = 2.6;
         const effT = (1 - Math.exp(-decay * ageSec)) / decay;
-        const predX = clamp(tx + (e.netVx || 0) * effT, 16, WW - 16);
-        const predY = clamp(ty + (e.netVy || 0) * effT, 24, curFloor);
+        const predX = clamp(tx + (e.netVx || 0) * effT, 18, WW - 18);
+        const predY = clamp(ty + (e.netVy || 0) * effT, 28, WH - 20);
         const distErr = Math.hypot(predX - e.x, predY - e.y);
         const alpha = 1 - Math.exp(-(distErr > 90 ? 8.5 : 11) * dt);
         e.x += (predX - e.x) * alpha;
@@ -26424,7 +27030,7 @@ export function mountGearAndGrave(elements: {
       const coldSlow = e.type === 'boss' && has(e, 'freeze') ? 0.72 : has(e, 'chill') ? (e.type === 'boss' ? 0.82 : 0.55) : 1;
       const slow = coldSlow * swiftMult * frenzyMult * (e.spdMult || 1),
         dx = tgt.x - e.x,
-        dy = tgt.y - 9 - (e.y - e.h / 2),
+        dy = tgt.y - e.y,
         dist = Math.hypot(dx, dy) || 1;
       e.cd -= dt * slow;
       if ((e.soulSeverT || 0) > 0) e.soulSeverT = Math.max(0, e.soulSeverT - dt);
@@ -26432,7 +27038,6 @@ export function mountGearAndGrave(elements: {
         e.etherealVeilT = Math.max(0, e.etherealVeilT - dt);
         if (e.etherealVeilT <= 0) e.etherealVeil = false;
       }
-      // Boss Ethereal Veil Phase (at <=55% HP once per fight on non-raid bosses when Soul Form is unlocked!)
       if (
         e.type === 'boss' &&
         !S.cisternRaid &&
@@ -26449,30 +27054,35 @@ export function mountGearAndGrave(elements: {
         e.etherealVeilT = 14.0;
         e.soulSeverT = 0;
         sfx('shrine');
-        fx.push({ ring: [e.x, e.y - e.h * 0.5, 92], c: '#9bf2ea', t: 0.45, maxT: 0.45 });
-        say(e.x, e.y - e.h - 22, 'ETHEREAL VEIL! SHIFT TO SOUL [R] & ATTACK TO SEVER!', '#9bf2ea');
+        fx.push({ ring: [e.x, e.y - 10, 92], c: '#9bf2ea', t: 0.45, maxT: 0.45 });
+        say(e.x, e.y - 38, 'ETHEREAL VEIL! SHIFT TO SOUL [R] & ATTACK TO SEVER!', '#9bf2ea');
       }
 
-      // Non-boss aggro & line-of-sight awareness across all party members in zone!
-      const hasLOS = e.type === 'boss' ? true : hasLineOfSight(e.x, e.y - e.h * 0.5, tgt.x, tgt.y - 10);
+      const hasLOS = e.type === 'boss' ? true : hasLineOfSight(e.x, e.y, tgt.x, tgt.y);
       if (e.type !== 'boss') {
         if (!e.aggro) {
-          const canSpot = Math.abs(dx) < 245 && Math.abs(dy) < 140 && hasLOS;
+          const canSpot = dist < 265 && hasLOS;
           if (canSpot) {
             e.aggro = true;
           } else {
-            // Gentle local patrol around spawn point
             const hx = e.homeX ?? e.x;
-            if (Math.abs(e.x - hx) > 42) e.patrolDir = e.x > hx ? -1 : 1;
-            if (e.type !== 'fly' && e.type !== 'bat') {
-              e.vx = (e.patrolDir || 1) * 20;
-              physics(e, dt, true);
-            }
+            const hy = e.homeY ?? e.y;
+            const pAng = (e.seed || 0) + S.t * 0.65;
+            const ptX = hx + Math.cos(pAng) * 34;
+            const ptY = hy + Math.sin(pAng) * 24;
+            const st = steerIsoDirection(e.x, e.y, ptX, ptY, e.r || 10, SOLIDS as IsoSolid[], 24);
+            e.vx = st.ux * 22;
+            e.vy = st.uy * 22;
+            physics(e, dt, true);
             return;
           }
-        } else if (dist > 440 && !hasLOS) {
+        } else if (
+          (Array.isArray(S.zoneRooms) && S.zoneRooms.length > 1 && !S.cisternRaid && ((dist > 340 && !hasLOS) || dist > 460)) ||
+          (dist > 480 && !hasLOS)
+        ) {
           e.aggro = false;
           e.vx = 0;
+          e.vy = 0;
           return;
         }
       }
@@ -26573,183 +27183,197 @@ export function mountGearAndGrave(elements: {
         // ====================================================================
         const cKind: CisternEnemyKind = normalizeCisternEnemyKind(e.cisternKind || e.spr || 'brine_cantor');
         const dirToTgt = dx >= 0 ? 1 : -1;
+        const toAng = Math.atan2(dy, dx);
         e.face = dirToTgt;
-        if (e.isEchoPillar || e.isAbyssalCore || e.isRefractionCrystal) {
+        if ((e.isEchoPillar && e.stationary !== false) || e.isAbyssalCore || e.isRefractionCrystal) {
           e.vx = 0;
           e.vy = 0;
           return;
         }
 
         if (cKind === 'brine_cantor') {
-          // BRINE CANTOR: Mid-range chanter — raises a glowing pressurized brine lane along the floor!
           if ((e.cisternCastT || 0) > 0) {
             e.vx *= 0.65;
+            e.vy *= 0.65;
             e.cisternCastT -= dt * slow;
             if (e.cisternCastT <= 0) {
               const lx = e.cisternLaneX ?? tgt.x;
-              const lw = e.cisternLaneW ?? 108;
-              const ly = e.cisternLaneY ?? e.y;
-              fx.push({ ring: [lx, ly - 16, lw * 0.55], c: '#38bdf8', t: 0.34, maxT: 0.34 });
-              burstParticles(lx, ly - 10, 16, '#38bdf8', 55, 195, { grav: 260, size: 2.8, life: 0.46, altCol: '#e0f2fe' });
-              if (!P.downed && Math.abs(P.x - lx) <= lw * 0.52 && Math.abs(P.y - ly) <= 44) {
+              const ly = e.cisternLaneY ?? tgt.y;
+              const lr = (e.cisternLaneW ?? 96) * 0.52;
+              fx.push({ ring: [lx, ly - 8, lr], c: '#38bdf8', t: 0.34, maxT: 0.34 });
+              burstParticles(lx, ly - 6, 16, '#38bdf8', 55, 195, { grav: 240, size: 2.8, life: 0.46, altCol: '#e0f2fe' });
+              if (!P.downed && Math.hypot(P.x - lx, P.y - ly) <= lr + 8) {
                 damagePlayer(e.dmg * 1.18, e, true, 'cold', 0.85);
               }
-              fireFoeShot(Math.atan2(dy, dx), 152, '#38bdf8', true, 'cold', 0.85);
+              fireFoeShot(toAng, 152, '#38bdf8', true, 'cold', 0.85);
               e.cisternLaneX = undefined;
               e.cisternLaneW = undefined;
               e.cd = rnd(2.2, 2.9);
             }
           } else {
-            const idealDist = 175;
-            if (Math.abs(dx) < idealDist - 40) e.vx = -dirToTgt * (e.spd || 62) * 0.85 * slow;
-            else if (Math.abs(dx) > idealDist + 55) e.vx = dirToTgt * (e.spd || 62) * slow;
-            else e.vx *= 0.82;
+            const idealDist = 170;
+            const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 11, SOLIDS as IsoSolid[], 28);
+            const cSpd = (e.spd || 62) * slow;
+            if (dist < idealDist - 40) {
+              e.vx = -st.ux * cSpd * 0.85;
+              e.vy = -st.uy * cSpd * 0.85;
+            } else if (dist > idealDist + 55) {
+              e.vx = st.ux * cSpd;
+              e.vy = st.uy * cSpd;
+            } else {
+              e.vx *= 0.82;
+              e.vy *= 0.82;
+            }
             if (e.cd <= 0 && dist < 340 && hasLOS) {
               e.cisternCastMax = 1.05;
               e.cisternCastT = 1.05;
-              e.cisternLaneX = clamp(tgt.x, 80, WW - 80);
-              e.cisternLaneW = 112;
-              e.cisternLaneY = Math.min(curFloor, tgt.y);
+              e.cisternLaneX = clamp(tgt.x, 48, WW - 48);
+              e.cisternLaneY = clamp(tgt.y, 48, WH - 48);
+              e.cisternLaneW = 104;
+              sfx('windup_elite');
             }
           }
           physics(e, dt, true);
         } else if (cKind === 'looking_glass_husk') {
-          // LOOKING-GLASS HUSK: Freezes rigidly when aimed at/watched; lunges violently when ignored!
-          const toHuskX = e.x - P.x;
-          const aimVecX = P.aimX !== undefined ? P.aimX - P.x : P.face || 1;
-          const playerWatching =
-            !P.downed &&
-            Math.hypot(toHuskX, e.y - P.y) < 330 &&
-            ((aimVecX >= 0 && toHuskX > -12) || (aimVecX < 0 && toHuskX < 12) || (P.face > 0 && toHuskX > 0) || (P.face < 0 && toHuskX < 0));
+          // 2D Planar Aim-Dot Gaze Check: Freezes when player's aim cone points toward the husk!
+          const toHx = e.x - P.x;
+          const toHy = e.y - P.y;
+          const toHd = Math.hypot(toHx, toHy) || 1;
+          const pAim = P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI;
+          const dot = (toHx / toHd) * Math.cos(pAim) + (toHy / toHd) * Math.sin(pAim);
+          const playerWatching = !P.downed && toHd < 330 && dot > 0.42;
 
           if ((e.cisternLungeT || 0) > 0) {
             e.cisternLungeT = Math.max(0, e.cisternLungeT - dt);
             e.gazeFrozen = false;
             physics(e, dt, true);
           } else if (playerWatching) {
-            // Rigid mirror stasis while watched!
             e.gazeFrozen = true;
             e.vx *= 0.25;
+            e.vy *= 0.25;
             e.lungeCharge = Math.max(0, (e.lungeCharge || 0) - dt * 1.1);
             e.gazeMeter = Math.min(1, (e.gazeMeter || 0) + dt * 1.2);
             physics(e, dt, true);
           } else {
-            // Unwatched / ignored -> rapidly charges and lunges through glass!
             e.gazeFrozen = false;
             e.gazeMeter = Math.max(0, (e.gazeMeter || 0) - dt * 1.2);
             if (dist < 430) {
               e.lungeCharge = Math.min(1, (e.lungeCharge || 0) + dt * (e.isAnchorHusk ? 0.95 : 1.45));
-              e.vx = dirToTgt * (e.spd || 104) * (e.isAnchorHusk ? 1.15 : 1.05) * slow;
+              const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 10, SOLIDS as IsoSolid[], 28);
+              const hSpd = (e.spd || 104) * (e.isAnchorHusk ? 1.15 : 1.05) * slow;
+              e.vx = st.ux * hSpd;
+              e.vy = st.uy * hSpd;
               if (e.lungeCharge >= 1 && dist < 340) {
                 e.lungeCharge = 0;
-                e.cisternLungeT = 0.44;
-                e.vx = dirToTgt * 285;
-                e.vy = -128;
-                fx.push({ ring: [e.x, e.y - 20, 28], c: '#f43f5e', t: 0.22, maxT: 0.22 });
-                burstParticles(e.x, e.y - 18, 8, '#e2e8f0', 45, 140, { grav: 180, size: 2.1, life: 0.3, altCol: '#f43f5e' });
+                e.cisternLungeT = 0.42;
+                e.vx = Math.cos(toAng) * 285;
+                e.vy = Math.sin(toAng) * 285;
+                fx.push({ ring: [e.x, e.y - 12, 28], c: '#f43f5e', t: 0.22, maxT: 0.22 });
+                burstParticles(e.x, e.y - 12, 8, '#e2e8f0', 45, 140, { grav: 160, size: 2.1, life: 0.3, altCol: '#f43f5e' });
               }
             } else {
               e.vx *= 0.8;
+              e.vy *= 0.8;
               e.lungeCharge = Math.max(0, (e.lungeCharge || 0) - dt * 0.6);
             }
             physics(e, dt, true);
           }
         } else if (cKind === 'anchor_dredger') {
-          // ANCHOR DREDGER: Grounded bronze juggernaut — Anchor Slam brine wave + Hooked Chain Pull!
           if ((e.cisternChainT || 0) > 0) e.cisternChainT = Math.max(0, e.cisternChainT - dt);
           if (e.wind > 0) {
             e.vx *= 0.7;
+            e.vy *= 0.7;
             e.wind -= dt * slow;
             if (e.cisternAct === 'chain_pull') {
               e.cisternHookX = tgt.x;
-              e.cisternHookY = tgt.y - 14;
+              e.cisternHookY = tgt.y;
             }
             if (e.wind <= 0) {
               if (e.cisternAct === 'anchor_slam') {
-                // Heavy anchor slam into stone/water -> shockwave + twin brine jets!
-                const impactX = e.x + dirToTgt * 24;
-                fx.push({ ring: [impactX, e.y - 6, 74], c: '#fbbf24', t: 0.34, maxT: 0.34 });
-                burstParticles(impactX, e.y - 6, 18, '#38bdf8', 60, 200, { grav: 320, size: 3.1, life: 0.48, altCol: '#fbbf24' });
+                const impactX = e.x + Math.cos(toAng) * 24;
+                const impactY = e.y + Math.sin(toAng) * 24;
+                fx.push({ ring: [impactX, impactY - 6, 74], c: '#fbbf24', t: 0.34, maxT: 0.34 });
+                burstParticles(impactX, impactY - 6, 18, '#38bdf8', 60, 200, { grav: 280, size: 3.1, life: 0.48, altCol: '#fbbf24' });
                 addShake(4.2, 0.2);
-                if (!P.downed && Math.abs(P.x - impactX) < 76 && Math.abs(P.y - e.y) < 42) {
+                if (!P.downed && Math.hypot(P.x - impactX, P.y - impactY) < 76) {
                   damagePlayer(e.dmg * 1.28, e, false, 'phys', 0.35);
-                  P.vx = (P.x >= e.x ? 1 : -1) * 195;
-                  P.vy = -150;
+                  const pushA = Math.atan2(P.y - impactY, P.x - impactX);
+                  P.vx = Math.cos(pushA) * 210;
+                  P.vy = Math.sin(pushA) * 210;
                 }
-                fireFoeShot(0, 165, '#38bdf8', true, 'cold', 0.75);
-                fireFoeShot(Math.PI, 165, '#38bdf8', true, 'cold', 0.75);
+                for (let ri = 0; ri < 4; ri++) fireFoeShot(toAng + (ri * Math.PI) / 2, 160, '#38bdf8', true, 'cold', 0.75);
               } else if (e.cisternAct === 'chain_pull') {
-                // Hooked chain pull yanks the player toward the Dredger / nearby brine pits!
                 e.cisternChainT = 0.32;
                 const hx = e.cisternHookX ?? tgt.x;
-                const hy = e.cisternHookY ?? tgt.y - 14;
-                if (!P.downed && Math.hypot(P.x - hx, P.y - 14 - hy) < 72) {
-                  const pullDir = e.x > P.x ? 1 : -1;
-                  P.vx = pullDir * 275;
-                  P.vy = -115;
+                const hy = e.cisternHookY ?? tgt.y;
+                if (!P.downed && Math.hypot(P.x - hx, P.y - hy) < 72) {
+                  const pullA = Math.atan2(e.y - P.y, e.x - P.x);
+                  P.vx = Math.cos(pullA) * 260;
+                  P.vy = Math.sin(pullA) * 260;
                   damagePlayer(e.dmg * 0.78, e, false, 'phys', 0.2);
-                  fx.push({ ring: [P.x, P.y - 14, 34], c: '#fbbf24', t: 0.24, maxT: 0.24 });
+                  fx.push({ ring: [P.x, P.y - 10, 34], c: '#fbbf24', t: 0.24, maxT: 0.24 });
                 }
               }
               e.cisternAct = null;
               e.cd = rnd(2.1, 2.8);
             }
           } else {
-            e.vx = dirToTgt * (e.spd || 48) * slow;
+            const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 13, SOLIDS as IsoSolid[], 30);
+            e.vx = st.ux * (e.spd || 48) * slow;
+            e.vy = st.uy * (e.spd || 48) * slow;
             if (e.cd <= 0 && hasLOS) {
               if (dist < 105) {
                 e.cisternAct = 'anchor_slam';
                 e.wind = 0.85;
+                sfx('windup_elite');
               } else if (dist >= 115 && dist < 265) {
                 e.cisternAct = 'chain_pull';
                 e.cisternHookX = tgt.x;
-                e.cisternHookY = tgt.y - 14;
+                e.cisternHookY = tgt.y;
                 e.wind = 0.68;
+                sfx('windup_elite');
               }
             }
           }
           physics(e, dt, true);
         } else if (cKind === 'echo_bell_drone') {
-          // ECHO BELL-DRONE: Aerial glass bell — tethers boss/elites with harmonic heal until shattered!
           if ((e.cisternChimeT || 0) > 0) e.cisternChimeT = Math.max(0, e.cisternChimeT - dt);
-          // Find boss or nearest elite/dredger/sentinel to tether
           const tetherCand =
             foes.find((o) => !o.dead && (o.type === 'boss' || o.reliquaryBossId)) ||
             foes.find((o) => o !== e && !o.dead && (o.cisternKind === 'salt_veined_sentinel' || o.cisternKind === 'anchor_dredger') && Math.hypot(o.x - e.x, o.y - e.y) < 520) ||
             null;
           e.tetherTarget = tetherCand;
           if (tetherCand) {
-            const hoverX = clamp(tetherCand.x + Math.sin(S.t * 1.4 + (e.seed || 0)) * 96, 60, WW - 60);
-            const hoverY = clamp(tetherCand.y - 98 + Math.cos(S.t * 2.1 + (e.seed || 0)) * 18, 72, curFloor - 66);
+            const orbA = S.t * 1.4 + (e.seed || 0);
+            const hoverX = clamp(tetherCand.x + Math.cos(orbA) * 96, 48, WW - 48);
+            const hoverY = clamp(tetherCand.y + Math.sin(orbA) * 72, 48, WH - 48);
             e.vx = clamp((hoverX - e.x) * 2.4, -120, 120);
-            e.vy = clamp((hoverY - e.y) * 2.4, -95, 95);
-            // Periodic gentle harmonic heal along tether (until players shatter the Bell-Drone!)
+            e.vy = clamp((hoverY - e.y) * 2.4, -120, 120);
             if (!tetherCand.raidImmune && tetherCand.hp < tetherCand.max) {
               const healRate = tetherCand.type === 'boss' ? 0.0028 : 0.018;
               tetherCand.hp = Math.min(tetherCand.max, tetherCand.hp + tetherCand.max * healRate * dt);
             }
           } else {
-            const desiredY = clamp(tgt.y - 94, 72, curFloor - 64);
             e.vx = clamp((tgt.x - e.x) * 0.9, -92, 92);
-            e.vy = clamp((desiredY - e.y) * 2.0, -80, 80);
+            e.vy = clamp((tgt.y - e.y) * 0.9, -92, 92);
           }
           e.x = clamp(e.x + e.vx * dt, 44, WW - 44);
-          e.y = clamp(e.y + e.vy * dt, 62, curFloor - 46);
+          e.y = clamp(e.y + e.vy * dt, 44, WH - 44);
           if (e.cd <= 0 && dist < 260 && hasLOS) {
             e.cisternChimeT = 0.45;
-            fireFoeShot(Math.atan2(dy, dx), 148, '#c084fc', false, 'light', 0.85);
-            fx.push({ ring: [e.x, e.y - 16, 36], c: '#c084fc', t: 0.28, maxT: 0.28 });
+            fireFoeShot(toAng, 148, '#c084fc', false, 'light', 0.85);
+            fx.push({ ring: [e.x, e.y - 14, 36], c: '#c084fc', t: 0.28, maxT: 0.28 });
             e.cd = rnd(2.2, 3.0);
           }
         } else if (cKind === 'salt_veined_sentinel') {
-          // SALT-VEINED SENTINEL (ELITE): Dormant carved statue stepping off the wall to guard & cleave!
           if (!e.awakened) {
             e.vx = 0;
+            e.vy = 0;
             if (dist < 285 || e.hp < e.max) {
               e.awakened = true;
               e.aggro = true;
-              fx.push({ ring: [e.x, e.y - 28, 58], c: '#e0f2fe', t: 0.36, maxT: 0.36 });
-              burstParticles(e.x, e.y - 26, 16, '#cbd5e1', 40, 150, { grav: 340, size: 3.2, life: 0.48, altCol: '#e0f2fe' });
+              fx.push({ ring: [e.x, e.y - 12, 58], c: '#e0f2fe', t: 0.36, maxT: 0.36 });
+              burstParticles(e.x, e.y - 12, 16, '#cbd5e1', 40, 150, { grav: 280, size: 3.2, life: 0.48, altCol: '#e0f2fe' });
               sfx('shrine');
             }
             physics(e, dt, true);
@@ -26757,50 +27381,60 @@ export function mountGearAndGrave(elements: {
             e.awakenAnim = Math.min(1, (e.awakenAnim || 0) + dt * 2.2);
             if (e.wind > 0) {
               e.vx *= 0.6;
+              e.vy *= 0.6;
               e.wind -= dt * slow;
               if (e.wind <= 0) {
-                // Crystalline Salt-Veined Halberd Ground Cleave!
-                const cleaveX = e.x + dirToTgt * 48;
-                fx.push({ ring: [cleaveX, e.y - 10, 62], c: '#e0f2fe', t: 0.32, maxT: 0.32 });
-                burstParticles(cleaveX, e.y - 10, 18, '#e0f2fe', 65, 190, { grav: 340, size: 3.2, life: 0.45, altCol: '#38bdf8' });
+                const cleaveX = e.x + Math.cos(toAng) * 44;
+                const cleaveY = e.y + Math.sin(toAng) * 44;
+                fx.push({ ring: [cleaveX, cleaveY - 8, 62], c: '#e0f2fe', t: 0.32, maxT: 0.32 });
+                burstParticles(cleaveX, cleaveY - 8, 18, '#e0f2fe', 65, 190, { grav: 280, size: 3.2, life: 0.45, altCol: '#38bdf8' });
                 addShake(3.8, 0.18);
-                if (!P.downed && Math.abs(P.x - cleaveX) < 62 && Math.abs(P.y - e.y) < 46) {
+                if (!P.downed && Math.hypot(P.x - cleaveX, P.y - cleaveY) < 62) {
                   damagePlayer(e.dmg * 1.32, e, true, 'cold', 0.8);
                 }
-                pushEnemyHazard({ x: clamp(e.x + dirToTgt * 92, 48, WW - 48), y: e.y, t: 0.62, dmg: e.dmg * 0.95, elem: 'cold', elemRatio: 0.85, src: e });
+                pushEnemyHazard({ x: clamp(e.x + Math.cos(toAng) * 86, 48, WW - 48), y: clamp(e.y + Math.sin(toAng) * 86, 48, WH - 48), t: 0.62, dmg: e.dmg * 0.95, elem: 'cold', elemRatio: 0.85, src: e });
                 e.cd = rnd(1.85, 2.45);
               }
             } else {
-              const leashHome = Math.abs(e.x - (e.homeX || e.x)) > 260;
-              e.vx = (leashHome ? (e.homeX > e.x ? 1 : -1) : dirToTgt) * (e.spd || 56) * slow;
+              const hx = e.homeX ?? e.x;
+              const hy = e.homeY ?? e.y;
+              const leashHome = Math.hypot(e.x - hx, e.y - hy) > 260;
+              const st = steerIsoDirection(e.x, e.y, leashHome ? hx : tgt.x, leashHome ? hy : tgt.y, e.r || 13, SOLIDS as IsoSolid[], 30);
+              e.vx = st.ux * (e.spd || 56) * slow;
+              e.vy = st.uy * (e.spd || 56) * slow;
               if (e.cd <= 0 && dist < 118 && hasLOS) {
                 e.wind = 0.85;
+                sfx('windup_elite');
               }
             }
             physics(e, dt, true);
           }
         } else {
-          // RIPTIDE LARVA (TRASH): Low undulating basin eel-worm leaving bubbling brine hazards!
           e.brineTrailCd = (e.brineTrailCd ?? 1.4) - dt;
           if (e.wind > 0) {
             e.vx *= 0.5;
+            e.vy *= 0.5;
             e.wind -= dt * slow;
             if (e.wind <= 0) {
-              e.vx = dirToTgt * 235;
-              e.dash = 0.36;
+              e.vx = Math.cos(toAng) * 230;
+              e.vy = Math.sin(toAng) * 230;
+              e.dash = 0.34;
               e.cd = rnd(1.5, 2.1);
             }
           } else if ((e.dash || 0) > 0) {
             e.dash -= dt;
           } else {
-            e.vx = dirToTgt * (e.spd || 92) * (0.8 + 0.35 * Math.sin(S.t * 6 + (e.seed || 0))) * slow;
+            const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 9, SOLIDS as IsoSolid[], 24);
+            const wSpd = (e.spd || 92) * (0.8 + 0.35 * Math.sin(S.t * 6 + (e.seed || 0))) * slow;
+            e.vx = st.ux * wSpd;
+            e.vy = st.uy * wSpd;
             if (e.cd <= 0 && dist < 145) {
               e.wind = 0.42;
             }
           }
           if (e.brineTrailCd <= 0 && dist < 340) {
             e.brineTrailCd = 2.6;
-            pushEnemyHazard({ x: clamp(e.x, 48, WW - 48), y: e.y, t: 0.95, dmg: e.dmg * 0.85, elem: 'cold', elemRatio: 0.9, src: e });
+            pushEnemyHazard({ x: clamp(e.x, 48, WW - 48), y: clamp(e.y, 48, WH - 48), t: 0.95, dmg: e.dmg * 0.85, elem: 'cold', elemRatio: 0.9, src: e });
           }
           physics(e, dt, true);
         }
@@ -26811,193 +27445,226 @@ export function mountGearAndGrave(elements: {
         return;
       }
 
+      const toTgtAng = Math.atan2(dy, dx);
       if (e.type === 'swarm') {
-        // Weak swarm packs: fast, jumpy, erratic flankers
-        const hopDir = dx > 0 ? 1 : -1;
-        e.vx = hopDir * (74 + Math.min(48, S.depth * 3)) * slow;
-        if (e.cd <= 0 && e.onGround) {
-          e.vy = -215 - rnd(0, 75);
-          e.vx = hopDir * (145 + rnd(0, 45)) * slow;
-          e.cd = rnd(0.85, 1.5);
+        const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 8, SOLIDS as IsoSolid[], 24);
+        const sSpd = (78 + Math.min(48, S.depth * 3)) * slow;
+        if (e.cd <= 0 && dist < 140) {
+          e.vz = 155;
+          e.z = 1;
+          e.vx = Math.cos(toTgtAng) * (155 + rnd(0, 45)) * slow;
+          e.vy = Math.sin(toTgtAng) * (155 + rnd(0, 45)) * slow;
+          e.cd = rnd(0.9, 1.55);
+        } else {
+          e.vx = st.ux * sSpd;
+          e.vy = st.uy * sSpd;
         }
         physics(e, dt, true);
-        if (e.cd <= 0 && e.elem && e.elem !== 'phys' && dist < 175) {
-          fireFoeShot(Math.atan2(dy, dx), 135);
+        if (e.cd <= 0 && e.elem && e.elem !== 'phys' && dist < 185) {
+          fireFoeShot(toTgtAng, 135);
           e.cd = 2.4;
         }
       } else if (e.type === 'shieldtank') {
-        // Heavy armored juggernaut: advances steadily with shield brace, slams ground shockwaves
         e.shielded = !(e.wind > 0) && !e.slam;
         if (e.wind > 0) {
           e.vx = 0;
+          e.vy = 0;
           e.wind -= dt * slow;
           if (e.wind <= 0) {
             e.slam = true;
-            e.vy = -255;
-            e.vx = (dx > 0 ? 1 : -1) * 125;
+            e.vz = 185;
+            e.z = 1;
+            e.vx = Math.cos(toTgtAng) * 140;
+            e.vy = Math.sin(toTgtAng) * 140;
             e.cd = 2.5;
           }
         } else if (!e.slam) {
-          e.vx = (dx > 0 ? 1 : -1) * (30 + Math.min(20, S.depth * 1.4)) * slow;
-          if (e.cd <= 0 && dist < 145 && Math.abs(tgt.y - e.y) < 55) {
+          const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 12, SOLIDS as IsoSolid[], 28);
+          const tSpd = (34 + Math.min(20, S.depth * 1.4)) * slow;
+          e.vx = st.ux * tSpd;
+          e.vy = st.uy * tSpd;
+          if (e.cd <= 0 && dist < 145) {
             e.wind = 0.52 * (1 + Math.min(0.28, Math.max(0, (S.depth || 1) - 10) * 0.014));
             e.vx = 0;
-          } else if (e.cd <= 0 && tgt.y < e.y - 34 && e.onGround) {
-            e.vy = -290;
-            e.cd = 2.1;
+            e.vy = 0;
           }
         }
         const sLand = physics(e, dt, true);
-        if (e.slam && sLand) {
+        if (e.slam && sLand && (e.z || 0) <= 0.2) {
           e.slam = false;
-          const ringCol = e.elem && e.elem !== 'phys' ? ELEM_META[e.elem as ElementType].color : '#ff9a47';
-          fx.push({ ring: [e.x, e.y - 5, 48], c: ringCol, t: 0.25 });
-          [-155, 155].forEach((svx) => {
-            shots.push({
-              x: e.x,
-              y: e.y - 6,
-              vx: svx,
-              vy: 0,
-              dmg: e.dmg * 0.9,
-              t: 1.9,
-              col: ringCol,
-              elem: e.elem || 'phys',
-              elemRatio: e.elemRatio || 0.4,
-              src: e
-            });
-            emitNetEnemyShot(e.x, e.y - 6, svx, 0, e.dmg * 0.9, ringCol, e.elem || 'phys', e.elemRatio || 0.4, 1.9);
+          const ringCol = e.elem && e.elem !== 'phys' ? ELEM_META[e.elem as ElementType].color : '#fbbf24';
+          fx.push({ ring: [e.x, e.y - 4, 52], c: ringCol, t: 0.25 });
+          // Jumpable ground-plane shockwave ring (Space to vault!)
+          bossArenaObjs.push({
+            kind: 'shockwave',
+            x: e.x,
+            y: e.y,
+            r: 14,
+            maxR: 158,
+            speed: 155,
+            thickness: 11,
+            jumpable: true,
+            hitPlayer: false,
+            dmg: e.dmg * 0.95,
+            elem: e.elem || 'phys',
+            color: ringCol
           });
+          for (let si = 0; si < 4; si++) {
+            const sa = toTgtAng + (si * Math.PI) / 2;
+            const svx = Math.cos(sa) * 155;
+            const svy = Math.sin(sa) * 155;
+            shots.push({ x: e.x, y: e.y, vx: svx, vy: svy, dmg: e.dmg * 0.9, t: 1.8, col: ringCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.4, src: e });
+            emitNetEnemyShot(e.x, e.y, svx, svy, e.dmg * 0.9, ringCol, e.elem || 'phys', e.elemRatio || 0.4, 1.8);
+          }
         }
       } else if (e.type === 'walker' || e.type === 'leaper' || e.type === 'charger') {
-        const moveBase = e.type === 'leaper' ? 58 : e.type === 'charger' ? 42 : 48;
+        const moveBase = e.type === 'leaper' ? 62 : e.type === 'charger' ? 46 : 52;
         if (e.wind > 0) {
           e.vx = 0;
+          e.vy = 0;
           e.wind -= dt * slow;
           if (e.wind <= 0) {
-            e.dash = e.type === 'charger' ? 0.34 : 0.22;
-            e.vx = (dx > 0 ? 1 : -1) * (e.type === 'charger' ? 275 : 230);
-            if (e.type === 'leaper') e.vy = -210;
+            e.dash = e.type === 'charger' ? 0.34 : 0.24;
+            const dSpd = e.type === 'charger' ? 275 : 230;
+            e.vx = Math.cos(toTgtAng) * dSpd;
+            e.vy = Math.sin(toTgtAng) * dSpd;
+            if (e.type === 'leaper') {
+              e.vz = 175;
+              e.z = 1;
+            }
             e.cd = 1.5;
           }
         } else if (e.dash > 0) e.dash -= dt;
         else {
-          e.vx = (dx > 0 ? 1 : -1) * (moveBase + Math.min(40, S.depth * 3)) * slow;
-          const aggroRange = e.type === 'charger' ? 95 : 62;
-          if (e.cd <= 0 && Math.abs(dx) < aggroRange && Math.abs(tgt.y - e.y) < 34) {
+          const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 10, SOLIDS as IsoSolid[], 28);
+          const mSpd = (moveBase + Math.min(40, S.depth * 3)) * slow;
+          e.vx = st.ux * mSpd;
+          e.vy = st.uy * mSpd;
+          const aggroRange = e.type === 'charger' ? 115 : 74;
+          if (e.cd <= 0 && dist < aggroRange) {
             e.wind = 0.42 * (1 + Math.min(0.28, Math.max(0, (S.depth || 1) - 10) * 0.014));
             e.vx = 0;
-          } else if (e.cd <= 0 && tgt.y < e.y - 28 && e.vy === 0) {
-            e.vy = e.type === 'leaper' ? -335 : -305;
-            e.cd = 1.85;
+            e.vy = 0;
           }
         }
         physics(e, dt, true);
         if (e.cd <= 0 && (hasAffix(e, 'blazing') || hasAffix(e, 'frostbound') || hasAffix(e, 'stormforged') || hasAffix(e, 'voidtouched') || hasAffix(e, 'chaotic')) && dist < 210) {
-          const baseA = Math.atan2(dy, dx);
-          fireFoeShot(baseA, 130);
+          fireFoeShot(toTgtAng, 130);
           e.cd = 2.6;
         }
       } else if (e.type === 'stalker') {
         if (e.wind > 0) {
           e.vx = 0;
+          e.vy = 0;
           e.wind -= dt * slow;
           if (e.wind <= 0) {
             e.dash = 0.26;
-            e.vx = (dx > 0 ? 1 : -1) * 290;
+            e.vx = Math.cos(toTgtAng) * 285;
+            e.vy = Math.sin(toTgtAng) * 285;
             e.cd = 1.7;
           }
         } else if (e.dash > 0) {
           e.dash -= dt;
         } else {
-          e.vx = (dx > 0 ? 1 : -1) * (72 + Math.min(45, S.depth * 2.5)) * slow;
+          const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 9, SOLIDS as IsoSolid[], 26);
+          const stSpd = (74 + Math.min(45, S.depth * 2.5)) * slow;
+          e.vx = st.ux * stSpd;
+          e.vy = st.uy * stSpd;
           if (e.cd <= 0 && dist < 245) {
-            fx.push({ ring: [e.x, e.y - e.h / 2, 13], c: '#b99cff', t: 0.18 });
-            const amb = nudgeClearOfSolids(tgt.x - tgt.face * 44, tgt.y, e.w / 2, e.h);
+            fx.push({ ring: [e.x, e.y - 8, 13], c: '#b99cff', t: 0.18 });
+            const amb = nudgeClearOfSolids(tgt.x - Math.cos(toTgtAng) * 44, tgt.y - Math.sin(toTgtAng) * 44, e.r || 10, e.h);
             e.x = amb.x;
             e.y = amb.y;
-            e.vy = 0;
-            fx.push({ ring: [e.x, e.y - e.h / 2, 13], c: '#b99cff', t: 0.18 });
-            e.wind = 0.26;
             e.vx = 0;
-          } else if (e.cd <= 0 && tgt.y < e.y - 24 && e.vy === 0) {
-            e.vy = -315;
-            e.cd = 1.4;
+            e.vy = 0;
+            fx.push({ ring: [e.x, e.y - 8, 13], c: '#b99cff', t: 0.18 });
+            e.wind = 0.28;
           }
         }
         physics(e, dt, true);
       } else if (e.type === 'golem') {
         if (e.wind > 0) {
           e.vx = 0;
+          e.vy = 0;
           e.wind -= dt * slow;
           if (e.wind <= 0) {
             e.slam = true;
-            e.vy = -285;
-            e.vx = (dx > 0 ? 1 : -1) * 145;
+            e.vz = 195;
+            e.z = 1;
+            e.vx = Math.cos(toTgtAng) * 145;
+            e.vy = Math.sin(toTgtAng) * 145;
             e.cd = 2.6;
           }
         } else if (!e.slam) {
-          e.vx = (dx > 0 ? 1 : -1) * (36 + Math.min(26, S.depth * 1.8)) * slow;
-          if (e.cd <= 0 && dist < 160 && Math.abs(tgt.y - e.y) < 55) {
+          const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 13, SOLIDS as IsoSolid[], 30);
+          const gSpd = (38 + Math.min(26, S.depth * 1.8)) * slow;
+          e.vx = st.ux * gSpd;
+          e.vy = st.uy * gSpd;
+          if (e.cd <= 0 && dist < 160) {
             e.wind = 0.55 * (1 + Math.min(0.28, Math.max(0, (S.depth || 1) - 10) * 0.014));
             e.vx = 0;
-          } else if (e.cd <= 0 && tgt.y < e.y - 32 && e.vy === 0) {
-            e.vy = -295;
-            e.cd = 2.0;
+            e.vy = 0;
           }
         }
         const gLand = physics(e, dt, true);
-        if (e.slam && gLand) {
+        if (e.slam && gLand && (e.z || 0) <= 0.2) {
           e.slam = false;
-          const rCol = e.elem && e.elem !== 'phys' ? ELEM_META[e.elem as ElementType].color : '#ff9a47';
-          fx.push({ ring: [e.x, e.y - 4, 42], c: rCol, t: 0.24 });
-          [-145, 145].forEach((svx) => {
-            shots.push({
-              x: e.x,
-              y: e.y - 6,
-              vx: svx,
-              vy: 0,
-              dmg: e.dmg * 0.85,
-              t: 1.8,
-              col: rCol,
-              elem: e.elem || 'fire',
-              elemRatio: e.elemRatio || 0.6,
-              src: e
-            });
-            emitNetEnemyShot(e.x, e.y - 6, svx, 0, e.dmg * 0.85, rCol, e.elem || 'fire', e.elemRatio || 0.6, 1.8);
+          const rCol = e.elem && e.elem !== 'phys' ? ELEM_META[e.elem as ElementType].color : '#fbbf24';
+          fx.push({ ring: [e.x, e.y - 4, 46], c: rCol, t: 0.24 });
+          // Jumpable ground-plane shockwave ring (Space to vault!)
+          bossArenaObjs.push({
+            kind: 'shockwave',
+            x: e.x,
+            y: e.y,
+            r: 14,
+            maxR: 168,
+            speed: 162,
+            thickness: 11,
+            jumpable: true,
+            hitPlayer: false,
+            dmg: e.dmg * 0.9,
+            elem: e.elem || 'fire',
+            color: rCol
           });
+          for (let gi = 0; gi < 4; gi++) {
+            const ga = toTgtAng + (gi * Math.PI) / 2;
+            const svx = Math.cos(ga) * 145;
+            const svy = Math.sin(ga) * 145;
+            shots.push({ x: e.x, y: e.y, vx: svx, vy: svy, dmg: e.dmg * 0.85, t: 1.8, col: rCol, elem: e.elem || 'fire', elemRatio: e.elemRatio || 0.6, src: e });
+            emitNetEnemyShot(e.x, e.y, svx, svy, e.dmg * 0.85, rCol, e.elem || 'fire', e.elemRatio || 0.6, 1.8);
+          }
         }
       } else if (e.type === 'flyer' || e.type === 'frostmatron' || e.type === 'valkyrie') {
-        const fSpd = (e.type === 'frostmatron' ? 38 : e.type === 'valkyrie' ? 62 : 45 + Math.min(40, S.depth * 3)) * slow;
+        const fSpd = (e.type === 'frostmatron' ? 42 : e.type === 'valkyrie' ? 66 : 50 + Math.min(40, S.depth * 3)) * slow;
         if (e.type === 'valkyrie' && e.dash > 0) {
           e.dash -= dt;
-          e.x = clamp(e.x + e.vx * dt, 18, WW - 18);
-          e.y = clamp(e.y + e.vy * dt, 44, curFloor - 6);
-        } else if ((e.type === 'frostmatron' || e.type === 'valkyrie') && dist < 105) {
+          e.x = clamp(e.x + e.vx * dt, 24, WW - 24);
+          e.y = clamp(e.y + e.vy * dt, 34, WH - 24);
+        } else if ((e.type === 'frostmatron' || e.type === 'valkyrie') && dist < 115) {
           e.x -= (dx / dist) * fSpd * 0.8 * dt;
-          e.y += Math.sin(S.t * 3 + e.x * 0.05) * 22 * dt - 12 * dt;
+          e.y -= (dy / dist) * fSpd * 0.8 * dt;
         } else {
           e.x += (dx / dist) * fSpd * dt;
-          e.y += ((dy - (e.type === 'valkyrie' ? 42 : 0)) / dist) * fSpd * dt;
+          e.y += (dy / dist) * fSpd * dt;
         }
-        e.x = clamp(e.x, 18, WW - 18);
-        e.y = clamp(e.y, 44, curFloor - 16);
+        e.x = clamp(e.x, 24, WW - 24);
+        e.y = clamp(e.y, 34, WH - 24);
         if (e.cd <= 0 && dist < 310) {
-          const baseA = Math.atan2(dy, dx);
           if (e.type === 'valkyrie') {
             if (dist < 175 && Math.random() < 0.5) {
               e.dash = 0.36;
-              e.vx = Math.cos(baseA) * 240;
-              e.vy = Math.sin(baseA) * 240;
+              e.vx = Math.cos(toTgtAng) * 240;
+              e.vy = Math.sin(toTgtAng) * 240;
               e.cd = 2.0;
             } else {
-              [-0.22, 0, 0.22].forEach((off) => fireFoeShot(baseA + off, 168, '#ffe066', false, 'light', 0.85));
+              [-0.22, 0, 0.22].forEach((off) => fireFoeShot(toTgtAng + off, 168, '#ffe066', false, 'light', 0.85));
               e.cd = 2.15;
             }
           } else if (e.type === 'frostmatron') {
             for (let fi = 0; fi < 6; fi++) {
-              fireFoeShot(baseA + (fi * Math.PI * 2) / 6, 120, '#bdefff', true, 'cold', 0.9);
+              fireFoeShot(toTgtAng + (fi * Math.PI * 2) / 6, 120, '#bdefff', true, 'cold', 0.9);
             }
-            fireFoeShot(baseA, 160, '#7fe0ff', true, 'cold', 0.9);
+            fireFoeShot(toTgtAng, 160, '#7fe0ff', true, 'cold', 0.9);
             e.cd = 2.55;
           } else if (
             e.defId === 'spore_wisp' ||
@@ -27009,10 +27676,10 @@ export function mountGearAndGrave(elements: {
             hasAffix(e, 'voidtouched') ||
             hasAffix(e, 'chaotic')
           ) {
-            fireFoeShot(baseA, 130);
+            fireFoeShot(toTgtAng, 130);
             if (hasAffix(e, 'multishot')) {
-              fireFoeShot(baseA - 0.24, 125);
-              fireFoeShot(baseA + 0.24, 125);
+              fireFoeShot(toTgtAng - 0.24, 125);
+              fireFoeShot(toTgtAng + 0.24, 125);
             }
             e.cd = 2.4;
           }
@@ -27027,14 +27694,24 @@ export function mountGearAndGrave(elements: {
         e.type === 'cryolancer' ||
         e.type === 'arcchanneler'
       ) {
-        e.vx = Math.abs(dx) < 115 ? (dx > 0 ? -38 : 38) * slow : Math.abs(dx) > 225 ? (dx > 0 ? 34 : -34) * slow : 0;
+        const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 10, SOLIDS as IsoSolid[], 26);
+        if (dist < 115) {
+          e.vx = -st.ux * 42 * slow;
+          e.vy = -st.uy * 42 * slow;
+        } else if (dist > 225) {
+          e.vx = st.ux * 38 * slow;
+          e.vy = st.uy * 38 * slow;
+        } else {
+          e.vx *= 0.8;
+          e.vy *= 0.8;
+        }
         physics(e, dt, true);
         e.wind = e.cd < 0.45 ? 1 : 0;
         if (e.type === 'necromancer') {
           e.summonCd = (e.summonCd ?? 3.5) - dt * slow;
           if (e.summonCd <= 0 && dist < 340 && foes.length < 11) {
             e.summonCd = 6.2;
-            const sPos = nudgeClearOfSolids(e.x + (dx > 0 ? 28 : -28), e.y - 26, 8, 14);
+            const sPos = nudgeClearOfSolids(e.x + Math.cos(toTgtAng) * 28, e.y + Math.sin(toTgtAng) * 28, 8, 14);
             spawnFoe('void_mote', { x: sPos.x, y: sPos.y }, 0, [], true);
             const mn = foes[foes.length - 1];
             if (mn) {
@@ -27044,45 +27721,45 @@ export function mountGearAndGrave(elements: {
             fx.push({ ring: [sPos.x, sPos.y, 16], c: '#c98aff', t: 0.22 });
           }
         }
-        if (e.cd <= 0 && dist < 265 && hasLOS) {
-          const baseA = Math.atan2(dy, dx);
+        if (e.cd <= 0 && dist < 275 && hasLOS) {
           if (e.type === 'pyro') {
-            fireFoeShot(baseA - 0.16, 138, '#ff7a3d', false, 'fire', 0.9);
-            fireFoeShot(baseA + 0.16, 138, '#ff7a3d', false, 'fire', 0.9);
-            if (hasAffix(e, 'multishot')) fireFoeShot(baseA, 148, '#ff7a3d', false, 'fire', 0.9);
+            fireFoeShot(toTgtAng - 0.16, 138, '#ff7a3d', false, 'fire', 0.9);
+            fireFoeShot(toTgtAng + 0.16, 138, '#ff7a3d', false, 'fire', 0.9);
+            if (hasAffix(e, 'multishot')) fireFoeShot(toTgtAng, 148, '#ff7a3d', false, 'fire', 0.9);
             e.cd = 2.15;
           } else if (e.type === 'cryolancer') {
-            fireFoeShot(baseA, 205, '#7fe0ff', true, 'cold', 0.9);
-            fireFoeShot(baseA + 0.08, 185, '#bdefff', true, 'cold', 0.9);
-            e.vx = (dx > 0 ? -1 : 1) * 120;
+            fireFoeShot(toTgtAng, 205, '#7fe0ff', true, 'cold', 0.9);
+            fireFoeShot(toTgtAng + 0.08, 185, '#bdefff', true, 'cold', 0.9);
+            e.vx = -Math.cos(toTgtAng) * 115;
+            e.vy = -Math.sin(toTgtAng) * 115;
             e.cd = 2.05;
           } else if (e.type === 'arcchanneler') {
-            pushEnemyHazard({ x: clamp(tgt.x, 24, WW - 24), y: tgt.y, t: 0.8, dmg: e.dmg * 1.15, elem: 'light', elemRatio: 0.95, src: e });
-            [-0.26, 0, 0.26].forEach((off) => fireFoeShot(baseA + off, 162, '#ffe066', false, 'light', 0.9));
+            pushEnemyHazard({ x: clamp(tgt.x, 30, WW - 30), y: clamp(tgt.y, 36, WH - 30), t: 0.8, dmg: e.dmg * 1.15, elem: 'light', elemRatio: 0.95, src: e });
+            [-0.26, 0, 0.26].forEach((off) => fireFoeShot(toTgtAng + off, 162, '#ffe066', false, 'light', 0.9));
             e.cd = 2.3;
           } else if (e.type === 'sentinel') {
-            [-0.22, 0, 0.22].forEach((off) => fireFoeShot(baseA + off, 155, '#7fe0ff', true, 'cold', 0.8));
+            [-0.22, 0, 0.22].forEach((off) => fireFoeShot(toTgtAng + off, 155, '#7fe0ff', true, 'cold', 0.8));
             e.cd = 2.45;
           } else if (e.type === 'weaver') {
-            [-0.18, 0, 0.18].forEach((off) => fireFoeShot(baseA + off, 138, '#8ee05a', false, 'void', 0.75));
-            pushEnemyHazard({ x: clamp(tgt.x + rnd(-18, 18), 24, WW - 24), y: tgt.y, t: 0.85, dmg: e.dmg * 0.95, elem: 'void', elemRatio: 0.8, src: e });
+            [-0.18, 0, 0.18].forEach((off) => fireFoeShot(toTgtAng + off, 138, '#8ee05a', false, 'void', 0.75));
+            pushEnemyHazard({ x: clamp(tgt.x + rnd(-18, 18), 30, WW - 30), y: clamp(tgt.y + rnd(-18, 18), 36, WH - 30), t: 0.85, dmg: e.dmg * 0.95, elem: 'void', elemRatio: 0.8, src: e });
             e.cd = 2.35;
           } else if (e.type === 'necromancer') {
-            [-0.25, 0, 0.25].forEach((off) => fireFoeShot(baseA + off, 142, '#c98aff', false, 'void', 0.9));
+            [-0.25, 0, 0.25].forEach((off) => fireFoeShot(toTgtAng + off, 142, '#c98aff', false, 'void', 0.9));
             e.cd = 2.35;
           } else if (e.type === 'stormcaller') {
-            pushEnemyHazard({ x: clamp(tgt.x, 24, WW - 24), y: tgt.y, t: 0.82, dmg: e.dmg * 1.18, elem: 'light', elemRatio: 0.9, src: e });
-            fireFoeShot(baseA, 165, '#ffe066', false, 'light', 0.9);
+            pushEnemyHazard({ x: clamp(tgt.x, 30, WW - 30), y: clamp(tgt.y, 36, WH - 30), t: 0.82, dmg: e.dmg * 1.18, elem: 'light', elemRatio: 0.9, src: e });
+            fireFoeShot(toTgtAng, 165, '#ffe066', false, 'light', 0.9);
             if (hasAffix(e, 'multishot')) {
-              fireFoeShot(baseA - 0.2, 160, '#ffe066', false, 'light', 0.9);
-              fireFoeShot(baseA + 0.2, 160, '#ffe066', false, 'light', 0.9);
+              fireFoeShot(toTgtAng - 0.2, 160, '#ffe066', false, 'light', 0.9);
+              fireFoeShot(toTgtAng + 0.2, 160, '#ffe066', false, 'light', 0.9);
             }
             e.cd = 2.3;
           } else {
-            fireFoeShot(baseA, 145);
+            fireFoeShot(toTgtAng, 145);
             if (hasAffix(e, 'multishot')) {
-              fireFoeShot(baseA - 0.22, 140);
-              fireFoeShot(baseA + 0.22, 140);
+              fireFoeShot(toTgtAng - 0.22, 140);
+              fireFoeShot(toTgtAng + 0.22, 140);
             }
             e.cd = 2.25;
           }
@@ -27117,15 +27794,14 @@ export function mountGearAndGrave(elements: {
           s.ang = newA;
         }
       }
-      if (s.grav) s.vy += s.grav * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      if (s.x < 0 || s.x > WW || s.y > curFloor || s.y < -20) {
-        if (s.mine && s.boom && s.y >= curFloor) {
-          blast(clamp(s.x, 8, WW - 8), curFloor - 4, s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
+      if (s.x < 4 || s.x > WW - 4 || s.y > WH - 4 || s.y < 4) {
+        if (s.mine && s.boom) {
+          blast(clamp(s.x, 12, WW - 12), clamp(s.y, 12, WH - 12), s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
           if (s.burnOnBoom && (!s.sup || !s.sup.physOnly)) {
             foes.forEach((f) => {
-              if (!f.dead && Math.hypot(f.x - s.x, f.y - curFloor) < s.boom + f.w / 2) {
+              if (!f.dead && Math.hypot(f.x - s.x, f.y - s.y) < s.boom + (f.r || f.w * 0.5)) {
                 f.st.burn = { t: 3.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.45) };
               }
             });
@@ -27136,6 +27812,7 @@ export function mountGearAndGrave(elements: {
       if (s.t > 0 && !s.wave && SOLIDS.length) {
         for (let bi = 0; bi < SOLIDS.length; bi++) {
           const b = SOLIDS[bi];
+          if (b.blocksShots === false || b.kind === 'water' || b.kind === 'chasm' || b.kind === 'basin' || b.kind === 'fence') continue;
           if (s.x >= b.x && s.x <= b.x + b.w && s.y >= b.y && s.y <= b.y + b.h) {
             if (s.mine && s.boom) {
               blast(s.x, s.y, s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
@@ -27191,7 +27868,8 @@ export function mountGearAndGrave(elements: {
         }
         for (let i = 0; i < foes.length; i++) {
           const e = foes[i];
-          if (!e.dead && e.born <= 0 && s.hits.indexOf(e) < 0 && Math.abs(s.x - e.x) < e.w / 2 + 4 && s.y > e.y - e.h - 4 && s.y < e.y + 4) {
+          const hitR = Number(e.r || (e.w ? e.w * 0.55 : 11)) + 8;
+          if (!e.dead && e.born <= 0 && s.hits.indexOf(e) < 0 && Math.hypot(s.x - e.x, s.y - e.y) < hitR) {
             let hitMult = s.mult;
             if (s.distantBonus) {
               const dd = Math.hypot(e.x - P.x, e.y - P.y);
@@ -27454,6 +28132,7 @@ export function mountGearAndGrave(elements: {
     const useTarget = targetOverride && !targetOverride.isLocal ? targetOverride : P;
     return {
       WW,
+      WH,
       curFloor,
       S,
       P: useTarget,
@@ -27527,7 +28206,7 @@ export function mountGearAndGrave(elements: {
     if (e.wind > 0) {
       e.wind -= dt * slow * Math.min(1.3, mad);
       if (e.wind <= 0) {
-        const toP = Math.atan2(tgt.y - 9 - (e.y - e.h / 2), dx);
+        const toP = Math.atan2(tgt.y - e.y, tgt.x - e.x);
         const hazBefore = hazards.length;
         const handled = executeBossMove(e, e.act, bCtx);
         if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
@@ -27537,7 +28216,7 @@ export function mountGearAndGrave(elements: {
               zoneId: currentZoneId(),
               kind: 'hazard',
               x: Math.round(h.x),
-              y: Math.round(h.y !== undefined ? h.y : curFloor),
+              y: Math.round(h.y !== undefined ? h.y : tgt.y),
               dmg: Math.round(h.dmg),
               elem: h.elem || 'light',
               elemRatio: h.elemRatio ?? 0.85,
@@ -27547,44 +28226,53 @@ export function mountGearAndGrave(elements: {
         }
         if (!handled) {
           if (e.act === 'swipe') {
-            fx.push({ ring: [e.x, e.y - e.h / 2, e.w / 2 + 34], c: e.projColor || '#ff6b6b', t: 0.22 });
-            if (Math.hypot(P.x - e.x, P.y - 9 - (e.y - e.h / 2)) < e.w / 2 + 38)
+            fx.push({ ring: [e.x, e.y - 8, (e.r || e.w / 2) + 38], c: e.projColor || '#ff6b6b', t: 0.22 });
+            if (Math.hypot(P.x - e.x, P.y - e.y) < (e.r || e.w / 2) + 42)
               damagePlayer(e.dmg * 1.65, e, e.elem === 'cold', e.elem || 'phys', e.elemRatio || 0.5);
           }
           if (e.act === 'charge') {
-            e.vx = (dx > 0 ? 1 : -1) * (270 * spdScale);
-            e.dash = 0.68;
+            e.vx = Math.cos(toP) * (270 * spdScale);
+            e.vy = Math.sin(toP) * (270 * spdScale);
+            e.dash = 0.62;
           }
           if (e.act === 'slam') {
-            e.vy = -335;
-            e.vx = clamp(dx * 1.15, -240, 240);
+            e.vz = 235;
+            e.z = 1;
+            e.vx = Math.cos(toP) * 185;
+            e.vy = Math.sin(toP) * 185;
             e.slam = true;
           }
-          if (e.act === 'volley') for (let i = 0; i < 6; i++) bolt(e, e.y - 30, Math.PI + (i * Math.PI) / 5, 140, 0.78);
+          if (e.act === 'volley') for (let i = 0; i < 8; i++) bolt(e, e.y, (i * Math.PI * 2) / 8, 142, 0.78);
           if (e.act === 'dive') {
-            e.dash = 0.58;
+            e.dash = 0.54;
             e.vx = Math.cos(toP) * (265 * spdScale);
-            e.vy = Math.max(45, Math.sin(toP) * (265 * spdScale));
+            e.vy = Math.sin(toP) * (265 * spdScale);
           }
           if (e.act === 'brood')
             for (let i = 0; i < 2 && foes.length < 7; i++) {
+              const bx = clamp(e.x + rnd(-70, 70), 48, WW - 48);
+              const by = clamp(e.y + rnd(-55, 55), 48, WH - 48);
               if (S.cisternRaid) {
-                spawnCisternEnemy('riptide_larva', clamp(e.x + rnd(-70, 70), 48, WW - 48), curFloor, S.depth || 28);
+                spawnCisternEnemy('riptide_larva', bx, by, S.depth || 28);
               } else {
-                spawnFoe('flyer', { x: clamp(e.x + rnd(-55, 55), 35, WW - 35), y: curFloor - 64 }, 0, [], true);
+                spawnFoe('flyer', { x: bx, y: by }, 0, [], true);
                 const m = foes[foes.length - 1];
                 if (m) m.hp = m.max = m.max * 0.55;
               }
             }
-          if (e.act === 'spray') for (let i = -2; i <= 2; i++) bolt(e, e.y - e.h / 2, toP + i * 0.26, 158, 0.78);
+          if (e.act === 'spray') for (let i = -2; i <= 2; i++) bolt(e, e.y, toP + i * 0.26, 158, 0.78);
           if (e.act === 'pillars') {
-            [tgt.x, tgt.x - rnd(55, 105), tgt.x + rnd(55, 105)].forEach((x) => {
-              pushEnemyHazard({ x: clamp(x, 24, WW - 24), t: 0.8, dmg: e.dmg * 1.2, elem: e.elem || 'light', elemRatio: 0.85, src: e });
+            [0, 1, 2].forEach((pi) => {
+              const px = pi === 0 ? tgt.x : tgt.x + rnd(-95, 95);
+              const py = pi === 0 ? tgt.y : tgt.y + rnd(-75, 75);
+              pushEnemyHazard({ x: clamp(px, 34, WW - 34), y: clamp(py, 42, WH - 34), t: 0.8, dmg: e.dmg * 1.2, elem: e.elem || 'light', elemRatio: 0.85, src: e });
             });
           }
-          if (e.act === 'ring') for (let i = 0; i < 10; i++) bolt(e, e.y - e.h / 2, (i * Math.PI * 2) / 10 + rnd(0, 0.3), 108, 0.78);
+          if (e.act === 'ring') for (let i = 0; i < 10; i++) bolt(e, e.y, (i * Math.PI * 2) / 10 + rnd(0, 0.3), 115, 0.78);
           if (e.act === 'blink') {
-            e.x = clamp(tgt.x + (Math.random() < 0.5 ? -1 : 1) * rnd(65, 150), 34, WW - 34);
+            const bPos = nudgeClearOfSolids(tgt.x + Math.cos(toP + Math.PI) * 90, tgt.y + Math.sin(toP + Math.PI) * 90, e.r || 18, e.h);
+            e.x = bPos.x;
+            e.y = bPos.y;
             e.act = 'swipe';
             e.actLabel = MOVE_TELEGRAPH_LABELS.swipe?.label || 'SWIPE';
             e.actColor = e.color || '#ff6b6b';
@@ -27598,36 +28286,50 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
+    const bToP = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+    const bDist = Math.hypot(tgt.x - e.x, tgt.y - e.y) || 1;
     if (fly) {
       if (e.dash > 0) {
         e.dash -= dt;
-        e.x = clamp(e.x + e.vx * dt, 24, WW - 24);
-        e.y = Math.min(curFloor, e.y + e.vy * dt);
+        e.x = clamp(e.x + e.vx * dt, 32, WW - 32);
+        e.y = clamp(e.y + e.vy * dt, 42, WH - 32);
         if (e.dash <= 0) e.rest = 0.65;
       } else if (e.rest > 0) e.rest -= dt;
       else {
-        e.x = clamp(e.x + (dx > 0 ? 1 : -1) * (Math.abs(dx) > 85 ? 64 * spdScale : 0) * slow * dt, 28, WW - 28);
-        const hoverY = curFloor - 56 - Math.sin(S.t * 2.2) * 14;
-        e.y += clamp(hoverY - e.y, -85 * dt, 85 * dt);
+        const desiredDist = 115;
+        const fSpd = 66 * spdScale * slow;
+        if (bDist > desiredDist) {
+          e.x = clamp(e.x + Math.cos(bToP) * fSpd * dt, 32, WW - 32);
+          e.y = clamp(e.y + Math.sin(bToP) * fSpd * dt, 42, WH - 32);
+        } else {
+          e.x = clamp(e.x + Math.cos(bToP + Math.PI * 0.5) * fSpd * 0.7 * dt, 32, WW - 32);
+          e.y = clamp(e.y + Math.sin(bToP + Math.PI * 0.5) * fSpd * 0.7 * dt, 42, WH - 32);
+        }
       }
     } else {
       if (e.dash > 0) e.dash -= dt;
-      else if (!e.slam) e.vx = (dx > 0 ? 1 : -1) * (e.kind === 'warden' ? 24 : isPinnacle ? 48 : 34) * spdScale * slow;
+      else if (!e.slam) {
+        const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 16, SOLIDS as IsoSolid[], 34);
+        const bSpd = (e.kind === 'warden' ? 32 : isPinnacle ? 56 : 42) * spdScale * slow;
+        e.vx = st.ux * bSpd;
+        e.vy = st.uy * bSpd;
+      }
       const land = physics(e, dt, false);
-      if (e.slam && land && e.vy === 0) {
+      if (e.slam && land && (e.z || 0) <= 0.2) {
         e.slam = false;
         const sCol = e.projColor || e.color || '#ff9a47';
         const sw = e.slamShockwave;
         e.slamShockwave = null;
         addShake(7, 0.3);
-        burstParticles(e.x, curFloor - 4, 24, sCol, 60, 210, { grav: 150, altCol: '#ffe066', size: 3 });
+        burstParticles(e.x, e.y - 4, 24, sCol, 60, 210, { grav: 150, altCol: '#ffe066', size: 3 });
         if (sw) {
+          const landY = clamp(e.y, 44, WH - 38);
           bossArenaObjs.push({
             kind: 'shockwave',
             x: e.x,
-            y: curFloor,
+            y: landY,
             r: 18,
-            maxR: 390,
+            maxR: 340,
             speed: 255,
             thickness: 14,
             jumpable: true,
@@ -27644,9 +28346,9 @@ export function mountGearAndGrave(elements: {
                 bossArenaObjs.push({
                   kind: 'shockwave',
                   x: e.x,
-                  y: curFloor,
+                  y: clamp(e.y, 44, WH - 38),
                   r: 16,
-                  maxR: 420,
+                  maxR: 360,
                   speed: 285,
                   thickness: 14,
                   jumpable: true,
@@ -27661,8 +28363,8 @@ export function mountGearAndGrave(elements: {
           if (sw.pool) {
             bossArenaObjs.push({
               kind: 'pool',
-              x: clamp(e.x - 52, 20, WW - 124),
-              y: curFloor,
+              x: clamp(e.x - 52, 24, WW - 128),
+              y: landY,
               w: 104,
               t: 7.0,
               maxT: 7.0,
@@ -27675,10 +28377,11 @@ export function mountGearAndGrave(elements: {
             });
           }
         } else {
+          const slamY = clamp(e.y, 44, WH - 38);
           bossArenaObjs.push({
             kind: 'shockwave',
             x: e.x,
-            y: curFloor,
+            y: slamY,
             r: 16,
             maxR: 310,
             speed: 230,
@@ -27690,8 +28393,8 @@ export function mountGearAndGrave(elements: {
             color: sCol
           });
           shots.push(
-            { x: e.x, y: curFloor - 4, vx: 185, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e },
-            { x: e.x, y: curFloor - 4, vx: -185, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e }
+            { x: e.x, y: slamY, vx: 185, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e },
+            { x: e.x, y: slamY, vx: -185, vy: 0, dmg: e.dmg * 0.82, t: 3, col: sCol, elem: e.elem || 'phys', elemRatio: e.elemRatio || 0.5, src: e }
           );
         }
       }
@@ -28014,1499 +28717,64 @@ export function mountGearAndGrave(elements: {
     g.shadowBlur = 0;
     g.filter = 'none';
     const reg = S.mode === 'run' && S.region && REGIONS[S.region as RegionId] ? REGIONS[S.region as RegionId] : null;
-    const pal = reg
-      ? reg.palette
-      : {
-          skyTop: '#242a3f',
-          skyBot: '#2f3650',
-          farLayer: '#293048',
-          midLayer: '#353d59',
-          floorFill: '#161925',
-          floorTop: '#6b759c',
-          platTop: '#6b759c',
-          platSide: '#2b2f45',
-          accent: '#b99cff',
-          particle: '#7fe0ff'
-        };
-
-    const grad = g.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, pal.skyTop);
-    grad.addColorStop(1, pal.skyBot);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, W, H);
-
-    const shakeOx = shakeT > 0 ? Math.round(rnd(-shakeMag, shakeMag)) : 0;
-    const shakeOy = shakeT > 0 ? Math.round(rnd(-shakeMag, shakeMag)) : 0;
-    let focusX = P ? P.x : 0;
-    let focusY = P ? P.y : 0;
-    // Observer Camera inside The Cistern Reliquary when local player is downed: smoothly spectate a living teammate!
-    if (S.cisternRaid && P && P.downed && mpClient.inRoom) {
-      const zId = currentZoneId();
-      const livingAlly = Object.values(mpClient.remotePlayers).find((rp) => rp.zoneId === zId && !rp.downed && rp.hp > 0);
-      if (livingAlly) {
-        focusX = livingAlly.x;
-        focusY = livingAlly.y;
-      }
-    }
-    if (S.cinematic && S.cinematic.t > 0) {
-      const pbFoe = foes.find((f) => f.pinnacleBossId);
-      if (pbFoe) {
-        const prog = clamp((S.cinematic.max - S.cinematic.t) / S.cinematic.max, 0, 1);
-        const pan = prog < 0.25 ? prog / 0.25 : prog > 0.82 ? (1 - prog) / 0.18 : 1;
-        focusX = P.x + (pbFoe.x - P.x) * pan;
-        focusY = P.y + (pbFoe.y - 16 - P.y) * pan;
-      }
-    }
     const rainDef = reg ? RAIN_BY_REGION[reg.id] : null;
-    const isCisternWorld = Boolean(S.mode === 'run' && S.cisternRaid);
-    const cisternLayout = isCisternWorld ? getCisternStageLayout(S.cisternRaid.stage, S.cisternRaid.segmentId) : null;
-    camZoom = isCisternWorld && cisternLayout?.cameraZoom ? cisternLayout.cameraZoom : 1;
-
-    // Scripted Cistern Vista Camera Composition (smooth pull-back zoom + slow pan onto landmark, then seamless ease back!)
-    if (isCisternWorld && S.cisternRaid?.vista && P) {
-      const v = S.cisternRaid.vista;
-      const p = clamp(v.t / Math.max(0.1, v.maxT), 0, 1);
-      // Smooth trapezoid envelope: ease in (0..0.24), hold (0.24..0.72), ease back (0.72..1.0)
-      const easeInOut = (u: number) => u * u * (3 - 2 * u);
-      const weight = p < 0.24 ? easeInOut(p / 0.24) : p > 0.72 ? easeInOut((1 - p) / 0.28) : 1;
-      focusX = P.x + (v.targetX - P.x) * weight;
-      focusY = P.y + (v.targetY - P.y) * weight;
-      camZoom = clamp(camZoom + v.zoomDelta * weight, 0.56, 1.0);
-    } else if (isCisternWorld && S.cisternRaid?.pullState === 'countdown' && P) {
-      // Boss Entry Stare framing: camera leans 36% toward the boss as the Stone Iris closes behind you
-      const stareBoss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
-      if (stareBoss) {
-        const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.0, 0, 1);
-        const w = sp < 0.25 ? sp / 0.25 : sp > 0.85 ? (1 - sp) / 0.15 : 1;
-        focusX = P.x + (stareBoss.x - P.x) * 0.38 * w;
-        focusY = P.y + (stareBoss.y - stareBoss.h * 0.45 - P.y) * 0.22 * w;
-      }
-    }
-
-    const viewW = W / camZoom;
-    const viewH = H / camZoom;
-    let camMinX = 0;
-    let camMaxX = Math.max(0, WW - viewW);
-    if (isCisternWorld && S.cisternRaid?.stage === 4 && cisternLayout?.isBossSegment && P) {
-      if (P.x >= 3060) {
-        camMinX = 3120;
-        camMaxX = Math.max(3120, WW - viewW);
-      } else {
-        camMinX = 0;
-        camMaxX = Math.max(0, 3000 - viewW);
-      }
-    }
-    // Seamless Cistern wing-stream camera glide: ease across the stitched previous-wing masonry tail with zero hard jump cut!
-    if (isCisternWorld && (S.cisternRaid?.streamBlendT || 0) > 0 && S.cisternRaid?.prevWingTail) {
-      const blendFrac = clamp((S.cisternRaid.streamBlendT || 0) / 0.75, 0, 1);
-      const glidePad = Math.round(240 * blendFrac * blendFrac);
-      if (S.cisternRaid.prevWingTail.side === 'west') {
-        camMinX -= glidePad;
-      } else {
-        camMaxX += glidePad;
-      }
-    }
-    cam = P ? Math.round(clamp(focusX - viewW / 2, camMinX, camMaxX)) + shakeOx : 0;
-    camY = P ? Math.round(clamp(focusY - viewH * 0.62, 0, Math.max(0, WH - viewH))) + shakeOy : 0;
-
-    if (isCisternWorld && cisternLayout) {
-      // Unique Cistern Reliquary Backdrop ONLY — zero campaign aqueduct parallax, clouds, or region rain!
-      drawCisternStageBackdrop(g, cisternLayout, cam, camY, W, H, S.t || 0);
-    } else {
-      drawPixelBiomeParallax(g, rainDef ? rainDef.id : 'hub', pal, cam, camY, W, H, WW, S.t || 0, curFloor);
-
-      // Active Rain Precipitation Streaks (region Rain + layered Forecast Rains!)
-      const activeRainList: RainId[] =
-        S.mode === 'run'
-          ? Array.from(
-              new Set<RainId>([
-                ...(rainDef ? [rainDef.id] : []),
-                ...(((S.mapModStats && S.mapModStats.rains) || []) as RainId[])
-              ])
-            )
-          : [];
-      if (activeRainList.length > 0) {
-        const dropsPerRain = Math.max(8, Math.floor(24 / activeRainList.length));
-        activeRainList.forEach((rid, rIdx) => {
-          const rInfo = RAINS[rid];
-          const col = rInfo ? rInfo.color : pal.particle;
-          const speedY = rid === 'hush' ? 22 : rid === 'salt' || rid === 'wax' ? 68 : rid === 'clear' ? 210 : 145;
-          const driftX = rid === 'hush' ? 0 : rid === 'glass' ? -38 : -18;
-          const hLen = rid === 'hush' ? 2 : rid === 'salt' ? 3 : rid === 'wax' ? 4 : rid === 'clear' ? 12 : 8;
-          g.fillStyle = col;
-          for (let m = 0; m < dropsPerRain; m++) {
-            const seed = m * 73 + rIdx * 211;
-            const rx = ((seed * 19 + S.t * driftX - cam * 0.65) % (W + 24) + W + 24) % (W + 24) - 12;
-            const ry = ((seed * 31 + S.t * speedY - camY * 0.55) % (H + 20) + H + 20) % (H + 20) - 10;
-            g.fillRect(Math.round(rx), Math.round(ry), rid === 'wax' ? 2 : 1, hLen);
-          }
-        });
-      } else {
-        // Gentle dry harbor lanterns / embers drifting in the night air
-        for (let m = 0; m < 10; m++) {
-          const mx = ((m * 97 + S.t * (8 + (m % 4) * 3) - cam * 0.5) % (W + 20) + W + 20) % (W + 20) - 10;
-          const my = ((m * 53 + Math.sin(S.t * 1.4 + m) * 14) % H + H) % H;
-          box(mx, my, 2, 2, pal.particle);
-        }
-      }
-
-      // Atmospheric horizon mist band & sky celestial accents for fullscreen depth
-      const mistGrad = g.createLinearGradient(0, H * 0.42, 0, H);
-      mistGrad.addColorStop(0, 'rgba(0,0,0,0)');
-      mistGrad.addColorStop(0.68, pal.accent + '14');
-      mistGrad.addColorStop(1, pal.skyBot + '48');
-      g.fillStyle = mistGrad;
-      g.fillRect(0, Math.floor(H * 0.42), W, Math.ceil(H * 0.58));
-
-      // Distant Cistern clouds / glowing horizon dust drifting slowly
-      g.fillStyle = pal.accent + '12';
-      const cloudT = S.t || 0;
-      for (let cl = 0; cl < 4; cl++) {
-        const cx = (((cl * 145 + cloudT * (4 + cl) - cam * 0.12) % (W + 140)) + W + 140) % (W + 140) - 70;
-        const cy = 26 + cl * 18;
-        g.fillRect(Math.round(cx), cy, 68 + (cl % 2) * 26, 6);
-        g.fillRect(Math.round(cx + 12), cy - 3, 44, 4);
-      }
-    }
-
     if (!P) return;
     let big: any = null;
     g.save();
     try {
-    if (camZoom !== 1) g.scale(camZoom, camZoom);
-    g.translate(-cam, -camY);
-
-    const biomeRain: RainId | 'hub' = rainDef ? rainDef.id : 'hub';
-
-    if (isCisternWorld && cisternLayout) {
-      // Stitched previous-wing masonry tail during seamless segment streaming (eliminates abrupt cut/black void!)
-      const tail = S.cisternRaid?.prevWingTail;
-      if (tail) {
-        const tx = tail.side === 'west' ? -tail.width : WW;
-        const tPal = tail.palette || cisternLayout.palette;
-        const fy = tail.floorY || curFloor;
-        g.save();
-        g.fillStyle = tPal.bgMid;
-        g.fillRect(tx, 0, tail.width, WH);
-        g.fillStyle = tPal.stoneDark;
-        g.fillRect(tx, fy, tail.width, WH - fy + 40);
-        g.fillStyle = tPal.stoneMid;
-        g.fillRect(tx, fy, tail.width, 16);
-        g.fillStyle = tPal.stoneLight;
-        g.fillRect(tx, fy, tail.width, 3);
-        // Built vault ribs continuing across the wing threshold
-        for (let rx = tx + 48; rx < tx + tail.width; rx += 110) {
-          g.fillStyle = tPal.stoneDark;
-          g.fillRect(rx, 0, 20, fy);
-          g.fillStyle = tPal.stoneLight;
-          g.fillRect(rx + 2, 0, 3, fy);
-          g.fillStyle = tPal.bronze;
-          g.fillRect(rx - 4, fy - 42, 28, 6);
-        }
-        // Open stone threshold archway at x = 0 (or x = WW)
-        const archX = tail.side === 'west' ? 0 : WW;
-        g.fillStyle = '#0c1822';
-        g.fillRect(archX - 20, 0, 40, fy - 76);
-        g.strokeStyle = tPal.bronzeBright;
-        g.lineWidth = 2;
-        g.strokeRect(archX - 20, fy - 76, 40, 76);
-        g.restore();
-      }
-      // Unique Cistern Reliquary World Architecture ONLY (zero recycled campaign floor tiles, shrubbery, or aqueduct cornice!)
-      drawCisternStageArchitecture(g, cisternLayout, PLATS, SOLIDS, S.cisternRaid, S.t || 0);
-      // Boss Arena In-World Stone Iris Seal behind the player on pull (seals without any fade to black)
-      if (cisternLayout.isBossSegment && (S.cisternRaid?.bossIrisClosedAnim || 0) > 0.02) {
-        const anim = clamp(S.cisternRaid.bossIrisClosedAnim, 0, 1);
-        const ix = 46;
-        const iy = cisternLayout.floorY;
-        const leafH = Math.round(44 * anim);
-        g.save();
-        g.fillStyle = '#14222f';
-        g.fillRect(ix - 14, iy - 88, 28, leafH);
-        g.fillRect(ix - 14, iy - leafH, 28, leafH);
-        g.strokeStyle = anim > 0.85 ? '#f59e0b' : '#64748b';
-        g.lineWidth = 2;
-        g.strokeRect(ix - 14, iy - 88, 28, 88);
-        g.restore();
-      }
-    } else {
-      // Overhead ceiling cornice / hanging biome fixtures (so high rooms & suspended walkways feel anchored)
-      if (S.mode === 'run') {
-        box(0, 0, WW, 7, pal.platSide);
-        box(0, 6, WW, 2, 'rgba(0,0,0,0.42)');
-        for (let cx = 24; cx < WW - 24; cx += 64) {
-          const seed = ((cx * 17 + (S.room || 1) * 31) % 100) / 100;
-          if (biomeRain === 'salt') {
-            box(cx, 7, 3, 9 + Math.floor(seed * 12), '#dbe7f3');
-            box(cx + 1, 7, 1, 12 + Math.floor(seed * 14), '#ffffff');
-          } else if (biomeRain === 'glass') {
-            g.fillStyle = 'rgba(155,232,255,0.45)';
-            g.beginPath();
-            g.moveTo(cx, 7);
-            g.lineTo(cx + 6, 7);
-            g.lineTo(cx + 3, 20 + seed * 14);
-            g.closePath();
-            g.fill();
-          } else if (biomeRain === 'rust') {
-            box(cx, 7, 5, 10, '#4f2c20');
-            for (let cy = 17; cy < 34 + seed * 18; cy += 5) {
-              box(cx + 1, cy, 3, 3, '#6e3d2b');
-            }
-          } else if (biomeRain === 'wax') {
-            box(cx, 7, 5, 8 + Math.floor(seed * 10), '#cfa678');
-            box(cx + 1, 15 + Math.floor(seed * 10), 2, 5, '#e8caa0');
-          } else if (biomeRain === 'ink') {
-            box(cx + 2, 7, 1, 18 + Math.floor(seed * 16), '#3d4c73');
-            box(cx, 25 + Math.floor(seed * 16), 5, 6, '#1c233a');
-            box(cx + 1, 26 + Math.floor(seed * 16), 3, 3, '#9cb4ff');
-          } else if (biomeRain === 'clear') {
-            box(cx - 2, 7, 10, 6, pal.platTop);
-            g.fillStyle = 'rgba(180,235,255,0.28)';
-            g.fillRect(cx + 2, 13, 1, 18 + ((S.t * 40 + cx) % 24));
-          }
-        }
-      }
-
-      // Terraria-grade crisp cached pixel-art tiled masonry ground floor
-      const floorH = Math.max(48, WH - curFloor + 48);
-      drawPixelTiledBlock(g, biomeRain, pal, 0, curFloor, WW, floorH, true);
-
-      // Grounded Pixel-Art Biome Shrubbery, Flora & Props (seated flush into curFloor)
-      drawBiomeFloorShrubbery(g, biomeRain, pal, WW, curFloor, S.room || 1, S.t || 0);
-
-      // Solid architectural structures (walls, terraces, pillars, retaining cliffs) using Terraria cached pixel masonry tiles
-      SOLIDS.forEach((b) => {
-        const bx = Math.round(b.x);
-        const by = Math.round(b.y);
-        const bw = Math.round(b.w);
-        const bh = Math.round(b.h);
-        if (b.kind === 'earth') {
-          drawPixelTiledBlock(g, biomeRain, pal, bx, by, bw, bh, true);
-        } else if (b.kind === 'pillar') {
-          drawPixelTiledBlock(g, biomeRain, pal, bx, by, bw, bh, false);
-          box(bx - 4, by - 1, bw + 8, 7, '#090b14');
-          box(bx - 3, by, bw + 6, 5, pal.platTop);
-          box(bx - 3, by, bw + 6, 1, 'rgba(255,255,255,0.38)');
-          box(bx - 4, by + bh - 6, bw + 8, 7, '#090b14');
-          box(bx - 3, by + bh - 5, bw + 6, 5, pal.platTop);
-        } else {
-          drawPixelTiledBlock(g, biomeRain, pal, bx, by, bw, bh, true);
-        }
-      });
-
-      // Helper: find nearest solid ground/block top directly under a given (x, fromY) so supports land cleanly!
-      const findSupportFloorY = (sx: number, fromY: number): number => {
-        let best = curFloor;
-        for (let i = 0; i < SOLIDS.length; i++) {
-          const s = SOLIDS[i];
-          if (sx >= s.x && sx <= s.x + s.w && s.y >= fromY && s.y < best) {
-            best = s.y;
-          }
-        }
-        return best;
-      };
-
-      // GROUNDED ARCHITECTURAL PLATFORMS — ZERO random floating platforms!
-      // Pass 1: Background structural supports
-      PLATS.forEach((p) => {
-        if (p.moving) {
-          const amp = p.moveAmp || 60;
-          const bx = p.baseX || p.x;
-          const by = p.baseY || p.y;
-          const rx = p.moveAxis === 'y' ? 0 : amp;
-          const ry = p.moveAxis === 'y' ? amp : 0;
-          const x1 = bx - rx + p.w / 2;
-          const y1 = by - ry + 4;
-          const x2 = bx + rx + p.w / 2;
-          const y2 = by + ry + 4;
-          g.save();
-          g.strokeStyle = '#2d344a';
-          g.lineWidth = 4;
-          g.beginPath();
-          g.moveTo(x1, y1);
-          g.lineTo(x2, y2);
-          g.stroke();
-          g.strokeStyle = 'rgba(242,193,78,0.52)';
-          g.lineWidth = 1.4;
-          g.setLineDash([5, 4]);
-          g.beginPath();
-          g.moveTo(x1, y1);
-          g.lineTo(x2, y2);
-          g.stroke();
-          g.restore();
-          box(x1 - 4, y1 - 4, 8, 8, '#3f4761');
-          box(x1 - 2, y1 - 2, 4, 4, '#f2c14e');
-          box(x2 - 4, y2 - 4, 8, 8, '#3f4761');
-          box(x2 - 2, y2 - 2, 4, 4, '#f2c14e');
-          if (p.moveAxis === 'y') {
-            g.fillStyle = 'rgba(72,82,110,0.55)';
-            g.fillRect(Math.round(x1 - 1), 0, 2, Math.round(y1 - 4));
-          }
-          return;
-        }
-
-        const leftWall = SOLIDS.some((s) => Math.abs(s.x + s.w - p.x) <= 10 && p.y >= s.y - 4 && p.y <= s.y + s.h);
-        const rightWall = SOLIDS.some((s) => Math.abs(s.x - (p.x + p.w)) <= 10 && p.y >= s.y - 4 && p.y <= s.y + s.h);
-        const leftFloor = findSupportFloorY(p.x + 8, p.y + 7);
-        const rightFloor = findSupportFloorY(p.x + p.w - 8, p.y + 7);
-        const dropDist = Math.min(leftFloor, rightFloor) - (p.y + 7);
-        const isSuspended = !leftWall && !rightWall && dropDist > 132;
-
-        if (leftWall) {
-          g.fillStyle = pal.platSide;
-          g.beginPath();
-          g.moveTo(p.x, p.y + 7);
-          g.lineTo(p.x + Math.min(24, p.w * 0.45), p.y + 7);
-          g.lineTo(p.x, p.y + 26);
-          g.closePath();
-          g.fill();
-          g.strokeStyle = 'rgba(255,255,255,0.16)';
-          g.lineWidth = 1;
-          g.stroke();
-        }
-        if (rightWall) {
-          g.fillStyle = pal.platSide;
-          g.beginPath();
-          g.moveTo(p.x + p.w, p.y + 7);
-          g.lineTo(p.x + p.w - Math.min(24, p.w * 0.45), p.y + 7);
-          g.lineTo(p.x + p.w, p.y + 26);
-          g.closePath();
-          g.fill();
-          g.strokeStyle = 'rgba(255,255,255,0.16)';
-          g.lineWidth = 1;
-          g.stroke();
-        }
-
-        if (isSuspended) {
-          const anchors = p.w >= 90 ? [p.x + 10, p.x + p.w - 10] : [p.x + 8, p.x + p.w - 8];
-          anchors.forEach((ax) => {
-            g.fillStyle = 'rgba(18,22,36,0.65)';
-            g.fillRect(Math.round(ax - 1.5), 6, 3, Math.max(0, Math.round(p.y - 6)));
-            for (let cy = 8; cy < p.y - 2; cy += 6) {
-              box(ax - 1.5, cy, 3, 4, '#5a6482');
-              box(ax - 0.5, cy + 1, 1, 2, '#161b29');
-            }
-            box(ax - 3, 6, 6, 3, pal.platTop);
-            box(ax - 3, p.y - 2, 6, 3, '#7b87a8');
-          });
-        } else if (!(leftWall && rightWall && p.w < 96)) {
-          const posts =
-            p.w >= 115
-              ? [p.x + 10, p.x + p.w / 2, p.x + p.w - 10]
-              : p.w >= 52
-                ? [p.x + 9, p.x + p.w - 9]
-                : [p.x + p.w / 2];
-
-          posts.forEach((px, pi) => {
-            const fy = findSupportFloorY(px, p.y + 7);
-            const ph = Math.max(0, fy - (p.y + 7));
-            if (ph <= 2) return;
-            if (biomeRain === 'salt') {
-              box(px - 3, p.y + 7, 6, ph, '#273545');
-              box(px - 2, p.y + 7, 3, ph, '#506780');
-              box(px - 4, p.y + 7, 8, 3, '#c8d8e8');
-              box(px - 4, fy - 3, 8, 3, '#9bb2c9');
-            } else if (biomeRain === 'glass') {
-              g.fillStyle = 'rgba(72,146,184,0.34)';
-              g.fillRect(Math.round(px - 3.5), Math.round(p.y + 7), 7, Math.round(ph));
-              g.fillStyle = 'rgba(180,242,255,0.42)';
-              g.fillRect(Math.round(px - 1.5), Math.round(p.y + 7), 1.5, Math.round(ph));
-              box(px - 4.5, p.y + 7, 9, 3, '#7fe0ff');
-            } else if (biomeRain === 'ink') {
-              box(px - 4, p.y + 7, 8, ph, '#1b2238');
-              box(px - 3, p.y + 7, 6, ph, '#2b3554');
-              for (let sy = p.y + 16; sy < fy - 6; sy += 14) {
-                box(px - 3, sy, 6, 2, '#495a87');
-              }
-            } else if (biomeRain === 'rust') {
-              box(px - 3, p.y + 7, 6, ph, '#3d2219');
-              box(px - 1, p.y + 7, 2, ph, '#7a4531');
-              for (let sy = p.y + 13; sy < fy - 4; sy += 12) {
-                box(px - 3, sy, 6, 2, '#9e573b');
-              }
-            } else {
-              box(px - 3.5, p.y + 7, 7, ph, pal.platSide);
-              box(px - 2, p.y + 7, 2, ph, 'rgba(255,255,255,0.12)');
-              box(px - 5, p.y + 7, 10, 3, pal.platTop);
-              box(px - 5, fy - 4, 10, 4, pal.platTop);
-            }
-
-            if (pi < posts.length - 1 && ph >= 18) {
-              const nextPx = posts[pi + 1];
-              const span = nextPx - px;
-              if (span > 22 && span < 120) {
-                g.strokeStyle = biomeRain === 'rust' ? 'rgba(148,82,54,0.45)' : 'rgba(255,255,255,0.11)';
-                g.lineWidth = 1.4;
-                g.beginPath();
-                if (biomeRain === 'rust') {
-                  const braceH = Math.min(26, ph * 0.55);
-                  g.moveTo(px + 2, p.y + 8);
-                  g.lineTo(nextPx - 2, p.y + 8 + braceH);
-                  g.moveTo(nextPx - 2, p.y + 8);
-                  g.lineTo(px + 2, p.y + 8 + braceH);
-                } else {
-                  g.moveTo(px + 3, p.y + 18);
-                  g.quadraticCurveTo((px + nextPx) / 2, p.y + 5, nextPx - 3, p.y + 18);
-                }
-                g.stroke();
-              }
-            }
-          });
-        }
-      });
-
-      // Pass 2: Crisp dark-outlined pixel-art platform walking decks & trims
-      PLATS.forEach((p) => {
-        const px0 = Math.round(p.x);
-        const py0 = Math.round(p.y);
-        const pw = Math.round(p.w);
-        if (p.moving) {
-          box(px0 - 1, py0 - 1, pw + 2, 10, '#090b14');
-          box(px0, py0, pw, 8, '#3f4763');
-          box(px0, py0, pw, 3, '#f2c14e');
-          box(px0, py0, pw, 1, '#fff6c2');
-          box(px0, py0 + 3, pw, 1, '#090b14');
-          for (let rx = px0 + 6; rx < px0 + pw - 4; rx += 12) {
-            box(rx, py0 + 5, 2, 2, '#94a3b8');
-          }
-          box(px0 + 2, py0 + 7, 8, 5, '#090b14');
-          box(px0 + 3, py0 + 8, 6, 3, '#242a3d');
-          box(px0 + pw - 10, py0 + 7, 8, 5, '#090b14');
-          box(px0 + pw - 9, py0 + 8, 6, 3, '#242a3d');
-          const gearPulse = Math.floor(S.t * 6) % 2;
-          box(px0 + 5 + gearPulse, py0 + 8, 2, 2, '#ffe066');
-          box(px0 + pw - 7 - gearPulse, py0 + 8, 2, 2, '#ffe066');
-        } else {
-          box(px0 - 2, py0 - 1, pw + 4, 6, '#090b14');
-          box(px0 - 1, py0 + 4, pw + 2, 5, '#090b14');
-          box(px0 - 1, py0, pw + 2, 4, pal.platTop);
-          box(px0 - 1, py0, pw + 2, 1, 'rgba(255,255,255,0.38)');
-          box(px0 - 1, py0 + 3, pw + 2, 1, 'rgba(0,0,0,0.35)');
-          box(px0, py0 + 4, pw, 4, pal.platSide);
-          box(px0, py0 + 7, pw, 1, 'rgba(0,0,0,0.42)');
-          for (let px = px0 + 10; px < px0 + pw - 6; px += 16) {
-            box(px, py0, 1, 8, '#090b14');
-            box(px + 1, py0 + 1, 1, 2, 'rgba(255,255,255,0.18)');
-            box(px + 3, py0 + 5, 1, 1, 'rgba(255,255,255,0.22)');
-            if ((Math.round(px) % 32) < 16) {
-              box(px + 5, py0 + 8, 3, 2, pal.accent);
-              box(px + 6, py0 + 10, 1, 1, '#090b14');
-            }
-          }
-        }
-      });
-    }
-
-    // Render Unique Regional Environmental Hazards & Aspects
-    if (S.mode === 'run' && S.env && S.env.length) {
-      S.env.forEach((ev: RoomEnvObject) => {
-        if (ev.kind === 'lava_pool') {
-          // Radiant heat glow above trench
-          g.save();
-          const lg = g.createLinearGradient(0, ev.y - 16, 0, ev.y + ev.h);
-          lg.addColorStop(0, 'rgba(255,100,30,0)');
-          lg.addColorStop(0.75, 'rgba(255,110,36,0.22)');
-          lg.addColorStop(1, 'rgba(255,150,55,0.4)');
-          g.fillStyle = lg;
-          g.fillRect(Math.round(ev.x - 2), Math.round(ev.y - 16), Math.round(ev.w + 4), Math.round(ev.h + 16));
-          g.restore();
-          // Scorched basalt rim & molten body
-          box(ev.x - 3, ev.y - 1, ev.w + 6, 10, '#2a1210');
-          box(ev.x - 1, ev.y - 1, 2, 4, '#4f241c');
-          box(ev.x + ev.w - 1, ev.y - 1, 2, 4, '#4f241c');
-          box(ev.x, ev.y, ev.w, ev.h, '#b82a14');
-          box(ev.x + 2, ev.y, ev.w - 4, 4, '#ff682b');
-          box(ev.x + 4, ev.y, ev.w - 8, 1.5, '#ffd452');
-          // Dark cooling magma crust rafts + bright rising bubbles
-          for (let lx = ev.x + 6; lx < ev.x + ev.w - 10; lx += 16) {
-            const drift = Math.sin(S.t * 1.4 + lx * 0.1) * 3;
-            box(lx + drift, ev.y + 3, 7, 2, '#59160d');
-            const bub = Math.sin(S.t * 5.2 + lx * 0.23) * 2.2;
-            box(lx + 2, ev.y - 1.5 + bub, 5, 2, '#ffe875');
-          }
-        } else if (ev.kind === 'frost_patch') {
-          // Translucent crystalline ice sheet with diagonal shimmer glints
-          box(ev.x - 1, ev.y + 1, ev.w + 2, 5, '#2b6b8f');
-          box(ev.x, ev.y + 1, ev.w, 3.5, '#7fe0ff');
-          box(ev.x + 2, ev.y + 1, ev.w - 4, 1.5, '#dcf8ff');
-          for (let ix = ev.x + 6; ix < ev.x + ev.w - 6; ix += 14) {
-            const gl = Math.sin(S.t * 4 + ix * 0.15) > 0.35;
-            box(ix, ev.y - 1, 2, 2, gl ? '#ffffff' : '#a8ecff');
-            box(ix + 5, ev.y + 2, 4, 1, 'rgba(255,255,255,0.65)');
-          }
-        } else if (ev.kind === 'updraft_vent') {
-          const baseY = ev.y + ev.h;
-          const isFire = ev.elem === 'fire';
-          const vCol = isFire ? '#ff9a47' : '#7fe0ff';
-          const vTint = isFire ? 'rgba(255,140,66,0.16)' : 'rgba(127,224,255,0.15)';
-          box(ev.x - 2, baseY - 6, ev.w + 4, 6, isFire ? '#3d221c' : '#2e4059');
-          box(ev.x + 2, baseY - 5, ev.w - 4, 3, vCol);
-          g.save();
-          g.fillStyle = vTint;
-          g.fillRect(Math.round(ev.x + 2), Math.round(ev.y), ev.w - 4, ev.h - 4);
-          g.fillStyle = isFire ? 'rgba(255,224,120,0.6)' : 'rgba(220,248,255,0.6)';
-          for (let s = 0; s < 6; s++) {
-            const ry = baseY - 8 - ((S.t * 105 + s * (ev.h / 6)) % Math.max(12, ev.h - 10));
-            g.fillRect(Math.round(ev.x + 4 + ((s * 7) % Math.max(6, ev.w - 8))), Math.round(ry), 2, 11);
-          }
-          g.restore();
-        } else if (ev.kind === 'poison_bush') {
-          // Detailed Variable-Length Floor/Platform AND Wall-Mounted Green Spike Mats!
-          const seed = Math.round(ev.x * 7 + ev.y * 13);
-          if (ev.isWall) {
-            const faceRight = ev.wallSide === 'left';
-            const wallX = faceRight ? ev.x : ev.x + ev.w;
-            const outDir = faceRight ? 1 : -1;
-            // Dark mossy creeping root runner clinging to the wall
-            box(faceRight ? ev.x : ev.x + ev.w - 6, ev.y, 6, ev.h, '#142d1a');
-            box(faceRight ? ev.x + 2 : ev.x + ev.w - 8, ev.y + 2, 5, Math.max(4, ev.h - 4), '#234f2b');
-            box(faceRight ? ev.x + 3 : ev.x + ev.w - 6, ev.y + 3, 2, Math.max(4, ev.h - 6), '#35733b');
-            // Outward-pointing thorny green spikes & crimson tips spanning the full vertical length
-            for (let by = ev.y + 3; by < ev.y + ev.h - 4; by += 7) {
-              const sLen = 6 + ((seed + Math.round(by)) % 5);
-              const tipX = wallX + outDir * (4 + sLen);
-              const baseX = wallX + outDir * 3;
-              g.fillStyle = ((by + seed) % 14) < 7 ? '#4fa347' : '#6cc954';
-              g.beginPath();
-              g.moveTo(baseX, by - 2.5);
-              g.lineTo(tipX, by + 0.5);
-              g.lineTo(baseX, by + 3.5);
-              g.closePath();
-              g.fill();
-              // Sharp needle tip highlight
-              box(tipX - (faceRight ? 2 : 0), by, 2, 1.5, ((by + seed) % 21) < 7 ? '#ff6b81' : '#b7ff75');
-              // Pulsing toxic spore pod every ~21px
-              if (Math.round(by - ev.y) % 21 < 7) {
-                const spCol = Math.floor(S.t * 3 + by) % 2 ? '#9ef567' : '#d599ff';
-                box(wallX + outDir * 5, by - 1, 3, 3, spCol);
-              }
-            }
-          } else {
-            // Horizontal floor or platform Green Spike Mat of variable length (24px..146px)
-            const baseY = ev.y + ev.h;
-            // Shadow + tangled dark-emerald root carpet
-            box(ev.x + 1, baseY - 2, ev.w - 2, 3, 'rgba(0,0,0,0.4)');
-            box(ev.x, baseY - 6, ev.w, 6, '#142d1a');
-            box(ev.x + 2, baseY - 8, Math.max(6, ev.w - 4), 5, '#24522c');
-            box(ev.x + 4, baseY - 7, Math.max(4, ev.w - 8), 2, '#3a7d41');
-            // Alternating jagged triangular thorns & briar blades along full width
-            for (let bx = ev.x + 4; bx < ev.x + ev.w - 4; bx += 7) {
-              const spikeH = 7 + ((seed + Math.round(bx)) % 6);
-              g.fillStyle = ((bx + seed) % 14) < 7 ? '#4ea346' : '#6ecc54';
-              g.beginPath();
-              g.moveTo(bx - 3, baseY - 5);
-              g.lineTo(bx + 0.5, baseY - 5 - spikeH);
-              g.lineTo(bx + 4, baseY - 5);
-              g.closePath();
-              g.fill();
-              // Bright toxic thorn tip / crimson barb
-              box(bx - 0.5, baseY - 6 - spikeH, 2, 2, ((bx + seed) % 21) < 7 ? '#ff6b81' : '#c0ff7a');
-              // Pulsing spore bulb scattered along the mat
-              if (Math.round(bx - ev.x) % 21 < 7) {
-                const spCol = Math.floor(S.t * 3.2 + bx) % 2 ? '#9ef567' : '#d599ff';
-                box(bx - 1, baseY - 10, 3, 3, spCol);
-              }
-            }
-          }
-        } else if (ev.kind === 'falling_shard') {
-          const anchorY = ev.baseY ?? ev.y;
-          const curY = ev.activeT < 0 ? (ev.dropY ?? anchorY) : anchorY;
-          const shakeX = ev.activeT > 0 ? Math.sin(S.t * 58 + ev.x) * 2.2 : 0;
-          const isFire = ev.elem === 'fire';
-          const isCold = ev.elem === 'cold';
-          const isVoid = ev.elem === 'void';
-          const isLight = ev.elem === 'light';
-          const mainCol = isFire ? '#ff7a3d' : isCold ? '#7fe0ff' : isVoid ? '#c98aff' : isLight ? '#ffe885' : '#cdd8e8';
-          const darkCol = isFire ? '#6e2314' : isCold ? '#2b5e7a' : isVoid ? '#452463' : isLight ? '#7a6321' : '#536278';
-          // Ceiling socket mount
-          box(ev.x - 2, anchorY - 4, ev.w + 4, 5, '#2b3247');
-          box(ev.x, anchorY - 3, ev.w, 2, darkCol);
-          // Respawn cooldown: show tiny regrowing nub
-          if (ev.cd > 0) {
-            const grow = clamp(1 - ev.cd / Math.max(0.5, ev.maxCd || 3.4), 0.1, 1);
-            box(ev.x + 4, anchorY, 6, Math.round(8 * grow), darkCol);
-          } else {
-            // Telegraph warning dotted drop line
-            if (ev.activeT > 0) {
-              g.save();
-              g.strokeStyle = 'rgba(255,93,108,0.5)';
-              g.lineWidth = 1;
-              g.setLineDash([4, 4]);
-              g.beginPath();
-              g.moveTo(ev.x + ev.w / 2, curY + ev.h);
-              g.lineTo(ev.x + ev.w / 2, curFloor);
-              g.stroke();
-              g.restore();
-            }
-            // Faceted hanging/falling shard body
-            const sx = ev.x + shakeX;
-            g.fillStyle = darkCol;
-            g.beginPath();
-            g.moveTo(sx + 1, curY);
-            g.lineTo(sx + ev.w - 1, curY);
-            g.lineTo(sx + ev.w / 2, curY + ev.h);
-            g.closePath();
-            g.fill();
-            g.fillStyle = mainCol;
-            g.beginPath();
-            g.moveTo(sx + 3, curY);
-            g.lineTo(sx + ev.w / 2 + 1, curY);
-            g.lineTo(sx + ev.w / 2, curY + ev.h - 2);
-            g.closePath();
-            g.fill();
-            box(sx + ev.w / 2 - 1, curY + 2, 1.5, ev.h * 0.45, '#ffffff');
-          }
-        } else if (ev.kind === 'magma_geyser') {
-          const tele = ev.activeT <= 0 && ev.cd <= 0.85;
-          box(ev.x - 4, ev.y - 7, ev.w + 8, 7, '#2d1a18');
-          box(ev.x - 2, ev.y - 6, ev.w + 4, 5, '#4c2720');
-          box(ev.x + 2, ev.y - 5, ev.w - 4, 4, ev.activeT > 0 || tele ? '#ff7a3d' : '#7a2517');
-          if (tele) {
-            g.fillStyle = 'rgba(255,122,61,0.34)';
-            g.fillRect(Math.round(ev.x + 2), Math.round(ev.y - ev.h), ev.w - 4, ev.h);
-            box(ev.x + 4, ev.y - 10 - (Math.floor(S.t * 14) % 8), ev.w - 8, 4, '#ffe066');
-          } else if (ev.activeT > 0) {
-            g.fillStyle = 'rgba(255,95,36,0.35)';
-            g.fillRect(Math.round(ev.x - 3), Math.round(ev.y - ev.h), ev.w + 6, ev.h);
-            box(ev.x, ev.y - ev.h, ev.w, ev.h, '#ff5924');
-            box(ev.x + 4, ev.y - ev.h, ev.w - 8, ev.h, '#ffe066');
-            box(ev.x + 7, ev.y - ev.h, Math.max(2, ev.w - 14), ev.h, '#fff7cc');
-          }
-        } else if (ev.kind === 'dart_trap') {
-          const dDir = ev.dir || 1;
-          const tele = ev.cd <= 0.55;
-          const my = ev.y + ev.h * 0.5;
-          box(ev.x, ev.y, ev.w, ev.h, '#2e344a');
-          box(ev.x + 1, ev.y + 1, ev.w - 2, 2, '#545f82');
-          box(ev.x + (dDir > 0 ? ev.w - 4 : 0), my - 2.5, 4, 5, '#121520');
-          if (tele) {
-            box(ev.x + (dDir > 0 ? ev.w - 2 : -1), my - 2, 3, 4, '#ff5d6c');
-            g.strokeStyle = 'rgba(255,93,108,0.5)';
-            g.lineWidth = 1;
-            g.beginPath();
-            g.moveTo(ev.x + (dDir > 0 ? ev.w : 0), my);
-            g.lineTo(ev.x + (dDir > 0 ? ev.w + 88 : -88), my);
-            g.stroke();
-          }
-        } else if (ev.kind === 'shock_pylon') {
-          const pCol = ev.elem === 'chaos' ? '#e056fd' : '#ffe066';
-          const tele = ev.activeT <= 0 && ev.cd <= 0.78;
-          // Stepped bronze/obsidian coil pedestal
-          box(ev.x - 2, ev.y + ev.h - 4, ev.w + 4, 4, '#1f2336');
-          box(ev.x, ev.y + 4, ev.w, ev.h - 8, '#2c324a');
-          box(ev.x - 1, ev.y + 11, ev.w + 2, 2, '#5f6c94');
-          box(ev.x - 1, ev.y + 16, ev.w + 2, 2, '#5f6c94');
-          box(ev.x + 3, ev.y + 2, ev.w - 6, 8, tele || ev.activeT > 0 ? pCol : '#58628a');
-          box(ev.x + 5, ev.y + 3, Math.max(2, ev.w - 10), 4, tele || ev.activeT > 0 ? '#ffffff' : '#8d9bc9');
-          if (tele) {
-            g.strokeStyle = pCol;
-            g.lineWidth = 1.5;
-            g.beginPath();
-            g.arc(ev.x + ev.w / 2, ev.y + 6, 14 + Math.sin(S.t * 24) * 4, 0, Math.PI * 2);
-            g.stroke();
-          }
-        }
-      });
-    }
-
-    if (S.mode === 'hub') drawHub();
-    else if (S.mode === 'endgame_hub') drawEndgameHub();
-    if (S.mode === 'run' && (S.cisternRaid || S.reliquaryArena)) drawCisternAndReliquaryWorld(g);
-
-    if (S.mode === 'run' && S.chests) {
-      S.chests.forEach((ch: any) => {
-        const cx = Math.round(ch.x);
-        const cy = Math.round(ch.y);
-        drawPixelChest(g, cx, cy, !!ch.opened);
-        if (!ch.opened && Math.hypot(P.x - ch.x, P.y - ch.y) < 34) {
-          text(`[${label('use')}] Open Chest`, ch.x, ch.y - 18, '#ffe066', 'center');
-        }
-      });
-    }
-
-    if (S.mode === 'run' && S.secrets) {
-      S.secrets.forEach((sc: any) => {
-        const sx = Math.round(sc.x);
-        const sy = Math.round(sc.y);
-        const col =
-          sc.kind === 'reliquary'
-            ? '#7fa8ff'
-            : sc.kind === 'shrine'
-              ? '#54d17a'
-              : sc.kind === 'spite_echo'
-                ? '#d9a8ff'
-                : '#ffe066';
-        drawPixelShrine(g, sx, sy, col, !!sc.opened, S.t || 0);
-        if (!sc.opened && Math.hypot(P.x - sc.x, P.y - sc.y) < 36) {
-          const lbl =
-            sc.kind === 'reliquary'
-              ? 'Secret Reliquary'
-              : sc.kind === 'shrine'
-                ? 'Ancient Shrine'
-                : sc.kind === 'spite_echo'
-                  ? 'Spite Echo'
-                  : 'Hidden Vault';
-          text(`[${label('use')}] ${lbl}`, sc.x, sc.y - 36, col, 'center');
-        }
-      });
-    }
-
-    if (S.mode === 'run' && S.trialAltar) {
-      const alt = S.trialAltar;
-      const ax = Math.round(alt.x);
-      const ay = Math.round(alt.y);
-      g.fillStyle = 'rgba(255,154,71,0.14)';
-      g.fillRect(ax - 10, ay - 64, 20, 40);
-      drawPixelTrialObelisk(g, ax, ay, !!alt.discovered, S.t || 0);
-      if (Math.hypot(P.x - alt.x, P.y - alt.y) < 38) {
-        const rTxt =
-          hero.lvl < alt.reqLvl
-            ? `Sealed Trial Rift (Needs Lv ${alt.reqLvl})`
-            : `[${label('use')}] Trial ${alt.tier}: ${alt.name}`;
-        text(rTxt, alt.x, alt.y - 47, hero.lvl < alt.reqLvl ? '#98a1bd' : '#ff9a47', 'center');
-      } else if (alt.discovered) {
-        text('TRIAL -> ASCENDANCY', alt.x, alt.y - 47, '#ff9a47', 'center');
-      }
-    }
-
-    const drawZoneGateway = (gx: number, gy: number, open: boolean, eCol: string, edge?: string) => {
-      const gKind = rainDef ? rainDef.gatewayKind : 'salt_arch';
-      if (open) {
-        const glowPulse = 0.13 + Math.sin(S.t * 3.5 + gx * 0.02) * 0.04;
-        const lGrad = g.createRadialGradient(gx, gy - 22, 4, gx, gy - 22, 46);
-        lGrad.addColorStop(0, eCol + '55');
-        lGrad.addColorStop(1, eCol + '00');
-        g.fillStyle = lGrad;
-        g.fillRect(gx - 46, gy - 64, 92, 68);
-        if (edge === 'right' || edge === 'left') {
-          const beamDir = edge === 'right' ? -1 : 1;
-          g.fillStyle = `rgba(255,250,235,${glowPulse.toFixed(3)})`;
-          g.beginPath();
-          g.moveTo(gx, gy - 36);
-          g.lineTo(gx + beamDir * 48, gy - 44);
-          g.lineTo(gx + beamDir * 48, gy);
-          g.lineTo(gx, gy);
-          g.closePath();
-          g.fill();
-        }
-      }
-      drawPixelGateway(g, gKind, gx, gy, open, eCol, S.t || 0);
-      if (open) {
-        const moteY = gy - 6 - ((S.t * 18 + gx) % 30);
-        box(gx + Math.sin(S.t * 4 + gx) * 7, moteY, 2, 2, eCol);
-      }
-    };
-
-    // Special Rare Side Room Doorway inside parent explore rooms
-    if (S.mode === 'run' && !S.inSideRoom && S.sideDoor) {
-      const sd = S.sideDoor;
-      const dx = Math.round(sd.x);
-      const dy = Math.round(sd.y);
-      if (Math.hypot(P.x - dx, P.y - dy) < 165) sd.discovered = true;
-      const pulse = 0.2 + Math.sin(S.t * 4.2) * 0.08;
-      // Warm glowing arched side-sanctum doorway
-      const sdGrad = g.createRadialGradient(dx, dy - 22, 4, dx, dy - 22, 44);
-      sdGrad.addColorStop(0, sd.color + '66');
-      sdGrad.addColorStop(1, sd.color + '00');
-      g.fillStyle = sdGrad;
-      g.fillRect(dx - 44, dy - 64, 88, 66);
-      // Stone arch frame & wooden-gold door
-      box(dx - 16, dy - 38, 32, 38, '#14111d');
-      box(dx - 14, dy - 36, 28, 36, '#38304a');
-      box(dx - 11, dy - 33, 22, 33, '#1f182c');
-      box(dx - 9, dy - 31, 18, 31, sd.entered ? '#29223a' : '#2d1e3e');
-      // Glowing threshold rune light inside arch
-      g.fillStyle = sd.color;
-      g.globalAlpha = pulse + 0.35;
-      g.fillRect(dx - 7, dy - 28, 14, 26);
-      g.globalAlpha = 1;
-      // Twin flickering sconces flanking door
-      box(dx - 18, dy - 26, 3, 7, '#645a78');
-      box(dx + 15, dy - 26, 3, 7, '#645a78');
-      const flk = Math.floor(S.t * 9) % 2;
-      box(dx - 18, dy - 30 - flk, 3, 4, '#ffe066');
-      box(dx + 15, dy - 30 - (1 - flk), 3, 4, '#ffe066');
-      // Floating keystone glyph
-      box(dx - 3, dy - 37, 6, 4, sd.color);
-      if (Math.hypot(P.x - dx, P.y - dy) < 52) {
-        text(`[${label('use')}] Enter ${sd.name}`, dx, dy - 48, sd.color, 'center');
-      } else {
-        text(`✦ ${sd.name.toUpperCase()}`, dx, dy - 46, sd.color, 'center');
-      }
-    }
-
-    // Cozy Special Side Room Interior Backdrop, Return Door & Interactive Fixtures
-    if (S.mode === 'run' && S.inSideRoom) {
-      const accentCol = S.sideRoomKind === 'boon_scriptorium' ? '#ffe066' : S.sideRoomKind === 'relic_vault' ? '#7fe0ff' : '#54d17a';
-      // Warm sanctuary stone pilasters, tapestries & woven carpet runner
-      for (let px = 38; px < WW - 20; px += 92) {
-        box(px, 28, 14, curFloor - 28, '#231d30');
-        box(px + 2, 28, 4, curFloor - 28, '#362d47');
-        box(px - 2, 26, 18, 6, '#483b5e');
-        box(px - 2, curFloor - 6, 18, 6, '#483b5e');
-        // Hanging banner
-        box(px + 32, 44, 18, 52, '#2d1c38');
-        box(px + 34, 46, 14, 46, '#3e244c');
-        box(px + 39, 58, 4, 20, accentCol);
-      }
-      // Woven sanctuary carpet runner along floor
-      box(48, curFloor - 3, WW - 96, 4, '#5a1e38');
-      box(52, curFloor - 2, WW - 104, 2, accentCol);
-
-      // Return Door back to parent chamber
-      if (S.sideReturnDoor) {
-        const rx = Math.round(S.sideReturnDoor.x);
-        const ry = Math.round(S.sideReturnDoor.y);
-        drawZoneGateway(rx, ry, true, '#7fe0ff');
-        if (Math.hypot(P.x - rx, P.y - ry) < 52) {
-          text(`[${label('use')}] Return to Chamber`, rx, ry - 52, '#7fe0ff', 'center');
-        } else {
-          text('RETURN DOOR', rx, ry - 50, '#7fe0ff', 'center');
-        }
-      }
-
-      // Interactive Sanctuary Fixtures (Boon Altar, Buff Shrine, Relic Chest)
-      (S.sideFixtures || []).forEach((fix: any) => {
-        const fx0 = Math.round(fix.x);
-        const fy0 = Math.round(fix.y);
-        const col = fix.used ? '#5b637e' : fix.color || '#ffe066';
-        if (!fix.used) {
-          const halo = g.createRadialGradient(fx0, fy0 - 18, 3, fx0, fy0 - 18, 36);
-          halo.addColorStop(0, col + '55');
-          halo.addColorStop(1, col + '00');
-          g.fillStyle = halo;
-          g.fillRect(fx0 - 36, fy0 - 54, 72, 56);
-        }
-        if (fix.kind === 'boon_altar') {
-          // Golden Scriptorium Pedestal + floating glowing Grimoire
-          box(fx0 - 11, fy0 - 6, 22, 6, '#332c45');
-          box(fx0 - 7, fy0 - 20, 14, 14, '#443a5c');
-          box(fx0 - 13, fy0 - 24, 26, 5, '#594b75');
-          const bob = fix.used ? 0 : Math.round(Math.sin(S.t * 4) * 2.5);
-          box(fx0 - 8, fy0 - 34 + bob, 16, 9, '#191426');
-          box(fx0 - 7, fy0 - 33 + bob, 6, 7, fix.used ? '#6e768f' : '#fff5cc');
-          box(fx0 + 1, fy0 - 33 + bob, 6, 7, fix.used ? '#6e768f' : '#ffe066');
-        } else if (fix.kind === 'buff_shrine') {
-          drawPixelShrine(g, fx0, fy0, col, !!fix.used, S.t || 0);
-        } else {
-          drawPixelChest(g, fx0, fy0, !!fix.used);
-        }
-        if (!fix.used && Math.hypot(P.x - fx0, P.y - fy0) < 48) {
-          text(`[${label('use')}] ${fix.name}`, fx0, fy0 - 44, col, 'center');
-        } else if (!fix.used) {
-          text(fix.kind === 'boon_altar' ? 'CHOOSE BOON' : fix.kind === 'buff_shrine' ? 'BLESSING' : 'RELIC CACHE', fx0, fy0 - 42, col, 'center');
-        } else {
-          text('Claimed', fx0, fy0 - 36, '#6e768f', 'center');
-        }
-      });
-    }
-
-    if (S.mode === 'run' && S.exits && S.exits.length) {
-      S.exits.forEach((ex: any) => {
-        const open = !!S.door;
-        const eCol = ex.color || (rainDef ? rainDef.color : '#b99cff');
-        drawZoneGateway(ex.x, ex.y, open, eCol, ex.edge);
-        if (open) {
-          if (Math.hypot(P.x - ex.x, P.y - ex.y) < 54) {
-            const walkHint = ex.edge === 'left' || ex.edge === 'right' ? 'Walk or ' : '';
-            text(`${walkHint}[${label('use')}] ${ex.label}`, ex.x, ex.y - 54, eCol, 'center');
-          } else {
-            text(rainDef ? rainDef.gatewayLabel.toUpperCase() : ex.kind === 'high' ? 'UP' : 'PASSAGE', ex.x, ex.y - 52, eCol, 'center');
-          }
-        } else if (Math.hypot(P.x - ex.x, P.y - ex.y) < 38) {
-          text('Sealed', ex.x, ex.y - 52, '#98a1bd', 'center');
-        }
-      });
-    } else if (S.door && (S.boss || S.trial) && S.bossExit) {
-      const bx = S.bossExit.x,
-        by = S.bossExit.y;
-      drawZoneGateway(bx, by, true, rainDef ? rainDef.color : '#b99cff');
-      if (Math.hypot(P.x - bx, P.y - by) < 48) {
-        text(`[${label('use')}] Continue / Return`, bx, by - 54, '#54d17a', 'center');
-      } else {
-        text('EXIT', bx, by - 52, rainDef ? rainDef.color : '#b99cff', 'center');
-      }
-    }
-
-    clouds.forEach((cl) => {
-      g.fillStyle = 'rgba(142,224,90,.25)';
-      g.beginPath();
-      g.arc(cl.x, cl.y - 10, cl.r, 0, 7);
-      g.fill();
+    const isoPass = renderIsoWorldPass({
+      g,
+      W,
+      H,
+      WW,
+      WH,
+      S,
+      P,
+      hero,
+      meta: { rescued: hero?.rescuedNpcs || {}, sandbox: sandboxActive },
+      ST,
+      SOLIDS: SOLIDS as IsoSolid[],
+      ISO_DECALS,
+      ISO_PROPS,
+      HUB_ISO,
+      ENDGAME_HUB_ISO,
+      foes,
+      minions,
+      drops,
+      hazards,
+      poisonClouds: clouds,
+      bossArenaObjs,
+      deathAnims,
+      lvlPulses,
+      mpClient,
+      rainDef,
+      shakeT,
+      shakeMag,
+      lastFrameDt,
+      recallActive,
+      recallChannelT,
+      RECALL_DURATION,
+      menuHidden: Boolean(menu.hidden),
+      RAR: [{ c: '#d8deee' }, { c: '#54d17a' }, { c: '#66b8ff' }, { c: '#fde047' }, { c: '#ff6b1a' }, { c: '#ff5cd6' }],
+      label,
+      box,
+      text,
+      has,
+      hasU,
+      rnd,
+      clamp,
+      currentZoneId,
+      getCisternStageLayout,
+      drawActiveAuraVfx,
+      drawCisternAndReliquaryWorld,
+      drawCisternSymbolGlyph,
+      isNpcQuestReady: (npcId: string) => (hero ? getTurnInReadyCount(hero, npcId as any) > 0 : false),
+      isQuestSystemUnlocked: (sys: string) => (hero ? hasSystemUnlock(hero, sys as any, sandboxActive) : true)
     });
-    drops.forEach((d) => {
-      const rc = ['#ddd', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47', '#7fe0ff'][d.item.rar] || '#ddd';
-      if (d.highlight || d.item.rar >= 4) {
-        // Luminous loot filter highlight beam (tall pearlescent column for Exotic tier 5!)
-        const isExotic = d.item.rar >= 5;
-        const beamH = isExotic ? 110 : d.item.rar === 4 ? 72 : 44;
-        const bCol = d.reason === 'Upgrade' && !isExotic ? '#54d17a' : isExotic ? '#ff5cd6' : d.item.rar === 4 ? '#ff9a47' : rc;
-        g.save();
-        g.globalAlpha = (isExotic ? 0.42 : 0.26) + Math.sin(S.t * 6 + d.x) * 0.08;
-        g.fillStyle = bCol;
-        g.fillRect(Math.round(d.x - (isExotic ? 6 : 3)), Math.round(d.y - beamH), isExotic ? 12 : 6, beamH);
-        g.globalAlpha = isExotic ? 0.92 : 0.65;
-        g.fillStyle = isExotic ? '#ffd166' : bCol;
-        g.fillRect(Math.round(d.x - 1), Math.round(d.y - beamH), 2, beamH);
-        g.restore();
-      }
-      try {
-        drawGroundDropPixelIcon(g, d.item, d.x, d.y, S.t || 0);
-      } catch {
-        box(d.x - 4, d.y - 8, 8, 8, rc);
-      }
-      if (Math.hypot(P.x - d.x, P.y - d.y) < 38) {
-        const tag = d.reason === 'Upgrade' ? ' ★UPG' : d.reason === 'Matched Affix' ? ' ★MATCH' : '';
-        text(`[${label('use')}] ${d.item.name}${tag}`, d.x, d.y - 16, rc, 'center');
-      }
-    });
-    hazards.forEach((h) => {
-      const hy = h.y !== undefined ? h.y : curFloor;
-      const hc = h.elem && ELEM_META[h.elem as ElementType] ? ELEM_META[h.elem as ElementType].color : '#ffb14e';
-      if (h.hit) box(h.x - 12, hy - 70, 24, 70, hc);
-      else {
-        box(h.x - 18, hy - 3, 36, 3, hc);
-        if (Math.floor(S.t * 14) % 2) box(h.x - 2, hy - 14, 4, 8, hc);
-      }
-    });
-    if (bossArenaObjs.length) {
-      drawBossArenaObjects(g, bossArenaObjs, S.t, WW, WH);
-    }
-
-    foes.forEach((e) => {
-      if (e.born > 0) {
-        box(e.x - 5, e.y - 3, 10, 3, '#ff6b6b');
-        return;
-      }
-      if (e.isBossConstruct) {
-        drawBossConstruct(g, e, S.t);
-        return;
-      }
-      const rar: EnemyRarity = (e.rarity || 0) as EnemyRarity;
-      const rCol = ENEMY_RARITY_META[rar]?.color || '#d4d8e8';
-      const hasCursed = (e.mods || []).some((m: string) => ENEMY_MODIFIERS[m]?.corrupted);
-
-      if (rar > 0 && e.type !== 'boss' && e.type !== 'dummy') {
-        if (rar === 3) {
-          g.fillStyle = 'rgba(255,224,102,0.14)';
-          g.beginPath();
-          g.arc(e.x, e.y - e.h / 2, e.w * 0.72 + Math.sin(S.t * 6) * 2, 0, Math.PI * 2);
-          g.fill();
-        }
-        g.strokeStyle = hasCursed ? '#ff4d79' : rCol;
-        g.lineWidth = rar === 3 || hasCursed ? 2 : 1;
-        g.strokeRect(Math.round(e.x - e.w / 2 - 2), Math.round(e.y - e.h - 2), e.w + 4, e.h + 3);
-      }
-
-      if (e.type === 'boss') {
-        big = e;
-        try {
-          if (e.pinnacleBossId || e.reliquaryBossId) {
-            drawPinnacleBoss(g, e, S.t);
-          } else {
-            drawDetailedEnemy(g, e, S.t);
-          }
-        } catch {
-          box(e.x - e.w / 2, e.y - e.h, e.w, e.h, e.color || '#d9534f');
-        }
-        if (e.phaseInvuln > 0) {
-          g.save();
-          g.strokeStyle = '#ffe066';
-          g.lineWidth = 2;
-          g.beginPath();
-          g.arc(e.x, e.y - e.h / 2, Math.max(e.w, e.h) * 0.78 + Math.sin(S.t * 20) * 3, 0, Math.PI * 2);
-          g.stroke();
-          g.restore();
-        }
-        // Cistern Boss Entry Stare Aura: ominous spotlight shaft, expanding pressure ring & piercing eye flare!
-        if (S.cisternRaid && S.cisternRaid.pullState === 'countdown' && e.reliquaryBossId) {
-          const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.0, 0, 1);
-          const glareCol = e.reliquaryBossId === 'reliquary_twins' ? '#e879f9' : e.reliquaryBossId === 'reliquary_heart' ? '#38bdf8' : '#fbbf24';
-          g.save();
-          // Vertical dim spotlight shaft behind boss
-          const shaftG = g.createLinearGradient(0, e.y - e.h - 150, 0, e.y);
-          shaftG.addColorStop(0, 'rgba(0,0,0,0)');
-          shaftG.addColorStop(1, e.reliquaryBossId === 'reliquary_twins' ? 'rgba(192,132,252,0.22)' : 'rgba(251,191,36,0.18)');
-          g.fillStyle = shaftG;
-          g.fillRect(Math.round(e.x - e.w * 0.9), Math.round(e.y - e.h - 150), Math.round(e.w * 1.8), Math.round(e.h + 150));
-          // Expanding confrontation ring
-          g.strokeStyle = glareCol;
-          g.globalAlpha = 0.75 * (1 - sp * 0.45);
-          g.lineWidth = 2.2;
-          g.beginPath();
-          g.arc(e.x, e.y - e.h * 0.52, Math.max(e.w, e.h) * 0.62 + sp * 46, 0, Math.PI * 2);
-          g.stroke();
-          // Piercing horizontal eye-flare glint
-          const eyeY = Math.round(e.y - e.h * 0.74);
-          const glintW = Math.round(14 + Math.sin(sp * Math.PI) * 32);
-          g.globalAlpha = 0.88;
-          g.fillStyle = glareCol;
-          g.fillRect(Math.round(e.x - glintW), eyeY - 1, glintW * 2, 2);
-          g.fillStyle = '#ffffff';
-          g.fillRect(Math.round(e.x - glintW * 0.45), eyeY - 1, Math.round(glintW * 0.9), 2);
-          g.restore();
-        }
-        if (e.wind > 0) {
-          const tCol = e.actColor || e.projColor || '#ffe066';
-          const cx = e.x;
-          const cy = e.y - e.h / 2;
-          const toP = Math.atan2(P.y - 10 - cy, P.x - cx);
-          g.save();
-          g.strokeStyle = tCol;
-          g.lineWidth = e.act === 'swipe' ? 2.4 : 1.7;
-          g.globalAlpha = 0.65 + 0.32 * Math.sin(S.t * 24);
-          const rad = e.act === 'swipe' ? e.w / 2 + 34 : Math.max(e.w, e.h) * 0.64 + Math.max(0, e.wind) * 14;
-          g.beginPath();
-          g.arc(cx, cy, rad, 0, Math.PI * 2);
-          g.stroke();
-          // Crisp telegraph direction wedge toward target
-          g.fillStyle = tCol;
-          g.globalAlpha = 0.22;
-          g.beginPath();
-          g.moveTo(cx, cy);
-          g.arc(cx, cy, rad + 12, toP - 0.32, toP + 0.32);
-          g.closePath();
-          g.fill();
-          g.restore();
-          if (e.actLabel) {
-            text(`! ${e.actLabel}`, e.x, e.y - e.h - 14, tCol, 'center');
-          }
-        }
-      } else {
-        const isCisternFoe = Boolean(
-          e.cisternKind ||
-            e.isEchoPillar ||
-            e.isAbyssalCore ||
-            e.isRefractionCrystal ||
-            String(e.spr || e.sprite || '').startsWith('cistern_')
-        );
-        try {
-          if (e.isRefractionCrystal) {
-            // Rendered as the bespoke faceted Refraction Basin Crystal prism in drawCisternWorld
-          } else if (isCisternFoe) {
-            drawCisternEnemy(g, e, S.t);
-          } else {
-            drawDetailedEnemy(g, e, S.t);
-          }
-        } catch {
-          box(e.x - e.w / 2, e.y - e.h, e.w, e.h, e.color || '#c9cde0');
-        }
-        if (!e.isRefractionCrystal && e.hitAt && S.t - e.hitAt < 0.06) {
-          g.fillStyle = isCisternFoe ? 'rgba(186,230,253,0.42)' : 'rgba(255,255,255,0.45)';
-          g.fillRect(Math.round(e.x - e.w / 2), Math.round(e.y - e.h), e.w, e.h);
-        }
-        // Cistern Raid enemies render their own bespoke attack telegraphs inside drawCisternEnemy (never generic yellow ! circles)
-        if (!isCisternFoe && e.wind > 0) {
-          const cx = e.x;
-          const cy = e.y - e.h / 2;
-          const toP = Math.atan2(P.y - 10 - cy, P.x - cx);
-          g.save();
-          g.strokeStyle = '#ffe066';
-          g.lineWidth = 1.6;
-          g.globalAlpha = 0.68 + 0.3 * Math.sin(S.t * 26);
-          const wRad = Math.max(e.w, e.h) * 0.68;
-          g.beginPath();
-          g.arc(cx, cy, wRad, 0, Math.PI * 2);
-          g.stroke();
-          g.globalAlpha = 0.24;
-          g.fillStyle = '#ffe066';
-          g.beginPath();
-          g.moveTo(cx, cy);
-          g.arc(cx, cy, wRad + 9, toP - 0.35, toP + 0.35);
-          g.closePath();
-          g.fill();
-          g.restore();
-          text('!', e.x, e.y - e.h - 12, '#ffe066', 'center');
-        }
-      }
-
-      if (has(e, 'burn')) box(e.x - 6, e.y - e.h - 4, 3, 3, '#ff7a3d');
-      if (has(e, 'poison')) box(e.x - 1, e.y - e.h - 4, 3, 3, '#8ee05a');
-      if (has(e, 'chill')) box(e.x + 4, e.y - e.h - 4, 3, 3, '#7fe0ff');
-      if ((e.brittleT || 0) > 0) box(e.x - 10, e.y - e.h - 4, 3, 3, '#e0fbff');
-      if ((e.sunderT || 0) > 0) box(e.x + 8, e.y - e.h - 4, 3, 3, '#ff9a47');
-      if ((e.markedT || 0) > 0) box(e.x - 1, e.y - e.h - 15, 3, 3, '#ffe066');
-      if ((e.primedT || 0) > 0) box(e.x + 3, e.y - e.h - 15, 3, 3, '#c084fc');
-      if ((e.deadeyeMarkT || 0) > 0) box(e.x - 5, e.y - e.h - 15, 3, 3, '#38bdf8');
-      if ((e.deathMarkT || 0) > 0) box(e.x + 7, e.y - e.h - 15, 3, 3, '#e056fd');
-      if ((e.deadeyeMarkT || 0) > 0) box(e.x - 5, e.y - e.h - 15, 3, 3, '#38bdf8');
-      if ((e.deathMarkT || 0) > 0) box(e.x + 7, e.y - e.h - 15, 3, 3, '#e056fd');
-
-      if (e.type !== 'dummy' && e.type !== 'boss') {
-        // Compact colored affix/mod pips instead of cluttered bracket walls
-        const affixPipCol = (a: string) =>
-          a === 'blazing' || a === 'volatile'
-            ? '#ff7a3d'
-            : a === 'frostbound'
-              ? '#7fe0ff'
-              : a === 'stormforged' || a === 'swift'
-                ? '#ffe066'
-                : a === 'voidtouched' || a === 'teleporter'
-                  ? '#c98aff'
-                  : a === 'chaotic'
-                    ? '#e056fd'
-                    : a === 'regen'
-                      ? '#54d17a'
-                      : a === 'vampiric' || a === 'frenzied'
-                        ? '#ff5d6c'
-                        : '#d8e0f0';
-        const pips: string[] = [];
-        (e.affixes || []).forEach((a: string) => pips.push(affixPipCol(a)));
-        (e.mods || []).forEach((m: string) => pips.push(ENEMY_MODIFIERS[m]?.corrupted ? '#ff4d79' : '#c98aff'));
-        if (pips.length > 0) {
-          const totalW = pips.length * 4 - 1;
-          const sx = e.x - totalW / 2;
-          pips.slice(0, 6).forEach((pc, pi) => {
-            box(sx + pi * 4, e.y - e.h - 13, 3, 3, pc);
-          });
-        }
-        if ((rar === 3 || hasCursed) && Math.hypot(P.x - e.x, P.y - e.y) < 170) {
-          text(e.name, e.x, e.y - e.h - 17, hasCursed ? '#ff7096' : rCol, 'center');
-        }
-        if (e.spiritShield) {
-          g.save();
-          g.strokeStyle = '#9bf2ea';
-          g.lineWidth = 1.6;
-          g.setLineDash([4, 3]);
-          g.beginPath();
-          g.arc(e.x, e.y - e.h / 2, Math.max(e.w, e.h) * 0.72, S.t * 2, S.t * 2 + Math.PI * 2);
-          g.stroke();
-          g.setLineDash([]);
-          g.restore();
-        }
-        if (e.hp < e.max || rar > 0 || hasCursed) {
-          box(e.x - 9, e.y - e.h - 8, 18, 2, '#10121c');
-          box(e.x - 9, e.y - e.h - 8, Math.max(0, (18 * e.hp) / e.max), 2, hasCursed ? '#ff4d79' : rar > 0 ? rCol : '#ff6b6b');
-        }
-      }
-      // Sceptre Command Target Mark reticle (pulsing violet-gold lock above marked enemy)
-      if (S.minionMark === e && (S.minionMarkT || 0) > 0 && !e.dead) {
-        const my = e.y - e.h - 22 + Math.sin(S.t * 8) * 1.8;
-        g.save();
-        g.strokeStyle = '#e056fd';
-        g.lineWidth = 1.6;
-        g.beginPath();
-        g.arc(e.x, my, 5.5, 0, Math.PI * 2);
-        g.stroke();
-        g.beginPath();
-        g.moveTo(e.x - 8, my);
-        g.lineTo(e.x - 3, my);
-        g.moveTo(e.x + 3, my);
-        g.lineTo(e.x + 8, my);
-        g.moveTo(e.x, my - 8);
-        g.lineTo(e.x, my - 3);
-        g.moveTo(e.x, my + 3);
-        g.lineTo(e.x, my + 8);
-        g.stroke();
-        g.fillStyle = '#ffe066';
-        g.fillRect(Math.round(e.x - 1), Math.round(my - 1), 2, 2);
-        g.restore();
-      }
-    });
-
-    // Campaign Rescuable NPC Cage / Shrine
-    if (S.mode === 'run' && S.rescueNpc && !S.rescueNpc.rescued) {
-      const rn = S.rescueNpc;
-      drawNamedNpc(g, rn.npc.id, rn.x, rn.y, S.t);
-      g.save();
-      g.strokeStyle = rn.needsSpirit ? '#9bf2ea' : '#f2c14e';
-      g.lineWidth = 1.5;
-      g.strokeRect(rn.x - 15, rn.y - 34, 30, 34);
-      g.restore();
-      text(`RESCUE ${rn.npc.name.toUpperCase()} [${label('use')}]`, rn.x, rn.y - 40, rn.needsSpirit ? '#9bf2ea' : rn.npc.color, 'center');
-    }
-
-    // Terrain-Integrated Spirit Caves, Barrier Walls & Hidden Spirit Caches
-    if (S.mode === 'run' && Array.isArray(S.spiritWalls) && S.spiritWalls.length) {
-      S.spiritWalls.forEach((sw: any) => {
-        const pulse = 0.5 + 0.5 * Math.sin(S.t * 4.5);
-        // Dark recessed stone cavern interior behind the Spirit Barrier
-        if (sw.caveW && sw.caveH) {
-          g.save();
-          g.fillStyle = '#07111a';
-          g.fillRect(sw.caveX, sw.caveY, sw.caveW, sw.caveH);
-          // Subtle crystalline spirit-moss ceiling stalactites & interior cavern glow
-          const glowGrad = g.createRadialGradient(
-            sw.cacheX,
-            sw.cacheY - 22,
-            4,
-            sw.cacheX,
-            sw.cacheY - 22,
-            Math.max(36, sw.caveW * 0.55)
-          );
-          glowGrad.addColorStop(0, sw.cacheOpened ? 'rgba(56,189,248,0.10)' : 'rgba(155,242,234,0.22)');
-          glowGrad.addColorStop(1, 'rgba(7,17,26,0)');
-          g.fillStyle = glowGrad;
-          g.fillRect(sw.caveX, sw.caveY, sw.caveW, sw.caveH);
-          // Carved stalactites & stone arch trim along cave ceiling
-          g.fillStyle = '#152536';
-          for (let sx = sw.caveX + 12; sx < sw.caveX + sw.caveW - 12; sx += 22) {
-            const stH = 6 + ((sx * 7) % 9);
-            g.fillRect(sx, sw.caveY, 5, stH);
-            g.fillStyle = '#38bdf8';
-            g.globalAlpha = 0.25 + pulse * 0.18;
-            g.fillRect(sx + 1, sw.caveY + stH - 2, 2, 2);
-            g.globalAlpha = 1;
-            g.fillStyle = '#152536';
-          }
-          // Stone lintel & threshold jamb framing the Spirit Barrier doorway
-          g.fillStyle = '#334155';
-          g.fillRect(sw.x - 3, sw.y - 3, sw.w + 6, 4);
-          g.fillRect(sw.x - 3, sw.y + sw.h - 2, sw.w + 6, 3);
-          g.restore();
-        }
-        if (!sw.unlocked) {
-          g.save();
-          g.globalAlpha = P.spectral ? 0.24 : 0.72 + pulse * 0.18;
-          g.fillStyle = P.spectral ? '#38bdf8' : '#164e63';
-          g.fillRect(sw.x, sw.y, sw.w, sw.h);
-          g.strokeStyle = P.spectral ? '#9bf2ea' : '#c084fc';
-          g.lineWidth = P.spectral ? 1 : 2;
-          if (P.spectral) g.setLineDash([4, 4]);
-          g.strokeRect(sw.x, sw.y, sw.w, sw.h);
-          g.setLineDash([]);
-          // Vertical rune seams
-          g.fillStyle = '#9bf2ea';
-          for (let ry = sw.y + 10; ry < sw.y + sw.h - 8; ry += 16) {
-            g.fillRect(sw.x + sw.w / 2 - 2, ry, 4, 7);
-          }
-          g.restore();
-          if (Math.hypot(P.x - (sw.x + sw.w / 2), P.y - (sw.y + sw.h / 2)) < 120) {
-            text(P.spectral ? 'PHASE THROUGH' : 'SPIRIT WALL [R]', sw.x + sw.w / 2, sw.y - 8, '#9bf2ea', 'center');
-          }
-        }
-        if (!sw.cacheOpened) {
-          g.save();
-          g.globalAlpha = P.spectral ? 0.98 : 0.65;
-          box(sw.cacheX - 9, sw.cacheY - 14, 18, 14, '#1e1b4b');
-          box(sw.cacheX - 7, sw.cacheY - 11, 14, 4, '#9bf2ea');
-          g.strokeStyle = '#c084fc';
-          g.lineWidth = 1.4;
-          g.strokeRect(sw.cacheX - 9, sw.cacheY - 14, 18, 14);
-          g.restore();
-          if (Math.hypot(P.x - sw.cacheX, P.y - sw.cacheY) < 95) {
-            text(`SOUL CACHE [${label('use')}]`, sw.cacheX, sw.cacheY - 22, '#9bf2ea', 'center');
-          }
-        }
-      });
-    }
-
-    // Spectral Form Spirit Levers / Puzzles
-    if (S.mode === 'run' && S.spiritPuzzles && S.spiritPuzzles.length) {
-      S.spiritPuzzles.forEach((sp: any) => {
-        const pulse = 0.5 + 0.5 * Math.sin(S.t * 5);
-        g.save();
-        g.globalAlpha = sp.solved ? 0.35 : P.spectral ? 0.95 : 0.45 + pulse * 0.25;
-        box(sp.x - 6, sp.y - 20, 12, 20, sp.solved ? '#334155' : '#1e3a4c');
-        box(sp.x - 3, sp.y - 16, 6, 10, sp.solved ? '#64748b' : '#9bf2ea');
-        g.restore();
-        if (!sp.solved && Math.hypot(P.x - sp.x, P.y - sp.y) < 120) {
-          text(P.spectral ? `SPIRIT SEAL [${label('use')}]` : 'SPIRIT SEAL (Use [R])', sp.x, sp.y - 25, '#9bf2ea', 'center');
-        }
-      });
-    }
-
-    // Passive Essence Minions
-    minions.forEach((m) => {
-      if (m.respawnT <= 0) {
-        const bp = MINION_BLUEPRINTS[m.archId as MinionArchetypeId];
-        drawMinion(g, { ...m, id: m.archId, color: bp?.color, glow: bp?.glow }, S.t + (m.seed || 0));
-      }
-    });
-
-    // Remote Multiplayer Party Members & their Synced Summons in same zone
-    if (mpClient.inRoom) {
-      const curZone = currentZoneId();
-      Object.values(mpClient.remotePlayers).forEach((rp) => {
-        if (rp.zoneId !== curZone) return;
-        const pCol = rp.partyColor || '#38bdf8';
-        // Draw remote player's synced summons smoothly interpolated at 60 FPS with their partyColor ring!
-        if (Array.isArray(rp.minions) && rp.minions.length) {
-          rp.minions.forEach((rm) => {
-            const bp = MINION_BLUEPRINTS[rm.archId as MinionArchetypeId];
-            const mPos = mpClient.sampleRemoteMinion(rp.playerId, rm, lastFrameDt);
-            drawMinion(g, { ...rm, x: mPos.x, y: mPos.y, id: rm.archId, color: bp?.color, glow: bp?.glow, ownerColor: pCol }, S.t + (rm.seed || 0));
-          });
-        }
-        const sm = mpClient.sampleRemotePlayer(rp.playerId, lastFrameDt);
-        const rx = sm ? sm.x : rp.x;
-        const ry = sm ? sm.y : rp.y;
-        const rFace = sm ? sm.face : rp.face;
-        const rAim = sm ? sm.aimAngle : rFace > 0 ? 0 : Math.PI;
-        const fakeP = {
-          x: rx,
-          y: ry,
-          face: rFace,
-          walkT: sm ? sm.walkT : 0,
-          spectral: rp.spectral,
-          downed: !!rp.downed,
-          roll: sm ? sm.roll : 0,
-          swing: sm ? sm.swing : 0,
-          swingAngle: rAim,
-          onGround: sm ? sm.onGround : true,
-          aimAngle: rAim
-        };
-        const fakeH = { cls: rp.cls, race: rp.race, appearance: rp.appearance, gear: rp.gearVisuals || {} };
-        if (!rp.downed && Array.isArray(rp.activeAuras) && rp.activeAuras.length) {
-          drawActiveAuraVfx(rx, ry, rp.activeAuras, S.t || 0);
-        }
-        drawDetailedHero(g, fakeP, fakeH, S, curFloor);
-        // Remote player HP bar & distinct party-colored name tag (with Prestige & Equipped Title)
-        const hpRatio = clamp((rp.hp || 0) / Math.max(1, rp.maxHp || 100), 0, 1);
-        box(rx - 14, ry - 30, 28, 3, '#101421');
-        box(rx - 13, ry - 29, Math.round(26 * hpRatio), 1.5, rp.downed ? '#ff5d6c' : pCol);
-        const isLeader = mpClient.leaderId === rp.playerId;
-        const lvTag = rp.lvl >= MAX_LEVEL && (rp.prestige || 0) > 0 ? `Lv100(${rp.prestige})` : `Lv${rp.lvl}`;
-        text(`${isLeader ? '★ ' : ''}${rp.name} (${lvTag})`, rx, ry - 35, pCol, 'center');
-        const rpTitle = getTitleById(rp.equippedTitle);
-        if (rpTitle && !rp.downed) {
-          text(`✦ ${rpTitle.label}`, rx, ry - 44, rpTitle.color || '#ffe066', 'center');
-        }
-        if (rp.downed) {
-          const near = Math.hypot(P.x - rx, P.y - ry) < 58;
-          text(near ? `REVIVE ${rp.name.toUpperCase()} [${label('use')}]` : 'DOWNED — REVIVE!', rx, ry - 46, '#ff5d6c', 'center');
-        }
-      });
-    }
-
-    // Lightweight Capped Enemy Death Burst / Dissolve Animations
-    deathAnims.forEach((da) => {
-      const prog = 1 - clamp(da.t / Math.max(0.01, da.maxT), 0, 1);
-      g.save();
-      g.globalAlpha = (1 - prog) * 0.85;
-      const rad = (da.boss ? 28 : 12) + prog * (da.boss ? 44 : 18);
-      g.strokeStyle = da.accent;
-      g.lineWidth = Math.max(1, (1 - prog) * (da.boss ? 4 : 2.2));
-      g.beginPath();
-      g.arc(da.x, da.y, rad, 0, Math.PI * 2);
-      g.stroke();
-      for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + prog * 1.4;
-        const dDist = prog * (da.boss ? 28 : 14);
-        box(da.x + Math.cos(ang) * dDist - 2, da.y + Math.sin(ang) * dDist - 2, 4, 4, k % 2 === 0 ? da.col : da.accent);
-      }
-      g.restore();
-    });
-
-    // Level-Up & Prestige Golden/Blue Pillar & Shockwave Pulses
-    lvlPulses.forEach((lp) => {
-      const prog = 1 - clamp(lp.t / Math.max(0.01, lp.maxT), 0, 1);
-      g.save();
-      g.globalAlpha = (1 - prog) * 0.45;
-      const pw = 14 + prog * 36;
-      g.fillStyle = lp.col;
-      g.fillRect(lp.x - pw / 2, 0, pw, lp.y);
-      g.globalAlpha = (1 - prog) * 0.9;
-      g.strokeStyle = lp.col;
-      g.lineWidth = 3 * (1 - prog);
-      g.beginPath();
-      g.arc(lp.x, lp.y - 12, 14 + prog * 92, 0, Math.PI * 2);
-      g.stroke();
-      g.restore();
-    });
-
-    // Trial 3 Closing Sandstorm Walls
-    if (S.mode === 'run' && S.trial === 3 && !S.done) {
-      const sl = S.sandstormL || 0;
-      const sr = S.sandstormR !== undefined ? S.sandstormR : WW;
-      g.save();
-      g.fillStyle = 'rgba(217, 155, 62, 0.44)';
-      if (sl > 0) g.fillRect(0, 0, sl, WH);
-      if (sr < WW) g.fillRect(sr, 0, WW - sr, WH);
-      g.fillStyle = '#ffe066';
-      if (sl > 0) g.fillRect(sl - 2, 0, 3, WH);
-      if (sr < WW) g.fillRect(sr - 1, 0, 3, WH);
-      g.restore();
-    }
-
-    // Detached Mortal Body Anchor + Ethereal Soul Tether when Soul Mode is active
-    if (P.spectral && P.bodyActive && Number.isFinite(P.bodyX) && Number.isFinite(P.bodyY)) {
-      const bx = P.bodyX;
-      const by = P.bodyY;
-      // Glowing cyan-violet tether curving softly from Mortal Body to Soul
-      g.save();
-      const midX = (bx + P.x) * 0.5;
-      const midY = (by + P.y) * 0.5 - 18 - Math.sin((S.t || 0) * 4) * 5;
-      g.strokeStyle = 'rgba(155, 242, 234, 0.36)';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(bx, by - 12);
-      g.quadraticCurveTo(midX, midY, P.x, P.y - 12);
-      g.stroke();
-      g.strokeStyle = 'rgba(208, 168, 255, 0.72)';
-      g.lineWidth = 1.2;
-      g.setLineDash([4, 4]);
-      g.beginPath();
-      g.moveTo(bx, by - 12);
-      g.quadraticCurveTo(midX, midY, P.x, P.y - 12);
-      g.stroke();
-      g.setLineDash([]);
-      // Animated soul-mote travelling along the tether
-      const mt = ((S.t || 0) * 1.4) % 1;
-      const invMt = 1 - mt;
-      const mx = invMt * invMt * bx + 2 * invMt * mt * midX + mt * mt * P.x;
-      const my = invMt * invMt * (by - 12) + 2 * invMt * mt * midY + mt * mt * (P.y - 12);
-      box(mx - 1.5, my - 1.5, 3, 3, '#e0fbff');
-      // Protective stasis rune ring beneath anchored Mortal Body
-      g.strokeStyle = 'rgba(155, 242, 234, 0.55)';
-      g.lineWidth = 1.4;
-      g.beginPath();
-      g.ellipse(bx, by - 1, 12, 3.5, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.restore();
-
-      const bodyProxy = {
-        x: bx,
-        y: by,
-        vx: 0,
-        vy: 0,
-        face: P.bodyFace || 1,
-        walkT: 0,
-        spectral: false,
-        roll: 0,
-        swing: 0,
-        onGround: true,
-        aimAngle: (P.bodyFace || 1) > 0 ? 0 : Math.PI
-      };
-      g.save();
-      g.globalAlpha = 0.88;
-      drawDetailedHero(g, bodyProxy, hero, S, curFloor);
-      g.restore();
-      if (Math.hypot(P.x - bx, P.y - by) > 36) {
-        text('BODY [R]', bx, by - 32, '#9bf2ea', 'center');
-      }
-    }
-
-    if (recallActive && P && menu.hidden) {
-      const prog = clamp(recallChannelT / RECALL_DURATION, 0, 1);
-      const pulse = 0.6 + 0.4 * Math.sin(S.t * 12);
-      g.save();
-      // Rising arcane teleport pillar behind hero
-      const beamW = 14 + prog * 18;
-      const beamGrad = g.createLinearGradient(P.x, P.y, P.x, P.y - 78);
-      beamGrad.addColorStop(0, `rgba(127, 224, 255, ${(0.22 + prog * 0.35).toFixed(2)})`);
-      beamGrad.addColorStop(0.65, `rgba(255, 224, 102, ${(0.14 + prog * 0.24).toFixed(2)})`);
-      beamGrad.addColorStop(1, 'rgba(127, 224, 255, 0)');
-      g.fillStyle = beamGrad;
-      g.fillRect(P.x - beamW / 2, P.y - 78, beamW, 78);
-
-      // Rotating arcane ground sigil
-      g.strokeStyle = prog > 0.78 ? '#ffe066' : '#7fe0ff';
-      g.lineWidth = 1.5;
-      g.globalAlpha = 0.72 + 0.25 * pulse;
-      g.beginPath();
-      g.ellipse(P.x, P.y - 1, 16 + prog * 8, 5 + prog * 2, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.setLineDash([4, 4]);
-      g.lineDashOffset = -S.t * 36;
-      g.beginPath();
-      g.ellipse(P.x, P.y - 1, 10 + prog * 5, 3 + prog * 1.2, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.setLineDash([]);
-      g.restore();
-    }
-
-    if (!(P.inv > 0 && Math.floor(S.t * 20) % 2)) drawHero();
+    cam = isoPass.cam;
+    camY = isoPass.camY;
+    camZoom = isoPass.camZoom;
+    big = isoPass.big;
     // Live Combo Step Pips beneath hero (1–5 electric blue for Yamato; 1–3 gold for standard weapons)
     if (P && !P.spectral && !P.downed && (P.comboResetT || 0) > 0) {
       const isYCombo = hasU('yamato');
@@ -29533,61 +28801,6 @@ export function mountGearAndGrave(elements: {
         box(px0 + pi * (pipW + pipGap), py0, pipW, 3, fill);
       }
     }
-    if (P) {
-      if (P.stormPylons && P.stormPylons.length) {
-        P.stormPylons.forEach((pl: any) => {
-          box(pl.x - 3, pl.y - 22, 6, 22, '#334155');
-          box(pl.x - 4, pl.y - 25, 8, 5, '#ffe066');
-        });
-      }
-      if (P.ballistaTurret) {
-        const bt = P.ballistaTurret;
-        box(bt.x - 7, bt.y - 12, 14, 12, '#78350f');
-        box(bt.x - 9, bt.y - 15, 18, 4, '#f59e0b');
-      }
-      if (P.reaperCompanion) {
-        const rp = P.reaperCompanion;
-        box(rp.x - 6, rp.y - 18, 12, 16, '#581c87');
-        box(rp.x - 4, rp.y - 22, 8, 6, '#e2e8f0');
-        box(rp.x + rp.face * 5, rp.y - 19, 3, 14, '#c084fc');
-      }
-      if (P.shadowClones && P.shadowClones.length) {
-        P.shadowClones.forEach((sc: any) => {
-          g.save();
-          g.globalAlpha = 0.65;
-          box(sc.x - 5, sc.y - 18, 10, 18, sc.kind === 'wraith' ? '#9bf2ea' : '#a855f7');
-          g.restore();
-        });
-      }
-    }
-    if (P) {
-      if (P.stormPylons && P.stormPylons.length) {
-        P.stormPylons.forEach((pl: any) => {
-          box(pl.x - 3, pl.y - 22, 6, 22, '#334155');
-          box(pl.x - 4, pl.y - 25, 8, 5, '#ffe066');
-        });
-      }
-      if (P.ballistaTurret) {
-        const bt = P.ballistaTurret;
-        box(bt.x - 7, bt.y - 12, 14, 12, '#78350f');
-        box(bt.x - 9, bt.y - 15, 18, 4, '#f59e0b');
-      }
-      if (P.reaperCompanion) {
-        const rp = P.reaperCompanion;
-        box(rp.x - 6, rp.y - 18, 12, 16, '#581c87');
-        box(rp.x - 4, rp.y - 22, 8, 6, '#e2e8f0');
-        box(rp.x + rp.face * 5, rp.y - 19, 3, 14, '#c084fc');
-      }
-      if (P.shadowClones && P.shadowClones.length) {
-        P.shadowClones.forEach((sc: any) => {
-          g.save();
-          g.globalAlpha = 0.65;
-          box(sc.x - 5, sc.y - 18, 10, 18, sc.kind === 'wraith' ? '#9bf2ea' : '#a855f7');
-          g.restore();
-        });
-      }
-    }
-
     // Overhead Crossbow Reload Progress Bar
     if (P && P.reloadT > 0 && P.reloadMax > 0 && isCrossbow(ST.weapon) && menu.hidden) {
       const rProg = clamp(1 - P.reloadT / P.reloadMax, 0, 1);
@@ -29973,9 +29186,12 @@ export function mountGearAndGrave(elements: {
         g.restore();
       }
     });
+    // Automatically attenuate overlapping proc/explosion opacity so enemies never disappear behind dense VFX
+    const fxCrowdDamp = fx.length > 26 ? clamp(1 - (fx.length - 26) / 110, 0.34, 0.84) : 1;
     for (let fi = 0; fi < fx.length; fi++) {
       const f = fx[fi];
-      const alpha = f.maxT ? clamp(f.t / f.maxT, 0, 1) : 1;
+      const rawAlpha = f.maxT ? clamp(f.t / f.maxT, 0, 1) : 1;
+      const alpha = rawAlpha * fxCrowdDamp;
       g.globalAlpha = alpha;
       if (f.p) {
         const sz = f.sz || 3;
@@ -30026,10 +29242,10 @@ export function mountGearAndGrave(elements: {
           g.stroke();
           for (let k = 0; k < lines; k++) {
             const a = baseAng + (k - (lines - 1) / 2) * 0.72 + Math.sin(k * 7.1) * 0.55;
-            const off = (k - (lines - 1) / 2) * (rad * 0.15);
+            const off = (k - (lines - 1) / 2) * (rad * 0.10);
             const ox = cx - Math.sin(a) * off;
             const oy = cy + Math.cos(a) * off;
-            const halfLen = rad * (1.05 + (k % 3) * 0.24);
+            const halfLen = rad * (0.94 + (k % 3) * 0.08);
             g.globalAlpha = alpha * 0.78;
             g.strokeStyle = k % 3 === 0 ? '#7fe0ff' : k % 2 === 0 ? '#38bdf8' : '#60a5fa';
             g.lineWidth = Math.max(1.5, 5.4 * alpha);
@@ -30274,7 +29490,42 @@ export function mountGearAndGrave(elements: {
       }
     }
     g.globalAlpha = 1;
-    texts.forEach((t) => text(t.s, t.x, t.y, t.c, 'center'));
+    // Post-FX Enemy Readability Overlay: keeps enemy footprints, windups & HP bars crisp even during heavy proc chains!
+    if (S.mode === 'run' && foes.length > 0 && fx.length >= 10) {
+      g.save();
+      for (let ei = 0; ei < foes.length; ei++) {
+        const e = foes[ei];
+        if (!e || e.dead || e.born > 0 || e.type === 'dummy' || e.isRefractionCrystal) continue;
+        const rx = Math.max(9, (e.w || 18) * 0.56);
+        const eh = e.h || 22;
+        const isBossF = e.type === 'boss';
+        const isEliteF = (e.rarity || 0) >= 2;
+        // Grounded dark silhouette ring + crisp faction/rarity inner rim
+        g.strokeStyle = 'rgba(4, 7, 14, 0.72)';
+        g.lineWidth = isBossF ? 2.6 : 1.8;
+        g.beginPath();
+        g.ellipse(e.x, e.y + 1, rx + 1.5, (rx + 1.5) * 0.62, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle =
+          e.wind > 0
+            ? '#ffe066'
+            : isBossF
+              ? '#ff5d6c'
+              : isEliteF
+                ? '#fbbf24'
+                : 'rgba(255, 118, 128, 0.62)';
+        g.lineWidth = e.wind > 0 || isBossF ? 1.6 : 1.0;
+        g.beginPath();
+        g.ellipse(e.x, e.y + 1, rx, rx * 0.62, 0, 0, Math.PI * 2);
+        g.stroke();
+        if (!isBossF && (e.hp < e.max || isEliteF)) {
+          box(e.x - 10, e.y - eh - 10, 20, 2.5, 'rgba(6, 9, 16, 0.92)');
+          box(e.x - 10, e.y - eh - 10, Math.max(0, (20 * e.hp) / Math.max(1, e.max)), 2.5, isEliteF ? '#fbbf24' : '#ff6b6b');
+        }
+      }
+      g.restore();
+    }
+    // Floating combat numbers & callouts are intentionally rendered AFTER HUD chrome so they always read above panels!
     if (sandboxActive && sbFlags().showHitboxes) {
       g.strokeStyle = '#54d17a';
       g.lineWidth = 1;
@@ -30292,22 +29543,6 @@ export function mountGearAndGrave(elements: {
       });
       text(`x:${Math.round(P.x)} y:${Math.round(P.y)}`, P.x, P.y - P.h - 6, '#7fe0ff', 'center');
     }
-    // Rising Clear Rain Flood Plane (The Drowning Cistern Unique Astrolabe)
-    if (S.mode === 'run' && S.astStats?.mechanic === 'rising_water' && S.floodY !== undefined) {
-      const fy = Math.round(S.floodY);
-      const waterH = Math.max(0, WH - fy + 40);
-      g.save();
-      g.fillStyle = 'rgba(28, 128, 198, 0.42)';
-      g.fillRect(0, fy, WW, waterH);
-      g.fillStyle = 'rgba(127, 224, 255, 0.55)';
-      for (let wx = 0; wx < WW; wx += 28) {
-        const wy = fy + Math.round(Math.sin(S.t * 4.5 + wx * 0.06) * 2.5);
-        g.fillRect(wx, wy, 22, 3);
-      }
-      g.fillStyle = 'rgba(210, 245, 255, 0.85)';
-      g.fillRect(0, fy, WW, 2);
-      g.restore();
-    }
     } catch (worldDrawErr) {
       console.error('World render recovered:', worldDrawErr);
     } finally {
@@ -30319,15 +29554,18 @@ export function mountGearAndGrave(elements: {
       g.filter = 'none';
     }
 
-    // Rising Flood Warning HUD Gauge
-    if (S.mode === 'run' && !S.boss && S.astStats?.mechanic === 'rising_water' && S.floodY !== undefined) {
-      const pct = clamp(1 - (S.floodY - 76) / Math.max(1, curFloor + 26 - 76), 0, 1);
+    // Rising Flood Warning HUD Gauge (2D Shrinking Safe Perimeter)
+    if (S.mode === 'run' && !S.boss && S.astStats?.mechanic === 'rising_water' && S.floodInset !== undefined) {
+      const pct = clamp(S.floodInset / 0.36, 0, 1);
+      const ix = WW * S.floodInset;
+      const iy = WH * S.floodInset;
+      const inFlood = P.x < ix || P.x > WW - ix || P.y < iy || P.y > WH - iy;
       box(148, 8, 184, 12, 'rgba(9,16,28,0.88)');
-      box(150, 10, Math.round(180 * pct), 8, P.y > S.floodY + 6 ? '#ff5d6c' : '#38bdf8');
+      box(150, 10, Math.round(180 * pct), 8, inFlood ? '#ff5d6c' : '#38bdf8');
       g.strokeStyle = '#7fe0ff';
       g.lineWidth = 1;
       g.strokeRect(148.5, 8.5, 183, 11);
-      text(P.y > S.floodY + 6 ? 'SUBMERGED — CLIMB NOW!' : `RISING FLOOD ${Math.round(pct * 100)}% · CLIMB TO EXIT`, 240, 29, '#7fe0ff', 'center');
+      text(inFlood ? 'SUBMERGED — MOVE INWARD!' : `RISING FLOOD ${Math.round(pct * 100)}% · HOLD CENTER`, 240, 29, '#7fe0ff', 'center');
     }
 
     // Hush Rain — The Quiet: subtle soundless desaturation veil & quiet caption
@@ -30339,9 +29577,10 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
+    const hudPal = resolveHudPalette(settings);
     const raidTopBottomY = getRaidTopHudBottomY();
     if (big && !(S.cinematic && S.cinematic.t > 0)) {
-      const bName = big.bossDef ? big.bossDef.name : BOSSES[big.kind]?.name || 'BOSS';
+      const bName = big.twinGroupId === 'twins' ? 'STAGE IV · VESPERA & NYX, THE TWIN REFRACTIONS' : big.bossDef ? big.bossDef.name : BOSSES[big.kind]?.name || 'BOSS';
       const bMods = (big.mods || []).map((m: string) => ENEMY_MODIFIERS[m]?.name || m).slice(0, 3).join(' · ');
       const isPin = !!big.pinnacleBossId;
       const bp = getBossBlueprint(big);
@@ -30351,18 +29590,36 @@ export function mountGearAndGrave(elements: {
       const phLabel = totalPh > 1 ? ` · P${phRoman}/${totalPh === 3 ? 'III' : 'II'}` : '';
       const isRaidBar = raidTopBottomY > 0;
       const barCenterX = isRaidBar ? 250 : 240;
-      const barW = isRaidBar ? 212 : 248;
+      const barW = isRaidBar ? 208 : 236;
+      const plateW = barW + 14;
+      const subLine = [bp.arenaLabel, big.res, bMods].filter(Boolean).join(' · ');
+      const plateH = subLine && !isRaidBar ? 33 : 24;
+      const plateX = Math.round(barCenterX - plateW / 2);
+      const plateY = isRaidBar ? raidTopBottomY + 2 : 10;
       const barX = Math.round(barCenterX - barW / 2);
-      const barTopY = isRaidBar ? raidTopBottomY + 2 : 16;
-      box(barX - 2, barTopY, barW + 4, 10, '#090b12');
-      box(barX, barTopY + 2, Math.max(0, (barW * big.hp) / Math.max(1, big.max)), 6, big.phaseInvuln > 0 ? '#ffe066' : isPin ? big.color || '#ff9a47' : S.secretBoss ? '#ff4d79' : '#ff6b6b');
+      const barTopY = plateY + 4;
+      drawHudPlate(g, plateX, plateY, plateW, plateH, hudPal, {
+        accentBorder: isPin || S.secretBoss ? hudPal.barAccent : hudPal.panelEdgeHi,
+        cut: 3
+      });
+      // Recessed HP bar well
+      box(barX - 1, barTopY, barW + 2, 8, 'rgba(3, 5, 10, 0.84)');
+      box(
+        barX,
+        barTopY + 1,
+        Math.max(0, (barW * big.hp) / Math.max(1, big.max)),
+        6,
+        big.phaseInvuln > 0 ? '#ffe066' : isPin ? big.color || '#ff9a47' : S.secretBoss ? '#ff4d79' : hudPal.barLife
+      );
+      // Subtle top gloss on boss bar
+      box(barX, barTopY + 1, Math.max(0, (barW * big.hp) / Math.max(1, big.max)), 1.5, 'rgba(255,255,255,0.22)');
       if (isPin || totalPh > 1) {
-        g.strokeStyle = isPin ? '#ffe066' : 'rgba(255,224,102,0.55)';
+        g.strokeStyle = isPin ? hudPal.barAccent : 'rgba(255,224,102,0.45)';
         g.lineWidth = 1;
-        g.strokeRect(barX - 0.5, barTopY + 1.5, barW + 1, 7);
+        g.strokeRect(barX - 0.5, barTopY + 0.5, barW + 1, 7);
         for (let pi = 1; pi < bp.phases.length; pi++) {
           const thr = bp.phases[pi].threshold;
-          box(barX + Math.round(barW * thr), barTopY + 1, 1, 8, '#090b12');
+          box(barX + Math.round(barW * thr), barTopY, 1, 8, hudPal.panelEdgeLo);
         }
       }
       text(
@@ -30371,16 +29628,15 @@ export function mountGearAndGrave(elements: {
           phLabel +
           ` (${formatNum(big.hp)}/${formatNum(big.max)})`,
         barCenterX,
-        barTopY + 18,
-        isPin || S.secretBoss ? '#ffe066' : '#fff',
+        barTopY + 16,
+        isPin || S.secretBoss ? hudPal.barAccent : hudPal.textPrimary,
         'center'
       );
-      const subLine = [bp.arenaLabel, big.res, bMods].filter(Boolean).join(' · ');
       if (subLine && !isRaidBar) {
-        text(subLine, barCenterX, barTopY + 27, '#b8c4e0', 'center');
+        text(subLine, barCenterX, barTopY + 25, hudPal.textMuted, 'center');
       }
     } else if (S.mode === 'run') {
-      // Clean ARPG Top-Center Target Frame for engaged Magic / Rare / Cursed enemies
+      // Clean ARPG Top-Center Target Frame inside a thin themed chrome plate
       let tf = S.targetFoe && !S.targetFoe.dead && S.targetFoe.type !== 'boss' && S.targetFoe.type !== 'dummy' ? S.targetFoe : null;
       if (!tf || Math.hypot(tf.x - P.x, tf.y - P.y) > 250) {
         tf =
@@ -30392,17 +29648,20 @@ export function mountGearAndGrave(elements: {
         const tfRar: EnemyRarity = (tf.rarity || 0) as EnemyRarity;
         const tfCol = (tf.mods || []).some((m: string) => ENEMY_MODIFIERS[m]?.corrupted)
           ? '#ff7096'
-          : ENEMY_RARITY_META[tfRar]?.color || '#eef0f7';
+          : ENEMY_RARITY_META[tfRar]?.color || hudPal.textPrimary;
         const tfTags = [
           ...(tf.affixes || []).map((a: string) => ENEMY_AFFIXES[a]?.label || a),
           ...(tf.mods || []).map((m: string) => ENEMY_MODIFIERS[m]?.name || m)
         ].slice(0, 4);
-        const tfY = raidTopBottomY > 0 ? raidTopBottomY + 10 : 24;
+        const tfY = raidTopBottomY > 0 ? raidTopBottomY + 4 : 10;
         const tfCx = raidTopBottomY > 0 ? 250 : 240;
-        box(tfCx - 76, tfY, 152, 7, '#090b12');
-        box(tfCx - 74, tfY + 2, Math.max(0, (148 * tf.hp) / Math.max(1, tf.max)), 3, tfCol);
-        text(`${tf.name} ${formatNum(tf.hp)}/${formatNum(tf.max)}`, tfCx, tfY - 3, tfCol, 'center');
-        if (tfTags.length) text(tfTags.join(' · '), tfCx, tfY + 15, '#aeb8d4', 'center');
+        const tfW = 166;
+        const tfH = tfTags.length ? 30 : 22;
+        drawHudPlate(g, Math.round(tfCx - tfW / 2), tfY, tfW, tfH, hudPal, { accentBorder: tfCol, cut: 2, motif: false });
+        text(`${tf.name} ${formatNum(tf.hp)}/${formatNum(tf.max)}`, tfCx, tfY + 10, tfCol, 'center');
+        box(tfCx - 74, tfY + 13, 148, 5, 'rgba(3, 5, 10, 0.85)');
+        box(tfCx - 73, tfY + 14, Math.max(0, (146 * tf.hp) / Math.max(1, tf.max)), 3, tfCol);
+        if (tfTags.length) text(tfTags.join(' · '), tfCx, tfY + 26, hudPal.textMuted, 'center');
       }
     }
     if (hushNow) {
@@ -30418,8 +29677,6 @@ export function mountGearAndGrave(elements: {
       g.strokeRect(0, 0, W, H);
       g.restore();
     }
-
-    const hudPal = resolveHudPalette(settings);
     const pSt = P.status;
     const activeStatuses: { kind: string; label: string; col: string; fill: string; hi: string; t: number }[] = [];
     if (pSt) {
@@ -30453,17 +29710,26 @@ export function mountGearAndGrave(elements: {
         });
     }
     const domStatus = activeStatuses[0] || null;
+    const equippedTitleObj = getTitleById(save?.equippedTitle);
+    const pMeter = getPrestigeMeterInfo(hero, save);
+    const vitalsExtraRows = (pMeter.unlocked ? 1 : 0) + (equippedTitleObj ? 1 : 0);
+    const vitalsPlateH = (ST.maxES > 0 ? 37 : 31) + vitalsExtraRows * 9;
+    // Top-Left Hero Vitals Plate (beveled themed chrome behind HP/ES/XP bar wells)
+    drawHudPlate(g, 4, 4, 136, vitalsPlateH, hudPal, {
+      accentBorder: domStatus ? domStatus.col : hudPal.panelEdgeHi,
+      cut: 3
+    });
+
     const hpW = Math.max(0, Math.min(100, (100 * P.hp) / Math.max(1, ST.maxLife)));
-    box(8, 8, 104, 9, hudPal.canvasBg);
-    if (domStatus) {
-      // Status-tinted frame glow around the health bar
-      g.strokeStyle = domStatus.col;
-      g.lineWidth = 1;
-      g.strokeRect(8.5, 8.5, 103, 8);
-    }
-    const hpFillCol = P.spectral ? '#9bf2ea' : domStatus ? domStatus.fill : hudPal.canvasHp;
+    // Recessed HP bar well
+    box(8, 8, 104, 9, 'rgba(3, 5, 10, 0.85)');
+    g.strokeStyle = domStatus ? domStatus.col : hudPal.panelEdgeLo;
+    g.lineWidth = 1;
+    g.strokeRect(8.5, 8.5, 103, 8);
+    const hpFillCol = P.spectral ? '#9bf2ea' : domStatus ? domStatus.fill : hudPal.barLife;
     box(10, 10, hpW, 5, hpFillCol);
-    // Animated Status-Specific Health Bar Visual FX (Poison bubbles, Bleed drips, Fire flames, Frost glints, Shock arcs, Wither/Corrupt pulses)
+    if (hpW > 2) box(10, 10, hpW, 1.5, 'rgba(255, 255, 255, 0.22)');
+    // Animated Status-Specific Health Bar Visual FX
     if (domStatus && hpW > 1) {
       const stTime = S.t || 0;
       if (domStatus.kind === 'poison') {
@@ -30519,10 +29785,10 @@ export function mountGearAndGrave(elements: {
       }
     }
     let barY = 19;
-    // Sleek Energy Shield Bar directly beneath Health Bar — ONLY visible when character has Energy Shield > 0!
+    // Sleek Energy Shield Bar well directly beneath Health Bar
     if (ST.maxES > 0) {
-      box(8, barY, 104, 5, hudPal.canvasBg);
-      const esBarCol = P.esRecharging ? '#a5f3fc' : hudPal.canvasEs;
+      box(8, barY, 104, 5, 'rgba(3, 5, 10, 0.85)');
+      const esBarCol = P.esRecharging ? '#a5f3fc' : hudPal.barES;
       box(10, barY + 1, Math.max(0, (100 * (P.es || 0)) / ST.maxES), 3, esBarCol);
       if ((P.es || 0) < ST.maxES && (P.esDelay || 0) > 0) {
         const effD = ST.esRechargeDelaySec || ES_RECHARGE_DELAY;
@@ -30531,7 +29797,7 @@ export function mountGearAndGrave(elements: {
       }
       barY += 6;
     }
-    box(8, barY, 104, 5, hudPal.canvasBg);
+    box(8, barY, 104, 5, 'rgba(3, 5, 10, 0.85)');
     box(
       10,
       barY + 1,
@@ -30539,31 +29805,29 @@ export function mountGearAndGrave(elements: {
         ? Math.min(100, (100 * (hero.prestigeXp || 0)) / prestigeXpNeed(hero.prestige || 0))
         : (100 * hero.xp) / need(),
       3,
-      hero.lvl >= MAX_LEVEL ? '#c084fc' : hudPal.canvasXp
+      hero.lvl >= MAX_LEVEL ? '#c084fc' : hudPal.barAccent
     );
     const lvLives = hero.lives ?? 3;
     const lvMax = hero.maxLives ?? 3;
     const infoY = barY + 13;
-    const equippedTitleObj = getTitleById(save?.equippedTitle);
-    const pMeter = getPrestigeMeterInfo(hero, save);
-    const baseLvTxt = `${hero.name}  ${pMeter.unlocked ? 'Lv 100' : `Lv ${hero.lvl}`}`;
-    text(baseLvTxt, 8, infoY, hudPal.canvasText);
+    const baseLvTxt = `${hero.name.slice(0, 9)} ${pMeter.unlocked ? '100' : `Lv${hero.lvl}`}`;
+    text(baseLvTxt, 8, infoY, hudPal.textPrimary);
     const baseLvW = g.measureText(baseLvTxt).width;
     let nextX = 8 + baseLvW;
     if (pMeter.unlocked) {
-      const pTxt = ` · P${pMeter.prestige}`;
+      const pTxt = `·P${pMeter.prestige}`;
       text(pTxt, nextX, infoY, '#c084fc');
       nextX += g.measureText(pTxt).width;
     }
     const livePwr = getLiveHeroPower();
     const pwrTxt = ` · PWR ${livePwr}`;
-    text(pwrTxt, nextX, infoY, '#ffd166');
+    text(pwrTxt, nextX, infoY, hudPal.barAccent);
     nextX += g.measureText(pwrTxt).width;
     text(
       `  ${Math.max(0, Math.ceil(P.hp))}/${ST.maxLife}` + (ST.maxES > 0 ? ` · ES ${Math.ceil(P.es || 0)}` : ''),
       nextX,
       infoY,
-      ST.maxES > 0 ? hudPal.canvasEs : hudPal.canvasText
+      ST.maxES > 0 ? hudPal.barES : hudPal.textMuted
     );
     let subLineY = infoY + 9;
     if (pMeter.unlocked) {
@@ -30573,43 +29837,57 @@ export function mountGearAndGrave(elements: {
     if (equippedTitleObj) {
       text(`✦ ${equippedTitleObj.label}`, 8, subLineY, equippedTitleObj.color);
     }
-    // Live Activity Power comparison chip during outdoor runs & bosses (never opaque!)
+    // Live Activity Power comparison tablet during outdoor runs & bosses
     if (S.mode === 'run' && !S.cisternRaid && !S.inSideRoom) {
       const actSpec = getCurrentActivityPower();
       const pd = calcPowerDelta(livePwr, actSpec.recommendedPower);
       const chipTxt = `REC ${actSpec.recommendedPower} · YOU ${pd.playerPower} (${pd.label})`;
-      const cw = Math.min(208, Math.max(96, Math.ceil(g.measureText(chipTxt).width) + 12));
-      box(W - cw - 6, 6, cw, 11, 'rgba(9,12,22,0.84)');
-      g.strokeStyle = pd.color;
-      g.lineWidth = 1;
-      g.strokeRect(W - cw - 5.5, 6.5, cw - 1, 10);
-      text(chipTxt, W - 10, 14, pd.color, 'right');
+      const cw = Math.min(208, Math.max(96, Math.ceil(g.measureText(chipTxt).width) + 14));
+      drawHudPlate(g, W - cw - 6, 20, cw, 13, hudPal, { accentBorder: pd.color, cut: 2, motif: false });
+      text(chipTxt, W - 11, 29, pd.color, 'right');
     }
-    // Hub / Sanctum Endgame Directive Card ("WHERE NOW?" — strictly Next / Why / Then)
-    if ((S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden) {
+    // Weekly Featured Chase Pin in Dry Harbor / Sanctum (themed chrome tablet!)
+    if ((S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden && hero) {
+      const wc = getWeeklyFeaturedChase(hero, save);
+      const wW = 200;
+      const wH = 30;
+      const wX = 6;
+      const wY = H - wH - 36;
+      drawHudPlate(g, wX, wY, wW, wH, hudPal, {
+        accentBorder: wc.ready ? '#fde047' : wc.claimed ? '#54d17a' : hudPal.panelEdgeHi,
+        cut: 3
+      });
+      const wTag = wc.claimed ? 'CLAIMED ✓' : wc.ready ? 'CLAIM IN [J]!' : `${wc.progress}/${wc.target}`;
+      text(`★ WEEKLY: ${wc.title}`, wX + 6, wY + 11, wc.color);
+      text(wTag, wX + wW - 6, wY + 11, wc.ready ? '#fde047' : wc.claimed ? '#54d17a' : hudPal.textPrimary, 'right');
+      text(wc.objective.slice(0, 38), wX + 6, wY + 22, hudPal.textMuted);
+    }
+    // Optional Post-100 / Endgame Guide Card (OFF by default — themed chrome tablet in lower-right free band!)
+    if (settings.showEndgameGuide && (S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden) {
       const dir = computeEndgameDirective(hero, save, ST);
-      const pd = calcPowerDelta(dir.playerPower, dir.reqPower);
+      const effPwr = getLiveHeroPower();
+      const pd = calcPowerDelta(effPwr, dir.reqPower);
       const cardW = 214;
       const cardH = 44;
       const cardX = W - cardW - 6;
-      const cardY = 6;
-      box(cardX, cardY, cardW, cardH, 'rgba(10,14,26,0.90)');
-      g.strokeStyle = hero.lvl >= MAX_LEVEL ? '#c084fc' : '#f2c14e';
-      g.lineWidth = 1;
-      g.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
-      text(`${dir.badge} · PWR ${dir.playerPower}/${dir.reqPower}`, cardX + 5, cardY + 9, pd.color);
-      text('NEXT: ' + dir.next.slice(0, 42), cardX + 5, cardY + 19, '#f8fafc');
-      text('WHY: ' + dir.why.slice(0, 44), cardX + 5, cardY + 29, '#93c5fd');
-      text('THEN: ' + dir.then.slice(0, 42), cardX + 5, cardY + 39, '#c4b5fd');
+      const cardY = H - cardH - 36;
+      drawHudPlate(g, cardX, cardY, cardW, cardH, hudPal, {
+        accentBorder: hero.lvl >= MAX_LEVEL ? '#c084fc' : hudPal.barAccent,
+        cut: 3
+      });
+      text(`${dir.badge} · PWR ${effPwr}/${dir.reqPower}`, cardX + 6, cardY + 10, pd.color);
+      text('NEXT: ' + dir.next.slice(0, 42), cardX + 6, cardY + 19, hudPal.textPrimary);
+      text('WHY: ' + dir.why.slice(0, 44), cardX + 6, cardY + 29, hudPal.barES);
+      text('THEN: ' + dir.then.slice(0, 42), cardX + 6, cardY + 38, hudPal.textMuted);
     }
     if (hero.softcore) {
-      box(115, 7, 22, 10, '#12263d');
-      g.strokeStyle = '#60a5fa';
+      box(115, 7, 21, 10, hudPal.slotFilled);
+      g.strokeStyle = hudPal.barES;
       g.lineWidth = 1;
-      g.strokeRect(115.5, 7.5, 21, 9);
-      text('SC', 126, 14, '#7fe0ff', 'center');
+      g.strokeRect(115.5, 7.5, 20, 9);
+      text('SC', 125.5, 14, hudPal.barES, 'center');
     } else {
-      text(`${'♥'.repeat(lvLives)}${'♡'.repeat(Math.max(0, lvMax - lvLives))}`, 115, 15, hudPal.canvasHp);
+      text(`${'♥'.repeat(lvLives)}${'♡'.repeat(Math.max(0, lvMax - lvLives))}`, 115, 15, hudPal.barLife);
     }
     // Visible Save Warning Banner if localStorage is unavailable or failed to parse
     if (!canSave || saveLoadFailed) {
@@ -30701,7 +29979,7 @@ export function mountGearAndGrave(elements: {
       text(`Auras ${db.auraCount} (${Math.round(db.auraEff * 100)}%) · Res +${db.resPct}% · FINAL: ${formatNum(db.finalDmg)}`, dx + 4, dy + 46, '#54d17a');
     }
 
-    // Smart Dummy Per-Source Damage Breakdown Overlay (Dry Harbor only, toggleable via [B], reset via [Y])
+    // Smart Dummy Per-Source Damage Breakdown Overlay (Dry Harbor only, toggleable via [B]/Gamepad/Touch/Chip/Settings/Sandbox, reset via [Y])
     if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
       const entries = Object.entries(dummyDamageLog).sort((a, b) => b[1].dmg - a[1].dmg);
       const totalDmg = entries.reduce((acc, [, v]) => acc + v.dmg, 0);
@@ -30717,52 +29995,57 @@ export function mountGearAndGrave(elements: {
       const liveSessionSec = Math.max(rollWin, nowT - dummySessionStart);
       const sessionAvgDps = totalDmg / liveSessionSec;
       const showRows = entries.slice(0, 6);
-      const panelW = 204;
+      const panelW = 206;
       const panelH = 30 + showRows.length * 13;
       const px = W - panelW - 8;
       const py = 54;
-      box(px, py, panelW, panelH, 'rgba(10,14,24,0.92)');
-      g.strokeStyle = '#f2c14e';
+      drawHudPlate(g, px, py, panelW, panelH, hudPal, { accentBorder: hudPal.barAccent, cut: 3 });
+      // Clickable / tappable [×] close button on top-right of Smart Dummy panel
+      box(px + panelW - 14, py + 2, 11, 10, hudPal.slotEmpty);
+      g.strokeStyle = hudPal.panelEdgeHi;
       g.lineWidth = 1;
-      g.strokeRect(px + 0.5, py + 0.5, panelW - 1, panelH - 1);
-      text(`SMART DUMMY · ${formatNum(Math.round(liveDps))}/s LIVE`, px + 5, py + 10, '#ffe066');
-      text(`Avg ${formatNum(Math.round(sessionAvgDps))}/s · Total ${formatNum(Math.round(totalDmg))} · [B]/[Y]`, px + 5, py + 19, '#94a3b8');
+      g.strokeRect(px + panelW - 13.5, py + 2.5, 10, 9);
+      text('×', px + panelW - 8.5, py + 10, hudPal.textPrimary, 'center');
+
+      text(`SMART DUMMY · ${formatNum(Math.round(liveDps))}/s LIVE`, px + 5, py + 10, hudPal.barAccent);
+      text(`Avg ${formatNum(Math.round(sessionAvgDps))}/s · Total ${formatNum(Math.round(totalDmg))} · [B]/[Y]`, px + 5, py + 19, hudPal.textMuted);
       const barColors = ['#38bdf8', '#f59e0b', '#c084fc', '#4ade80', '#f472b6', '#fb7185'];
       showRows.forEach(([labelSrc, rec], idxRow) => {
         const ry = py + 25 + idxRow * 13;
         const pct = totalDmg > 0 ? Math.round((rec.dmg / totalDmg) * 100) : 0;
         const barW = Math.round(((panelW - 10) * pct) / 100);
-        box(px + 5, ry, panelW - 10, 10, 'rgba(255,255,255,0.06)');
-        box(px + 5, ry, barW, 10, `${barColors[idxRow % barColors.length]}55`);
+        box(px + 5, ry, panelW - 10, 10, hudPal.slotEmpty);
+        box(px + 5, ry, barW, 10, `${barColors[idxRow % barColors.length]}66`);
         const critPct = rec.hits > 0 ? Math.round((rec.crits / rec.hits) * 100) : 0;
         const ocStr = rec.overcrits > 0 ? ` OC:${rec.overcrits}` : '';
-        text(`${labelSrc.slice(0, 16)} ${pct}% (${formatNum(Math.round(rec.dmg))} · C:${critPct}%${ocStr})`, px + 7, ry + 8, '#f8fafc');
+        text(`${labelSrc.slice(0, 16)} ${pct}% (${formatNum(Math.round(rec.dmg))} · C:${critPct}%${ocStr})`, px + 7, ry + 8, hudPal.textPrimary);
       });
     }
-    // Compact Bottom-Left Utility Micro-Dock (x = 6..96, y = H - 14) — ZERO overlap with top raid banners, boss bars, or minimap!
-    const dockY = H - 14;
+    // Compact Bottom-Left Utility Micro-Dock (themed beveled shell!)
+    const dockY = H - 15;
     if (mpClient.inRoom && S.mode === 'run') {
-      text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 6, dockY - 3, '#7fe0ff');
+      text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 6, dockY - 3, hudPal.barES);
     }
-    box(6, dockY, 26, 11, hudPal.canvasBg);
-    g.strokeStyle = hudPal.canvasAccent;
+    drawHudPlate(g, 4, dockY - 2, 95, 15, hudPal, { cut: 2, motif: false });
+    box(6, dockY, 26, 11, hudPal.slotFilled);
+    g.strokeStyle = hudPal.barAccent;
     g.lineWidth = 1;
     g.strokeRect(6.5, dockY + 0.5, 25, 10);
-    text('MAP', 19, dockY + 8, hudPal.canvasAccent, 'center');
+    text('MAP', 19, dockY + 8, hudPal.barAccent, 'center');
 
-    box(34, dockY, 24, 11, hudPal.canvasBg);
-    g.strokeStyle = hudPal.canvasBorder;
+    box(34, dockY, 24, 11, hudPal.slotEmpty);
+    g.strokeStyle = hudPal.panelEdgeHi;
     g.lineWidth = 1;
     g.strokeRect(34.5, dockY + 0.5, 23, 10);
-    text('SET', 46, dockY + 8, hudPal.canvasText, 'center');
+    text('SET', 46, dockY + 8, hudPal.textPrimary, 'center');
 
-    box(60, dockY, 36, 11, mpClient.inRoom ? '#13302a' : '#142436');
-    g.strokeStyle = mpClient.inRoom ? '#54d17a' : '#7fe0ff';
+    box(60, dockY, 36, 11, mpClient.inRoom ? '#13302a' : hudPal.slotEmpty);
+    g.strokeStyle = mpClient.inRoom ? '#54d17a' : hudPal.barES;
     g.lineWidth = 1;
     g.strokeRect(60.5, dockY + 0.5, 35, 10);
-    text(mpClient.inRoom ? `MP ${mpClient.playerCount}P` : 'CO-OP', 78, dockY + 8, mpClient.inRoom ? '#54d17a' : '#7fe0ff', 'center');
+    text(mpClient.inRoom ? `MP ${mpClient.playerCount}P` : 'CO-OP', 78, dockY + 8, mpClient.inRoom ? '#54d17a' : hudPal.barES, 'center');
 
-    // Combat Debug Overlay: Player EHP vs Active Enemy Damage & Recovery Telemetry
+    // Combat Debug Overlay: Player EHP vs Active Enemy Damage & Recovery Telemetry (themed via drawHudPlate!)
     if (settings.combatDebug) {
       const dbgW = 148;
       const dbgX = W - dbgW - 8;
@@ -30774,43 +30057,46 @@ export function mountGearAndGrave(elements: {
       const foeRaw = sampleFoe ? Math.round(sampleFoe.dmg || 0) : Math.round(22 * dmgScale(S.depth || 1));
       const estHit = Math.max(1, Math.round(foeRaw * (1 - effDr)));
       const hitsToDie = (ehp / Math.max(1, foeRaw)).toFixed(1);
-      box(dbgX, dbgY, dbgW, 44, 'rgba(10,14,24,0.88)');
-      g.strokeStyle = '#7fe0ff';
-      g.lineWidth = 1;
-      g.strokeRect(dbgX + 0.5, dbgY + 0.5, dbgW - 1, 43);
-      text(`DEBUG EHP: ${ehp} (${hitsToDie} hits)`, dbgX + 5, dbgY + 11, '#7fe0ff');
-      text(`FOE RAW ${foeRaw} · MIT ~${estHit} · DR ${Math.round(effDr * 100)}%`, dbgX + 5, dbgY + 21, '#ffe066');
-      text(`TRAUMA ${Math.round(P.trauma || 0)} · LS ${(P.lastStandCd || 0) > 0 ? Math.ceil(P.lastStandCd) + 's' : 'RDY'}`, dbgX + 5, dbgY + 31, '#ff9aa4');
-      text(`RESONANCE ${ST.gemStats?.totalResonance || 0} (+${ST.gemStats?.gearBonusPct || 0}%)`, dbgX + 5, dbgY + 40, '#c084fc');
+      drawHudPlate(g, dbgX, dbgY, dbgW, 44, hudPal, { accentBorder: hudPal.barES, cut: 3 });
+      text(`DEBUG EHP: ${ehp} (${hitsToDie} hits)`, dbgX + 5, dbgY + 11, hudPal.barES);
+      text(`FOE RAW ${foeRaw} · MIT ~${estHit} · DR ${Math.round(effDr * 100)}%`, dbgX + 5, dbgY + 21, hudPal.barAccent);
+      text(`TRAUMA ${Math.round(P.trauma || 0)} · LS ${(P.lastStandCd || 0) > 0 ? Math.ceil(P.lastStandCd) + 's' : 'RDY'}`, dbgX + 5, dbgY + 31, hudPal.barLife);
+      text(`RESONANCE ${ST.gemStats?.totalResonance || 0} (+${ST.gemStats?.gearBonusPct || 0}%)`, dbgX + 5, dbgY + 40, hudPal.textPrimary);
     }
 
-    // Contextual action chips anchored cleanly along the bottom-center edge (tight widths keep wide clearance from Bottom-Left Dock & Bottom-Right Raid Telemetry!)
-    const botChips: { label: string; bg: string; border: string; col: string; w: number }[] = [];
+    // Contextual action chips anchored cleanly along the bottom-center edge (themed via drawHudPlate!)
+    const botChips: { label: string; border: string; col: string; w: number }[] = [];
     if (sandboxActive) {
-      botChips.push({ label: 'SBX [T]', bg: '#182838', border: '#7fe0ff', col: '#7fe0ff', w: 38 });
+      botChips.push({ label: 'SBX [T]', border: hudPal.barES, col: hudPal.barES, w: 38 });
     }
     if (hero.soulUnlocked || sandboxActive) {
       const locked = (P.soulLockout || 0) > 0;
       botChips.push({
         label: locked ? `SOUL ${Math.ceil(P.soulLockout)}s` : P.spectral ? 'SPECTRAL' : 'SOUL [R]',
-        bg: P.spectral ? '#184452' : hudPal.canvasBg,
-        border: P.spectral ? '#9bf2ea' : locked ? '#ff5d6c' : hudPal.canvasBorder,
-        col: P.spectral ? '#9bf2ea' : hudPal.canvasText,
+        border: P.spectral ? '#9bf2ea' : locked ? '#ff5d6c' : hudPal.panelEdgeHi,
+        col: P.spectral ? '#9bf2ea' : hudPal.textPrimary,
         w: 44
       });
     }
     if (hero.pendingDrafts && hero.pendingDrafts.length > 0) {
       const pulseCol = Math.floor(S.t * 4) % 2 ? '#ffe066' : '#ff9a47';
-      botChips.push({ label: `DRAFT (${hero.pendingDrafts.length})`, bg: '#2d2110', border: pulseCol, col: pulseCol, w: 52 });
+      botChips.push({ label: `DRAFT (${hero.pendingDrafts.length})`, border: pulseCol, col: pulseCol, w: 52 });
+    }
+    if (S.mode === 'hub') {
+      botChips.push({
+        label: showDummyOverlay ? 'DUMMY ON' : 'DUMMY OFF',
+        border: showDummyOverlay ? hudPal.barAccent : hudPal.panelEdgeLo,
+        col: showDummyOverlay ? hudPal.barAccent : hudPal.textMuted,
+        w: 50
+      });
     }
     if (S.mode === 'run') {
       const bossBlocked = isInActiveBossFight();
       const rem = Math.max(0, RECALL_DURATION - recallChannelT);
       botChips.push({
         label: recallActive ? `HUB ${rem.toFixed(1)}s` : bossBlocked ? 'BOSS LOCK' : 'RECALL [B]',
-        bg: recallActive ? '#153b4d' : bossBlocked ? '#28161d' : '#122230',
-        border: recallActive ? '#ffe066' : bossBlocked ? '#8a3a46' : '#7fe0ff',
-        col: recallActive ? '#ffe066' : bossBlocked ? '#c97b87' : '#bcefff',
+        border: recallActive ? '#ffe066' : bossBlocked ? '#8a3a46' : hudPal.barES,
+        col: recallActive ? '#ffe066' : bossBlocked ? '#c97b87' : hudPal.textPrimary,
         w: 48
       });
     }
@@ -30820,10 +30106,7 @@ export function mountGearAndGrave(elements: {
       let bx = Math.round(chipCenterX - totalBW / 2);
       const by = H - 14;
       botChips.forEach((c) => {
-        box(bx, by, c.w, 11, c.bg);
-        g.strokeStyle = c.border;
-        g.lineWidth = 1;
-        g.strokeRect(bx + 0.5, by + 0.5, c.w - 1, 10);
+        drawHudPlate(g, bx, by, c.w, 11, hudPal, { accentBorder: c.border, cut: 2, motif: false });
         text(c.label, bx + Math.round(c.w / 2), by + 8, c.col, 'center');
         bx += c.w + 3;
       });
@@ -30866,65 +30149,71 @@ export function mountGearAndGrave(elements: {
 
     // ===== HUB (SPAWN) HUD vs DIVING (RUN) HUD =====
     if (S.mode === 'hub') {
-      // Dry Harbor Quick-Travel Strip (top-right second row in Hub)
+      // Dry Harbor Quick-Travel Strip (top-right themed tablet in Hub)
       const wpW = 42;
       const wpGap = 3;
       const totalWpW = HUB_WAYPOINTS.length * wpW + (HUB_WAYPOINTS.length - 1) * wpGap;
       const wpStartX = W - totalWpW - 8;
-      text('WARP:', wpStartX - 28, 45, '#8d9bc9', 'left');
+      drawHudPlate(g, W - 188, 4, 184, 27, hudPal, { cut: 3 });
+      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 10, 14, hudPal.barAccent, 'right');
+      text(`Best depth ${save.best}`, W - 10, 25, hudPal.textPrimary, 'right');
+
+      drawHudPlate(g, wpStartX - 32, 33, totalWpW + 36, 17, hudPal, { cut: 2, motif: false });
+      text('WARP:', wpStartX - 28, 45, hudPal.textMuted, 'left');
       HUB_WAYPOINTS.forEach((wp, i) => {
         const bx = wpStartX + i * (wpW + wpGap);
         const near = Math.abs(P.x - wp.x) < 120;
-        box(bx, 35, wpW, 13, near ? '#1e2c42' : hudPal.canvasBg);
-        g.strokeStyle = near ? wp.col : hudPal.canvasBorder;
+        box(bx, 35, wpW, 13, near ? hudPal.slotFilled : hudPal.slotEmpty);
+        g.strokeStyle = near ? wp.col : hudPal.panelEdgeHi;
         g.lineWidth = 1;
         g.strokeRect(bx + 0.5, 35.5, wpW - 1, 12);
-        text(wp.label, bx + wpW / 2, 45, near ? wp.col : hudPal.canvasText, 'center');
+        text(wp.label, bx + wpW / 2, 45, near ? wp.col : hudPal.textPrimary, 'center');
       });
       if (mpClient.inRoom) {
-        text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 8, infoY + 13, '#7fe0ff');
+        text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 8, infoY + 13, hudPal.barES);
       }
-      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 8, 14, '#f2c14e', 'right');
-      text(`Best depth ${save.best}`, W - 8, 26, '#fff', 'right');
     } else if (S.mode === 'endgame_hub') {
       if (mpClient.inRoom) {
         text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 8, infoY + 13, '#c084fc');
       }
-      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 8, 14, '#f2c14e', 'right');
-      text('ASTROLABE SANCTUM · ENDGAME HUB', W - 8, 26, '#c084fc', 'right');
+      drawHudPlate(g, W - 196, 4, 192, 27, hudPal, { cut: 3 });
+      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 10, 14, hudPal.barAccent, 'right');
+      text('ASTROLABE SANCTUM · ENDGAME HUB', W - 10, 25, '#c084fc', 'right');
     } else if (S.mode === 'run') {
-      // Diving / Run Combat HUD: crisp non-overlapping flasks, skills, combat meters, status effects, zone title & minimap (no currency/boon/skill-pt clutter!)
-      const flaskY = ST.maxES > 0 ? 44 : 38;
+      // Diving / Run Combat HUD: framed Skills S1–S5 + Flasks 1–5 dock directly beneath Vitals Plate
+      const flaskY = vitalsPlateH + 10;
+      const skillY = flaskY + 21;
+      drawHudPlate(g, 4, flaskY - 4, 118, 44, hudPal, { cut: 3 });
       const maxF = maxFlaskSlots();
       for (let i = 0; i < 5; i++) {
-        const fx0 = 8 + i * 20,
+        const fx0 = 8 + i * 22,
           fy0 = flaskY,
           locked = i >= maxF,
           fl = hero.flasks[i];
-        box(fx0, fy0, 18, 18, locked ? hudPal.canvasBg : '#0e1322');
+        box(fx0, fy0, 18, 18, locked ? 'rgba(4, 6, 12, 0.72)' : fl ? hudPal.slotFilled : hudPal.slotEmpty);
         if (locked) {
-          g.strokeStyle = '#2c334a';
+          g.strokeStyle = 'rgba(72, 82, 108, 0.45)';
           g.lineWidth = 1;
           g.strokeRect(fx0 + 0.5, fy0 + 0.5, 17, 17);
-          text('X', fx0 + 9, fy0 + 12, '#444d6b', 'center');
+          text('X', fx0 + 9, fy0 + 12, hudPal.textMuted, 'center');
         } else if (fl) {
           ensureFlaskShape(fl);
           const fk = (fl.flaskKind || 'life') as FlaskKind;
           const ft = FLASK_TYPES[fk] || FLASK_TYPES.life;
           const uses = flaskUses(fl);
           const frac = clamp(fl.fill / Math.max(1, fl.maxFill), 0, 1);
-          if (uses > 0) box(fx0 + 1, fy0 + 1, 16, 16, ft.color + '1f');
+          if (uses > 0) box(fx0 + 1, fy0 + 1, 16, 16, ft.color + '24');
           drawHudFlaskPixelIcon(g, fk, frac, fx0 + 0.5, fy0 + 0.5, uses > 0);
-          g.strokeStyle = uses > 0 ? ft.color : '#3a425e';
+          g.strokeStyle = uses > 0 ? ft.color : hudPal.panelEdgeLo;
           g.lineWidth = 1;
           g.strokeRect(fx0 + 0.5, fy0 + 0.5, 17, 17);
-          box(fx0 + 10, fy0 + 10, 8, 8, 'rgba(9,11,20,0.88)');
-          text(String(uses), fx0 + 14, fy0 + 17, uses > 0 ? '#ffffff' : '#7882a0', 'center');
+          box(fx0 + 10, fy0 + 10, 8, 8, 'rgba(6, 9, 16, 0.90)');
+          text(String(uses), fx0 + 14, fy0 + 17, uses > 0 ? hudPal.textPrimary : hudPal.textMuted, 'center');
         } else {
-          g.strokeStyle = hudPal.canvasBorder;
+          g.strokeStyle = 'rgba(148, 163, 184, 0.30)';
           g.lineWidth = 1;
           g.strokeRect(fx0 + 0.5, fy0 + 0.5, 17, 17);
-          text(String(i + 1), fx0 + 9, fy0 + 12, '#555f7d', 'center');
+          text(String(i + 1), fx0 + 9, fy0 + 12, hudPal.textMuted, 'center');
         }
       }
 
@@ -30937,14 +30226,14 @@ export function mountGearAndGrave(elements: {
         fmtKeyLabel(kbHud.s5)
       ];
       const specLabels = ['Veil', 'Ward', 'Banish'];
-      const skillY = flaskY + 22;
       for (let i = 0; i < 5; i++) {
         const sx0 = 8 + i * 22,
           sy0 = skillY,
           sid = hero.eqSkills && hero.eqSkills[i],
           cd = P.spectral ? (P.spectralCds && P.spectralCds[i]) || 0 : P.skillCds[i] || 0;
         const slotMaxHudSocks = unlockedSupportSocketsForLevel(hero.lvl || 1, sandboxActive, (hero.skillBonusSockets && hero.skillBonusSockets[i]) || 0);
-        box(sx0, sy0, 20, 16, P.spectral ? '#132a36' : hudPal.panel2);
+        const hasSkill = Boolean(P.spectral ? i < 3 : sid && SKILLS[sid]);
+        box(sx0, sy0, 20, 16, P.spectral ? '#132a36' : hasSkill ? hudPal.slotFilled : hudPal.slotEmpty);
         if (P.spectral) {
           if (i < 3) {
             g.strokeStyle = cd > 0 ? '#475569' : '#9bf2ea';
@@ -30952,22 +30241,26 @@ export function mountGearAndGrave(elements: {
             g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
             text(cd > 0 ? String(Math.ceil(cd)) : specLabels[i], sx0 + 10, sy0 + 11, cd > 0 ? '#94a3b8' : '#9bf2ea', 'center');
           } else {
-            g.strokeStyle = '#253545';
+            g.strokeStyle = 'rgba(72, 82, 108, 0.38)';
             g.lineWidth = 1;
             g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
-            text('-', sx0 + 10, sy0 + 11, '#415568', 'center');
+            text('-', sx0 + 10, sy0 + 11, hudPal.textMuted, 'center');
           }
         } else if (sid && SKILLS[sid]) {
           const sk = SKILLS[sid];
           const wOk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base).ok && (hero.lvl || 1) >= sk.req;
-          g.strokeStyle = !wOk ? '#ff5d6c' : cd > 0 ? hudPal.canvasBorder : sk.color || '#d9a8ff';
+          // Distinct filled slot highlight edge + cooldown shading
+          if (cd <= 0 && wOk) {
+            box(sx0 + 1, sy0 + 1, 18, 2, (sk.color || hudPal.barAccent) + '44');
+          }
+          g.strokeStyle = !wOk ? '#ff5d6c' : cd > 0 ? hudPal.panelEdgeLo : sk.color || hudPal.barAccent;
           g.lineWidth = 1;
           g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
           text(
             !wOk ? '×' : cd > 0 ? String(Math.ceil(cd)) : skKeys[i],
             sx0 + 10,
             sy0 + 11,
-            !wOk ? '#ff5d6c' : cd > 0 ? '#98a1bd' : '#fff',
+            !wOk ? '#ff5d6c' : cd > 0 ? hudPal.textMuted : hudPal.textPrimary,
             'center'
           );
           const linked = ((hero.eqSupports && hero.eqSupports[i]) || []).slice(0, slotMaxHudSocks);
@@ -30977,10 +30270,10 @@ export function mountGearAndGrave(elements: {
             }
           });
         } else {
-          g.strokeStyle = '#2c334a';
+          g.strokeStyle = 'rgba(148, 163, 184, 0.28)';
           g.lineWidth = 1;
           g.strokeRect(sx0 + 0.5, sy0 + 0.5, 19, 15);
-          text('-', sx0 + 10, sy0 + 11, '#444d6b', 'center');
+          text('·', sx0 + 10, sy0 + 11, hudPal.textMuted, 'center');
         }
       }
 
@@ -31102,123 +30395,46 @@ export function mountGearAndGrave(elements: {
                   ? `Secret Boss · ${SECRET_BOSS_BY_ID[S.secretBoss]?.name || ''}`
                   : `${regName} · Lv${al} D${S.depth}${S.boss ? ' Boss' : ` R${S.room}/${roomsInCurrentRun()}${S.roomCleared ? ' · Bonus!' : ` (${Math.min(S.kills, S.need)}/${S.need})`}`}` +
                     (S.mapMods && S.mapMods.length ? ` [+${S.mapMods.length}]` : '');
+      // Top-Right Zone / Objective Tablet (framed in active HUD theme chrome!)
+      const topRightW = Math.min(208, Math.max(88, Math.ceil(g.measureText(topRightLabel).width) + 14));
+      drawHudPlate(g, W - topRightW - 6, 4, topRightW, 14, hudPal, { cut: 2, motif: false });
       text(
         topRightLabel,
-        W - 6,
-        12,
-        S.cisternRaid ? '#6ee7ff' : S.endlessFloor > 0 ? '#e056fd' : '#fff',
+        W - 11,
+        14,
+        S.cisternRaid ? hudPal.barES : S.endlessFloor > 0 ? '#e056fd' : hudPal.textPrimary,
         'right'
       );
 
-      // Compact Cartographer's Fog-of-War Minimap (tucked cleanly in top-right corner, scaled down so it NEVER touches Raid/Boss banners!)
+      // Compact 2D Isometric Arena Minimap (framed in active theme chrome!)
       if (!S.boss && !S.trial) {
-        const mw = S.cisternRaid ? 66 : 74,
-          mh = S.cisternRaid ? 24 : Math.max(30, Math.min(36, Math.round((mw * WH) / Math.max(1, WW)))),
-          mx = W - mw - 6,
-          my = 17;
-        // Double beveled pixel frame with brass corner rivets
-        box(mx - 2, my - 2, mw + 4, mh + 4, '#080a12');
-        box(mx - 1, my - 1, mw + 2, mh + 2, '#5c6a94');
-        box(mx, my, mw, mh, '#0b101d');
-        // Subtle cartographic gridlines
-        for (let gx = 16; gx < mw; gx += 16) box(mx + gx, my, 1, mh, 'rgba(84,104,150,0.14)');
-        for (let gy = 14; gy < mh; gy += 14) box(mx, my + gy, mw, 1, 'rgba(84,104,150,0.14)');
-
-        if (S.fog && S.fog.length === FOG_COLS * FOG_ROWS) {
-          const cw = mw / FOG_COLS;
-          const ch = mh / FOG_ROWS;
-          for (let r = 0; r < FOG_ROWS; r++) {
-            for (let c = 0; c < FOG_COLS; c++) {
-              if (S.fog[r * FOG_COLS + c]) {
-                box(mx + Math.floor(c * cw), my + Math.floor(r * ch), Math.ceil(cw), Math.ceil(ch), 'rgba(48,62,96,0.68)');
-              }
-            }
-          }
-        }
-
-        const sx = mw / WW,
-          sy = mh / WH;
-        // Ground strip
-        box(mx, Math.min(my + mh - 2, Math.round(my + curFloor * sy)), mw, 2, pal.platTop || '#6b7aa3');
-        SOLIDS.forEach((b) => {
-          if (b.discovered) {
-            const rx = Math.round(mx + b.x * sx);
-            const ry = Math.round(my + b.y * sy);
-            const rw = Math.max(2, Math.round(b.w * sx));
-            const rh = Math.max(2, Math.round(b.h * sy));
-            box(rx, ry, rw, rh, '#5a688f');
-            box(rx, ry, rw, 1, '#94a4cc');
-          }
-        });
-        PLATS.forEach((p) => {
-          if (p.discovered) box(Math.round(mx + p.x * sx), Math.round(my + p.y * sy), Math.max(3, Math.round(p.w * sx)), 1, '#95a5cf');
-        });
-        (S.chests || []).forEach((ch: any) => {
-          if (ch.discovered && !ch.opened) {
-            const cx0 = Math.round(mx + ch.x * sx);
-            const cy0 = Math.round(my + ch.y * sy);
-            box(cx0 - 2, cy0 - 3, 4, 4, '#090b14');
-            box(cx0 - 1, cy0 - 2, 2, 2, '#7fe0ff');
-          }
-        });
-        (S.secrets || []).forEach((sc: any) => {
-          if (sc.discovered && !sc.opened) {
-            const cx0 = Math.round(mx + sc.x * sx);
-            const cy0 = Math.round(my + sc.y * sy);
-            box(cx0 - 2, cy0 - 3, 4, 4, '#090b14');
-            box(cx0 - 1, cy0 - 2, 2, 2, '#d9a8ff');
-          }
-        });
-        if (S.sideDoor && S.sideDoor.discovered) {
-          const sx0 = Math.round(mx + S.sideDoor.x * sx);
-          const sy0 = Math.round(my + S.sideDoor.y * sy);
-          box(sx0 - 2, sy0 - 4, 5, 5, '#090b14');
-          box(sx0 - 1, sy0 - 3, 3, 3, S.sideDoor.color || '#ffe066');
-        }
-        if (S.trialAltar && S.trialAltar.discovered) {
-          const ax0 = Math.round(mx + S.trialAltar.x * sx);
-          const ay0 = Math.round(my + S.trialAltar.y * sy);
-          box(ax0 - 2, ay0 - 3, 4, 4, '#090b14');
-          box(ax0 - 1, ay0 - 2, 2, 2, '#ff9a47');
-        }
-        (S.exits || []).forEach((ex: any) => {
-          if (ex.discovered) {
-            const ex0 = Math.round(mx + ex.x * sx);
-            const ey0 = Math.round(my + ex.y * sy);
-            box(ex0 - 2, ey0 - 4, 4, 5, '#090b14');
-            box(ex0 - 1, ey0 - 3, 2, 3, S.door ? ex.color || '#ffe066' : '#657299');
-          }
-        });
-        foes.forEach((e) => {
-          if (!e.dead && Math.hypot(e.x - P.x, e.y - P.y) < 195) {
-            const fx1 = Math.round(mx + e.x * sx);
-            const fy1 = Math.round(my + e.y * sy);
-            box(fx1 - 1, fy1 - 2, 2, 2, e.rarity === 3 ? '#ffe066' : '#ff5d6c');
-          }
-        });
-        // Co-op Party Members on Minimap in distinct party colors
+        const alliesPos: WorldPos[] = [];
         if (mpClient.inRoom) {
           const curZ = currentZoneId();
           Object.values(mpClient.remotePlayers).forEach((rp) => {
-            if (rp.zoneId !== curZ) return;
-            const rCol = rp.downed ? (Math.floor(S.t * 8) % 2 ? '#ff5d6c' : '#ffffff') : rp.partyColor || '#38bdf8';
-            const rx0 = Math.round(mx + rp.x * sx);
-            const ry0 = Math.round(my + rp.y * sy);
-            box(rx0 - 2, ry0 - 3, 4, 4, '#090b14');
-            box(rx0 - 1, ry0 - 2, 2, 2, rCol);
+            if (rp.zoneId === curZ) alliesPos.push({ x: rp.x, y: rp.y });
           });
         }
-        // Pulsing local hero pixel diamond marker
-        const px0 = Math.round(mx + P.x * sx);
-        const py0 = Math.round(my + P.y * sy);
-        box(px0 - 2, py0 - 3, 5, 5, '#090b14');
-        box(px0 - 1, py0 - 2, 3, 3, '#54d17a');
-        if (Math.floor(S.t * 4) % 2 === 0) box(px0, py0 - 1, 1, 1, '#ffffff');
-        // Brass corner rivets
-        box(mx - 1, my - 1, 2, 2, '#f2c14e');
-        box(mx + mw - 1, my - 1, 2, 2, '#f2c14e');
-        box(mx - 1, my + mh - 1, 2, 2, '#f2c14e');
-        box(mx + mw - 1, my + mh - 1, 2, 2, '#f2c14e');
+        drawIsoMinimap(
+          g,
+          W,
+          WW,
+          WH,
+          SOLIDS,
+          P ? { x: P.x, y: P.y } : null,
+          alliesPos,
+          foes,
+          S.exits || [],
+          S.chests || [],
+          S.zoneRooms ? { rooms: S.zoneRooms, corridors: S.zoneCorridors } : undefined,
+          {
+            panelFill: hudPal.panelFill,
+            panelEdgeHi: hudPal.panelEdgeHi,
+            panelEdgeLo: hudPal.panelEdgeLo,
+            barAccent: hudPal.barAccent,
+            motif: hudPal.motif
+          }
+        );
       }
     }
 
@@ -31252,11 +30468,13 @@ export function mountGearAndGrave(elements: {
       const fadeOut = clamp(cb.t / 0.65, 0, 1);
       const a = Math.min(fadeIn, fadeOut);
       if (a > 0.02) {
+        const hasPwrLine = Boolean(cb.powerLine);
         const cbY = S.cisternRaid || S.reliquaryArena ? 78 : 48;
+        const cbH = hasPwrLine ? 50 : 40;
         g.save();
         g.globalAlpha = a;
-        g.fillStyle = 'rgba(10,12,20,0.68)';
-        g.fillRect(W / 2 - 142, cbY, 284, 40);
+        g.fillStyle = 'rgba(10,12,20,0.72)';
+        g.fillRect(W / 2 - 146, cbY, 292, cbH);
         // Ornate thin horizontal flourish line
         g.fillStyle = '#f2c14e';
         g.fillRect(W / 2 - 110, cbY + 20, 220, 1);
@@ -31270,6 +30488,11 @@ export function mountGearAndGrave(elements: {
         g.font = '9px Menlo,Consolas,monospace';
         g.fillStyle = '#c5cfe8';
         g.fillText(cb.act ? `${cb.chamber}  ·  ${cb.act}` : cb.chamber, W / 2, cbY + 33);
+        if (hasPwrLine) {
+          g.font = 'bold 9px Menlo,Consolas,monospace';
+          g.fillStyle = cb.powerColor || '#ffd166';
+          g.fillText(cb.powerLine, W / 2, cbY + 45);
+        }
         g.restore();
       }
     }
@@ -31390,6 +30613,17 @@ export function mountGearAndGrave(elements: {
       g.fillStyle = `rgba(7,8,14,${alpha.toFixed(3)})`;
       g.fillRect(0, 0, W, H);
       g.restore();
+    }
+
+    // Render floating combat damage numbers & world callouts ABOVE HUD chrome so panels never hide numbers!
+    if (texts.length > 0 && menu.hidden) {
+      for (let ti = 0; ti < texts.length; ti++) {
+        const t = texts[ti];
+        const sx = (t.x - cam) * camZoom;
+        const sy = (t.y - camY) * camZoom;
+        if (sx < -40 || sx > W + 40 || sy < -20 || sy > H + 20) continue;
+        text(t.s, sx, sy, t.c, 'center');
+      }
     }
 
     // GPU WebGL FXAA + Contrast-Adaptive Sharpening post-process pass
@@ -32450,6 +31684,8 @@ export function mountGearAndGrave(elements: {
     const b = document.createElement('button');
     b.textContent = lbl;
     b.onclick = () => {
+      unlockAudioContext();
+      musicEngine.unlock();
       sfx('ui_click');
       fn();
     };
@@ -35944,8 +35180,39 @@ export function mountGearAndGrave(elements: {
           refreshHero(`Combat EHP Debug Overlay: ${settings.combatDebug ? 'ON' : 'OFF'}`);
         })
       );
-      dbgRow.appendChild(el('span', 'dim', '<small>Displays EHP, Hits-to-Die, Trauma, Last Stand & Resonance live on HUD</small>'));
+      dbgRow.appendChild(el('span', 'dim', '<small>Displays EHP, Hits-to-Die, Power Deal/Take & Resonance live on HUD</small>'));
       tBox.appendChild(dbgRow);
+      const guideRow = el('div', 'sandbox-row');
+      guideRow.appendChild(
+        btn(`${settings.showEndgameGuide ? '[ON] ' : '[OFF] '}Post-100 Guide HUD Overlay`, () => {
+          settings = { ...settings, showEndgameGuide: !settings.showEndgameGuide };
+          saveSettings(settings);
+          refreshHero(`Post-100 Guide HUD: ${settings.showEndgameGuide ? 'ON' : 'OFF'}`);
+        })
+      );
+      guideRow.appendChild(el('span', 'dim', '<small>Optional lower-right Next / Why / Then directive card in Hubs</small>'));
+      tBox.appendChild(guideRow);
+      const dummyRow = el('div', 'sandbox-row');
+      dummyRow.appendChild(
+        btn(`${showDummyOverlay ? '[ON] ' : '[OFF] '}Smart Dummy Breakdown Overlay`, () => {
+          toggleDummyOverlay(true);
+          refreshHero(`Smart Dummy Breakdown Overlay: ${showDummyOverlay ? 'ON' : 'HIDDEN'}`);
+        })
+      );
+      dummyRow.appendChild(el('span', 'dim', '<small>Live DPS & hit source breakdown card in Dry Harbor (also [B] / Gamepad / Touch)</small>'));
+      tBox.appendChild(dummyRow);
+      const pwrOvRow = el('div', 'sandbox-row');
+      pwrOvRow.appendChild(el('span', 'dim', `<small>Power Test Override (${settings.sandboxPowerOverride ?? 'Auto'}): </small>`));
+      ([null, 400, 446, 480, 550] as (number | null)[]).forEach((pv) => {
+        const pb = btn(pv === null ? 'Auto' : `PWR ${pv}`, () => {
+          settings = { ...settings, sandboxPowerOverride: pv };
+          saveSettings(settings);
+          refreshHero(pv === null ? 'Power Override cleared (using real Gear Power)' : `Sandbox Power forced to ${pv} (test vs Req 480!)`);
+        });
+        if (settings.sandboxPowerOverride === pv) pb.className = 'active-opt';
+        pwrOvRow.appendChild(pb);
+      });
+      tBox.appendChild(pwrOvRow);
       const gemGrantRow = el('div', 'sandbox-row');
       gemGrantRow.appendChild(
         btn('+5 Random Legendary Gems & +100 Gem Power', () => {
@@ -36605,19 +35872,41 @@ export function mountGearAndGrave(elements: {
     disp.appendChild(aaRow);
     grid.appendChild(disp);
 
-    // HUD Theme & Color Customization card
-    const curHudAlpha = clamp(typeof settings.hudBgAlpha === 'number' ? settings.hudBgAlpha : 0.94, 0.55, 0.98);
+    // HUD Theme & Chrome Customization card with inline visual mini-previews!
+    const curHudAlpha = clamp(typeof settings.hudBgAlpha === 'number' ? settings.hudBgAlpha : 0.9, 0.55, 0.98);
     const hudCard = el(
       'div',
       'item',
-      `<b>HUD Theme &amp; Color Customization</b><small class="dim">Switch between curated Cistern HUD palettes, pick a custom accent color, or adjust panel translucency.</small>`
+      `<b>HUD Theme &amp; Chrome</b><small class="dim">Swaps full HUD plate fill, beveled edges, bar colors, skill slots, minimap frame, and touch control rings. Applies instantly and persists on save.</small>`
     );
     const themeRow = el('div', 'hud-theme-swatches');
     HUD_THEME_ORDER.forEach((tid) => {
       const preset = HUD_THEMES[tid];
-      const tb = btn(preset.name, () => updateSetting({ hudTheme: tid, hudAccent: preset.gold }));
-      tb.style.borderColor = preset.gold;
-      if (settings.hudTheme === tid) tb.className = 'active-opt';
+      const isSelected = settings.hudTheme === tid;
+      const tb = document.createElement('button');
+      tb.type = 'button';
+      tb.className = isSelected ? 'hud-theme-card active-opt' : 'hud-theme-card';
+      tb.style.background = preset.bg;
+      tb.style.borderColor = isSelected ? preset.barAccent : preset.panelEdgeHi;
+      tb.style.color = preset.textPrimary;
+      tb.innerHTML =
+        `<div class="hud-theme-head">` +
+          `<span class="hud-theme-name" style="color:${preset.textPrimary}">${preset.name}</span>` +
+          `<span class="hud-theme-active-txt" style="color:${isSelected ? preset.barAccent : preset.textMuted}">${isSelected ? 'ACTIVE' : preset.motif.toUpperCase()}</span>` +
+        `</div>` +
+        `<div class="hud-theme-sub" style="color:${preset.textMuted}">${preset.tagline}</div>` +
+        `<div class="hud-mini-preview" style="background:${preset.panelFill};border-color:${preset.panelEdgeHi};box-shadow:inset 0 1px 0 rgba(255,255,255,0.14),0 1px 0 ${preset.panelEdgeLo}">` +
+          `<div class="hud-mini-bars">` +
+            `<div class="hud-mini-well"><div class="hud-mini-fill" style="width:76%;background:${preset.barLife}"></div></div>` +
+            `<div class="hud-mini-well es"><div class="hud-mini-fill" style="width:52%;background:${preset.barES}"></div></div>` +
+          `</div>` +
+          `<div class="hud-mini-slots">` +
+            `<span class="hud-mini-slot" style="background:${preset.slotFilled};border-color:${preset.barAccent};color:${preset.textPrimary}">Q</span>` +
+            `<span class="hud-mini-slot" style="background:${preset.slotEmpty};border-color:${preset.panelEdgeHi};color:${preset.textMuted}">·</span>` +
+            `<span class="hud-mini-chip" style="color:${preset.barAccent}">PWR 480</span>` +
+          `</div>` +
+        `</div>`;
+      tb.onclick = () => updateSetting({ hudTheme: tid, hudAccent: preset.barAccent });
       themeRow.appendChild(tb);
     });
     hudCard.appendChild(themeRow);
@@ -36844,6 +36133,22 @@ export function mountGearAndGrave(elements: {
     );
     if (settings.combatDebug) dbgHudBtn.className = 'active-opt';
     mobRow.appendChild(dbgHudBtn);
+    const guideHudBtn = btn(
+      settings.showEndgameGuide ? 'Post-100 Guide HUD: ON' : 'Post-100 Guide HUD: OFF',
+      () => updateSetting({ showEndgameGuide: !settings.showEndgameGuide })
+    );
+    if (settings.showEndgameGuide) guideHudBtn.className = 'active-opt';
+    mobRow.appendChild(guideHudBtn);
+    const dummyHudBtn = btn(
+      settings.showDummyOverlay !== false ? 'Smart Dummy DPS Overlay: ON' : 'Smart Dummy DPS Overlay: OFF',
+      () => {
+        const next = settings.showDummyOverlay === false;
+        showDummyOverlay = next;
+        updateSetting({ showDummyOverlay: next });
+      }
+    );
+    if (settings.showDummyOverlay !== false) dummyHudBtn.className = 'active-opt';
+    mobRow.appendChild(dummyHudBtn);
     ctrlCard.appendChild(mobRow);
 
     // Controller Cursor Speed Slider (40%–220%)
@@ -46251,6 +45556,43 @@ export function mountGearAndGrave(elements: {
     });
     menu.appendChild(tabsRow);
 
+    // Pinned Weekly Featured Chase Card (rotating season-shaped endgame goal with live claim!)
+    {
+      const wc = getWeeklyFeaturedChase(hero, save);
+      const pct = Math.min(100, Math.round((wc.progress / Math.max(1, wc.target)) * 100));
+      const wcBox = el(
+        'div',
+        'item b4',
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">` +
+          `<b style="color:${wc.color};font-size:13px">★ WEEKLY FEATURED CHASE (${wc.weekKey}) · ${wc.title}</b>` +
+          `<span style="font-size:12px;color:${wc.claimed ? '#54d17a' : wc.ready ? '#fde047' : '#cbd5e1'}"><b>${wc.claimed ? 'CLAIMED ✓' : `${wc.progress} / ${wc.target}`}</b></span>` +
+          `</div>` +
+          `<div style="font-size:12px;color:#e2e8f0;margin-top:4px">${wc.objective} <span class="dim">(${wc.subtitle})</span></div>` +
+          `<div style="height:6px;background:rgba(15,23,42,0.85);border-radius:4px;overflow:hidden;margin:6px 0"><div style="height:100%;width:${pct}%;background:${wc.color}"></div></div>` +
+          `<div style="font-size:11.5px;color:#fde047">Rotating Reward: ${wc.rewardSummary}</div>`
+      );
+      wcBox.style.marginTop = '8px';
+      if (wc.ready && !wc.claimed) {
+        const claimBtn = btn('✦ Claim Weekly Featured Reward', () => {
+          hero.weeklyChaseClaimed = hero.weeklyChaseClaimed || {};
+          hero.weeklyChaseClaimed[wc.weekKey] = true;
+          hero.brandFlux = (hero.brandFlux || 0) + wc.rewards.flux;
+          hero.gold = (hero.gold || 0) + wc.rewards.gold;
+          hero.reliquary = hero.reliquary || { gateUnlocked: false, sealKeys: 0, relics: [], cisternClears: 0, flawlessClears: 0 };
+          hero.reliquary.sealKeys = (hero.reliquary.sealKeys || 0) + wc.rewards.sealKeys;
+          hero.orbs = hero.orbs || {};
+          hero.orbs.exalt = (hero.orbs.exalt || 0) + wc.rewards.exalted;
+          persist();
+          sfx('lvl');
+          openQuestJournalModal(activeQuestTab, onBack);
+        });
+        claimBtn.className = 'primary-btn';
+        claimBtn.style.marginTop = '6px';
+        wcBox.appendChild(claimBtn);
+      }
+      menu.appendChild(wcBox);
+    }
+
     if (activeQuestTab === 'guide') {
       const dir = computeEndgameDirective(hero, save, ST);
       const pd = calcPowerDelta(dir.playerPower, dir.reqPower);
@@ -46830,17 +46172,18 @@ export function mountGearAndGrave(elements: {
 
     // Primary Action Bar: Big Enter Button + Gate / Party / Triumphs controls
     const actionsRow = el('div', 'cistern-flagship-actions');
+    const reqPwrTag = `Req Power ${cisternPwrSpec.recommendedPower}`;
     const enterLabel = !raidSagaUnlocked
       ? `Locked — Complete Cistern Saga (${sagaProg.completedCount}/${sagaProg.totalChapters})`
       : isDuoReady
         ? rq.gateUnlocked || sandboxActive
-          ? `Enter The Cistern Reliquary (${partyCount} Players)`
+          ? `Enter The Cistern Reliquary (${partyCount} Players · ${reqPwrTag})`
           : rq.sealKeys >= 1
-            ? `Unseal & Enter The Cistern Reliquary (1 Key · ${partyCount} Players)`
-            : 'Enter The Cistern Reliquary (Need 1 Seal Key)'
+            ? `Unseal & Enter Cistern (1 Key · ${partyCount}P · ${reqPwrTag})`
+            : `Enter The Cistern Reliquary (Need 1 Key · ${reqPwrTag})`
         : sandboxActive
-          ? 'Enter The Cistern Reliquary (Sandbox Override)'
-          : 'Enter The Cistern Reliquary (Requires 2+ Players)';
+          ? `Enter The Cistern Reliquary (Sandbox · ${reqPwrTag})`
+          : `Enter The Cistern Reliquary (2+ Players · ${reqPwrTag})`;
 
     const enterBtn = btn(enterLabel, () => {
       if (!raidSagaUnlocked) {
@@ -46909,7 +46252,7 @@ export function mountGearAndGrave(elements: {
     const practiceStrip = el('div', 'cistern-practice-strip');
     practiceStrip.innerHTML =
       `<div class="cistern-practice-header">` +
-      `<b style="color:#fbbf24">Practice Mode · Solo or Duo Stage Rehearsal</b>` +
+      `<b style="color:#fbbf24">Practice Mode · Solo or Duo Rehearsal (${reqPwrTag})</b>` +
       `<span class="dim">0 Seal Keys spent · 0 loot &amp; 0 Triumphs · Infinite soft wipes</span>` +
       `</div>`;
     const practiceRow = el('div', 'cistern-practice-row');
@@ -46924,7 +46267,7 @@ export function mountGearAndGrave(elements: {
     practiceRow.appendChild(hintsToggleBtn);
     CISTERN_RAID_STAGES.slice(0, 6).forEach((st, idx) => {
       const sNum = idx + 1;
-      const pBtn = btn(`Practice Stage ${romanNums[idx]}`, () => {
+      const pBtn = btn(sNum === 1 ? `Practice Stage I (${reqPwrTag})` : `Practice Stage ${romanNums[idx]}`, () => {
         closeMenu();
         startCisternRaid({ practice: true, startStage: sNum });
       });
@@ -49743,14 +49086,14 @@ export function mountGearAndGrave(elements: {
   /* ---------- event wiring & cleanup ---------- */
   const onKeyDown = (e: KeyboardEvent) => {
     if (!e.isTrusted) return;
+    unlockAudioContext();
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     const kl = e.key.toLowerCase();
     // Dry Harbor Smart Dummy Breakdown Overlay hotkeys: [B] toggle, [Y] reset log
     if (!typing && menu.hidden && S && S.mode === 'hub') {
       if (kl === 'b') {
-        showDummyOverlay = !showDummyOverlay;
-        if (P) say(P.x, P.y - 34, showDummyOverlay ? 'Dummy Breakdown Overlay: ON' : 'Dummy Breakdown Overlay: OFF', '#7fe0ff');
+        toggleDummyOverlay();
         return;
       }
       if (kl === 'y') {
@@ -49781,6 +49124,7 @@ export function mountGearAndGrave(elements: {
   };
   const onWinKeyDown = (e: KeyboardEvent) => {
     if (!e.isTrusted || e.repeat) return;
+    unlockAudioContext();
     musicEngine.unlock();
     // Never flip controller mode to keyboard while typing inside an input/textarea/select or OSK
     const tag = (document.activeElement && document.activeElement.tagName) || '';
@@ -49791,6 +49135,7 @@ export function mountGearAndGrave(elements: {
     setDevice('keys', false, `Mapped key (${e.key})`);
   };
   const onWinTouchStart = (e: TouchEvent) => {
+    unlockAudioContext();
     musicEngine.unlock();
     touchAt = Date.now();
     // Allow tapping inside Controller OSK / Select Picker without kicking out of pad mode
@@ -49803,6 +49148,7 @@ export function mountGearAndGrave(elements: {
   };
   const onWinMouseDown = (e: MouseEvent) => {
     if (!e.isTrusted) return;
+    unlockAudioContext();
     musicEngine.unlock();
     const tgt = e.target as Element | null;
     if (tgt && tgt.closest('#pad-osk-overlay, #pad-select-overlay')) return;
@@ -49842,6 +49188,8 @@ export function mountGearAndGrave(elements: {
     aimInput.mouseAt = Date.now();
   };
   const onCanvasMouseDown = (e: MouseEvent) => {
+    unlockAudioContext();
+    musicEngine.unlock();
     const rect = cv.getBoundingClientRect(),
       cx = ((e.clientX - rect.left) / rect.width) * W,
       cy = ((e.clientY - rect.top) / rect.height) * H;
@@ -49868,11 +49216,21 @@ export function mountGearAndGrave(elements: {
           return true;
         }
       }
+      // Click [×] on Smart Dummy panel (ONLY active when panel is actually visible — zero input block when hidden!)
+      if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
+        const closeX = W - 8 - 14;
+        const closeY = 54 + 2;
+        if (cx >= closeX - 2 && cx <= closeX + 14 && cy >= closeY - 2 && cy <= closeY + 12) {
+          toggleDummyOverlay(true);
+          return true;
+        }
+      }
       if (!P.downed && cy >= H - 18 && cy <= H) {
         const chips: { w: number; run: () => void }[] = [];
         if (sandboxActive) chips.push({ w: 38, run: () => sandboxMenu() });
         if (hero.soulUnlocked || sandboxActive) chips.push({ w: 44, run: () => toggleSpectralForm() });
         if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 52, run: () => claimNextPendingDraft() });
+        if (S.mode === 'hub') chips.push({ w: 50, run: () => toggleDummyOverlay() });
         if (S.mode === 'run') chips.push({ w: 48, run: () => startOrToggleRecall() });
         if (chips.length > 0) {
           const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 3;
@@ -49951,6 +49309,8 @@ export function mountGearAndGrave(elements: {
     P.aimActive = true;
   };
   const onCanvasTouchStart = (e: TouchEvent) => {
+    unlockAudioContext();
+    musicEngine.unlock();
     if (!menu.hidden) return;
     if (e.cancelable) e.preventDefault();
     const t = e.changedTouches[0];
@@ -49977,11 +49337,21 @@ export function mountGearAndGrave(elements: {
           return;
         }
       }
+      // Tap [×] on Smart Dummy panel (ONLY when visible!)
+      if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
+        const closeX = W - 8 - 14;
+        const closeY = 54 + 2;
+        if (cx >= closeX - 4 && cx <= closeX + 16 && cy >= closeY - 4 && cy <= closeY + 14) {
+          toggleDummyOverlay(true);
+          return;
+        }
+      }
       if (!P.downed && cy >= H - 20 && cy <= H) {
         const chips: { w: number; run: () => void }[] = [];
         if (sandboxActive) chips.push({ w: 38, run: () => sandboxMenu() });
         if (hero.soulUnlocked || sandboxActive) chips.push({ w: 44, run: () => toggleSpectralForm() });
         if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 52, run: () => claimNextPendingDraft() });
+        if (S.mode === 'hub') chips.push({ w: 50, run: () => toggleDummyOverlay() });
         if (S.mode === 'run') chips.push({ w: 48, run: () => startOrToggleRecall() });
         if (chips.length > 0) {
           const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 3;

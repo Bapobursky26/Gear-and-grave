@@ -1735,6 +1735,8 @@ export class MultiplayerClient {
       conduitSlammed?: boolean;
       sideKeyFound?: boolean;
       dunkedCount?: number;
+      floodInset?: number;
+      safeZone?: { x: number; y: number; r: number; active: boolean; warning?: boolean };
     },
     force = false
   ): void {

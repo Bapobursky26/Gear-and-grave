@@ -25,6 +25,8 @@ export type MusicTrackId =
   | 'pinnacle_vexarion'
   | 'cistern_approach'
   | 'cistern_explore'
+  | 'cistern_gallery'
+  | 'cistern_span'
   | 'cistern_vista'
   | 'cistern_seal'
   | 'cistern_warden'
@@ -1305,6 +1307,97 @@ const TRACKS: Record<Exclude<MusicTrackId, 'silence'>, TrackSpec> = {
     echoMix: 0.56,
     echoTime: 0.75,
     intensity: 0.78
+  },
+
+  // 12. Stage III — Whispering Gallery (Candlelit marble organ & glassy minor-second whispers)
+  cistern_gallery: {
+    id: 'cistern_gallery',
+    label: 'The Whispering Gallery',
+    bpm: 64,
+    stepsPerBar: 8,
+    // C#m(b9) -> Amaj7#11 -> F#m9 -> G#sus4 -> C#m -> Emaj7 -> Dm(b5) -> G#7
+    chords: [
+      [49, 56, 61, 64],
+      [45, 52, 56, 60],
+      [42, 49, 54, 57],
+      [44, 51, 56, 61],
+      [49, 56, 61, 68],
+      [52, 56, 59, 63],
+      [50, 56, 60, 64],
+      [44, 51, 56, 60]
+    ],
+    melodyA: [
+      73, null, null, 74, 73, null, null, null,
+      null, 68, null, 71, 69, null, null, null,
+      76, null, 75, null, 73, null, 68, null,
+      null, null, 72, null, 68, null, null, null
+    ],
+    melodyB: [
+      80, null, 76, null, 75, null, 73, null,
+      71, null, null, 68, 69, null, null, null,
+      73, null, 74, null, 76, null, 80, null,
+      79, null, 75, null, 73, null, null, null
+    ],
+    arp: [
+      61, null, 68, null, 64, null, 68, null,
+      57, null, 64, null, 61, null, 64, null
+    ],
+    padWave: 'triangle',
+    padCutoff: 520,
+    padGain: 0.13,
+    leadVoice: 'celesta',
+    leadGain: 0.13,
+    bassWave: 'sine',
+    bassGain: 0.14,
+    bassPattern: [1, 0, 0, 0, 0, 0, 2, 0],
+    perc: 'crystal_tick',
+    percGain: 0.06,
+    echoMix: 0.58,
+    echoTime: 0.75,
+    intensity: 0.74
+  },
+
+  // 13. Stage V — Abyssal Aqueduct Span (5/4 clockwork counterweight percussion & brass gusts)
+  cistern_span: {
+    id: 'cistern_span',
+    label: 'The Abyssal Aqueduct',
+    bpm: 108,
+    stepsPerBar: 10,
+    // E Phrygian / 5/4 mechanical tension: Em -> Fmaj7 -> Dm -> Em -> G -> F -> Bm7b5 -> Em
+    chords: [
+      [40, 47, 52, 55],
+      [41, 48, 53, 57],
+      [38, 45, 50, 53],
+      [40, 47, 52, 59],
+      [43, 50, 55, 59],
+      [41, 48, 53, 57],
+      [47, 53, 57, 62],
+      [40, 47, 52, 55]
+    ],
+    melodyA: [
+      76, null, 77, null, 76, null, 71, null, 72, null,
+      74, null, 71, null, 69, null, null, null, 71, null
+    ],
+    melodyB: [
+      79, null, 77, null, 76, null, 74, null, 72, null,
+      71, null, 74, null, 76, null, null, null, 71, null
+    ],
+    arp: [
+      52, 59, 64, 59, 52, 53, 60, 65, 60, 53
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 640,
+    padGain: 0.11,
+    leadVoice: 'brass',
+    leadGain: 0.14,
+    bassWave: 'triangle',
+    bassGain: 0.17,
+    bassPattern: [1, 0, 0, 2, 0, 1, 0, 2, 0, 3],
+    perc: 'clockwork',
+    percGain: 0.12,
+    echoMix: 0.36,
+    echoTime: 0.5,
+    intensity: 0.84
   }
 };
 
@@ -1383,14 +1476,19 @@ export class SoundtrackEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.unlocked = true;
+    const startPlayback = () => {
+      if (this.destroyed) return;
+      this.applyMasterGain(0.18);
+      if (this.desiredTrack !== 'silence' && (!this.active || this.active.trackId !== this.desiredTrack)) {
+        this.transitionTo(this.desiredTrack);
+      }
+      this.ensureTimer();
+    };
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      ctx.resume().then(startPlayback).catch(() => {});
+    } else {
+      startPlayback();
     }
-    this.applyMasterGain(0.25);
-    if (this.desiredTrack !== 'silence' && (!this.active || this.active.trackId !== this.desiredTrack)) {
-      this.transitionTo(this.desiredTrack);
-    }
-    this.ensureTimer();
   }
 
   public setConfig(volume: number, enabled: boolean, muted: boolean, hushed: boolean): void {
@@ -1436,7 +1534,7 @@ export class SoundtrackEngine {
     const effective =
       !this.enabled || this.muted || this.volume <= 0.005
         ? 0
-        : this.volume * (this.hushed ? 0.16 : 0.58);
+        : this.volume * (this.hushed ? 0.16 : 0.78);
     try {
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);

@@ -1502,6 +1502,8 @@ export class AuthoritativePartyHub {
             y: Math.round(clampNum(atk.y, -200, 3000, 220)),
             vx: atk.vx !== undefined ? Math.round(clampNum(atk.vx, -900, 900, 0)) : undefined,
             vy: atk.vy !== undefined ? Math.round(clampNum(atk.vy, -900, 900, 0)) : undefined,
+            r: atk.r !== undefined ? Math.round(clampNum(atk.r, 10, 260, 32)) : undefined,
+            label: sanitizeText(atk.label, 32) || undefined,
             dmg: Math.round(clampNum(atk.dmg, 1, 10_000_000, 10)),
             col: sanitizeText(atk.col, 24) || undefined,
             elem: sanitizeText(atk.elem, 20) || 'phys',
@@ -2085,6 +2087,17 @@ export class AuthoritativePartyHub {
       const conduitSlammed = typeof msg.conduitSlammed === 'boolean' ? msg.conduitSlammed : undefined;
       const sideKeyFound = typeof msg.sideKeyFound === 'boolean' ? msg.sideKeyFound : undefined;
       const dunkedCount = typeof msg.dunkedCount === 'number' ? Math.floor(clampNum(msg.dunkedCount, 0, 10, 0)) : undefined;
+      const floodInset = typeof msg.floodInset === 'number' ? Math.round(clampNum(msg.floodInset, 0, 0.45, 0) * 1000) / 1000 : undefined;
+      const safeZone =
+        msg.safeZone && typeof msg.safeZone === 'object'
+          ? {
+              x: Math.round(clampNum(msg.safeZone.x, 40, 24000, 340)),
+              y: Math.round(clampNum(msg.safeZone.y, 40, 1600, 215)),
+              r: Math.round(clampNum(msg.safeZone.r, 32, 220, 68)),
+              active: Boolean(msg.safeZone.active),
+              warning: Boolean(msg.safeZone.warning)
+            }
+          : undefined;
 
       if (room.activeRaid) {
         if (segmentId) room.activeRaid.segmentId = segmentId;
@@ -2113,7 +2126,9 @@ export class AuthoritativePartyHub {
               symbolRelics,
               conduitSlammed,
               sideKeyFound,
-              dunkedCount
+              dunkedCount,
+              floodInset,
+              safeZone
             });
           }
         });
