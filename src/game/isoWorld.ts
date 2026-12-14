@@ -1041,7 +1041,9 @@ export function buildEndgameHubIso(): IsoEndgameHubLayout {
     merchant: { x: 256, y: 224 },
     spireGate: { x: 312, y: 406 },
     reliquaryGate: { x: 734, y: 244 },
-    triumphsLectern: { x: 702, y: 382 }
+    triumphsLectern: { x: 702, y: 382 },
+    solo: { x: 472, y: 418 },
+    group: { x: 582, y: 418 }
   };
 
   const solids: IsoSolid[] = [
@@ -1059,7 +1061,8 @@ export function buildEndgameHubIso(): IsoEndgameHubLayout {
   const decals: IsoDecal[] = [
     { x: 330, y: 194, w: 200, h: 162, kind: 'mosaic', color: '#c084fc' },
     { x: 168, y: 84, w: 524, h: 68, kind: 'rug', color: '#4c1d95', alpha: 0.28 },
-    { x: 676, y: 206, w: 118, h: 78, kind: 'sigil', color: '#38bdf8' }
+    { x: 676, y: 206, w: 118, h: 78, kind: 'sigil', color: '#38bdf8' },
+    { x: 438, y: 380, w: 194, h: 72, kind: 'sigil', color: '#f59e0b' }
   ];
 
   const props: IsoProp[] = [
@@ -1492,9 +1495,9 @@ export function getCisternStageAnchors(stage: number): CisternStageAnchors {
       resonantDoor: { x: 1085, y: 480 },
       center: { x: 600, y: 480 },
       braziers: [
-        { x: 600, y: 134 }, // North Spillway Wing
-        { x: 600, y: 480 }, // Central Sluice Courtyard
-        { x: 600, y: 826 }  // South Basin Wing
+        { x: 512, y: 422 }, // West Courtyard Oracle
+        { x: 600, y: 368 }, // Apex Courtyard Oracle beneath the Sluice Face
+        { x: 688, y: 422 }  // East Courtyard Oracle
       ],
       depositories: [
         { x: 520, y: 150 },
@@ -1508,12 +1511,8 @@ export function getCisternStageAnchors(stage: number): CisternStageAnchors {
       ],
       secretSymbol: { x: 600, y: 134 },
       enemySpawns: [
-        { x: 480, y: 410 },
-        { x: 720, y: 410 },
-        { x: 600, y: 155 },
-        { x: 600, y: 805 },
-        { x: 740, y: 550 },
-        { x: 1015, y: 480 }
+        { x: 985, y: 448 },
+        { x: 985, y: 512 }
       ],
       bossSpawn: { x: 690, y: 480 },
       twinSpawns: [
@@ -1528,55 +1527,59 @@ export function getCisternStageAnchors(stage: number): CisternStageAnchors {
   }
   if (stage === 2) {
     return {
-      spawn: { x: 145, y: 494 },
-      westGate: { x: 90, y: 494 },
-      eastGate: { x: 1255, y: 494 },
-      resonantDoor: { x: 1170, y: 494 },
-      center: { x: 680, y: 494 },
+      spawn: { x: 136, y: 610 },
+      westGate: { x: 84, y: 610 },
+      eastGate: { x: 1658, y: 610 },
+      resonantDoor: { x: 1585, y: 610 },
+      center: { x: 880, y: 610 },
       braziers: [
-        { x: 385, y: 133 },
-        { x: 935, y: 133 },
-        { x: 680, y: 841 }
+        { x: 540, y: 350 },
+        { x: 880, y: 295 },
+        { x: 1220, y: 350 },
+        { x: 1220, y: 870 },
+        { x: 880, y: 925 },
+        { x: 540, y: 870 }
       ],
-      // All 3 Symbol Depositories sit cleanly inside Thalassar's Floodgate Hall (x: 370..990, y: 316..672)
+      // 6 Rim Oracles spaced cleanly around the wide 1080x800 Floodgate Hall perimeter
       depositories: [
-        { x: 560, y: 392 }, // North-West Sluice Conduit
-        { x: 780, y: 392 }, // North-East Sluice Conduit
-        { x: 680, y: 604 }  // South Floodgate Sump Conduit
+        { x: 540, y: 350 },  // NW Rim Oracle
+        { x: 880, y: 295 },  // N  Crown Rim Oracle
+        { x: 1220, y: 350 }, // NE Rim Oracle
+        { x: 1220, y: 870 }, // SE Rim Oracle
+        { x: 880, y: 925 },  // S  Sump Rim Oracle
+        { x: 540, y: 870 }   // SW Rim Oracle
       ],
-      // 3 Dedicated Glyph Keeper Wings radiating from Thalassar's Floodgate Hall
       keeperWings: [
-        { x: 385, y: 133 }, // NW Sluice Keeper Wing
-        { x: 935, y: 133 }, // NE Valve Keeper Wing
-        { x: 680, y: 841 }  // South Tide-Sump Wing
+        { x: 480, y: 420 },
+        { x: 1280, y: 420 },
+        { x: 880, y: 870 }
       ],
       pillarSpots: [
-        { x: 385, y: 133 },
-        { x: 935, y: 133 },
-        { x: 680, y: 841 }
+        { x: 540, y: 350 },
+        { x: 1220, y: 350 },
+        { x: 880, y: 925 }
       ],
-      stele: { x: 205, y: 494 },
+      stele: { x: 205, y: 610 },
       statues: [
-        { x: 520, y: 420 },
-        { x: 680, y: 420 },
-        { x: 840, y: 420 }
+        { x: 640, y: 430 },
+        { x: 880, y: 430 },
+        { x: 1120, y: 430 }
       ],
-      secretSymbol: { x: 935, y: 133 },
+      secretSymbol: { x: 1220, y: 350 },
       enemySpawns: [
-        { x: 545, y: 430 },
-        { x: 815, y: 430 },
-        { x: 545, y: 550 },
-        { x: 815, y: 550 },
-        { x: 385, y: 133 }
+        { x: 470, y: 455 },
+        { x: 1290, y: 455 },
+        { x: 470, y: 765 },
+        { x: 1290, y: 765 }
       ],
-      bossSpawn: { x: 760, y: 494 },
+      bossSpawn: { x: 880, y: 610 },
       twinSpawns: [
-        { x: 580, y: 494 },
-        { x: 800, y: 494 }
+        { x: 740, y: 610 },
+        { x: 1020, y: 610 }
       ],
       poolPositions: [
-        { x: 520, y: 494 },
-        { x: 840, y: 494 }
+        { x: 640, y: 610 },
+        { x: 1120, y: 610 }
       ]
     };
   }
@@ -1667,49 +1670,37 @@ export function getCisternStageAnchors(stage: number): CisternStageAnchors {
   }
   if (stage === 5) {
     return {
-      spawn: { x: 145, y: 410 },
-      westGate: { x: 90, y: 410 },
-      eastGate: { x: 1315, y: 410 },
-      resonantDoor: { x: 1225, y: 410 },
-      center: { x: 700, y: 410 },
+      spawn: { x: 140, y: 390 },
+      westGate: { x: 84, y: 390 },
+      eastGate: { x: 2290, y: 390 },
+      resonantDoor: { x: 2220, y: 390 },
+      center: { x: 1200, y: 390 },
       braziers: [
-        { x: 690, y: 125 },
-        { x: 700, y: 410 },
-        { x: 690, y: 695 }
+        { x: 1200, y: 390 },
+        { x: 1200, y: 390 },
+        { x: 1200, y: 390 }
       ],
       depositories: [
-        { x: 690, y: 125 },
-        { x: 690, y: 695 }
+        { x: 1200, y: 390 },
+        { x: 1200, y: 390 }
       ],
-      geyserSpots: [
-        { x: 470, y: 355, period: 3.4, phase: 0.2 },
-        { x: 615, y: 455, period: 3.4, phase: 1.8 },
-        { x: 785, y: 355, period: 3.4, phase: 0.9 },
-        { x: 930, y: 455, period: 3.4, phase: 2.5 }
-      ],
-      stele: { x: 205, y: 410 },
+      geyserSpots: [],
+      stele: { x: 220, y: 390 },
       statues: [
-        { x: 520, y: 410 },
-        { x: 700, y: 410 },
-        { x: 880, y: 410 }
+        { x: 960, y: 390 },
+        { x: 1200, y: 390 },
+        { x: 1440, y: 390 }
       ],
-      secretSymbol: { x: 690, y: 125 },
-      enemySpawns: [
-        { x: 510, y: 360 },
-        { x: 680, y: 455 },
-        { x: 860, y: 360 },
-        { x: 690, y: 130 },
-        { x: 690, y: 690 },
-        { x: 1185, y: 410 }
-      ],
-      bossSpawn: { x: 760, y: 410 },
+      secretSymbol: { x: 1200, y: 390 },
+      enemySpawns: [],
+      bossSpawn: { x: 2150, y: 390 },
       twinSpawns: [
-        { x: 580, y: 410 },
-        { x: 820, y: 410 }
+        { x: 1050, y: 390 },
+        { x: 1350, y: 390 }
       ],
       poolPositions: [
-        { x: 560, y: 410 },
-        { x: 840, y: 410 }
+        { x: 960, y: 390 },
+        { x: 1440, y: 390 }
       ]
     };
   }
@@ -1796,38 +1787,30 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
   if (stage === 1) {
     ww = 1280;
     wh = 960;
-    stageName = 'Cistern I · Outer Sluice & Brazier Wings';
+    stageName = 'Cistern I · Outer Sluice & Oracle Courtyard';
     wingDefs = [
       { id: 0, name: 'West Entry Vestibule', role: 'entrance', outdoor: false, x: 50, y: 350, w: 240, h: 260 },
-      { id: 1, name: 'Central Sluice Courtyard', role: 'landmark', outdoor: true, x: 360, y: 290, w: 480, h: 380 },
-      { id: 2, name: 'North Spillway Wing', role: 'combat', outdoor: true, x: 430, y: 44, w: 340, h: 180 },
-      { id: 3, name: 'South Basin Wing', role: 'combat', outdoor: false, x: 430, y: 736, w: 340, h: 180 },
-      { id: 4, name: 'East Floodgate Apron', role: 'exit', outdoor: false, x: 910, y: 340, w: 320, h: 280 }
+      { id: 1, name: 'Central Sluice Courtyard', role: 'landmark', outdoor: true, x: 340, y: 288, w: 520, h: 388 },
+      { id: 2, name: 'South Basin Wing', role: 'combat', outdoor: false, x: 430, y: 736, w: 340, h: 180 },
+      { id: 3, name: 'East Floodgate Apron', role: 'exit', outdoor: false, x: 920, y: 340, w: 310, h: 280 }
     ];
     linkDefs = [
       { from: 0, to: 1, dir: 'horizontal', isBridge: false },
-      { from: 2, to: 1, dir: 'vertical', isBridge: true },
-      { from: 1, to: 3, dir: 'vertical', isBridge: true },
-      { from: 1, to: 4, dir: 'horizontal', isBridge: false }
+      { from: 1, to: 2, dir: 'vertical', isBridge: true },
+      { from: 1, to: 3, dir: 'horizontal', isBridge: false }
     ];
   } else if (stage === 2) {
-    ww = 1360;
-    wh = 980;
-    stageName = 'Cistern II · Floodgate Conduit & Keeper Wings';
+    ww = 1760;
+    wh = 1220;
+    stageName = "Cistern II · Thalassar's Floodgate Hall";
     wingDefs = [
-      { id: 0, name: 'West Sluice Intake', role: 'entrance', outdoor: false, x: 46, y: 364, w: 254, h: 260 },
-      { id: 1, name: 'NW Sluice Keeper Wing', role: 'combat', outdoor: true, x: 240, y: 46, w: 290, h: 174 },
-      { id: 2, name: 'NE Valve Keeper Wing', role: 'treasure', outdoor: true, x: 790, y: 46, w: 290, h: 174 },
-      { id: 3, name: "Thalassar's Floodgate Hall", role: 'landmark', outdoor: false, x: 370, y: 316, w: 620, h: 356 },
-      { id: 4, name: 'South Tide-Sump Wing', role: 'combat', outdoor: false, x: 520, y: 754, w: 320, h: 174 },
-      { id: 5, name: 'East Reservoir Lock', role: 'exit', outdoor: false, x: 1060, y: 374, w: 254, h: 240 }
+      { id: 0, name: 'West Sluice Intake', role: 'entrance', outdoor: false, x: 44, y: 480, w: 230, h: 260 },
+      { id: 1, name: "Thalassar's Floodgate Hall", role: 'landmark', outdoor: false, x: 340, y: 210, w: 1080, h: 800 },
+      { id: 2, name: 'East Reservoir Lock', role: 'exit', outdoor: false, x: 1480, y: 485, w: 236, h: 250 }
     ];
     linkDefs = [
-      { from: 0, to: 3, dir: 'horizontal', isBridge: false },
-      { from: 1, to: 3, dir: 'vertical', isBridge: true },
-      { from: 2, to: 3, dir: 'vertical', isBridge: true },
-      { from: 3, to: 4, dir: 'vertical', isBridge: true },
-      { from: 3, to: 5, dir: 'horizontal', isBridge: false }
+      { from: 0, to: 1, dir: 'horizontal', isBridge: false },
+      { from: 1, to: 2, dir: 'horizontal', isBridge: false }
     ];
   } else if (stage === 3) {
     ww = 1480;
@@ -1866,21 +1849,17 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
       { from: 2, to: 4, dir: 'horizontal', isBridge: false }
     ];
   } else if (stage === 5) {
-    ww = 1420;
-    wh = 820;
-    stageName = 'Cistern V · Abyssal Aqueduct & Counterweights';
+    ww = 2400;
+    wh = 780;
+    stageName = 'Cistern V · The Heart Approach';
     wingDefs = [
-      { id: 0, name: 'West Viaduct Pier', role: 'entrance', outdoor: true, x: 46, y: 280, w: 254, h: 260 },
-      { id: 1, name: 'Abyssal Aqueduct Span', role: 'landmark', outdoor: true, x: 370, y: 260, w: 660, h: 300 },
-      { id: 2, name: 'North Counterweight Tower', role: 'elite', outdoor: false, x: 520, y: 48, w: 340, h: 152 },
-      { id: 3, name: 'South Sluice Buttress', role: 'treasure', outdoor: true, x: 520, y: 620, w: 340, h: 152 },
-      { id: 4, name: 'Cathedral Approach Gate', role: 'exit', outdoor: false, x: 1100, y: 280, w: 274, h: 260 }
+      { id: 0, name: 'West Viaduct Threshold', role: 'entrance', outdoor: true, x: 50, y: 260, w: 260, h: 260 },
+      { id: 1, name: 'The Long Aqueduct Nave', role: 'landmark', outdoor: true, x: 350, y: 278, w: 1660, h: 224 },
+      { id: 2, name: 'Heart Threshold Dais', role: 'exit', outdoor: true, x: 2050, y: 260, w: 300, h: 260 }
     ];
     linkDefs = [
       { from: 0, to: 1, dir: 'horizontal', isBridge: true },
-      { from: 2, to: 1, dir: 'vertical', isBridge: true },
-      { from: 1, to: 3, dir: 'vertical', isBridge: true },
-      { from: 1, to: 4, dir: 'horizontal', isBridge: true }
+      { from: 1, to: 2, dir: 'horizontal', isBridge: true }
     ];
   } else {
     ww = 1380;
@@ -2109,9 +2088,10 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
       { x: anchors.eastGate.x - 42, y: anchors.eastGate.y + 68, kind: 'pipe_valve', color: '#38bdf8' }
     );
   } else if (stage === 2) {
-    [mcx - 160, mcx + 130].forEach((px) =>
-      [mcy - 100, mcy + 76].forEach((py) => {
-        solids.push({ x: px, y: py, w: 30, h: 26, wallH: 34, kind: 'pillar', material: 'metal', occludes: true, blocksShots: true });
+    // 4 heavy corner buttress piers far from central boss dais and 6 Rim Oracles
+    [mcx - 430, mcx + 400].forEach((px) =>
+      [mcy - 300, mcy + 274].forEach((py) => {
+        solids.push({ x: px, y: py, w: 30, h: 26, wallH: 46, kind: 'pillar', material: 'metal', occludes: true, blocksShots: true });
         props.push({ x: px + 15, y: py - 10, kind: 'pipe_valve', color: '#38bdf8' });
       })
     );
@@ -2135,14 +2115,17 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
       { x: anchors.poolPositions[1].x, y: mcy - 118, kind: 'crystal', color: '#e879f9' }
     );
   } else if (stage === 5) {
-    solids.push(
-      { x: mcx - 175, y: mcy - 14, w: 28, h: 28, wallH: 28, kind: 'pillar', material: 'brine', occludes: true, blocksShots: true },
-      { x: mcx + 147, y: mcy - 14, w: 28, h: 28, wallH: 28, kind: 'pillar', material: 'brine', occludes: true, blocksShots: true }
-    );
-    props.push(
-      { x: mcx - 161, y: mcy - 22, kind: 'brazier', color: '#38bdf8' },
-      { x: mcx + 161, y: mcy - 22, kind: 'brazier', color: '#38bdf8' }
-    );
+    // Sweeping processional colonnade piers flanking the long nave toward the glowing Heart light
+    [520, 790, 1060, 1330, 1600, 1870].forEach((px) => {
+      solids.push(
+        { x: px - 14, y: mcy - 102, w: 28, h: 24, wallH: 42, kind: 'pillar', material: 'brine', occludes: true, blocksShots: true },
+        { x: px - 14, y: mcy + 78, w: 28, h: 24, wallH: 42, kind: 'pillar', material: 'brine', occludes: true, blocksShots: true }
+      );
+      props.push(
+        { x: px, y: mcy - 110, kind: 'brazier', color: '#fde68a' },
+        { x: px, y: mcy + 108, kind: 'brazier', color: '#fde68a' }
+      );
+    });
   } else {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
@@ -2166,7 +2149,7 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
     corridors,
     actThemeId: 'cistern_reliquary',
     exits: [{ x: anchors.eastGate.x, y: anchors.eastGate.y, edge: 'right', kind: 'main' }],
-    chestSpots: [{ x: mcx, y: mcy + 88 }],
+    chestSpots: stage === 5 ? [] : [{ x: mcx, y: mcy + 88 }],
     enemySpots: anchors.enemySpawns
   };
 }

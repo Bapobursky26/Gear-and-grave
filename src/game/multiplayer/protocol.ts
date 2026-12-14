@@ -220,6 +220,20 @@ export interface NetRaidSymbolRelic {
   expireTimer?: number;
 }
 
+export interface NetWardenRitualState {
+  phase: 'playback' | 'listen' | 'resetting' | 'dps';
+  round: number;
+  seq: number[];
+  step: number;
+  dpsT?: number;
+  seqCursor?: number;
+  playbackActiveIdx?: number;
+  wrongFlashIdx?: number;
+  wrongFlashT?: number;
+  chainBreaks?: number;
+  wardenState?: 'sealed' | 'breached' | 'collapse';
+}
+
 export type RaidInteractKind =
   | 'brazier'
   | 'statue'
@@ -230,6 +244,7 @@ export type RaidInteractKind =
   | 'sym_drop'
   | 'sym_pickup'
   | 'sym_dunk'
+  | 'oracle_attune'
   | 'conduit'
   | 'side_key'
   | 'vault_node'
@@ -526,6 +541,8 @@ export type ClientNetMessage =
       sideKeyFound?: boolean;
       dunkedCount?: number;
       floodInset?: number;
+      stage1SeqStarted?: boolean;
+      wardenRitual?: NetWardenRitualState;
       safeZone?: { x: number; y: number; r: number; active: boolean; warning?: boolean };
     }
   | {
@@ -729,6 +746,8 @@ export type ServerNetMessage =
       sideKeyFound?: boolean;
       dunkedCount?: number;
       floodInset?: number;
+      stage1SeqStarted?: boolean;
+      wardenRitual?: NetWardenRitualState;
       safeZone?: { x: number; y: number; r: number; active: boolean; warning?: boolean };
     }
   | {

@@ -196,23 +196,63 @@ export function drawCisternOracle(g: CanvasRenderingContext2D, opts: CisternOrac
     g.globalAlpha = 1;
   }
 
-  // 5. Floating Oracle Reliquary Body (3 Counter-Rotating Astrolabe Rings + Faceted Core)
-  const rMain = (isSinging ? 21 : 17) * sc;
-  const spinSpeed = isSinging ? 2.2 : isHostile ? 4.4 : isSealed ? 0.75 : 0.45;
+  // 5. Floating Oracle Reliquary Body (Unfolding Bronze Petals, Wing Flares, Astrolabe Rings + Faceted Core)
+  const rMain = (isSinging ? 22.5 : isHostile ? 20.5 : 17.5) * sc;
+  const spinSpeed = isSinging ? 2.35 : isHostile ? 4.6 : isSealed ? 0.78 : 0.42;
   const cx = ox + jitterX;
 
   // Radiant core bloom
-  const bloomR = (isSinging ? 48 : isHostile ? 42 : isSealed ? 34 : 22) * sc;
+  const bloomR = (isSinging ? 54 : isHostile ? 46 : isSealed ? 36 : 22) * sc;
   const bg = g.createRadialGradient(cx, cy, 2, cx, cy, bloomR);
   bg.addColorStop(0, isSinging || isSealed ? '#ffffff' : coreCol);
   bg.addColorStop(0.32, coreCol);
   bg.addColorStop(1, 'rgba(0,0,0,0)');
-  g.globalAlpha = isSinging ? 0.85 : isHostile ? 0.78 : isSealed ? 0.62 : isLying ? 0.42 : 0.26;
+  g.globalAlpha = isSinging ? 0.9 : isHostile ? 0.82 : isSealed ? 0.65 : isLying ? 0.42 : 0.24;
   g.fillStyle = bg;
   g.beginPath();
   g.arc(cx, cy, bloomR, 0, Math.PI * 2);
   g.fill();
   g.globalAlpha = 1;
+
+  // Articulated Sacred Glass-Wing Flares when an Oracle wakes/sings or screams
+  if (isSinging || isHostile || isSealed) {
+    const wingSpread = (isSinging ? 30 : isHostile ? 26 : 20) * sc;
+    const wingH = (isSinging ? 16 : 12) * sc;
+    const flutter = Math.sin(t * (isHostile ? 16 : 5.5)) * 2.2 * sc;
+    for (const side of [-1, 1]) {
+      g.fillStyle = isHostile ? 'rgba(251, 113, 133, 0.34)' : isSealed ? 'rgba(84, 209, 122, 0.24)' : 'rgba(127, 224, 255, 0.32)';
+      g.strokeStyle = isHostile ? '#fda4af' : isSealed ? '#86efac' : '#e0f2fe';
+      g.lineWidth = 1.3 * sc;
+      g.beginPath();
+      g.moveTo(cx + side * 8 * sc, cy - 2 * sc);
+      g.lineTo(cx + side * wingSpread, cy - wingH + flutter);
+      g.lineTo(cx + side * (wingSpread * 0.72), cy + 5 * sc + flutter * 0.5);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+  }
+
+  // Coiled / Unfolded Bronze Petal Housing (tightly shuttered when dormant; flared open when singing/sealed!)
+  const petalSpread = isSinging ? 15.5 * sc : isHostile ? 14 * sc : isSealed ? 13 * sc : 7.5 * sc;
+  const petalTilt = isSinging ? 0.52 : isHostile ? 0.62 : isSealed ? 0.42 : 0.14;
+  for (const side of [-1, 1]) {
+    g.save();
+    g.translate(cx + side * petalSpread, cy + 2 * sc);
+    g.rotate(side * petalTilt);
+    g.fillStyle = isSinging ? '#b9893d' : isHostile ? '#7f1d1d' : isSealed ? '#2c6e49' : '#334857';
+    g.strokeStyle = isSinging ? '#fde68a' : isHostile ? '#fda4af' : '#7a5d36';
+    g.lineWidth = 1.3 * sc;
+    g.beginPath();
+    g.moveTo(0, -13 * sc);
+    g.lineTo(side * 5.2 * sc, 0);
+    g.lineTo(0, 12 * sc);
+    g.lineTo(-side * 3.2 * sc, 0);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
 
   // Outer engraved brass astrolabe ring (tilted ellipse)
   g.save();
@@ -222,7 +262,7 @@ export function drawCisternOracle(g: CanvasRenderingContext2D, opts: CisternOrac
   g.lineWidth = 2.0 * sc;
   if (isLying) g.setLineDash([7, 4]);
   g.beginPath();
-  g.ellipse(0, 0, rMain * 1.22, rMain * 0.56, 0.35, 0, Math.PI * 2);
+  g.ellipse(0, 0, rMain * 1.24, rMain * 0.58, 0.35, 0, Math.PI * 2);
   g.stroke();
   g.setLineDash([]);
 
@@ -238,22 +278,22 @@ export function drawCisternOracle(g: CanvasRenderingContext2D, opts: CisternOrac
   const shardCount = isSinging || isHostile ? 4 : 3;
   for (let i = 0; i < shardCount; i++) {
     const ang = t * spinSpeed * 1.1 + (i * Math.PI * 2) / shardCount;
-    const sx = Math.cos(ang) * rMain * 1.18;
+    const sx = Math.cos(ang) * rMain * 1.2;
     const sy = Math.sin(ang) * rMain * 0.58;
     g.fillStyle = i % 2 === 0 ? accentCol : coreCol;
     g.beginPath();
-    g.moveTo(sx, sy - 4.2 * sc);
-    g.lineTo(sx + 2.8 * sc, sy);
-    g.lineTo(sx, sy + 4.2 * sc);
-    g.lineTo(sx - 2.8 * sc, sy);
+    g.moveTo(sx, sy - 4.4 * sc);
+    g.lineTo(sx + 2.9 * sc, sy);
+    g.lineTo(sx, sy + 4.4 * sc);
+    g.lineTo(sx - 2.9 * sc, sy);
     g.closePath();
     g.fill();
   }
   g.restore();
 
   // Central Faceted Octahedral Oracle Crystal
-  const crW = (isSinging ? 11.5 : 9) * sc;
-  const crH = (isSinging ? 17.5 : 14) * sc;
+  const crW = (isSinging ? 12.2 : 9.2) * sc;
+  const crH = (isSinging ? 18.5 : 14.5) * sc;
   g.fillStyle = isSinging ? '#e0f2fe' : isSealed ? '#bbf7d0' : isHostile ? '#fecdd3' : '#1b3544';
   g.beginPath();
   g.moveTo(cx, cy - crH);
@@ -267,7 +307,7 @@ export function drawCisternOracle(g: CanvasRenderingContext2D, opts: CisternOrac
   g.stroke();
 
   // Specular left-facet highlight + dark right-facet contrast (3-material read!)
-  g.fillStyle = 'rgba(255,255,255,0.45)';
+  g.fillStyle = 'rgba(255,255,255,0.48)';
   g.beginPath();
   g.moveTo(cx, cy - crH);
   g.lineTo(cx - crW * 0.72, cy);
@@ -283,11 +323,14 @@ export function drawCisternOracle(g: CanvasRenderingContext2D, opts: CisternOrac
   g.closePath();
   g.fill();
 
-  // Hot luminous heart dot
+  // Hot luminous heart dot (subtle sleeping ember when dormant so it feels alive!)
+  const dormantPulse = 0.45 + 0.35 * Math.sin(t * 2.1 + ox * 0.05);
   g.fillStyle = isSinging || isSealed ? '#ffffff' : coreCol;
+  g.globalAlpha = state === 'dormant' ? dormantPulse : 1;
   g.beginPath();
-  g.arc(cx, cy, (isSinging ? 4.2 : 2.8) * sc, 0, Math.PI * 2);
+  g.arc(cx, cy, (isSinging ? 4.4 : 2.9) * sc, 0, Math.PI * 2);
   g.fill();
+  g.globalAlpha = 1;
 
   // Optional radial channel / break progress arc around the Oracle
   if (typeof progress === 'number' && progress > 0.01) {
@@ -369,98 +412,198 @@ export function drawCisternMonumentArchitecture(
 
   if (stg === 1) {
     // =========================================================================
-    // STAGE I — THE DROWNED GATE: COLOSSAL NORTH SLUICE FACE & POURING SPILLWAYS
+    // STAGE I — THE DROWNED GATE: COLOSSAL SLUICE FACE, RIB GATE & WATER DROPS
     // =========================================================================
-    // Monumental iron-and-basalt sluice dam wall towering behind the North Spillway
-    const damX = 418;
-    const damW = 364;
-    const damTop = -12;
-    const damBot = 62;
+    // Towering cathedral-scale basalt & iron sluice dam face filling the open northern horizon
+    const damX = 240;
+    const damW = 720;
+    const damTop = -230;
+    const damBot = 286;
     const damG = g.createLinearGradient(0, damTop, 0, damBot);
-    damG.addColorStop(0, '#07131c');
-    damG.addColorStop(0.55, '#132a38');
-    damG.addColorStop(1, '#0b1d28');
+    damG.addColorStop(0, '#010408');
+    damG.addColorStop(0.35, '#071520');
+    damG.addColorStop(0.76, '#122b3b');
+    damG.addColorStop(1, '#081822');
     g.fillStyle = damG;
     g.fillRect(damX, damTop, damW, damBot - damTop);
-    g.strokeStyle = '#38bdf8';
-    g.globalAlpha = 0.25;
-    g.lineWidth = 2;
-    g.strokeRect(damX, damTop, damW, damBot - damTop);
-    g.globalAlpha = 1;
 
-    // Giant slowly grinding sluice-wheel gears embedded into the dam face
-    [470, 600, 730].forEach((gx, idx) => {
-      const rGear = idx === 1 ? 34 : 24;
-      const rot = t * (idx === 1 ? -0.18 : 0.28) * (cr.brazierFirstLit ? 2.1 : 1);
+    // Towering recessed upper nave arch & cold vault light shaft dropping onto the central turbine
+    g.fillStyle = 'rgba(2, 7, 13, 0.78)';
+    g.fillRect(365, -180, 470, 456);
+    const naveRay = g.createLinearGradient(600, -180, 600, 286);
+    naveRay.addColorStop(0, 'rgba(125, 211, 252, 0.14)');
+    naveRay.addColorStop(0.55, 'rgba(56, 189, 248, 0.07)');
+    naveRay.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    g.fillStyle = naveRay;
+    g.beginPath();
+    g.moveTo(465, -180);
+    g.lineTo(735, -180);
+    g.lineTo(800, 286);
+    g.lineTo(400, 286);
+    g.closePath();
+    g.fill();
+
+    // Heavy stepped masonry archways & carved bronze frieze across the dam shoulder
+    g.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+    g.lineWidth = 2.6;
+    g.strokeRect(damX, damTop, damW, damBot - damTop);
+    for (let sx = damX + 36; sx <= damX + damW - 36; sx += 92) {
+      g.fillStyle = 'rgba(4, 11, 18, 0.64)';
+      g.fillRect(sx - 18, -80, 36, 130);
+      g.strokeStyle = 'rgba(125, 211, 252, 0.14)';
+      g.lineWidth = 1.2;
+      g.strokeRect(sx - 18, -80, 36, 130);
+    }
+
+    // Sweeping vertical Gothic stone & iron Rib Gate buttresses (7 stepped cathedral piers)
+    [275, 365, 480, 600, 720, 835, 925].forEach((rx, rIdx) => {
+      const isCenter = rIdx === 3;
+      const rw = isCenter ? 36 : rIdx % 2 === 0 ? 28 : 22;
+      const ribG = g.createLinearGradient(rx - rw * 0.5, damTop, rx + rw * 0.5, damBot);
+      ribG.addColorStop(0, '#050e16');
+      ribG.addColorStop(0.5, isCenter ? '#224559' : '#193647');
+      ribG.addColorStop(1, '#0b1e29');
+      g.fillStyle = ribG;
+      g.fillRect(rx - rw * 0.5, damTop, rw, damBot - damTop + 10);
+      // Beveled left specular edge on each cathedral pier for bold 3D read
+      g.fillStyle = isCenter ? 'rgba(212, 168, 79, 0.28)' : 'rgba(125, 211, 252, 0.16)';
+      g.fillRect(rx - rw * 0.5, damTop + 30, 4, damBot - damTop - 24);
+      g.strokeStyle = isCenter ? 'rgba(212, 168, 79, 0.55)' : 'rgba(125, 211, 252, 0.22)';
+      g.lineWidth = 1.6;
+      g.strokeRect(rx - rw * 0.5, damTop, rw, damBot - damTop + 10);
+    });
+
+    // Colossal iron mooring chains hanging from the high ceiling vault into the sluice shoulders
+    [395, 805].forEach((cxChain, ci) => {
+      const sway = Math.sin(t * 0.9 + ci * 1.4) * 3.5;
+      g.strokeStyle = '#6f5536';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.moveTo(cxChain + sway, damTop);
+      g.lineTo(cxChain, 184);
+      g.stroke();
+      g.strokeStyle = '#c49650';
+      g.lineWidth = 1.4;
+      for (let ly = damTop + 18; ly < 180; ly += 18) {
+        const frac = (ly - damTop) / 414;
+        g.strokeRect(cxChain + sway * (1 - frac) - 4, ly - 5, 8, 10);
+      }
+    });
+
+    // Horizontal bronze & iron sluice cross-lintels binding the ribs
+    [42, 118, 206, 266].forEach((ly, lIdx) => {
+      g.fillStyle = lIdx === 2 ? '#213a4a' : '#0f222e';
+      g.fillRect(damX - 12, ly, damW + 24, lIdx === 3 ? 22 : 16);
+      g.strokeStyle = lIdx === 2 ? 'rgba(212, 168, 79, 0.52)' : 'rgba(56, 189, 248, 0.24)';
+      g.lineWidth = 1.6;
+      g.strokeRect(damX - 12, ly, damW + 24, lIdx === 3 ? 22 : 16);
+    });
+
+    // Giant slowly grinding bronze sluice-wheel gears embedded across the Sluice Face
+    [418, 600, 782].forEach((gx, idx) => {
+      const rGear = idx === 1 ? 62 : 40;
+      const gy = idx === 1 ? 148 : 160;
+      const rot = t * (idx === 1 ? -0.14 : 0.22) * (cr.brazierFirstLit ? 2.0 : 1);
       g.save();
-      g.translate(gx, 24);
-      g.strokeStyle = idx === 1 ? '#b48a46' : '#567588';
-      g.lineWidth = idx === 1 ? 4 : 3;
+      g.translate(gx, gy);
+      g.fillStyle = 'rgba(4, 11, 18, 0.78)';
+      g.beginPath();
+      g.arc(0, 0, rGear - 4, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = idx === 1 ? '#d4a150' : '#648599';
+      g.lineWidth = idx === 1 ? 6.5 : 4;
       g.beginPath();
       g.arc(0, 0, rGear, 0, Math.PI * 2);
       g.stroke();
-      for (let k = 0; k < 8; k++) {
-        const a = rot + (k * Math.PI) / 4;
+      for (let k = 0; k < 12; k++) {
+        const a = rot + (k * Math.PI) / 6;
         g.beginPath();
-        g.moveTo(Math.cos(a) * 8, Math.sin(a) * 8);
-        g.lineTo(Math.cos(a) * (rGear + 6), Math.sin(a) * (rGear + 6));
+        g.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+        g.lineTo(Math.cos(a) * (rGear + 11), Math.sin(a) * (rGear + 11));
         g.stroke();
+      }
+      if (idx === 1) {
+        const eyeG = g.createRadialGradient(0, 0, 2, 0, 0, 40);
+        eyeG.addColorStop(0, 'rgba(224, 242, 254, 0.85)');
+        eyeG.addColorStop(0.45, 'rgba(56, 189, 248, 0.35)');
+        eyeG.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = eyeG;
+        g.beginPath();
+        g.arc(0, 0, 40, 0, Math.PI * 2);
+        g.fill();
       }
       g.restore();
     });
 
-    // Carved sacred iron frieze & twin roaring waterfall curtains cascading into the courtyard
-    [500, 700].forEach((wx, idx) => {
-      // Recessed iron spillway arch
-      g.fillStyle = '#061119';
-      g.fillRect(wx - 24, 24, 48, 34);
-      g.strokeStyle = '#6c8ea0';
-      g.lineWidth = 2;
-      g.strokeRect(wx - 24, 24, 48, 34);
+    // Twin colossal thundering Water Drops pouring from arched bronze sluice mouths into the courtyard!
+    [492, 708].forEach((wx, idx) => {
+      // Dark arched sluice mouth
+      g.fillStyle = '#030a10';
+      g.fillRect(wx - 40, 144, 80, 58);
+      g.strokeStyle = '#9bb8c9';
+      g.lineWidth = 2.6;
+      g.strokeRect(wx - 40, 144, 80, 58);
 
-      const wf = g.createLinearGradient(wx, 44, wx, 295);
-      wf.addColorStop(0, 'rgba(186, 230, 253, 0.56)');
-      wf.addColorStop(0.5, 'rgba(56, 189, 248, 0.28)');
-      wf.addColorStop(1, 'rgba(14, 116, 144, 0)');
+      // Luminous aerated water curtain dropping down onto the courtyard rim
+      const wf = g.createLinearGradient(wx, 164, wx, 326);
+      wf.addColorStop(0, 'rgba(224, 242, 254, 0.78)');
+      wf.addColorStop(0.52, 'rgba(56, 189, 248, 0.46)');
+      wf.addColorStop(1, 'rgba(14, 116, 144, 0.04)');
       g.fillStyle = wf;
-      g.fillRect(wx - 20, 44, 40, 250);
+      g.fillRect(wx - 34, 164, 68, 160);
 
-      // Animated falling water ribbons & mist foam at impact
-      g.strokeStyle = 'rgba(224, 242, 254, 0.62)';
-      g.lineWidth = 1.6;
-      for (let k = 0; k < 7; k++) {
-        const fy = 48 + ((t * 115 + k * 34 + idx * 19) % 210);
-        const fxOff = -14 + (k % 5) * 7;
+      // Fast vertical falling water ribbons
+      g.strokeStyle = 'rgba(240, 249, 255, 0.78)';
+      g.lineWidth = 2;
+      for (let k = 0; k < 11; k++) {
+        const fy = 166 + ((t * 165 + k * 20 + idx * 17) % 138);
+        const fxOff = -27 + (k % 9) * 6.8;
         g.beginPath();
         g.moveTo(wx + fxOff, fy);
-        g.lineTo(wx + fxOff, fy + 22);
+        g.lineTo(wx + fxOff, Math.min(316, fy + 28));
         g.stroke();
       }
-      const foamR = 26 + Math.sin(t * 6 + idx) * 4;
-      const fm = g.createRadialGradient(wx, 236, 2, wx, 236, foamR);
-      fm.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+
+      // Churning mist & whitewater impact plume right at the courtyard rim
+      const foamR = 46 + Math.sin(t * 5.6 + idx * 1.4) * 6;
+      const fm = g.createRadialGradient(wx, 304, 4, wx, 304, foamR);
+      fm.addColorStop(0, 'rgba(240, 249, 255, 0.68)');
+      fm.addColorStop(0.55, 'rgba(125, 211, 252, 0.28)');
       fm.addColorStop(1, 'rgba(56, 189, 248, 0)');
       g.fillStyle = fm;
       g.beginPath();
-      g.ellipse(wx, 236, foamR, foamR * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.ellipse(wx, 304, foamR, foamR * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
       g.fill();
+
+      // Recessed carved feeder trench carrying water straight from the falls into the central basin
+      g.strokeStyle = 'rgba(56, 189, 248, 0.36)';
+      g.lineWidth = 9;
+      g.beginPath();
+      g.moveTo(wx, 308);
+      g.lineTo(cx, cy - 36);
+      g.stroke();
     });
 
-    // Monumental Central Sluice Drain Grate + sunken iron aqueduct trenches
-    g.fillStyle = 'rgba(4, 14, 22, 0.82)';
+    // Monumental Central Sunken Sluice Basin + concentric bronze drain rings
+    g.fillStyle = 'rgba(3, 12, 20, 0.88)';
     g.beginPath();
-    g.ellipse(cx, cy, 92, 92 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.ellipse(cx, cy, 114, 114 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
     g.fill();
     g.strokeStyle = '#38bdf8';
-    g.globalAlpha = 0.48;
-    g.lineWidth = 2.4;
+    g.globalAlpha = 0.52;
+    g.lineWidth = 2.6;
     g.stroke();
-    g.strokeStyle = '#64748b';
+    g.strokeStyle = 'rgba(212, 168, 79, 0.38)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.ellipse(cx, cy, 126, 126 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = '#475569';
     g.lineWidth = 2;
-    for (let gx = cx - 72; gx <= cx + 72; gx += 16) {
+    for (let gx = cx - 88; gx <= cx + 88; gx += 16) {
       g.beginPath();
-      g.moveTo(gx, cy - 42);
-      g.lineTo(gx, cy + 42);
+      g.moveTo(gx, cy - 48);
+      g.lineTo(gx, cy + 48);
       g.stroke();
     }
     g.globalAlpha = 1;
@@ -468,127 +611,215 @@ export function drawCisternMonumentArchitecture(
     // Sacred lit Oracle pools on the wet stone floor
     (cr.braziers || []).forEach((b: any) => {
       if (!b.lit) return;
-      const bg = g.createRadialGradient(b.x, b.y, 4, b.x, b.y, 108);
-      bg.addColorStop(0, 'rgba(134, 239, 172, 0.30)');
-      bg.addColorStop(0.55, 'rgba(56, 189, 248, 0.14)');
+      const bg = g.createRadialGradient(b.x, b.y, 4, b.x, b.y, 92);
+      bg.addColorStop(0, 'rgba(134, 239, 172, 0.34)');
+      bg.addColorStop(0.55, 'rgba(56, 189, 248, 0.16)');
       bg.addColorStop(1, 'rgba(56, 189, 248, 0)');
       g.fillStyle = bg;
       g.beginPath();
-      g.ellipse(b.x, b.y, 108, 108 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.ellipse(b.x, b.y, 92, 92 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
       g.fill();
     });
   } else if (stg === 2) {
     // =========================================================================
-    // STAGE II — THALASSAR'S FLOODGATE HALL: CHAINS INTO DARKNESS & ARENA RESHAPE
+    // STAGE II — THALASSAR'S FLOODGATE HALL: MONUMENTAL TEMPLAR DAIS & 6 RIM CONDUITS
     // =========================================================================
-    const chainBreaks = cr.wardenChainBreaks || 0;
+    const chainBreaks = cr.wardenRitual?.chainBreaks ?? cr.wardenChainBreaks ?? 0;
     const isActive = cr.pullState === 'active';
-    const rot = t * (isActive ? 0.95 + chainBreaks * 0.35 : 0.22);
+    const wState = cr.wardenRitual?.wardenState || cr.wardenState || 'sealed';
+    const isPhase2 = wState === 'breached' || wState === 'collapse';
+    const rot = t * (isActive ? (isPhase2 ? 1.45 : 0.95) + chainBreaks * 0.35 : 0.22);
 
-    // Towering iron anchor chains rising from the hall corners straight up into ceiling darkness!
+    // Towering North Sluice Dam Wall & Twin Spillway Arches rising behind the 1080x800 Boss Hall!
+    const dam2G = g.createLinearGradient(0, 32, 0, 210);
+    dam2G.addColorStop(0, '#03080e');
+    dam2G.addColorStop(0.6, '#0b1b26');
+    dam2G.addColorStop(1, '#142c3b');
+    g.fillStyle = dam2G;
+    g.fillRect(460, 32, 840, 178);
+    g.strokeStyle = isPhase2 ? 'rgba(251, 146, 60, 0.48)' : 'rgba(212, 168, 79, 0.38)';
+    g.lineWidth = 2.4;
+    g.strokeRect(460, 32, 840, 178);
+
+    // Three colossal recessed floodgate arches & twin pouring spillway cascades
+    [600, 880, 1160].forEach((ix, idx) => {
+      g.fillStyle = '#050d14';
+      g.fillRect(ix - 34, 86, 68, 120);
+      g.strokeStyle = idx === 1 ? (isPhase2 ? '#fb923c' : '#d4a359') : '#4a6b7d';
+      g.lineWidth = 2.4;
+      g.strokeRect(ix - 34, 86, 68, 120);
+      if (idx !== 1) {
+        // Pouring waterfall columns feeding the North sluice grates
+        const wfG = g.createLinearGradient(0, 92, 0, 210);
+        wfG.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
+        wfG.addColorStop(1, 'rgba(186, 230, 253, 0.72)');
+        g.fillStyle = wfG;
+        g.fillRect(ix - 22, 92, 44, 118);
+        g.strokeStyle = 'rgba(224, 242, 254, 0.68)';
+        g.lineWidth = 1.6;
+        for (let k = 0; k < 5; k++) {
+          const sx = ix - 16 + k * 8;
+          const sy = 96 + ((t * 150 + k * 24 + idx * 17) % 92);
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.lineTo(sx, Math.min(208, sy + 20));
+          g.stroke();
+        }
+      }
+    });
+
+    // Giant overhead North Crown Gear silhouette above the center arch
+    g.save();
+    g.translate(880, 72);
+    g.strokeStyle = isPhase2 ? 'rgba(251, 146, 60, 0.45)' : 'rgba(212, 168, 79, 0.36)';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(0, 0, 48, 0, Math.PI * 2);
+    g.stroke();
+    for (let i = 0; i < 10; i++) {
+      const a = -rot * 0.5 + (i * Math.PI) / 5;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * 16, Math.sin(a) * 16);
+      g.lineTo(Math.cos(a) * 56, Math.sin(a) * 56);
+      g.stroke();
+    }
+    g.restore();
+
+    // Towering iron anchor chains rising from the wide hall corners straight up into ceiling darkness!
     const chainAnchors = [
-      { x: cx - 220, y: cy - 115, broken: chainBreaks >= 1 },
-      { x: cx + 220, y: cy - 115, broken: chainBreaks >= 2 },
-      { x: cx, y: cy - 150, broken: chainBreaks >= 3 }
+      { x: cx - 340, y: cy - 210, broken: chainBreaks >= 1 },
+      { x: cx + 340, y: cy - 210, broken: chainBreaks >= 2 },
+      { x: cx, y: cy - 270, broken: chainBreaks >= 3 }
     ];
     chainAnchors.forEach((ca, idx) => {
-      const sway = ca.broken ? Math.sin(t * 3.8 + idx) * 26 : Math.sin(t * 1.1 + idx) * 4;
-      const topY = ca.y - 260;
+      const sway = ca.broken ? Math.sin(t * 3.8 + idx) * 28 : Math.sin(t * 1.1 + idx) * 4;
+      const topY = ca.y - 290;
       g.strokeStyle = ca.broken ? '#f87171' : '#8a6b48';
-      g.lineWidth = 4.5;
+      g.lineWidth = 5;
       g.beginPath();
       g.moveTo(ca.x + sway, topY);
       g.lineTo(ca.x, ca.broken ? ca.y - 45 : ca.y);
       g.stroke();
-      // Heavy chain links
       g.strokeStyle = ca.broken ? '#fca5a5' : '#d4a36a';
-      g.lineWidth = 1.6;
+      g.lineWidth = 1.8;
       const endY = ca.broken ? ca.y - 45 : ca.y;
-      for (let ly = topY + 12; ly < endY; ly += 16) {
+      for (let ly = topY + 14; ly < endY; ly += 18) {
         const frac = (ly - topY) / Math.max(1, endY - topY);
         const lx = ca.x + sway * (1 - frac);
-        g.strokeRect(lx - 4, ly - 5, 8, 10);
+        g.strokeRect(lx - 4.5, ly - 5.5, 9, 11);
       }
       if (ca.broken) {
-        // Shattered chain anchor crater + hissing cold steam
         g.fillStyle = 'rgba(248, 113, 113, 0.24)';
         g.beginPath();
-        g.ellipse(ca.x, ca.y, 34, 34 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+        g.ellipse(ca.x, ca.y, 38, 38 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
         g.fill();
       }
     });
 
-    // Giant bronze hydro-winch gear embedded in the Floodgate Hall center
-    g.save();
-    g.translate(cx, cy);
-    g.scale(1, ISO_ELLIPSE_Y);
-    g.fillStyle = 'rgba(12, 10, 9, 0.85)';
-    g.beginPath();
-    g.arc(0, 0, 128, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = chainBreaks >= 2 ? '#f87171' : '#b47b44';
-    g.lineWidth = 7;
-    g.beginPath();
-    g.arc(0, 0, 116, 0, Math.PI * 2);
-    g.stroke();
-    g.strokeStyle = '#e5a958';
-    g.lineWidth = 4.5;
-    for (let i = 0; i < 8; i++) {
-      const a = rot + (i * Math.PI) / 4;
-      g.beginPath();
-      g.moveTo(Math.cos(a) * 32, Math.sin(a) * 32);
-      g.lineTo(Math.cos(a) * 116, Math.sin(a) * 116);
-      g.stroke();
-    }
-    for (let i = 0; i < 16; i++) {
-      const a = rot + (i * Math.PI) / 8;
-      g.beginPath();
-      g.moveTo(Math.cos(a) * 116, Math.sin(a) * 116);
-      g.lineTo(Math.cos(a) * 132, Math.sin(a) * 132);
-      g.stroke();
-    }
-    // Pulsing hydro-turbine heart
-    const tGlow = g.createRadialGradient(0, 0, 4, 0, 0, 46);
-    tGlow.addColorStop(0, isActive ? 'rgba(103, 232, 249, 0.65)' : 'rgba(45, 212, 191, 0.35)');
-    tGlow.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = tGlow;
-    g.beginPath();
-    g.arc(0, 0, 46, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-
-    // Dynamic mid-fight arena reshaping: cracks & flooding surge lines radiating from winch as fight escalates
-    if (isActive && (chainBreaks > 0 || (cr.wardenPhase || 1) >= 2)) {
-      g.strokeStyle = 'rgba(56, 189, 248, 0.42)';
-      g.lineWidth = 2.6;
-      for (let i = 0; i < 6; i++) {
-        const a = i * (Math.PI / 3) + 0.25;
-        g.beginPath();
-        g.moveTo(cx + Math.cos(a) * 84, cy + Math.sin(a) * 52);
-        g.lineTo(cx + Math.cos(a + 0.12) * 170, cy + Math.sin(a + 0.12) * 104);
-        g.lineTo(cx + Math.cos(a - 0.08) * 245, cy + Math.sin(a - 0.08) * 145);
-        g.stroke();
-      }
+    // PHASE 2 FLOOR BREACH: Outer West & East Sluice Trenches flood into roaring rushing torrents!
+    if (isPhase2) {
+      const hy0 = 216;
+      const hy1 = 1004;
+      [352, 1346].forEach((chX, sIdx) => {
+        const chW = 62;
+        const cg = g.createLinearGradient(chX, hy0, chX + chW, hy0);
+        cg.addColorStop(0, 'rgba(6, 48, 72, 0.88)');
+        cg.addColorStop(0.5, 'rgba(14, 116, 144, 0.74)');
+        cg.addColorStop(1, 'rgba(6, 48, 72, 0.88)');
+        g.fillStyle = cg;
+        g.fillRect(chX, hy0, chW, hy1 - hy0);
+        g.strokeStyle = 'rgba(125, 211, 252, 0.78)';
+        g.lineWidth = 2.4;
+        g.strokeRect(chX, hy0, chW, hy1 - hy0);
+        g.strokeStyle = 'rgba(224, 242, 254, 0.80)';
+        g.lineWidth = 2.2;
+        for (let k = 0; k < 16; k++) {
+          const sy = hy0 + ((t * 210 + k * 48 + sIdx * 23) % (hy1 - hy0 - 26));
+          const sx = chX + 12 + ((k * 13) % (chW - 24));
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.lineTo(sx, sy + 22);
+          g.stroke();
+        }
+      });
     }
 
-    // 3 Bronze pressurized brine conduits connecting the central winch to each Depository Oracle
+    // Radial pressurized brine conduits connecting the central Floodgate Dais to all 6 Rim Oracles
     (anc.depositories || []).forEach((dp) => {
-      g.strokeStyle = '#5c4632';
-      g.lineWidth = 11;
+      g.strokeStyle = '#3f3024';
+      g.lineWidth = 10;
       g.beginPath();
       g.moveTo(cx, cy);
       g.lineTo(dp.x, dp.y);
       g.stroke();
-      g.strokeStyle = 'rgba(103, 232, 249, 0.56)';
-      g.lineWidth = 3.2;
-      g.setLineDash([12, 7]);
-      g.lineDashOffset = -t * 46;
+      g.strokeStyle = isPhase2 ? 'rgba(251, 146, 60, 0.54)' : 'rgba(103, 232, 249, 0.48)';
+      g.lineWidth = 3;
+      g.setLineDash([12, 8]);
+      g.lineDashOffset = -t * 48;
       g.beginPath();
       g.moveTo(cx, cy);
       g.lineTo(dp.x, dp.y);
       g.stroke();
       g.setLineDash([]);
     });
+
+    // Monumental Central Stepped Bronze-and-Slate Boss Dais (wide orbit track surrounds it!)
+    g.save();
+    g.translate(cx, cy);
+    g.scale(1, ISO_ELLIPSE_Y);
+    g.fillStyle = isPhase2 ? 'rgba(22, 10, 8, 0.92)' : 'rgba(9, 14, 19, 0.90)';
+    g.beginPath();
+    g.arc(0, 0, 178, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = isPhase2 ? '#fb923c' : '#9c6e3b';
+    g.lineWidth = 8;
+    g.beginPath();
+    g.arc(0, 0, 166, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = isPhase2 ? '#fde047' : '#e5a958';
+    g.lineWidth = 4.5;
+    for (let i = 0; i < 8; i++) {
+      const a = rot + (i * Math.PI) / 4;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * 44, Math.sin(a) * 44);
+      g.lineTo(Math.cos(a) * 164, Math.sin(a) * 164);
+      g.stroke();
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = rot + (i * Math.PI) / 8;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * 164, Math.sin(a) * 164);
+      g.lineTo(Math.cos(a) * 182, Math.sin(a) * 182);
+      g.stroke();
+    }
+    const tGlow = g.createRadialGradient(0, 0, 6, 0, 0, isPhase2 ? 96 : 64);
+    tGlow.addColorStop(0, isPhase2 ? 'rgba(251, 146, 60, 0.72)' : isActive ? 'rgba(103, 232, 249, 0.56)' : 'rgba(45, 212, 191, 0.30)');
+    tGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = tGlow;
+    g.beginPath();
+    g.arc(0, 0, isPhase2 ? 96 : 64, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+
+    // PHASE 2+ FLOOR FRACTURE LINES radiating across the arena!
+    if (isPhase2 || (isActive && chainBreaks > 0)) {
+      g.save();
+      for (let i = 0; i < 8; i++) {
+        const a = i * (Math.PI / 4) + 0.18;
+        g.strokeStyle = isPhase2
+          ? i % 2 === 0
+            ? 'rgba(251, 146, 60, 0.68)'
+            : 'rgba(56, 189, 248, 0.54)'
+          : 'rgba(56, 189, 248, 0.42)';
+        g.lineWidth = isPhase2 ? 3.2 : 2.2;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * 120, cy + Math.sin(a) * 120 * ISO_ELLIPSE_Y);
+        g.lineTo(cx + Math.cos(a + 0.10) * 285, cy + Math.sin(a + 0.10) * 285 * ISO_ELLIPSE_Y);
+        g.lineTo(cx + Math.cos(a - 0.06) * 430, cy + Math.sin(a - 0.06) * 430 * ISO_ELLIPSE_Y);
+        g.stroke();
+      }
+      g.restore();
+    }
   } else if (stg === 3) {
     // =========================================================================
     // STAGE III — THE WHISPERING GALLERY: INFINITE MIRROR COLONNADE & LYING REFLECTIONS
@@ -735,77 +966,90 @@ export function drawCisternMonumentArchitecture(
     g.restore();
   } else if (stg === 5) {
     // =========================================================================
-    // STAGE V — ABYSSAL AQUEDUCT: RIBBED NAVE OVER CHASM & DISTANT HEART GLOW!
+    // STAGE V — THE HEART APPROACH: LONG CATHEDRAL NAVE & DISTANT HEART GLOW
     // =========================================================================
-    // Deep chasm ribbed stone viaduct piers plunging into darkness north & south of the span
-    for (let px = 410; px <= 1020; px += 122) {
-      const pierG = g.createLinearGradient(px, 560, px, 790);
-      pierG.addColorStop(0, '#172c3a');
-      pierG.addColorStop(0.55, '#0a1620');
-      pierG.addColorStop(1, 'rgba(4, 10, 16, 0)');
+    // Repeating colossal viaduct piers plunging into abyssal darkness along the 2400px nave
+    for (let px = 280; px <= 2120; px += 184) {
+      const pierG = g.createLinearGradient(px, 502, px, 770);
+      pierG.addColorStop(0, '#162936');
+      pierG.addColorStop(0.55, '#09141d');
+      pierG.addColorStop(1, 'rgba(2, 6, 12, 0)');
       g.fillStyle = pierG;
-      g.fillRect(px - 18, 560, 36, 220);
-      g.strokeStyle = 'rgba(127, 224, 255, 0.18)';
+      g.fillRect(px - 20, 502, 40, 260);
+      g.strokeStyle = 'rgba(253, 230, 138, 0.16)';
       g.lineWidth = 1.5;
-      g.strokeRect(px - 18, 560, 36, 170);
+      g.strokeRect(px - 20, 502, 40, 190);
+
+      // Towering upper cathedral ribs receding down the nave sightline
+      const archG = g.createLinearGradient(px, 30, px, 278);
+      archG.addColorStop(0, 'rgba(2, 6, 12, 0)');
+      archG.addColorStop(0.6, '#0d1d29');
+      archG.addColorStop(1, '#183142');
+      g.fillStyle = archG;
+      g.fillRect(px - 16, 40, 32, 238);
+      g.strokeStyle = 'rgba(253, 230, 138, 0.14)';
+      g.strokeRect(px - 16, 60, 32, 218);
     }
 
-    // Drifting abyssal wind mist crossing the chasm
-    g.strokeStyle = 'rgba(127, 224, 255, 0.22)';
+    // Soft drifting abyssal mist beneath the long nave
+    g.strokeStyle = 'rgba(186, 230, 253, 0.14)';
     g.lineWidth = 2;
-    for (let i = 0; i < 11; i++) {
-      const wy = i < 6 ? 72 + i * 32 : 585 + (i - 6) * 42;
-      const wx = ((t * (92 + i * 11) + i * 175) % (ww + 240)) - 120;
+    for (let i = 0; i < 12; i++) {
+      const wy = i < 6 ? 76 + i * 32 : 535 + (i - 6) * 38;
+      const wx = ((t * (64 + i * 8) + i * 210) % (ww + 260)) - 130;
       g.beginPath();
       g.moveTo(wx, wy);
-      g.lineTo(wx + 130, wy);
+      g.lineTo(wx + 150, wy);
       g.stroke();
     }
 
-    // THE DISTANT HEART OF THE CISTERN — visible far ahead to the east pulsing as a monumental sun-core!
-    const heartPulse = 0.62 + 0.38 * Math.sin(t * 2.6);
-    const hx = ww - 46;
+    // THE DISTANT HEART OF THE CISTERN — radiant horizon light streaming down the entire nave!
+    const heartPulse = 0.5 + 0.5 * Math.sin(t * 1.9);
+    const hx = ww - 72;
     const hy = cy;
-    const farG = g.createRadialGradient(hx, hy, 8, hx, hy, 250);
-    farG.addColorStop(0, `rgba(255, 232, 150, ${(0.52 + heartPulse * 0.26).toFixed(3)})`);
-    farG.addColorStop(0.32, `rgba(245, 158, 11, ${(0.24 + heartPulse * 0.14).toFixed(3)})`);
-    farG.addColorStop(0.68, 'rgba(192, 132, 252, 0.08)');
+
+    // Long golden-violet light beams projecting westward down the nave floor
+    const rayG = g.createLinearGradient(hx, hy, 420, hy);
+    rayG.addColorStop(0, `rgba(254, 240, 138, ${(0.28 + heartPulse * 0.10).toFixed(3)})`);
+    rayG.addColorStop(0.45, 'rgba(245, 158, 11, 0.10)');
+    rayG.addColorStop(1, 'rgba(192, 132, 252, 0)');
+    g.fillStyle = rayG;
+    g.beginPath();
+    g.moveTo(hx, hy - 54);
+    g.lineTo(420, hy - 140);
+    g.lineTo(420, hy + 140);
+    g.lineTo(hx, hy + 54);
+    g.closePath();
+    g.fill();
+
+    const farG = g.createRadialGradient(hx, hy, 10, hx, hy, 440);
+    farG.addColorStop(0, `rgba(255, 244, 186, ${(0.68 + heartPulse * 0.22).toFixed(3)})`);
+    farG.addColorStop(0.24, `rgba(251, 191, 36, ${(0.34 + heartPulse * 0.14).toFixed(3)})`);
+    farG.addColorStop(0.58, 'rgba(192, 132, 252, 0.12)');
     farG.addColorStop(1, 'rgba(0, 0, 0, 0)');
     g.fillStyle = farG;
     g.beginPath();
-    g.arc(hx, hy, 250, 0, Math.PI * 2);
+    g.arc(hx, hy, 440, 0, Math.PI * 2);
     g.fill();
-    // Distant astrolabe silhouette rings around the looming Heart horizon
+
+    // Towering celestial astrolabe silhouette rings slowly rotating around the distant Heart
     g.save();
     g.translate(hx, hy);
-    g.strokeStyle = 'rgba(255, 224, 138, 0.48)';
-    g.lineWidth = 2;
+    g.strokeStyle = 'rgba(254, 240, 138, 0.45)';
+    g.lineWidth = 2.4;
     g.beginPath();
-    g.ellipse(0, 0, 52 + heartPulse * 8, 86 + heartPulse * 12, t * 0.18, 0, Math.PI * 2);
+    g.ellipse(0, 0, 88 + heartPulse * 10, 146 + heartPulse * 14, t * 0.12, 0, Math.PI * 2);
     g.stroke();
-    g.strokeStyle = 'rgba(254, 249, 195, 0.75)';
+    g.strokeStyle = 'rgba(216, 180, 254, 0.40)';
     g.beginPath();
-    g.arc(0, 0, 22 + heartPulse * 4, 0, Math.PI * 2);
+    g.ellipse(0, 0, 118 - heartPulse * 8, 68 + heartPulse * 8, -t * 0.09, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = 'rgba(255, 251, 235, 0.85)';
+    g.lineWidth = 2.8;
+    g.beginPath();
+    g.arc(0, 0, 28 + heartPulse * 5, 0, Math.PI * 2);
     g.stroke();
     g.restore();
-
-    // Giant swinging brass cathedral counterweight pendulums sweeping shadows across the viaduct
-    [cx - 140, cx + 140].forEach((px, idx) => {
-      const swing = Math.sin(t * 1.9 + idx * Math.PI) * 105;
-      g.strokeStyle = 'rgba(217, 179, 102, 0.56)';
-      g.lineWidth = 4;
-      g.beginPath();
-      g.moveTo(px, 210);
-      g.lineTo(px + swing, cy);
-      g.stroke();
-      g.fillStyle = 'rgba(217, 179, 102, 0.34)';
-      g.beginPath();
-      g.ellipse(px + swing, cy, 32, 32 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = '#fde68a';
-      g.lineWidth = 2;
-      g.stroke();
-    });
   } else {
     // =========================================================================
     // STAGE VI — THE HEART CATHEDRAL: 3-PHASE PHYSICAL CHAMBER TRANSFORMATION!
@@ -946,132 +1190,242 @@ export function drawCisternMonumentBoss(
 
   if (bid === 'reliquary_warden') {
     // =========================================================================
-    // THALASSAR, THE GATE WARDEN — COLOSSAL FLOODGATE COLOSSUS FUSED TO IRON CHAINS
+    // THALASSAR, THE GATE WARDEN — 2-3x MONUMENTAL TEMPLAR FLOODGATE COLOSSUS
+    // WITH TWIN HYDRO-TURBINES, YOKE CHAINS, AND VISIBLE PHASE 2 ARMOR BREAK
     // =========================================================================
-    const bob = Math.sin(t * 2.5) * 2.4;
-    const windRaise = wind ? -11 : 0;
-    const chainBreaks = raidState?.wardenChainBreaks || 0;
-    drawIsoShadow(g, x, y + 3, 44, z, 0.62);
+    const isP2 =
+      (e.phase || 1) >= 2 ||
+      hpPct <= 0.6 ||
+      raidState?.wardenRitual?.wardenState === 'breached' ||
+      raidState?.wardenRitual?.wardenState === 'collapse' ||
+      raidState?.wardenState === 'breached' ||
+      raidState?.wardenState === 'collapse';
+    const heave = Math.sin(t * (isP2 ? 3.2 : 1.7)) * (isP2 ? 3.8 : 2.6);
+    const windRaise = wind ? -18 : 0;
+    const hunch = isP2 ? 8 : 0;
+    const chainBreaks = raidState?.wardenRitual?.chainBreaks ?? raidState?.wardenChainBreaks ?? 0;
+    const windCol = isP2 ? '#fb923c' : '#fde047';
 
-    // 1. Massive Iron Floodgate Yoke & 3 Taut Chains Anchored Into Arena Floor
+    // Massive grounded shadow & pressurized floor aura
+    drawIsoShadow(g, x, y + 6, 74, z, 0.68);
+    if (e.raidImmune) {
+      g.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+      g.lineWidth = 3.2;
+      g.setLineDash([10, 6]);
+      g.lineDashOffset = -t * 36;
+      g.beginPath();
+      g.ellipse(x, y + 2, 76, 76 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+    }
+
+    // 1. Massive Floodgate Iron Yoke + 4 Anchored Chains & Twin Spinning Shoulder Hydro-Turbines
     g.save();
     for (let ci = -1; ci <= 1; ci++) {
-      const broken = (ci === -1 && chainBreaks >= 1) || (ci === 1 && chainBreaks >= 2) || (ci === 0 && chainBreaks >= 3);
-      const ax = x + ci * 42;
-      const ay = dy - 64 + bob;
-      const gx = x + ci * 64;
-      const gy = y + 8;
-      g.strokeStyle = broken ? '#f87171' : '#7c5d3b';
-      g.lineWidth = 3.2;
+      const broken = isP2 || (ci === -1 && chainBreaks >= 1) || (ci === 1 && chainBreaks >= 2) || (ci === 0 && chainBreaks >= 3);
+      const ax = x + ci * 68;
+      const ay = dy - 108 + heave + hunch;
+      const gx = x + ci * 102;
+      const gy = y + 12;
+      g.strokeStyle = broken ? '#fb923c' : '#7c5d3b';
+      g.lineWidth = 4.6;
       g.beginPath();
       g.moveTo(ax, ay);
       if (broken) {
-        g.quadraticCurveTo(ax + ci * 14, ay + 24, ax + ci * 10 + Math.sin(t * 7 + ci) * 6, ay + 42);
+        const whip = Math.sin(t * 7.5 + ci * 1.4) * 14;
+        g.quadraticCurveTo(ax + ci * 20, ay + 36, ax + ci * 28 + whip, ay + 74);
       } else {
-        g.quadraticCurveTo(ax + ci * 12, (ay + gy) * 0.5 + 8, gx, gy);
+        g.quadraticCurveTo(ax + ci * 18, (ay + gy) * 0.5 + 12, gx, gy);
       }
       g.stroke();
     }
-    // Crossbar Iron Floodgate Yoke behind his shoulders with giant bronze sluice teeth
-    g.fillStyle = '#1e2c36';
-    g.fillRect(x - 46, dy - 70 + bob, 92, 13);
-    g.strokeStyle = '#c9934c';
-    g.lineWidth = 2;
-    g.strokeRect(x - 46, dy - 70 + bob, 92, 13);
-    for (let sx = -40; sx <= 40; sx += 16) {
-      g.fillStyle = '#d4a359';
-      g.fillRect(x + sx - 3, dy - 76 + bob, 6, 8);
+
+    // Towering Rear Iron Sluice-Gate Yoke Arch
+    g.fillStyle = '#18252f';
+    g.fillRect(x - 78, dy - 116 + heave + hunch, 156, 20);
+    g.strokeStyle = isP2 ? '#fb923c' : '#c9934c';
+    g.lineWidth = 2.6;
+    g.strokeRect(x - 78, dy - 116 + heave + hunch, 156, 20);
+    for (let sx = -68; sx <= 68; sx += 22) {
+      g.fillStyle = isP2 && Math.abs(sx) > 30 ? '#fb923c' : '#d4a359';
+      g.fillRect(x + sx - 4, dy - 126 + heave + hunch, 8, 12);
     }
+
+    // Twin Spinning Shoulder Hydro-Turbines fused to Yoke (glow hot orange when fractured in P2!)
+    [-64, 64].forEach((txOff, tIdx) => {
+      const tx = x + txOff;
+      const ty = dy - 98 + heave + hunch;
+      const tRot = t * (isP2 ? 5.8 : 2.6) * (tIdx === 0 ? 1 : -1);
+      g.fillStyle = '#12202a';
+      g.beginPath();
+      g.arc(tx, ty, 22, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = isP2 ? '#fb923c' : '#5e8299';
+      g.lineWidth = 3.2;
+      g.stroke();
+      g.strokeStyle = isP2 ? '#fde047' : '#7fe0ff';
+      g.lineWidth = 2.4;
+      for (let bi = 0; bi < 6; bi++) {
+        const ba = tRot + (bi * Math.PI) / 3;
+        g.beginPath();
+        g.moveTo(tx + Math.cos(ba) * 5, ty + Math.sin(ba) * 5);
+        g.lineTo(tx + Math.cos(ba) * 19, ty + Math.sin(ba) * 19);
+        g.stroke();
+      }
+    });
     g.restore();
 
-    // 2. Heavy Riveted Iron Greaves & Grounded Stance
-    g.fillStyle = '#16242e';
-    g.fillRect(x - 21, dy - 22, 15, 22);
-    g.fillRect(x + 6, dy - 22, 15, 22);
+    // 2. Heavy Riveted Piston Greaves & Wide Splayed Stance (wider stance in Phase 2!)
+    const legSpread = isP2 ? 32 : 24;
+    g.fillStyle = '#13202a';
+    g.fillRect(x - legSpread - 12, dy - 38, 24, 38);
+    g.fillRect(x + legSpread - 12, dy - 38, 24, 38);
     g.fillStyle = '#7c5d3b';
-    g.fillRect(x - 23, dy - 6, 18, 6);
-    g.fillRect(x + 5, dy - 6, 18, 6);
+    g.fillRect(x - legSpread - 15, dy - 10, 30, 10);
+    g.fillRect(x + legSpread - 15, dy - 10, 30, 10);
+    g.strokeStyle = '#d4a359';
+    g.lineWidth = 1.6;
+    g.strokeRect(x - legSpread - 12, dy - 38, 24, 38);
+    g.strokeRect(x + legSpread - 12, dy - 38, 24, 38);
 
-    // 3. Monolithic Hydro-Furnace Torso (Wet Dark Iron + Oxidized Bronze + Roaring Cyan Turbine Core)
-    g.fillStyle = '#192a35';
+    // 3. Monolithic Hydro-Furnace Torso (2-3x bulk; Phase 2 shears outer chest plating to expose molten furnace!)
+    g.fillStyle = isP2 ? '#23191c' : '#182934';
     g.beginPath();
-    g.moveTo(x - 32, dy - 64 + bob);
-    g.lineTo(x + 32, dy - 64 + bob);
-    g.lineTo(x + 25, dy - 18 + bob);
-    g.lineTo(x - 25, dy - 18 + bob);
+    g.moveTo(x - 54, dy - 106 + heave + hunch);
+    g.lineTo(x + 54, dy - 106 + heave + hunch);
+    g.lineTo(x + 42, dy - 32 + heave * 0.5);
+    g.lineTo(x - 42, dy - 32 + heave * 0.5);
     g.closePath();
     g.fill();
-    g.strokeStyle = '#071018';
-    g.lineWidth = 2.2;
+    g.strokeStyle = isP2 ? '#fb923c' : '#071018';
+    g.lineWidth = 3;
     g.stroke();
 
-    // Highlighted metallic shoulder pauldrons with barnacle-bronze rivets
-    g.fillStyle = '#335163';
-    g.beginPath();
-    g.ellipse(x - 29, dy - 56 + bob, 14, 11, -0.25, 0, Math.PI * 2);
-    g.ellipse(x + 29, dy - 56 + bob, 14, 11, 0.25, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#c9934c';
-    g.lineWidth = 1.8;
-    g.stroke();
-
-    // Glowing Pressurized Brine-Turbine Chest Grate
-    const corePulse = 0.65 + 0.35 * Math.sin(t * (wind ? 14 : 4.2));
-    const tg = g.createRadialGradient(x, dy - 42 + bob, 2, x, dy - 42 + bob, 22);
-    tg.addColorStop(0, '#e0f2fe');
-    tg.addColorStop(0.45, wind ? '#fde047' : '#38bdf8');
-    tg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = tg;
-    g.beginPath();
-    g.arc(x, dy - 42 + bob, 22, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#0b1822';
-    g.lineWidth = 2.2;
-    for (let bx = -10; bx <= 10; bx += 5) {
+    // Pauldrons: Phase 1 intact massive iron plates; Phase 2 left pauldron shattered off, right cracked & glowing!
+    if (!isP2) {
+      g.fillStyle = '#335163';
       g.beginPath();
-      g.moveTo(x + bx, dy - 53 + bob);
-      g.lineTo(x + bx, dy - 31 + bob);
+      g.ellipse(x - 48, dy - 94 + heave, 24, 18, -0.25, 0, Math.PI * 2);
+      g.ellipse(x + 48, dy - 94 + heave, 24, 18, 0.25, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#c9934c';
+      g.lineWidth = 2.4;
+      g.stroke();
+    } else {
+      // Right fractured pauldron only; left shoulder shows jagged sheared ribs + escaping steam
+      g.fillStyle = '#47312e';
+      g.beginPath();
+      g.ellipse(x + 48, dy - 90 + heave + hunch, 21, 15, 0.35, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#fb923c';
+      g.lineWidth = 2.4;
+      g.stroke();
+      g.strokeStyle = '#fb923c';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(x - 50, dy - 102 + heave + hunch);
+      g.lineTo(x - 30, dy - 84 + heave + hunch);
+      g.lineTo(x - 46, dy - 72 + heave + hunch);
       g.stroke();
     }
 
-    // 4. Horned Diving-Bell Cathedral Helm
-    g.fillStyle = '#243a47';
+    // Exposed Hydro-Furnace Chest Core (blazing molten orange-gold in Phase 2, pressurized cyan behind grate in Phase 1)
+    const corePulse = 0.68 + 0.32 * Math.sin(t * (wind ? 15 : isP2 ? 7.5 : 4.2));
+    const coreY = dy - 70 + heave + hunch;
+    const tg = g.createRadialGradient(x, coreY, 4, x, coreY, isP2 ? 40 : 34);
+    tg.addColorStop(0, '#ffffff');
+    tg.addColorStop(0.35, wind ? windCol : isP2 ? '#fb923c' : '#38bdf8');
+    tg.addColorStop(0.75, isP2 ? 'rgba(239, 68, 68, 0.45)' : 'rgba(56, 189, 248, 0.25)');
+    tg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = tg;
     g.beginPath();
-    g.arc(x, dy - 72 + bob, 16, Math.PI, 0);
-    g.lineTo(x + 16, dy - 60 + bob);
-    g.lineTo(x - 16, dy - 60 + bob);
-    g.closePath();
+    g.arc(x, coreY, isP2 ? 40 : 34, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = '#d4a359';
-    g.lineWidth = 1.8;
-    g.stroke();
-    // Glowing furnace visor grille
-    g.fillStyle = wind ? '#fef08a' : `rgba(125, 211, 252, ${corePulse.toFixed(2)})`;
-    g.fillRect(x - 10, dy - 71 + bob, 20, 4.5);
 
-    // 5. Colossal Anchor-Cleaver Halberd (raises dramatically during windup!)
-    g.save();
-    g.translate(x + f * 30, dy - 44 + bob + windRaise);
-    g.rotate(f * (wind ? -0.78 : 0.24));
-    g.strokeStyle = '#8b6a44';
-    g.lineWidth = 5;
+    if (!isP2) {
+      g.strokeStyle = '#09141d';
+      g.lineWidth = 3.2;
+      for (let bx = -18; bx <= 18; bx += 9) {
+        g.beginPath();
+        g.moveTo(x + bx, coreY - 18);
+        g.lineTo(x + bx, coreY + 18);
+        g.stroke();
+      }
+    } else {
+      // Torn chest ribs revealing jagged blazing core
+      g.strokeStyle = '#fbbf24';
+      g.lineWidth = 2.8;
+      g.beginPath();
+      g.moveTo(x - 20, coreY - 14);
+      g.lineTo(x - 6, coreY - 4);
+      g.moveTo(x + 20, coreY - 14);
+      g.lineTo(x + 6, coreY - 4);
+      g.moveTo(x - 16, coreY + 14);
+      g.lineTo(x - 4, coreY + 5);
+      g.moveTo(x + 16, coreY + 14);
+      g.lineTo(x + 4, coreY + 5);
+      g.stroke();
+    }
+
+    // 4. Towering Diving-Bell Cathedral Helm
+    const helmY = dy - 116 + heave + hunch;
+    g.fillStyle = isP2 ? '#312325' : '#243a47';
     g.beginPath();
-    g.moveTo(0, 34);
-    g.lineTo(0, -48);
-    g.stroke();
-    // Anchor flukes + jagged iron cleaver blade
-    g.fillStyle = wind ? '#fde047' : '#537387';
-    g.beginPath();
-    g.moveTo(0, -46);
-    g.lineTo(f * 26, -30);
-    g.lineTo(f * 18, -10);
-    g.lineTo(0, -22);
-    g.lineTo(-f * 16, -28);
+    g.arc(x, helmY, 24, Math.PI, 0);
+    g.lineTo(x + 24, helmY + 16);
+    g.lineTo(x - 24, helmY + 16);
     g.closePath();
     g.fill();
-    g.strokeStyle = '#090e16';
-    g.lineWidth = 1.8;
+    g.strokeStyle = isP2 ? '#fb923c' : '#d4a359';
+    g.lineWidth = 2.6;
     g.stroke();
+    // Visor Slit
+    g.fillStyle = wind ? '#ffffff' : isP2 ? '#fb923c' : `rgba(125, 211, 252, ${corePulse.toFixed(2)})`;
+    g.fillRect(x - 15, helmY - 2, 30, 7);
+
+    // 5. Monumental Weapon:
+    // Phase 1 = Twin-fluked Iron Anchor-Halberd
+    // Phase 2 = Overheated Broken Chain-Flail / Gatebreaker Cleaver crackling with furnace energy!
+    g.save();
+    g.translate(x + f * 50, dy - 74 + heave + hunch + windRaise);
+    g.rotate(f * (wind ? -0.92 : isP2 ? 0.34 : 0.24));
+    g.strokeStyle = isP2 ? '#fb923c' : '#8b6a44';
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(0, 52);
+    g.lineTo(0, -78);
+    g.stroke();
+
+    if (!isP2) {
+      g.fillStyle = wind ? windCol : '#537387';
+      g.beginPath();
+      g.moveTo(0, -76);
+      g.lineTo(f * 42, -52);
+      g.lineTo(f * 28, -16);
+      g.lineTo(0, -34);
+      g.lineTo(-f * 26, -44);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = '#090e16';
+      g.lineWidth = 2.4;
+      g.stroke();
+    } else {
+      // Glowing molten chain-flail head + serrated Gatebreaker head
+      const flailSwing = Math.sin(t * 7.2) * 12;
+      g.strokeStyle = '#fde047';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.moveTo(0, -72);
+      g.quadraticCurveTo(f * 18, -54, f * 26 + flailSwing, -26);
+      g.stroke();
+      g.fillStyle = wind ? '#ffffff' : '#fb923c';
+      g.beginPath();
+      g.arc(f * 26 + flailSwing, -22, 16, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#fde047';
+      g.lineWidth = 2.6;
+      g.stroke();
+    }
     g.restore();
   } else if (bid === 'reliquary_twins') {
     // =========================================================================
@@ -1398,7 +1752,14 @@ export function drawCisternMonumentEnemy(
 
   // 1. Echo Pillars -> Towering Singing Echo Oracles!
   if (e.isEchoPillar) {
-    const isFlashing = (raidState?.pillarFlashT || 0) > 0 && e.pillarOrder === Math.floor(((6.2 - (raidState?.pillarFlashT || 0)) / 1.8) % 3);
+    const seqLen = Math.max(1, raidState?.pillarSeq?.length || 3);
+    const activeOrder =
+      typeof raidState?.pillarFlashActiveOrder === 'number'
+        ? raidState.pillarFlashActiveOrder
+        : (raidState?.pillarFlashT || 0) > 0
+          ? Math.min(seqLen - 1, Math.floor((6.2 - (raidState?.pillarFlashT || 0)) / 1.8))
+          : -1;
+    const isFlashing = (raidState?.pillarFlashT || 0) > 0 && e.pillarOrder === activeOrder;
     const hpRatio = e.max > 0 ? 1 - e.hp / e.max : 0;
     drawCisternOracle(g, {
       x,

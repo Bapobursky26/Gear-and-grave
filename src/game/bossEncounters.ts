@@ -117,13 +117,31 @@ export interface BossShockwaveObj {
   color: string;
 }
 
+export interface BossCleaveWedgeObj {
+  kind: 'cleave_wedge';
+  x: number;
+  y: number;
+  angle: number;
+  halfAngle: number;
+  r: number;
+  warnT: number;
+  maxWarnT: number;
+  detonated: boolean;
+  flashT: number;
+  dmg: number;
+  elem: ElementType;
+  color: string;
+  bossRef?: any;
+}
+
 export type BossArenaObj =
   | BossBeamObj
   | BossPoolObj
   | BossWallObj
   | BossSafeZoneObj
   | BossMeteorObj
-  | BossShockwaveObj;
+  | BossShockwaveObj
+  | BossCleaveWedgeObj;
 
 export interface BossPhaseSpec {
   threshold: number; // HP fraction (e.g. 0.66, 0.33, 0.52)
@@ -564,7 +582,12 @@ export const MOVE_TELEGRAPH_LABELS: Record<string, { label: string; wind: number
   apex_hunt: { label: 'APEX BLITZ', wind: 0.68, color: '#ffb84d' },
   ash_decree: { label: 'ASH DECREE', wind: 0.72, color: '#ff5d6c' },
   starfall: { label: 'STARFALL', wind: 0.72, color: '#ffe066' },
-  frost_spire_summon: { label: 'FROST SPIRES', wind: 0.7, color: '#bdefff' }
+  frost_spire_summon: { label: 'FROST SPIRES', wind: 0.7, color: '#bdefff' },
+
+  warden_slam: { label: 'FLOODGATE SLAM', wind: 0.74, color: '#38bdf8' },
+  warden_cleave: { label: 'GATEBREAKER CLEAVE', wind: 0.78, color: '#fbbf24' },
+  warden_flood_ring: { label: 'PRESSURE SURGE', wind: 0.72, color: '#67e8f9' },
+  warden_chain_quake: { label: 'OVERHEAT FLAIL', wind: 0.84, color: '#fb923c' }
 };
 
 export interface BossHostContext {
@@ -1799,6 +1822,128 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
 
+    case 'warden_slam': {
+      const slamX = e.x;
+      const slamY = clamp(e.y, 60, WH - 50);
+      ctx.addShake(9.5, 0.4);
+      ctx.sfx('phase_drop');
+      ctx.burstParticles(slamX, slamY - 8, 28, '#38bdf8', 70, 220, { grav: 150, altCol: '#fde047', size: 3.2 });
+      arenaObjs.push({
+        kind: 'shockwave',
+        x: slamX,
+        y: slamY,
+        r: 26,
+        maxR: 520,
+        speed: 255,
+        thickness: 15,
+        jumpable: true,
+        hitPlayer: false,
+        dmg: e.dmg * 1.18,
+        elem: 'cold',
+        color: '#38bdf8'
+      });
+      delayedActions.push({
+        t: 0.42,
+        fn: () => {
+          if (e.dead) return;
+          ctx.sfx('stone_iris');
+          arenaObjs.push({
+            kind: 'shockwave',
+            x: e.x,
+            y: clamp(e.y, 60, WH - 50),
+            r: 26,
+            maxR: 520,
+            speed: 290,
+            thickness: 14,
+            jumpable: true,
+            hitPlayer: false,
+            dmg: e.dmg * 1.1,
+            elem: 'cold',
+            color: '#fbbf24'
+          });
+        }
+      });
+      return true;
+    }
+    case 'warden_cleave': {
+      ctx.sfx('warning');
+      arenaObjs.push({
+        kind: 'cleave_wedge',
+        x: e.x,
+        y: e.y,
+        angle: toP,
+        halfAngle: 0.98,
+        r: 215,
+        warnT: 0.62,
+        maxWarnT: 0.62,
+        detonated: false,
+        flashT: 0,
+        dmg: e.dmg * 1.42,
+        elem: ph >= 2 ? 'fire' : 'cold',
+        color: ph >= 2 ? '#fb923c' : '#fbbf24',
+        bossRef: e
+      });
+      return true;
+    }
+    case 'warden_flood_ring': {
+      const nBolts = ph >= 2 ? 14 : 10;
+      const offset = (ctx.S?.t || 0) * 0.7;
+      for (let i = 0; i < nBolts; i++) {
+        ctx.bolt(e, e.y - 12, offset + (i * Math.PI * 2) / nBolts, ph >= 2 ? 172 : 145, 0.85, 'cold', '#67e8f9');
+      }
+      for (let hi = 0; hi < 3; hi++) {
+        const ha = toP + (hi - 1) * 0.65;
+        const hd = 92 + hi * 38;
+        hazards.push({
+          x: clamp(P.x + Math.cos(ha) * hd * 0.45, 70, WW - 70),
+          y: isoY(P.y + Math.sin(ha) * hd * 0.35),
+          r: 34,
+          t: 0.95,
+          maxT: 0.95,
+          col: '#38bdf8',
+          dmg: e.dmg * 0.96,
+          elem: 'cold',
+          elemRatio: 0.88,
+          label: 'SURGE'
+        });
+      }
+      return true;
+    }
+    case 'warden_chain_quake': {
+      ctx.sfx('boss_roar');
+      arenaObjs.push({
+        kind: 'cleave_wedge',
+        x: e.x,
+        y: e.y,
+        angle: toP,
+        halfAngle: 1.22,
+        r: 255,
+        warnT: 0.68,
+        maxWarnT: 0.68,
+        detonated: false,
+        flashT: 0,
+        dmg: e.dmg * 1.55,
+        elem: 'fire',
+        color: '#fb923c',
+        bossRef: e
+      });
+      arenaObjs.push({
+        kind: 'shockwave',
+        x: e.x,
+        y: clamp(e.y, 60, WH - 50),
+        r: 30,
+        maxR: 560,
+        speed: 310,
+        thickness: 15,
+        jumpable: true,
+        hitPlayer: false,
+        dmg: e.dmg * 1.22,
+        elem: 'fire',
+        color: '#fb923c'
+      });
+      return true;
+    }
+
     default:
       return false;
   }
@@ -2219,6 +2364,49 @@ export function updateBossArenaObjects(dt: number, ctx: BossHostContext): void {
         }
       }
       if (obj.r >= obj.maxR) arenaObjs.splice(i, 1);
+    } else if (obj.kind === 'cleave_wedge') {
+      if (obj.bossRef && obj.bossRef.dead) {
+        arenaObjs.splice(i, 1);
+        continue;
+      }
+      if (obj.bossRef) {
+        obj.x = obj.bossRef.x;
+        obj.y = obj.bossRef.y;
+      }
+      if (!obj.detonated) {
+        obj.warnT -= dt;
+        if (obj.warnT <= 0) {
+          obj.detonated = true;
+          obj.flashT = 0.28;
+          ctx.addShake(8.5, 0.26);
+          ctx.sfx('hit');
+          ctx.spawnSlash(
+            obj.x + Math.cos(obj.angle) * (obj.r * 0.45),
+            obj.y - 16 + Math.sin(obj.angle) * (obj.r * 0.35),
+            obj.r * 0.85,
+            obj.angle,
+            obj.color,
+            12,
+            0.26
+          );
+          if (!P.spectral) {
+            const dx = px - obj.x;
+            const dy = (py - obj.y) / 0.62;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= obj.r + 12) {
+              let diff = Math.atan2(py - obj.y, px - obj.x) - obj.angle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (Math.abs(diff) <= obj.halfAngle + 0.08) {
+                ctx.damagePlayer(obj.dmg, obj.bossRef, obj.elem === 'cold', obj.elem, 0.9);
+              }
+            }
+          }
+        }
+      } else {
+        obj.flashT -= dt;
+        if (obj.flashT <= 0) arenaObjs.splice(i, 1);
+      }
     }
   }
 }
@@ -2477,6 +2665,53 @@ export function drawBossArenaObjects(g: CanvasRenderingContext2D, arenaObjs: Bos
         g.ellipse(obj.x, obj.y, rx, ry, 0, 0, Math.PI * 2);
         g.stroke();
       }
+      g.globalAlpha = 1;
+    } else if (obj.kind === 'cleave_wedge') {
+      const prog = obj.detonated ? 1 : Math.max(0, Math.min(1, 1 - obj.warnT / Math.max(0.1, obj.maxWarnT)));
+      const a0 = obj.angle - obj.halfAngle;
+      const a1 = obj.angle + obj.halfAngle;
+      g.save();
+      g.translate(obj.x, obj.y);
+      g.scale(1, ISO_Y);
+      if (!obj.detonated) {
+        g.fillStyle = obj.color;
+        g.globalAlpha = 0.16 + prog * 0.16;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.arc(0, 0, obj.r, a0, a1);
+        g.closePath();
+        g.fill();
+
+        g.globalAlpha = 0.34;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.arc(0, 0, obj.r * prog, a0, a1);
+        g.closePath();
+        g.fill();
+
+        g.strokeStyle = obj.color;
+        g.globalAlpha = 0.92;
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.arc(0, 0, obj.r, a0, a1);
+        g.closePath();
+        g.stroke();
+      } else {
+        const fAlpha = Math.max(0, obj.flashT / 0.28);
+        g.fillStyle = '#ffffff';
+        g.globalAlpha = fAlpha * 0.52;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.arc(0, 0, obj.r, a0, a1);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = obj.color;
+        g.globalAlpha = fAlpha * 0.95;
+        g.lineWidth = 4;
+        g.stroke();
+      }
+      g.restore();
       g.globalAlpha = 1;
     }
   }

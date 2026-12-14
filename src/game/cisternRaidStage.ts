@@ -371,7 +371,7 @@ const STAGE_1_MAIN: CisternSegmentDef = {
     { x: 1920, y: 192, w: 240, h: 12, tier: 'high', arch: 'catwalk', safeFromFlood: true }
   ],
   solids: buildWalls(3400, 540),
-  cameraZoom: 0.78
+  cameraZoom: 0.72
 };
 
 const STAGE_2_APPROACH: CisternSegmentDef = {
@@ -672,6 +672,33 @@ const STAGE_4_WING: CisternSegmentDef = {
   cameraZoom: 0.78
 };
 
+const STAGE_5_HEART_APPROACH: CisternSegmentDef = {
+  id: 'seg_span1',
+  name: 'Stage V — The Heart Approach',
+  subtitle: 'The Long Nave · Distant Heart Light',
+  ww: 2400,
+  wh: 780,
+  floorY: 390,
+  hasFloorChasm: false,
+  killPlaneY: 820,
+  spawnX: 140,
+  spawnY: 390,
+  leashMinX: 44,
+  leashMaxX: 2356,
+  gateX: 2290,
+  gateY: 390,
+  portalLabel: 'ENTER THE HEART CATHEDRAL [E]',
+  basins: [],
+  geysers: [],
+  platforms: [
+    { x: 50, y: 260, w: 260, h: 14, tier: 'low', arch: 'terrace', safeFromFlood: true },
+    { x: 350, y: 278, w: 1660, h: 14, tier: 'mid', arch: 'bridge', safeFromFlood: true },
+    { x: 2050, y: 260, w: 300, h: 14, tier: 'high', arch: 'terrace', safeFromFlood: true }
+  ],
+  solids: buildWalls(2400, 780),
+  cameraZoom: 0.68
+};
+
 const STAGE_5_SPAN_1 = buildSpanSegment(
   'seg_span1',
   'Stage V-A — First Aqueduct Span',
@@ -818,12 +845,12 @@ export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLa
   },
 
   2: {
-    ...STAGE_2_APPROACH,
+    ...STAGE_2_ARENA,
     stage: 2,
     code: 'II',
     shortName: 'Thalassar, The Gate Warden',
     kind: 'boss',
-    segments: [STAGE_2_APPROACH, STAGE_2_ARENA],
+    segments: [STAGE_2_ARENA, STAGE_2_APPROACH],
     softEnrageSec: 340,
     hardEnrageSec: 480,
     palette: {
@@ -900,12 +927,12 @@ export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLa
   },
 
   5: {
-    ...STAGE_5_SPAN_1,
+    ...STAGE_5_HEART_APPROACH,
     stage: 5,
     code: 'V',
-    shortName: 'The Collapsing Span',
+    shortName: 'The Heart Approach',
     kind: 'gauntlet',
-    segments: [STAGE_5_SPAN_1, STAGE_5_SPAN_2, STAGE_5_SPAN_3],
+    segments: [STAGE_5_HEART_APPROACH],
     palette: {
       bgTop: '#02060a',
       bgMid: '#051018',
@@ -915,14 +942,14 @@ export const CISTERN_STAGE_LAYOUTS: Record<1 | 2 | 3 | 4 | 5 | 6, CisternStageLa
       stoneLight: '#244557',
       bronze: '#7d6134',
       bronzeBright: '#cfa652',
-      glyphGlow: '#38bdf8',
+      glyphGlow: '#fde68a',
       fogColor: '#02080e',
-      fogAlpha: 0.44,
+      fogAlpha: 0.36,
       waterTint: 'rgba(2, 6, 12, 0.92)',
-      waterCrest: '#38bdf8'
+      waterCrest: '#fde68a'
     },
-    wipeFlavor: 'Stone remembers every step that lingered too long.',
-    coachingTip: 'Three linked 5,200px aqueduct spans! Stones crumble in ~1.4s — time the moving lifts & brine geysers, hold the mid-span plate, and look away from Mirror Husks!'
+    wipeFlavor: 'Silence carries farther than iron.',
+    coachingTip: 'Walk the long nave toward the distant Heart light.'
   },
 
   6: {

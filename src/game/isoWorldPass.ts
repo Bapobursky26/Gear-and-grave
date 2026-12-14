@@ -111,6 +111,7 @@ let smoothCamX = 0;
 let smoothCamY = 0;
 let smoothZoom = 1;
 let lastCamKey = '';
+let camVistaGraceT = 0;
 
 function drawIsoPortalGate(
   g: CanvasRenderingContext2D,
@@ -932,39 +933,55 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
 
   const isCisternWorld = Boolean(S.mode === 'run' && S.cisternRaid);
   const cisternLayout = isCisternWorld ? getCisternStageLayout(S.cisternRaid.stage, S.cisternRaid.segmentId) : null;
-  let targetZoom = isCisternWorld && cisternLayout?.cameraZoom ? Math.max(0.76, cisternLayout.cameraZoom) : 1;
+  let targetZoom = isCisternWorld && cisternLayout?.cameraZoom ? Math.max(0.68, cisternLayout.cameraZoom) : 1;
 
   // Subtle combat zoom-in during active non-vista run encounters so combat reads larger & punchier
   const hasLiveCombatFoes =
     S.mode === 'run' &&
     foes.some((f) => !f.dead && f.type !== 'dummy' && (!f.raidWaitingPull || S.cisternRaid?.pullState === 'active'));
-  if (hasLiveCombatFoes && !S.cisternRaid?.vista && !S.cinematic) {
+  if (hasLiveCombatFoes && !S.cisternRaid?.vista && !S.cisternRaid?.entryCutscene && !S.cinematic) {
     targetZoom = Math.min(1.06, targetZoom * 1.05);
   }
 
-  // Scripted Cistern Vista Camera Composition
-  if (isCisternWorld && S.cisternRaid?.vista && P) {
-    const v = S.cisternRaid.vista;
-    const p = clamp(v.t / Math.max(0.1, v.maxT), 0, 1);
+  const dtCam = clamp(lastFrameDt || 0.016, 0.001, 0.05);
+  if (camVistaGraceT > 0) camVistaGraceT = Math.max(0, camVistaGraceT - dtCam);
+
+  // Scripted Cistern Opening Descent Cutscene -> Vista Camera Composition -> Boss Seal Stare
+  const ec = isCisternWorld ? S.cisternRaid?.entryCutscene : null;
+  const activeVista = isCisternWorld ? S.cisternRaid?.vista : null;
+  const isBossStare = Boolean(isCisternWorld && S.cisternRaid?.pullState === 'countdown' && P);
+  if (ec && P) {
+    const p = clamp(ec.t / Math.max(0.1, ec.maxT || 1.95), 0, 1);
+    const ease = p * p * (3 - 2 * p);
+    focusX = P.x + 84 * ease;
+    focusY = P.y - 16 * ease;
+    targetZoom = clamp(0.92 - 0.10 * ease, 0.68, 1.0);
+    camVistaGraceT = 1.4;
+  } else if (activeVista && P) {
+    const p = clamp(activeVista.t / Math.max(0.1, activeVista.maxT), 0, 1);
     const easeInOut = (u: number) => u * u * (3 - 2 * u);
-    const weight = p < 0.24 ? easeInOut(p / 0.24) : p > 0.72 ? easeInOut((1 - p) / 0.28) : 1;
-    focusX = P.x + (v.targetX - P.x) * weight;
-    focusY = P.y + (v.targetY - P.y) * weight;
-    targetZoom = clamp(targetZoom + (v.zoomDelta || -0.14) * weight, 0.64, 1.0);
-  } else if (isCisternWorld && S.cisternRaid?.pullState === 'countdown' && P) {
+    const weight = p < 0.22 ? easeInOut(p / 0.22) : p > 0.78 ? easeInOut((1 - p) / 0.22) : 1;
+    focusX = P.x + (activeVista.targetX - P.x) * weight;
+    focusY = P.y + (activeVista.targetY - P.y) * weight;
+    targetZoom = clamp(targetZoom + (activeVista.zoomDelta || -0.14) * weight, 0.56, 1.0);
+    camVistaGraceT = 1.4;
+  } else if (isBossStare && P) {
     const stareBoss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
     if (stareBoss) {
-      const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.0, 0, 1);
-      const w = sp < 0.25 ? sp / 0.25 : sp > 0.85 ? (1 - sp) / 0.15 : 1;
-      focusX = P.x + (stareBoss.x - P.x) * 0.36 * w;
-      focusY = P.y + (stareBoss.y - P.y) * 0.26 * w;
+      const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.1, 0, 1);
+      const ease = sp * sp * (3 - 2 * sp);
+      const w = sp < 0.28 ? ease / 0.28 : sp > 0.86 ? (1 - sp) / 0.14 : 1;
+      focusX = P.x + (stareBoss.x - P.x) * 0.58 * clamp(w, 0, 1);
+      focusY = P.y + (stareBoss.y - P.y) * 0.42 * clamp(w, 0, 1);
+      targetZoom = clamp(targetZoom * (1 + 0.08 * clamp(w, 0, 1)), 0.68, 0.94);
+      camVistaGraceT = 1.1;
     }
   }
 
   const camKey = `${S.mode}|${S.room || 0}|${S.cisternRaid?.stage || 0}|${S.cisternRaid?.segmentId || ''}|${WW}x${WH}`;
-  const dtCam = clamp(lastFrameDt || 0.016, 0.001, 0.05);
-  const zoomAlpha = 1 - Math.exp(-7.5 * dtCam);
-  const posAlpha = 1 - Math.exp(-12.5 * dtCam);
+  const isCinematicCam = Boolean(ec || activeVista || isBossStare || camVistaGraceT > 0);
+  const zoomAlpha = 1 - Math.exp(-(isCinematicCam ? 4.8 : 7.5) * dtCam);
+  const posAlpha = 1 - Math.exp(-(isCinematicCam ? 4.6 : 12.5) * dtCam);
   if (camKey !== lastCamKey || !Number.isFinite(smoothCamX) || !Number.isFinite(smoothCamY)) {
     lastCamKey = camKey;
     smoothZoom = targetZoom;
@@ -978,7 +995,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     const curViewH = H / smoothZoom;
     const desiredCamX = WW <= curViewW ? (WW - curViewW) * 0.5 : clamp(focusX - curViewW * 0.5, 0, Math.max(0, WW - curViewW));
     const desiredCamY = WH <= curViewH ? (WH - curViewH) * 0.5 : clamp(focusY - curViewH * 0.52, 0, Math.max(0, WH - curViewH));
-    if (Math.hypot(desiredCamX - smoothCamX, desiredCamY - smoothCamY) > 260) {
+    if (!isCinematicCam && Math.hypot(desiredCamX - smoothCamX, desiredCamY - smoothCamY) > 260) {
       smoothCamX = desiredCamX;
       smoothCamY = desiredCamY;
     } else {
@@ -1624,6 +1641,15 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       });
     }
 
+    if (en.solo) {
+      drawables.push({
+        sortY: en.solo.y + 32,
+        draw: () => {
+          text('SANCTUM TRAINING YARD', Math.round(((en.solo.x + (en.group?.x || en.solo.x)) / 2)), en.solo.y + 30, '#f59e0b', 'center');
+        }
+      });
+    }
+
     // 5 Pinnacle Boss Thrones along northern gallery
     const pinnaclesUnlocked = isQuestSystemUnlocked ? isQuestSystemUnlocked('pinnacles') : true;
     (ENDGAME_HUB_ISO.pinnaclePositions || []).forEach((pp, idx) => {
@@ -1670,13 +1696,74 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       });
     });
 
-    // Cistern Stage I — Center Sluice Resonator + Floating Destiny-Style Sluice Oracles (NO permanent answer glow!)
+    // Cistern Stage I — West Entry Threshold Stone Iris + Courtyard Darkness Veil + Center Sluice Resonator + Floating Sluice Oracles
     if (S.cisternRaid && S.cisternRaid.stage === 1 && Array.isArray(S.cisternRaid.braziers)) {
       const cr = S.cisternRaid;
       const showHints = Boolean(cr.practice && cr.practiceHints);
       const activeFlashOrder = typeof cr.brazierFlashActiveOrder === 'number' ? cr.brazierFlashActiveOrder : -1;
+      const anyHostile = cr.braziers.some((b: any) => (b.wrongFlashT || 0) > 0);
       const anchors1 = getCisternStageAnchors(1);
       const targetB = activeFlashOrder >= 0 ? cr.braziers.find((x: any) => x.orderIdx === activeFlashOrder) : null;
+
+      // Courtyard atmospheric dim when an Oracle wakes or screams so the Oracle commands the room
+      if (activeFlashOrder >= 0 || anyHostile) {
+        drawables.push({
+          sortY: 12,
+          draw: (ctx2d) => {
+            ctx2d.save();
+            ctx2d.fillStyle = anyHostile ? 'rgba(28, 4, 14, 0.42)' : 'rgba(2, 7, 16, 0.36)';
+            ctx2d.fillRect(0, 0, WW, WH);
+            ctx2d.restore();
+          }
+        });
+      }
+
+      // West Entry Stone Iris Archway (opens dynamically during the Opening Descent Cutscene!)
+      const irisOpen = cr.entryCutscene ? clamp((cr.entryCutscene.t - 0.12) / 0.65, 0, 1) : 1;
+      drawables.push({
+        sortY: 482,
+        draw: (ctx2d) => {
+          const ix = 76;
+          const iy = 480;
+          ctx2d.save();
+          // Cold doorway light spilling eastward as the stone iris parts
+          if (irisOpen > 0.05) {
+            const beam = ctx2d.createLinearGradient(ix, iy, ix + 190 * irisOpen, iy);
+            beam.addColorStop(0, `rgba(127, 224, 255, ${(0.34 * irisOpen).toFixed(3)})`);
+            beam.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx2d.fillStyle = beam;
+            ctx2d.beginPath();
+            ctx2d.moveTo(ix, iy - 34);
+            ctx2d.lineTo(ix + 190 * irisOpen, iy - 56);
+            ctx2d.lineTo(ix + 190 * irisOpen, iy + 56);
+            ctx2d.lineTo(ix, iy + 20);
+            ctx2d.closePath();
+            ctx2d.fill();
+          }
+          // Stone piers & carved bronze arch lintel
+          ctx2d.fillStyle = '#0c1c26';
+          ctx2d.fillRect(ix - 20, iy - 58, 11, 58);
+          ctx2d.fillRect(ix + 9, iy - 58, 11, 58);
+          ctx2d.fillStyle = '#1d394a';
+          ctx2d.fillRect(ix - 24, iy - 66, 48, 12);
+          ctx2d.strokeStyle = '#c9934c';
+          ctx2d.lineWidth = 1.6;
+          ctx2d.strokeRect(ix - 24, iy - 66, 48, 12);
+          // Sliding dual stone-and-bronze iris leaves
+          const leafSlide = Math.round(irisOpen * 12);
+          const leafW = Math.max(0, 12 - leafSlide);
+          if (leafW > 0) {
+            ctx2d.fillStyle = '#182b36';
+            ctx2d.fillRect(ix - 10, iy - 54, leafW, 54);
+            ctx2d.fillRect(ix + 10 - leafW, iy - 54, leafW, 54);
+            ctx2d.strokeStyle = '#9a7b4f';
+            ctx2d.strokeRect(ix - 10, iy - 54, leafW, 54);
+            ctx2d.strokeRect(ix + 10 - leafW, iy - 54, leafW, 54);
+          }
+          ctx2d.restore();
+        }
+      });
+
       drawables.push({
         sortY: anchors1.center.y,
         draw: (ctx2d) => {
@@ -1701,8 +1788,8 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
             y: ry,
             t: tNow,
             state: targetB ? 'singing' : 'dormant',
-            scale: 0.85,
-            hoverHeight: 34,
+            scale: 0.72,
+            hoverHeight: 24,
             darkensRoom: false
           });
         }
@@ -1751,6 +1838,43 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
             }
           }
         });
+      });
+    }
+
+    // Cistern Stage II Boss Hall — West Sluice Seal Iris slamming shut when Thalassar engages!
+    if (S.cisternRaid && S.cisternRaid.stage === 2 && cisternLayout?.isBossSegment) {
+      const cr2 = S.cisternRaid;
+      const sealFrac =
+        cr2.pullState === 'waiting'
+          ? 0
+          : cr2.pullState === 'countdown'
+            ? clamp(1 - (cr2.pullCountdown || 0) / 2.1, 0, 1)
+            : 1;
+      drawables.push({
+        sortY: 612,
+        draw: (ctx2d) => {
+          const sx = 306;
+          const sy = 610;
+          ctx2d.save();
+          ctx2d.fillStyle = '#0e1d27';
+          ctx2d.fillRect(sx - 20, sy - 58, 10, 58);
+          ctx2d.fillRect(sx + 10, sy - 58, 10, 58);
+          ctx2d.fillStyle = '#1b3544';
+          ctx2d.fillRect(sx - 24, sy - 66, 48, 12);
+          ctx2d.strokeStyle = sealFrac > 0.1 ? '#f59e0b' : '#64748b';
+          ctx2d.lineWidth = 1.6;
+          ctx2d.strokeRect(sx - 24, sy - 66, 48, 12);
+          const leafW = Math.round(sealFrac * 12);
+          if (leafW > 0) {
+            ctx2d.fillStyle = '#1a2c38';
+            ctx2d.fillRect(sx - 10, sy - 54, leafW, 54);
+            ctx2d.fillRect(sx + 10 - leafW, sy - 54, leafW, 54);
+            ctx2d.strokeStyle = '#d4a150';
+            ctx2d.strokeRect(sx - 10, sy - 54, leafW, 54);
+            ctx2d.strokeRect(sx + 10 - leafW, sy - 54, leafW, 54);
+          }
+          ctx2d.restore();
+        }
       });
     }
 
@@ -2506,11 +2630,26 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         });
       }
       const sm = mpClient.sampleRemotePlayer(rp.playerId, lastFrameDt);
-      const rx = sm ? sm.x : rp.x;
-      const ry = sm ? sm.y : rp.y;
-      const rz = sm?.z ?? rp.z ?? 0;
-      const rFace = sm ? sm.face : rp.face;
-      const rAim = sm ? sm.aimAngle : rFace > 0 ? 0 : Math.PI;
+      let rx = sm ? sm.x : rp.x;
+      let ry = sm ? sm.y : rp.y;
+      let rz = sm?.z ?? rp.z ?? 0;
+      let rFace = sm ? sm.face : rp.face;
+      let rAim = sm ? sm.aimAngle : rFace > 0 ? 0 : Math.PI;
+      let rWalkT = sm ? sm.walkT : 0;
+      const ec = S.cisternRaid?.entryCutscene;
+      if (ec && Array.isArray(ec.formation)) {
+        const slot = ec.formation.find((f: any) => f.playerId === rp.playerId);
+        if (slot) {
+          const fFrac = clamp((ec.t - (0.35 + (slot.delay || 0))) / Math.max(0.25, (ec.maxT || 1.95) - (0.35 + (slot.delay || 0))), 0, 1);
+          const fEase = fFrac * fFrac * (3 - 2 * fFrac);
+          rx = slot.startX + (slot.endX - slot.startX) * fEase;
+          ry = slot.y;
+          rz = 0;
+          rFace = 1;
+          rAim = 0;
+          rWalkT = fFrac > 0.02 && fFrac < 0.98 ? ec.t * 11 : 0;
+        }
+      }
       const rProxy = {
         x: rx,
         y: ry,
@@ -2518,7 +2657,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         vx: 0,
         vy: 0,
         face: rFace,
-        walkT: sm ? sm.walkT : 0,
+        walkT: rWalkT,
         spectral: rp.spectral,
         downed: !!rp.downed,
         roll: sm ? sm.roll : 0,
@@ -2538,9 +2677,17 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
             weaponBase: rp.gearVisuals?.main?.base || rp.gearVisuals?.weaponBase,
             isYamato: (rp.gearVisuals?.main?.base || rp.gearVisuals?.weaponBase) === 'yamato',
             gear: rp.gearVisuals,
+            race: rp.race || 'human',
             cloakColor: rp.appearance?.cloakColor,
-            skinColor: rp.appearance?.skinColor,
-            hairColor: rp.appearance?.hairColor
+            skinColor: rp.appearance?.skin || rp.appearance?.skinColor,
+            hairColor: rp.appearance?.hairColor,
+            eyeColor: rp.appearance?.eyeColor,
+            trimColor: rp.appearance?.trimColor,
+            hairStyle: rp.appearance?.hairStyle,
+            detail: rp.appearance?.detail,
+            backStyle: rp.appearance?.backStyle,
+            auraStyle: rp.appearance?.auraStyle,
+            hideHelm: Boolean(rp.appearance?.hideHelm)
           });
           const hpRatio = clamp((rp.hp || 0) / Math.max(1, rp.maxHp || 100), 0, 1);
           box(rx - 14, ry - 32 - rz, 28, 3, '#101421');
@@ -2588,16 +2735,24 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         ctx2d.restore();
         drawIsoPlayer(
           ctx2d,
-          { x: bx, y: by, z: 0, vx: 0, vy: 0, face: P.bodyFace || 1, walkT: 0, spectral: false, roll: 0, swing: 0, aimAngle: (P.bodyFace || 1) > 0 ? 0 : Math.PI },
+          { x: bx, y: by, z: 0, vx: 0, vy: 0, face: P.bodyFace || 1, walkT: 0, spectral: false, roll: 0, swing: 0, aimAngle: (P.bodyFace || 1) > 0 ? 0.25 : Math.PI - 0.25 },
           hero?.cls || 'warrior',
           tNow,
           {
             weaponBase: ST?.weapon,
             isYamato: hasU('yamato'),
             gear: hero?.gear,
+            race: hero?.race || 'human',
             cloakColor: hero?.appearance?.cloakColor,
-            skinColor: hero?.appearance?.skinColor,
-            hairColor: hero?.appearance?.hairColor
+            skinColor: hero?.appearance?.skin || hero?.appearance?.skinColor,
+            hairColor: hero?.appearance?.hairColor,
+            eyeColor: hero?.appearance?.eyeColor,
+            trimColor: hero?.appearance?.trimColor,
+            hairStyle: hero?.appearance?.hairStyle,
+            detail: hero?.appearance?.detail,
+            backStyle: hero?.appearance?.backStyle,
+            auraStyle: hero?.appearance?.auraStyle,
+            hideHelm: Boolean(hero?.appearance?.hideHelm)
           }
         );
         if (Math.hypot(P.x - bx, P.y - by) > 36) {
@@ -2635,9 +2790,17 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           weaponBase: ST?.weapon,
           isYamato: hasU('yamato'),
           gear: hero?.gear,
+          race: hero?.race || 'human',
           cloakColor: hero?.appearance?.cloakColor,
-          skinColor: hero?.appearance?.skinColor,
-          hairColor: hero?.appearance?.hairColor
+          skinColor: hero?.appearance?.skin || hero?.appearance?.skinColor,
+          hairColor: hero?.appearance?.hairColor,
+          eyeColor: hero?.appearance?.eyeColor,
+          trimColor: hero?.appearance?.trimColor,
+          hairStyle: hero?.appearance?.hairStyle,
+          detail: hero?.appearance?.detail,
+          backStyle: hero?.appearance?.backStyle,
+          auraStyle: hero?.appearance?.auraStyle,
+          hideHelm: Boolean(hero?.appearance?.hideHelm)
         });
       }
     });

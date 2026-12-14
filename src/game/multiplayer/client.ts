@@ -1638,6 +1638,7 @@ export class MultiplayerClient {
       | 'sym_drop'
       | 'sym_pickup'
       | 'sym_dunk'
+      | 'oracle_attune'
       | 'conduit'
       | 'side_key'
       | 'vault_node'
@@ -1671,6 +1672,7 @@ export class MultiplayerClient {
       | 'sym_drop'
       | 'sym_pickup'
       | 'sym_dunk'
+      | 'oracle_attune'
       | 'conduit'
       | 'side_key'
       | 'vault_node'
@@ -1736,6 +1738,20 @@ export class MultiplayerClient {
       sideKeyFound?: boolean;
       dunkedCount?: number;
       floodInset?: number;
+      stage1SeqStarted?: boolean;
+      wardenRitual?: {
+        phase: 'playback' | 'listen' | 'resetting' | 'dps';
+        round: number;
+        seq: number[];
+        step: number;
+        dpsT?: number;
+        seqCursor?: number;
+        playbackActiveIdx?: number;
+        wrongFlashIdx?: number;
+        wrongFlashT?: number;
+        chainBreaks?: number;
+        wardenState?: 'sealed' | 'breached' | 'collapse';
+      };
       safeZone?: { x: number; y: number; r: number; active: boolean; warning?: boolean };
     },
     force = false

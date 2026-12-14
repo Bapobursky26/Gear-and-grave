@@ -12,6 +12,7 @@ import { PixelCanvas, makeRamp, getCachedSprite, blitSprite } from './pixelSprit
 import { drawDetailedEnemyArt } from './pixelEnemySprites';
 import { drawCisternEnemy as drawCisternEnemyArt } from './cisternEnemySprites';
 import { drawPinnacleBossArt, drawPinnacleBossPreview as drawPinnacleBossPreviewArt } from './pixelBossSprites';
+import { drawIsoPlayer } from './isoRenderer';
 
 export const drawDetailedEnemy = drawDetailedEnemyArt;
 export const drawCisternEnemy = drawCisternEnemyArt;
@@ -1539,44 +1540,61 @@ export function drawHeroPreviewCanvas(
   ctx.imageSmoothingEnabled = false;
   const w = canvas.width;
   const h = canvas.height;
-  const daisH = Math.max(12, Math.round(h * 0.18));
+  const daisH = Math.max(14, Math.round(h * 0.19));
   const daisTop = h - daisH;
 
   // Atmospheric pixel-art stone alcove studio backdrop
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#0e1426');
-  grad.addColorStop(0.68, '#1d2742');
-  grad.addColorStop(1, '#12182b');
+  grad.addColorStop(0, '#0b1020');
+  grad.addColorStop(0.62, '#1a243e');
+  grad.addColorStop(1, '#0f1526');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle background masonry lines & framed alcove arch
-  ctx.fillStyle = 'rgba(255,255,255,0.035)';
-  for (let by = 10; by < daisTop; by += 12) {
+  // Carved stone alcove arch & masonry courses
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  for (let by = 8; by < daisTop; by += 12) {
     ctx.fillRect(0, by, w, 1);
   }
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(w / 2, Math.round(daisTop * 0.56), Math.round(w * 0.43), Math.PI, Math.PI * 2);
+  ctx.moveTo(Math.round(w * 0.07), Math.round(daisTop * 0.56));
+  ctx.lineTo(Math.round(w * 0.07), daisTop);
+  ctx.moveTo(Math.round(w * 0.93), Math.round(daisTop * 0.56));
+  ctx.lineTo(Math.round(w * 0.93), daisTop);
+  ctx.stroke();
 
   // Ornate pixel-art pedestal dais scaled cleanly to canvas height
-  ctx.fillStyle = '#090b14';
+  ctx.fillStyle = '#080b14';
   ctx.fillRect(0, daisTop - 2, w, daisH + 2);
-  ctx.fillStyle = '#2b3654';
+  ctx.fillStyle = '#232e4a';
   ctx.fillRect(0, daisTop, w, daisH);
-  ctx.fillStyle = '#5d70a3';
-  ctx.fillRect(0, daisTop, w, Math.max(3, Math.round(daisH * 0.22)));
-  ctx.fillStyle = '#a9bae6';
+  ctx.fillStyle = '#475985';
+  ctx.fillRect(0, daisTop, w, Math.max(4, Math.round(daisH * 0.28)));
+  ctx.fillStyle = '#9bb0e0';
   ctx.fillRect(0, daisTop, w, 1);
 
   const race = RACES[raceId] || RACES.human;
-  const glowCol = race.traits.auraColor || '#7fe0ff';
+  const app = normalizeAppearance(appearance, raceId);
+  const glowCol = race.traits.auraColor || app.trimColor || race.color || '#7fe0ff';
   ctx.save();
-  const glowR = Math.round(Math.min(w, h) * 0.44);
-  const rg = ctx.createRadialGradient(w / 2, daisTop - glowR * 0.65, 3, w / 2, daisTop - glowR * 0.65, glowR);
-  rg.addColorStop(0, glowCol + '42');
+  const glowR = Math.round(Math.min(w, h) * 0.46);
+  const rg = ctx.createRadialGradient(w / 2, daisTop - glowR * 0.62, 3, w / 2, daisTop - glowR * 0.62, glowR);
+  rg.addColorStop(0, glowCol + '48');
   rg.addColorStop(1, glowCol + '00');
   ctx.fillStyle = rg;
   ctx.beginPath();
-  ctx.arc(w / 2, daisTop - glowR * 0.65, glowR, 0, Math.PI * 2);
+  ctx.arc(w / 2, daisTop - glowR * 0.62, glowR, 0, Math.PI * 2);
   ctx.fill();
+
+  // Subtle floor ring on the dais top
+  ctx.strokeStyle = glowCol + '55';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(w / 2, daisTop + Math.round(daisH * 0.34), Math.round(w * 0.25), Math.round(daisH * 0.16), 0, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 
   const defaultGear =
@@ -1593,22 +1611,46 @@ export function drawHeroPreviewCanvas(
               ? { main: { base: 'pistolblade', rar: 2 }, off: { base: 'ammo_pouch', rar: 2 }, armor: { base: 'hy_ar_ev_chest', rar: 2 }, belt: { base: 'belt_gunbreaker', rar: 2 } }
               : { main: { base: 'staff', rar: 2 }, off: { base: 'focus', rar: 2 }, armor: { base: 'es_vestment', rar: 2 }, belt: { base: 'belt_arcanist', rar: 2 } });
 
-  // Fit hero (30 world units tall + weapon/wings ~35 wide) cleanly with generous headroom on ANY card size!
-  const fitScale = Math.max(1.5, Math.min(3.1, Math.min((daisTop - 8) / 31, (w - 10) / 35)));
-  // Shift hero slightly left when facing right so held weapon has plenty of breathing room on small cards
-  const heroWorldX = Math.round((w * 0.45) / fitScale);
-  // Boots end at pixel 56 of 60-px sprite (4px padding at bottom -> +2 world units sits boots flush on daisTop!)
-  const heroWorldY = Math.round((daisTop + 3) / fitScale);
+  // Fit 3/4 isometric hero cleanly onto the stone dais with full headroom for tall races, horns, halos & wings!
+  const fitScale = Math.max(1.65, Math.min(3.55, Math.min((daisTop - 10) / 36, (w - 14) / 42)));
+  const heroWorldX = Math.round((w * 0.5) / fitScale);
+  const heroWorldY = Math.round((daisTop + Math.round(daisH * 0.34)) / fitScale);
 
   ctx.save();
   ctx.scale(fitScale, fitScale);
-  ctx.imageSmoothingEnabled = false;
-  drawDetailedHero(
+  drawIsoPlayer(
     ctx,
-    { x: heroWorldX, y: heroWorldY, vx: 0, vy: 0, face: 1, onGround: true, aimAngle: -0.25, walkT: 0, roll: 0, swing: 0 },
-    { cls: clsId, race: raceId, appearance, gear: defaultGear, asc: null },
-    { t },
-    heroWorldY
+    {
+      x: heroWorldX,
+      y: heroWorldY,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      face: 1,
+      aimAngle: Math.PI * 0.36,
+      walkT: 0,
+      roll: 0,
+      swing: 0
+    },
+    clsId,
+    t,
+    {
+      isRemote: true,
+      gear: defaultGear,
+      weaponBase: defaultGear?.main?.base,
+      isYamato: defaultGear?.main?.u === 'yamato',
+      race: raceId,
+      skinColor: app.skin,
+      hairColor: app.hairColor,
+      eyeColor: app.eyeColor,
+      cloakColor: app.cloakColor,
+      trimColor: app.trimColor,
+      hairStyle: app.hairStyle,
+      detail: app.detail,
+      backStyle: app.backStyle,
+      auraStyle: app.auraStyle,
+      hideHelm: app.hideHelm
+    }
   );
   ctx.restore();
 }

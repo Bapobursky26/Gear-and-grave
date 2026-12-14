@@ -27,6 +27,7 @@ export type MusicTrackId =
   | 'cistern_explore'
   | 'cistern_gallery'
   | 'cistern_span'
+  | 'cistern_heart_approach'
   | 'cistern_vista'
   | 'cistern_seal'
   | 'cistern_warden'
@@ -1398,6 +1399,53 @@ const TRACKS: Record<Exclude<MusicTrackId, 'silence'>, TrackSpec> = {
     echoMix: 0.36,
     echoTime: 0.5,
     intensity: 0.84
+  },
+
+  // 14. Stage V — Heart Approach Nave (Thin sparse entry bell -> full swelling cathedral motif)
+  cistern_heart_approach: {
+    id: 'cistern_heart_approach',
+    label: 'The Heart Approach — Thin to Swell',
+    bpm: 60,
+    stepsPerBar: 8,
+    chords: [
+      [38, 45, 50, 57],
+      [46, 53, 58, 62],
+      [43, 50, 55, 58],
+      [45, 52, 57, 62],
+      [38, 45, 50, 57, 65],
+      [41, 48, 53, 60, 65],
+      [46, 53, 57, 62, 69],
+      [45, 52, 57, 64, 69]
+    ],
+    melodyA: [
+      74, null, null, 81, 82, null, null, 77,
+      74, null, null, null, 76, null, null, null,
+      74, null, null, 81, 82, null, 86, null,
+      81, null, 77, null, 74, null, null, null
+    ],
+    melodyB: [
+      74, null, 81, null, 82, null, 86, null,
+      84, null, 81, null, 77, null, null, null,
+      74, null, 77, null, 82, null, 81, null,
+      76, null, 74, null, null, null, null, null
+    ],
+    arp: [
+      62, null, 69, null, 70, null, 65, null,
+      58, null, 65, null, 69, null, 62, null
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 880,
+    padGain: 0.16,
+    leadVoice: 'strings',
+    leadGain: 0.14,
+    bassWave: 'sine',
+    bassGain: 0.16,
+    bassPattern: [1, 0, 0, 0, 2, 0, 0, 0],
+    perc: 'none',
+    percGain: 0,
+    echoMix: 0.58,
+    echoTime: 0.75,
+    intensity: 0.86
   }
 };
 
@@ -1690,6 +1738,9 @@ export class SoundtrackEngine {
     const bar = layer.barIndex;
     const chord = spec.chords[bar % spec.chords.length];
 
+    const isSwellTrack = spec.id === 'cistern_heart_approach';
+    const dyn = this.dynamicIntensity;
+
     // 1. Warm evolving pad chord on bar downbeat (overlaps slightly into next bar so loops are seamless!)
     if (step === 0) {
       const barDur = stepDur * spec.stepsPerBar;
@@ -1703,7 +1754,14 @@ export class SoundtrackEngine {
       if (bassMidi < 28) bassMidi += 12;
       if (bassCode === 2) bassMidi += 7;
       else if (bassCode === 3) bassMidi += 12;
-      this.playBassNote(layer, bassMidi, t, stepDur * 1.7);
+      if (isSwellTrack) {
+        const origBass = spec.bassGain;
+        spec.bassGain = origBass * (0.45 + dyn * 0.95);
+        this.playBassNote(layer, bassMidi, t, stepDur * 1.7);
+        spec.bassGain = origBass;
+      } else {
+        this.playBassNote(layer, bassMidi, t, stepDur * 1.7);
+      }
     }
 
     // 3. Counter-arpeggio (gentle subtle motion; blooms richer as dynamicIntensity rises)
@@ -1711,8 +1769,15 @@ export class SoundtrackEngine {
       const arpIdx = (bar * spec.stepsPerBar + step) % spec.arp.length;
       const arpMidi = spec.arp[arpIdx];
       if (arpMidi !== null) {
-        const arpVel = (layer.cycleIndex % 2 === 0 ? 0.048 : 0.038) * (1 + this.dynamicIntensity * 0.42);
-        this.playVoice(layer, 'harp', arpMidi, t, stepDur * 1.65, arpVel);
+        if (isSwellTrack) {
+          if (dyn > 0.2) {
+            const swellArp = 0.045 * Math.min(1, (dyn - 0.2) / 0.8);
+            this.playVoice(layer, 'harp', arpMidi, t, stepDur * 1.65, swellArp);
+          }
+        } else {
+          const arpVel = (layer.cycleIndex % 2 === 0 ? 0.048 : 0.038) * (1 + dyn * 0.42);
+          this.playVoice(layer, 'harp', arpMidi, t, stepDur * 1.65, arpVel);
+        }
       }
     }
 
@@ -1734,14 +1799,28 @@ export class SoundtrackEngine {
         spec.id !== 'cistern_seal';
       const quietBreath = isAmbient && layer.cycleIndex % 4 === 3 && bar % 2 === 1;
       if (!quietBreath) {
-        const humanVel = spec.leadGain * (0.86 + ((step * 17 + bar * 7) % 10) * 0.025) * (1 + this.dynamicIntensity * 0.14);
-        this.playVoice(layer, spec.leadVoice, melMidi, t, stepDur * 2.4, humanVel);
+        if (isSwellTrack) {
+          // Sparse lone bell at west entrance -> swelling cathedral strings as player walks east
+          const bellVel = spec.leadGain * (0.28 + (1 - dyn) * 0.22);
+          this.playVoice(layer, 'bell', melMidi, t, stepDur * 2.2, bellVel);
+          if (dyn > 0.25) {
+            const strGain = spec.leadGain * 1.25 * Math.min(1, (dyn - 0.25) / 0.75);
+            this.playVoice(layer, 'strings', melMidi, t, stepDur * 2.8, strGain);
+          }
+          if (dyn > 0.62) {
+            const hiGain = spec.leadGain * 0.7 * Math.min(1, (dyn - 0.62) / 0.38);
+            this.playVoice(layer, 'strings', melMidi + 12, t, stepDur * 2.6, hiGain);
+          }
+        } else {
+          const humanVel = spec.leadGain * (0.86 + ((step * 17 + bar * 7) % 10) * 0.025) * (1 + dyn * 0.14);
+          this.playVoice(layer, spec.leadVoice, melMidi, t, stepDur * 2.4, humanVel);
+        }
       }
     }
 
     // 5. Subtle rhythmic percussion / pulse (scales density cleanly with dynamicIntensity!)
     if (spec.perc !== 'none' && spec.percGain > 0) {
-      const dynPercGain = spec.percGain * (1 + this.dynamicIntensity * 0.35);
+      const dynPercGain = spec.percGain * (1 + dyn * 0.35);
       this.playPerc(layer, step, t, spec.perc, dynPercGain);
     }
   }
@@ -1750,13 +1829,17 @@ export class SoundtrackEngine {
     if (!this.ctx) return;
     const ctx = this.ctx;
     const spec = layer.spec;
-    const perNoteGain = spec.padGain / Math.max(2, notes.length);
+    const isSwellTrack = spec.id === 'cistern_heart_approach';
+    const dyn = this.dynamicIntensity;
+    const gainScale = isSwellTrack ? 0.35 + dyn * 1.15 : 1;
+    const cutoff = isSwellTrack ? 220 + dyn * (spec.padCutoff - 220) * 1.35 : spec.padCutoff;
+    const perNoteGain = (spec.padGain * gainScale) / Math.max(2, notes.length);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(spec.padCutoff * 0.72, t);
-    filter.frequency.linearRampToValueAtTime(spec.padCutoff, t + dur * 0.42);
-    filter.frequency.linearRampToValueAtTime(spec.padCutoff * 0.75, t + dur);
+    filter.frequency.setValueAtTime(cutoff * 0.72, t);
+    filter.frequency.linearRampToValueAtTime(cutoff, t + dur * 0.42);
+    filter.frequency.linearRampToValueAtTime(cutoff * 0.75, t + dur);
     filter.Q.value = 0.7;
 
     const env = ctx.createGain();

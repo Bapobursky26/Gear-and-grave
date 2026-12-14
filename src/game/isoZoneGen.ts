@@ -2,15 +2,16 @@
 /**
  * Gear & Grave — Procedural Multi-Room Isometric Zone Generator (PoE / Diablo Style)
  *
- * Replaces single cramped boxes with interconnected multi-room Zones on one continuous
- * 3/4 isometric floor plane:
- *   1. Graph first: selects a layout template ('line', 'line_branches', 'loop', 'hub_spokes')
- *      and assigns room roles ('entrance', 'combat', 'landmark', 'treasure', 'elite', 'exit').
- *   2. Geometry second: places generously scaled rooms (enough space to dodge-circle 4–6 foes)
- *      connected by short walkable corridors/bridges on N/E/S/W sockets.
+ * Replaces rigid grid boxes with 15–30 organically placed non-grid interconnected
+ * chambers on one continuous 3/4 isometric floor plane:
+ *   1. Organic 2D Graph & Freeform Placement: picks a structural mood ('winding_wilds',
+ *      'sprawling_branches', 'looping_catacombs', 'multi_hub') and places 15–30 varied
+ *      chambers at continuous 2D angles and non-uniform offsets (zero square grid alignment!).
+ *   2. L-Corridors & Straight Spans: connects rooms via straight walkways when aligned
+ *      or 2-segment L-shaped corridors/bridges with mathematically carved wall openings.
  *   3. Act Identity & Outdoor Mix: every Act gets unique floor material, border treatment
  *      (trees/canals/iron fences/magma/chasm), 3–5 signature props, ambient light tint, and
- *      30–55% outdoor rooms (with open horizon/sky rims) where the Act permits.
+ *      30–60% outdoor rooms (with open horizon/sky rims) where the Act permits.
  *   4. Spirit Wall Safety: Spirit Alcoves ONLY spawn in dedicated interior side pockets,
  *      strictly far away from entrances, corridors, and exits — never trapping the player's body.
  */
@@ -18,7 +19,7 @@
 import type { IsoArenaLayout, IsoDecal, IsoProp, IsoSolid, WorldPos } from './isoWorld';
 import { nudgeClearOfIsoSolids } from './isoWorld';
 
-export type ZoneGraphTemplate = 'line' | 'line_branches' | 'loop' | 'hub_spokes';
+export type ZoneGraphTemplate = 'winding_wilds' | 'sprawling_branches' | 'looping_catacombs' | 'multi_hub';
 export type ZoneRoomRole = 'entrance' | 'combat' | 'landmark' | 'treasure' | 'elite' | 'exit';
 export type CardinalDir = 'N' | 'E' | 'S' | 'W';
 
@@ -203,246 +204,334 @@ function hashSeed(str: string): () => number {
   };
 }
 
-const OPPOSITE: Record<CardinalDir, CardinalDir> = { N: 'S', S: 'N', E: 'W', W: 'E' };
-const DIR_DELTA: Record<CardinalDir, [number, number]> = {
-  N: [0, -1],
-  S: [0, 1],
-  E: [1, 0],
-  W: [-1, 0]
-};
-
-interface GraphNode {
+interface PlacedNode {
   id: number;
-  gx: number;
-  gy: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  heading: number;
   role: ZoneRoomRole;
-  neighbors: Map<CardinalDir, number>;
+  neighbors: number[];
   distFromStart: number;
 }
 
-function buildZoneGraph(
+function rectsOverlapWithPad(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  pad: number
+): boolean {
+  return Math.abs(ax - bx) < (aw + bw) * 0.5 + pad && Math.abs(ay - by) < (ah + bh) * 0.5 + pad;
+}
+
+function segmentIntersectsRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number
+): boolean {
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  return maxX > rx && minX < rx + rw && maxY > ry && minY < ry + rh;
+}
+
+function randomChamberDims(rng: () => number, isEntrance: boolean): { w: number; h: number } {
+  if (isEntrance) {
+    return {
+      w: 440 + Math.floor(rng() * 70),
+      h: 320 + Math.floor(rng() * 55)
+    };
+  }
+  const shapeRoll = rng();
+  if (shapeRoll < 0.24) {
+    // Wide rectangular gallery / causeway hall
+    return {
+      w: 540 + Math.floor(rng() * 140),
+      h: 270 + Math.floor(rng() * 65)
+    };
+  }
+  if (shapeRoll < 0.48) {
+    // Tall deep chamber / nave
+    return {
+      w: 350 + Math.floor(rng() * 85),
+      h: 430 + Math.floor(rng() * 105)
+    };
+  }
+  if (shapeRoll < 0.68) {
+    // Compact side pocket / annex
+    return {
+      w: 340 + Math.floor(rng() * 90),
+      h: 270 + Math.floor(rng() * 75)
+    };
+  }
+  // Grand asymmetrical battle arena
+  return {
+    w: 470 + Math.floor(rng() * 150),
+    h: 340 + Math.floor(rng() * 110)
+  };
+}
+
+function buildOrganicZoneGraph(
   rng: () => number,
   targetRooms: number,
   template: ZoneGraphTemplate
-): GraphNode[] {
-  const nodes: GraphNode[] = [];
-  const byCoord = new Map<string, GraphNode>();
-  const key = (gx: number, gy: number) => `${gx},${gy}`;
+): { nodes: PlacedNode[]; edges: [number, number][] } {
+  const nodes: PlacedNode[] = [];
+  const edges: [number, number][] = [];
+  const edgeSet = new Set<string>();
 
-  const addNode = (gx: number, gy: number, role: ZoneRoomRole = 'combat'): GraphNode => {
-    const k = key(gx, gy);
-    const ex = byCoord.get(k);
-    if (ex) return ex;
-    const n: GraphNode = { id: nodes.length, gx, gy, role, neighbors: new Map(), distFromStart: 0 };
-    nodes.push(n);
-    byCoord.set(k, n);
-    return n;
+  const addEdge = (a: PlacedNode, b: PlacedNode) => {
+    if (a.id === b.id) return;
+    const k = a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`;
+    if (edgeSet.has(k)) return;
+    edgeSet.add(k);
+    a.neighbors.push(b.id);
+    b.neighbors.push(a.id);
+    edges.push([a.id, b.id]);
   };
 
-  const connect = (a: GraphNode, b: GraphNode) => {
-    const dx = b.gx - a.gx;
-    const dy = b.gy - a.gy;
-    let dir: CardinalDir | null = null;
-    if (dx === 1 && dy === 0) dir = 'E';
-    else if (dx === -1 && dy === 0) dir = 'W';
-    else if (dx === 0 && dy === 1) dir = 'S';
-    else if (dx === 0 && dy === -1) dir = 'N';
-    if (!dir) return;
-    a.neighbors.set(dir, b.id);
-    b.neighbors.set(OPPOSITE[dir], a.id);
+  const entDim = randomChamberDims(rng, true);
+  const baseHeading = rng() * Math.PI * 2;
+  const start: PlacedNode = {
+    id: 0,
+    cx: 0,
+    cy: 0,
+    w: entDim.w,
+    h: entDim.h,
+    heading: baseHeading,
+    role: 'entrance',
+    neighbors: [],
+    distFromStart: 0
+  };
+  nodes.push(start);
+
+  const MIN_ROOM_PAD = 112;
+  const spineGoal =
+    template === 'winding_wilds'
+      ? Math.max(7, Math.floor(targetRooms * 0.62))
+      : template === 'multi_hub'
+        ? Math.max(5, Math.floor(targetRooms * 0.36))
+        : Math.max(6, Math.floor(targetRooms * 0.48));
+
+  const tryPlaceChild = (parent: PlacedNode, angleBias: number, spread: number, dims: { w: number; h: number }): PlacedNode | null => {
+    for (let attempt = 0; attempt < 56; attempt++) {
+      const ang =
+        attempt < 24
+          ? angleBias + (rng() - 0.5) * spread
+          : rng() * Math.PI * 2;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      // Directional half-extents projected smoothly so adjacent rooms keep natural organic spacing
+      const projA = Math.abs(cos) * (parent.w * 0.5) + Math.abs(sin) * (parent.h * 0.5);
+      const projB = Math.abs(cos) * (dims.w * 0.5) + Math.abs(sin) * (dims.h * 0.5);
+      const corridorGap = 148 + rng() * 190 + (attempt > 28 ? (attempt - 28) * 14 : 0);
+      const dist = projA + projB + corridorGap;
+      const candX = Math.round(parent.cx + cos * dist);
+      const candY = Math.round(parent.cy + sin * dist);
+
+      let blocked = false;
+      for (let j = 0; j < nodes.length; j++) {
+        const o = nodes[j];
+        if (rectsOverlapWithPad(candX, candY, dims.w, dims.h, o.cx, o.cy, o.w, o.h, MIN_ROOM_PAD)) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) {
+        const node: PlacedNode = {
+          id: nodes.length,
+          cx: candX,
+          cy: candY,
+          w: dims.w,
+          h: dims.h,
+          heading: ang,
+          role: 'combat',
+          neighbors: [],
+          distFromStart: 0
+        };
+        nodes.push(node);
+        addEdge(parent, node);
+        return node;
+      }
+    }
+    return null;
   };
 
-  const start = addNode(0, 0, 'entrance');
-
-  if (template === 'loop') {
-    // 2x2 or 3x2 scenic loop + 1-2 side spurs so exploration loops back naturally
-    const loopW = targetRooms >= 8 ? 3 : 2;
-    const loopH = 2;
-    const gridNodes: GraphNode[][] = [];
-    for (let y = 0; y < loopH; y++) {
-      gridNodes[y] = [];
-      for (let x = 0; x < loopW; x++) {
-        gridNodes[y][x] = addNode(x, y, x === 0 && y === 0 ? 'entrance' : 'combat');
-      }
-    }
-    // Perimeter ring links
-    for (let x = 0; x < loopW - 1; x++) {
-      connect(gridNodes[0][x], gridNodes[0][x + 1]);
-      connect(gridNodes[loopH - 1][x], gridNodes[loopH - 1][x + 1]);
-    }
-    connect(gridNodes[0][0], gridNodes[1][0]);
-    connect(gridNodes[0][loopW - 1], gridNodes[1][loopW - 1]);
-    // Extend exit & optional branch from far right
-    const exitTail = addNode(loopW, rng() < 0.5 ? 0 : 1, 'exit');
-    connect(gridNodes[exitTail.gy][loopW - 1], exitTail);
-    if (nodes.length < targetRooms) {
-      const spurBase = gridNodes[0][Math.min(1, loopW - 1)];
-      const spur = addNode(spurBase.gx, -1, 'elite');
-      connect(spurBase, spur);
-    }
-    if (nodes.length < targetRooms) {
-      const spur2Base = gridNodes[1][Math.min(1, loopW - 1)];
-      const spur2 = addNode(spur2Base.gx, 2, 'treasure');
-      connect(spur2Base, spur2);
-    }
-  } else if (template === 'hub_spokes') {
-    // Entrance -> Central Grand Landmark Hub -> 3–4 spokes (N, E, S, plus extended main exit)
-    const hub = addNode(1, 0, 'landmark');
-    connect(start, hub);
-    const north = addNode(1, -1, 'elite');
-    connect(hub, north);
-    const south = addNode(1, 1, 'treasure');
-    connect(hub, south);
-    const east1 = addNode(2, 0, 'combat');
-    connect(hub, east1);
-    const east2 = addNode(3, 0, 'exit');
-    connect(east1, east2);
-    if (nodes.length < targetRooms) {
-      const ne = addNode(2, -1, 'combat');
-      connect(north, ne);
-      connect(east1, ne);
-    }
-    if (nodes.length < targetRooms) {
-      const se = addNode(2, 1, 'combat');
-      connect(south, se);
-    }
-  } else if (template === 'line') {
-    // Winding scenic spine with gentle turns + 1 side treasure pocket
-    let cur = start;
-    const mainLen = Math.max(4, targetRooms - 1);
-    const dirChoices: CardinalDir[] = ['E', 'E', 'S', 'N'];
-    for (let i = 1; i < mainLen; i++) {
-      let placed: GraphNode | null = null;
-      const tries = [...dirChoices].sort(() => rng() - 0.5);
-      for (let ti = 0; ti < tries.length; ti++) {
-        const d = tries[ti];
-        const [dx, dy] = DIR_DELTA[d];
-        const nx = cur.gx + dx;
-        const ny = cur.gy + dy;
-        if (nx < 0 || ny < -2 || ny > 2) continue;
-        if (!byCoord.has(key(nx, ny))) {
-          placed = addNode(nx, ny, 'combat');
-          connect(cur, placed);
-          cur = placed;
-          break;
-        }
-      }
-      if (!placed) {
-        const nx = cur.gx + 1;
-        placed = addNode(nx, cur.gy, 'combat');
-        connect(cur, placed);
-        cur = placed;
-      }
-    }
-    // Add 1 side pocket off mid-spine
-    const mid = nodes[Math.max(1, Math.floor(nodes.length * 0.45))];
-    for (const d of ['N', 'S'] as CardinalDir[]) {
-      const [dx, dy] = DIR_DELTA[d];
-      if (!byCoord.has(key(mid.gx + dx, mid.gy + dy))) {
-        const pocket = addNode(mid.gx + dx, mid.gy + dy, 'treasure');
-        connect(mid, pocket);
-        break;
-      }
-    }
-  } else {
-    // 'line_branches' (Classic PoE / Diablo spine + 2–3 distinct side wings!)
-    let cur = start;
-    const spineLen = Math.max(4, Math.min(6, targetRooms - 2));
-    for (let i = 1; i < spineLen; i++) {
-      const stepDirs: CardinalDir[] = i === 1 ? ['E'] : rng() < 0.68 ? ['E', 'S', 'N'] : ['S', 'N', 'E'];
-      let nextN: GraphNode | null = null;
-      for (const d of stepDirs) {
-        const [dx, dy] = DIR_DELTA[d];
-        const nx = cur.gx + dx;
-        const ny = cur.gy + dy;
-        if (nx < 0 || ny < -2 || ny > 2) continue;
-        if (!byCoord.has(key(nx, ny))) {
-          nextN = addNode(nx, ny, 'combat');
-          connect(cur, nextN);
-          cur = nextN;
-          break;
-        }
-      }
-      if (!nextN) {
-        nextN = addNode(cur.gx + 1, cur.gy, 'combat');
-        connect(cur, nextN);
-        cur = nextN;
-      }
-    }
-    // Attach side branches off intermediate spine nodes
-    const branchCandidates = nodes.slice(1, Math.max(2, nodes.length - 1));
-    let safety = 0;
-    while (nodes.length < targetRooms && safety < 24) {
-      safety++;
-      const host = branchCandidates[Math.floor(rng() * branchCandidates.length)] || nodes[1];
-      const dirs: CardinalDir[] = (['N', 'S', 'E', 'W'] as CardinalDir[]).sort(() => rng() - 0.5);
-      for (const d of dirs) {
-        const [dx, dy] = DIR_DELTA[d];
-        const nx = host.gx + dx;
-        const ny = host.gy + dy;
-        if (nx < 0 || ny < -2 || ny > 2) continue;
-        if (!byCoord.has(key(nx, ny))) {
-          const br = addNode(nx, ny, nodes.length % 2 === 0 ? 'elite' : 'treasure');
-          connect(host, br);
-          if (nodes.length < targetRooms && rng() < 0.35) {
-            branchCandidates.push(br);
-          }
-          break;
-        }
-      }
+  // Phase 1: Organic meandering main spine (continuous headings — never locked to compass grid!)
+  let spineTip = start;
+  for (let i = 1; i < spineGoal && nodes.length < targetRooms; i++) {
+    const dims = randomChamberDims(rng, false);
+    const turn = (rng() - 0.5) * 1.45;
+    const placed = tryPlaceChild(spineTip, spineTip.heading + turn, 0.9, dims);
+    if (placed) {
+      spineTip = placed;
+    } else {
+      // Fall back to an earlier node if coiled tightly
+      const alt = nodes[Math.max(0, nodes.length - 2 - Math.floor(rng() * Math.min(3, nodes.length)))];
+      const fb = tryPlaceChild(alt, alt.heading + (rng() - 0.5) * 2.2, Math.PI, dims);
+      if (fb) spineTip = fb;
     }
   }
 
-  // BFS distance from start to assign deterministic Entrance -> Landmark -> Exit & Side roles
-  const q: GraphNode[] = [start];
+  // Phase 2: Organic branching wings, side spurs, and clustered sub-paths up to targetRooms
+  let guard = 0;
+  while (nodes.length < targetRooms && guard < 180) {
+    guard++;
+    // Prefer low-degree interior nodes for branches, occasionally extending leaf wings
+    const pool = nodes.filter((n) => n.neighbors.length < 4);
+    const candidates = pool.length > 0 ? pool : nodes;
+    let parent: PlacedNode;
+    if (template === 'multi_hub' && rng() < 0.55) {
+      const hubs = candidates.filter((n) => n.id > 0 && n.neighbors.length >= 2);
+      parent = hubs.length ? hubs[Math.floor(rng() * hubs.length)] : candidates[Math.floor(rng() * candidates.length)];
+    } else if (rng() < 0.65) {
+      const sidePool = candidates.filter((n) => n.neighbors.length <= 2);
+      parent = sidePool.length ? sidePool[Math.floor(rng() * sidePool.length)] : candidates[Math.floor(rng() * candidates.length)];
+    } else {
+      parent = candidates[Math.floor(rng() * candidates.length)];
+    }
+    const dims = randomChamberDims(rng, false);
+    const sideAngle = parent.heading + (rng() < 0.5 ? 1 : -1) * (0.95 + rng() * 1.15);
+    tryPlaceChild(parent, sideAngle, 1.35, dims);
+  }
+
+  // Phase 3: Add 2–5 organic loop shortcuts between nearby non-adjacent rooms (no pass-through collisions)
+  const loopGoal = template === 'looping_catacombs' ? 5 : 3;
+  let loopsAdded = 0;
+  for (let aIdx = 1; aIdx < nodes.length && loopsAdded < loopGoal; aIdx++) {
+    const a = nodes[aIdx];
+    if (a.neighbors.length >= 3) continue;
+    let bestB: PlacedNode | null = null;
+    let bestDist = 920;
+    for (let bIdx = aIdx + 2; bIdx < nodes.length; bIdx++) {
+      const b = nodes[bIdx];
+      if (b.neighbors.length >= 3 || a.neighbors.includes(b.id)) continue;
+      const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+      if (d < bestDist && d > 360) {
+        // Ensure a 2-leg L-corridor elbow roughly clears third-party rooms
+        const elbowX = b.cx;
+        const elbowY = a.cy;
+        const hitsOther = nodes.some((o) => {
+          if (o.id === a.id || o.id === b.id) return false;
+          return (
+            segmentIntersectsRect(a.cx, a.cy, elbowX, elbowY, o.cx - o.w * 0.5 - 32, o.cy - o.h * 0.5 - 32, o.w + 64, o.h + 64) ||
+            segmentIntersectsRect(elbowX, elbowY, b.cx, b.cy, o.cx - o.w * 0.5 - 32, o.cy - o.h * 0.5 - 32, o.w + 64, o.h + 64)
+          );
+        });
+        if (!hitsOther) {
+          bestDist = d;
+          bestB = b;
+        }
+      }
+    }
+    if (bestB) {
+      addEdge(a, bestB);
+      loopsAdded++;
+    }
+  }
+
+  // BFS from entrance to compute topological depth across the organic graph
+  const q: PlacedNode[] = [start];
   const seen = new Set<number>([start.id]);
   start.distFromStart = 0;
-  while (q.length) {
+  while (q.length > 0) {
     const u = q.shift()!;
-    u.neighbors.forEach((vid) => {
+    for (let ni = 0; ni < u.neighbors.length; ni++) {
+      const vid = u.neighbors[ni];
       if (!seen.has(vid)) {
         seen.add(vid);
         const v = nodes[vid];
         v.distFromStart = u.distFromStart + 1;
         q.push(v);
       }
-    });
-  }
-
-  // Furthest node from entrance becomes the main Exit room
-  let farthest = nodes[nodes.length - 1];
-  for (let i = 1; i < nodes.length; i++) {
-    if (nodes[i].distFromStart > farthest.distFromStart || (nodes[i].distFromStart === farthest.distFromStart && nodes[i].gx > farthest.gx)) {
-      farthest = nodes[i];
     }
   }
-  farthest.role = 'exit';
 
-  // Ensure exactly 1 scenic Landmark room near the middle of the zone
-  if (!nodes.some((n) => n.role === 'landmark')) {
-    const midCandidates = nodes
-      .filter((n) => n.id !== start.id && n.id !== farthest.id)
-      .sort((a, b) => Math.abs(a.distFromStart - Math.ceil(farthest.distFromStart * 0.55)) - Math.abs(b.distFromStart - Math.ceil(farthest.distFromStart * 0.55)));
-    if (midCandidates.length) midCandidates[0].role = 'landmark';
+  // Farthest room (both topologically & Euclidean tie-break) becomes the hidden Exit chamber
+  let exitNode = nodes[nodes.length - 1];
+  for (let i = 1; i < nodes.length; i++) {
+    const n = nodes[i];
+    const bestEuc = Math.hypot(exitNode.cx, exitNode.cy);
+    const nEuc = Math.hypot(n.cx, n.cy);
+    if (n.distFromStart > exitNode.distFromStart || (n.distFromStart === exitNode.distFromStart && nEuc > bestEuc)) {
+      exitNode = n;
+    }
+  }
+  exitNode.role = 'exit';
+
+  // Resize exit chamber so its portal arena breathes comfortably
+  exitNode.w = Math.max(exitNode.w, 500);
+  exitNode.h = Math.max(exitNode.h, 360);
+
+  // Assign 1–2 Landmark vistas in mid-depth chambers
+  const midTarget = Math.max(2, Math.round(exitNode.distFromStart * 0.52));
+  const landmarkCandidates = nodes
+    .filter((n) => n.id !== start.id && n.id !== exitNode.id)
+    .sort((a, b) => Math.abs(a.distFromStart - midTarget) - Math.abs(b.distFromStart - midTarget));
+  if (landmarkCandidates.length > 0) {
+    landmarkCandidates[0].role = 'landmark';
+    landmarkCandidates[0].w = Math.max(landmarkCandidates[0].w, 580);
+    landmarkCandidates[0].h = Math.max(landmarkCandidates[0].h, 400);
+  }
+  if (nodes.length >= 20 && landmarkCandidates.length > 3) {
+    const secondLm = landmarkCandidates.find((n) => n.role === 'combat' && Math.abs(n.distFromStart - landmarkCandidates[0].distFromStart) >= 3);
+    if (secondLm) {
+      secondLm.role = 'landmark';
+      secondLm.w = Math.max(secondLm.w, 560);
+      secondLm.h = Math.max(secondLm.h, 390);
+    }
   }
 
-  // Assign at least 1 Elite wing and 1 Treasure pocket on dead-end leaves if available
-  const leaves = nodes.filter((n) => n.id !== start.id && n.id !== farthest.id && n.role !== 'landmark' && n.neighbors.size === 1);
-  if (leaves.length >= 1 && !nodes.some((n) => n.role === 'elite')) {
-    leaves[0].role = 'elite';
+  // Assign 2–3 Elite & 2–3 Treasure chambers prioritizing dead-end branches & deep spurs
+  const leaves = nodes
+    .filter((n) => n.id !== start.id && n.id !== exitNode.id && n.role === 'combat' && n.neighbors.length === 1)
+    .sort((a, b) => b.distFromStart - a.distFromStart);
+  const nonSpecial = nodes
+    .filter((n) => n.id !== start.id && n.id !== exitNode.id && n.role === 'combat')
+    .sort((a, b) => b.distFromStart - a.distFromStart);
+
+  const eliteQuota = nodes.length >= 22 ? 3 : 2;
+  const treasureQuota = nodes.length >= 22 ? 3 : 2;
+  let elitesAssigned = 0;
+  let treasuresAssigned = 0;
+
+  for (let i = 0; i < leaves.length; i++) {
+    if (elitesAssigned < eliteQuota && i % 2 === 0) {
+      leaves[i].role = 'elite';
+      elitesAssigned++;
+    } else if (treasuresAssigned < treasureQuota) {
+      leaves[i].role = 'treasure';
+      treasuresAssigned++;
+    }
   }
-  if (leaves.length >= 2 && !nodes.some((n) => n.role === 'treasure')) {
-    leaves[1].role = 'treasure';
-  } else if (!nodes.some((n) => n.role === 'treasure')) {
-    const alt = nodes.find((n) => n.id !== start.id && n.id !== farthest.id && n.role === 'combat');
-    if (alt) alt.role = 'treasure';
+  for (let i = 0; i < nonSpecial.length && (elitesAssigned < eliteQuota || treasuresAssigned < treasureQuota); i++) {
+    if (nonSpecial[i].role !== 'combat') continue;
+    if (elitesAssigned < eliteQuota) {
+      nonSpecial[i].role = 'elite';
+      elitesAssigned++;
+    } else if (treasuresAssigned < treasureQuota) {
+      nonSpecial[i].role = 'treasure';
+      treasuresAssigned++;
+    }
   }
 
-  return nodes;
+  return { nodes, edges };
 }
 
 /**
- * Generates a full interconnected multi-room isometric Zone for a campaign / astrolabe depth!
+ * Generates a full interconnected non-grid multi-room isometric Zone (15–30 rooms) for a campaign / astrolabe depth!
  */
 export function buildIsoProceduralZone(
   seedStr: string,
@@ -459,77 +548,61 @@ export function buildIsoProceduralZone(
   const theme = getActVisualTheme(regionId);
   const depth = Math.max(1, opts?.depth || 1);
 
-  const templates: ZoneGraphTemplate[] = ['line_branches', 'loop', 'hub_spokes', 'line'];
+  const templates: ZoneGraphTemplate[] = ['winding_wilds', 'sprawling_branches', 'looping_catacombs', 'multi_hub'];
   const template = templates[Math.floor(rng() * templates.length)];
-  const targetRooms = opts?.tight ? 5 + Math.floor(rng() * 2) : Math.min(10, 6 + Math.floor(depth / 5) + Math.floor(rng() * 3));
+  // Enforce 15–30 interconnected non-grid chambers before players locate the undiscovered exit door!
+  const targetRooms = opts?.tight
+    ? 15 + Math.floor(rng() * 4) // 15–18
+    : Math.max(15, Math.min(30, 16 + Math.min(4, Math.floor(depth / 4)) + Math.floor(rng() * 11))); // 16–30
 
-  const graph = buildZoneGraph(rng, targetRooms, template);
+  const { nodes, edges } = buildOrganicZoneGraph(rng, targetRooms, template);
 
-  // Normalize grid coordinates so min gx=0, min gy=0
-  let minGx = Infinity;
-  let maxGx = -Infinity;
-  let minGy = Infinity;
-  let maxGy = -Infinity;
-  graph.forEach((n) => {
-    if (n.gx < minGx) minGx = n.gx;
-    if (n.gx > maxGx) maxGx = n.gx;
-    if (n.gy < minGy) minGy = n.gy;
-    if (n.gy > maxGy) maxGy = n.gy;
+  // Normalize bounding box into positive world space with clean outer margin
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  nodes.forEach((n) => {
+    const x0 = n.cx - n.w * 0.5;
+    const y0 = n.cy - n.h * 0.5;
+    const x1 = n.cx + n.w * 0.5;
+    const y1 = n.cy + n.h * 0.5;
+    if (x0 < minX) minX = x0;
+    if (y0 < minY) minY = y0;
+    if (x1 > maxX) maxX = x1;
+    if (y1 > maxY) maxY = y1;
   });
-  graph.forEach((n) => {
-    n.gx -= minGx;
-    n.gy -= minGy;
-  });
-  const gridCols = maxGx - minGx + 1;
-  const gridRows = maxGy - minGy + 1;
 
-  // Generous cell stride so every combat room fits a full dodge-circle + 4–6 enemies with breathing room!
-  const CELL_W = 680;
-  const CELL_H = 500;
-  const MARGIN_X = 120;
-  const MARGIN_Y = 120;
-  const CORR_W = 124; // wide comfortable corridor opening so player never snags on doorways
-  const CORR_H = 104;
+  const MARGIN = 150;
+  const shiftX = MARGIN - minX;
+  const shiftY = MARGIN - minY;
+  const ww = Math.round(maxX - minX + MARGIN * 2);
+  const wh = Math.round(maxY - minY + MARGIN * 2);
+
+  const CORR_W = 116; // wide comfortable corridor opening so player never snags on doorways or L-bends
+  const CORR_H = 100;
   const WALL_T = 26;
 
-  const ww = gridCols * CELL_W + MARGIN_X * 2;
-  const wh = gridRows * CELL_H + MARGIN_Y * 2;
-
   // Decide outdoor vs indoor per room (guarantee at least 1 outdoor room if act allows outdoor!)
-  const outdoorFlags = graph.map((n) => {
+  const outdoorFlags = nodes.map((n) => {
     if (theme.outdoorChance <= 0.05) return false;
     if (n.role === 'landmark' && theme.outdoorChance >= 0.3) return true;
     return rng() < theme.outdoorChance;
   });
   if (theme.outdoorChance >= 0.25 && !outdoorFlags.some(Boolean)) {
-    const pickIdx = graph.findIndex((n) => n.role === 'landmark' || n.role === 'combat');
+    const pickIdx = nodes.findIndex((n) => n.role === 'landmark' || n.role === 'combat');
     outdoorFlags[pickIdx >= 0 ? pickIdx : 0] = true;
   }
 
-  // Instantiate physical room rectangles centered inside their grid cells
-  const rooms: IsoZoneRoom[] = graph.map((n, idx) => {
-    const isLandmark = n.role === 'landmark';
+  // Instantiate physical room rectangles at their continuous organic coordinates
+  const rooms: IsoZoneRoom[] = nodes.map((n, idx) => {
     const isEntrance = n.role === 'entrance';
     const isExit = n.role === 'exit';
+    const isLandmark = n.role === 'landmark';
     const isTreasure = n.role === 'treasure';
-    const rw = isLandmark
-      ? 610
-      : isEntrance || isTreasure
-        ? 490 + Math.floor(rng() * 40)
-        : isExit
-          ? 540
-          : 540 + Math.floor(rng() * 60);
-    const rh = isLandmark
-      ? 430
-      : isEntrance || isTreasure
-        ? 360 + Math.floor(rng() * 30)
-        : isExit
-          ? 390
-          : 380 + Math.floor(rng() * 46);
-    const cellCx = MARGIN_X + n.gx * CELL_W + CELL_W * 0.5;
-    const cellCy = MARGIN_Y + n.gy * CELL_H + CELL_H * 0.5;
-    const rx = Math.round(cellCx - rw * 0.5);
-    const ry = Math.round(cellCy - rh * 0.5);
+    const isElite = n.role === 'elite';
+    const rx = Math.round(n.cx + shiftX - n.w * 0.5);
+    const ry = Math.round(n.cy + shiftY - n.h * 0.5);
     const rName = isEntrance
       ? 'Zone Entryway'
       : isExit
@@ -538,24 +611,25 @@ export function buildIsoProceduralZone(
           : 'Zone Waygate Court'
         : isLandmark
           ? theme.landmarkNames[Math.floor(rng() * theme.landmarkNames.length)]
-          : n.role === 'elite'
-            ? 'Vanguard Alcove'
+          : isElite
+            ? 'Elite Vanguard Wing'
             : isTreasure
               ? 'Hidden Reliquary Pocket'
               : theme.combatRoomNames[(idx + Math.floor(rng() * theme.combatRoomNames.length)) % theme.combatRoomNames.length];
+
     return {
       id: n.id,
-      gx: n.gx,
-      gy: n.gy,
+      gx: Math.round((rx - MARGIN) / 480),
+      gy: Math.round((ry - MARGIN) / 380),
       x: rx,
       y: ry,
-      w: rw,
-      h: rh,
+      w: Math.round(n.w),
+      h: Math.round(n.h),
       role: n.role,
       outdoor: outdoorFlags[idx],
       name: rName,
       landmarkKind: isLandmark ? theme.borderKind : undefined,
-      connections: Array.from(n.neighbors.keys()),
+      connections: [],
       discovered: n.role === 'entrance',
       spawned: n.role === 'entrance',
       cleared: n.role === 'entrance',
@@ -564,140 +638,277 @@ export function buildIsoProceduralZone(
     };
   });
 
-  // Helper: isElite check above needed definition cleanly
-  function isEliteRole(role: ZoneRoomRole): boolean {
-    return role === 'elite';
-  }
-  rooms.forEach((rm) => {
-    if (isEliteRole(rm.role)) rm.name = 'Elite Vanguard Wing';
-  });
-
   const solids: IsoSolid[] = [];
   const decals: IsoDecal[] = [];
   const props: IsoProp[] = [];
   const corridors: IsoZoneCorridor[] = [];
 
-  // 1. Build connecting corridors between adjacent graph nodes (only once per undirected edge)
-  const seenEdges = new Set<string>();
-  graph.forEach((n) => {
-    const rA = rooms[n.id];
-    n.neighbors.forEach((nbId, dir) => {
-      const eKey = n.id < nbId ? `${n.id}-${nbId}` : `${nbId}-${n.id}`;
-      if (seenEdges.has(eKey)) return;
-      seenEdges.add(eKey);
-      const rB = rooms[nbId];
-      const bothOutdoor = rA.outdoor && rB.outdoor;
-      const isBridge =
-        theme.borderKind === 'canal_quay' ||
-        theme.borderKind === 'magma_chasm' ||
-        theme.borderKind === 'bog_mist' ||
-        theme.borderKind === 'spillway_cliff';
+  const isBridgeTheme =
+    theme.borderKind === 'canal_quay' ||
+    theme.borderKind === 'magma_chasm' ||
+    theme.borderKind === 'bog_mist' ||
+    theme.borderKind === 'spillway_cliff';
 
-      if (dir === 'E' || dir === 'W') {
-        const leftR = rA.x < rB.x ? rA : rB;
-        const rightR = rA.x < rB.x ? rB : rA;
-        const cx1 = leftR.x + leftR.w - 4;
-        const cx2 = rightR.x + 4;
-        const cy = Math.round((leftR.y + leftR.h * 0.5 + rightR.y + rightR.h * 0.5) * 0.5 - CORR_H * 0.5);
-        const cw = Math.max(24, cx2 - cx1);
-        corridors.push({
-          x: cx1,
-          y: cy,
-          w: cw,
-          h: CORR_H,
-          dir: 'horizontal',
-          outdoor: bothOutdoor,
-          isBridge,
-          fromRoomId: leftR.id,
-          toRoomId: rightR.id
-        });
-        if (isBridge) {
-          decals.push({ x: cx1, y: cy + 4, w: cw, h: CORR_H - 8, kind: 'planks' });
-        } else {
-          decals.push({ x: cx1, y: cy + 16, w: cw, h: CORR_H - 32, kind: 'carpet', alpha: 0.28 });
-        }
-        // Corridor North & South guard rails / walls (never block the opening!)
-        const cKind: IsoSolid['kind'] = bothOutdoor && isBridge ? 'fence' : bothOutdoor && theme.borderKind === 'trees' ? 'fence' : 'wall';
-        const cMat: IsoSolid['material'] = cKind === 'fence' ? 'wood' : 'stone';
-        const cH = cKind === 'fence' ? 14 : 26;
-        solids.push(
-          { x: cx1, y: cy - WALL_T, w: cw, h: WALL_T, wallH: cH, kind: cKind, material: cMat, occludes: false, blocksShots: cKind === 'wall' },
-          { x: cx1, y: cy + CORR_H, w: cw, h: WALL_T, wallH: Math.min(14, cH), kind: cKind, material: cMat, occludes: false, blocksShots: false }
-        );
-        // Framing doorway lanterns/braziers
-        props.push(
-          { x: cx1 + 8, y: cy + 6, kind: 'lantern', color: theme.propAccent },
-          { x: cx2 - 8, y: cy + 6, kind: 'lantern', color: theme.propAccent }
-        );
-      } else {
-        const topR = rA.y < rB.y ? rA : rB;
-        const botR = rA.y < rB.y ? rB : rA;
-        const cy1 = topR.y + topR.h - 4;
-        const cy2 = botR.y + 4;
-        const cx = Math.round((topR.x + topR.w * 0.5 + botR.x + botR.w * 0.5) * 0.5 - CORR_W * 0.5);
-        const ch = Math.max(24, cy2 - cy1);
-        corridors.push({
-          x: cx,
-          y: cy1,
-          w: CORR_W,
-          h: ch,
-          dir: 'vertical',
-          outdoor: bothOutdoor,
-          isBridge,
-          fromRoomId: topR.id,
-          toRoomId: botR.id
-        });
-        if (isBridge) {
-          decals.push({ x: cx + 4, y: cy1, w: CORR_W - 8, h: ch, kind: 'planks' });
-        } else {
-          decals.push({ x: cx + 22, y: cy1, w: CORR_W - 44, h: ch, kind: 'carpet', alpha: 0.28 });
-        }
-        const cKind: IsoSolid['kind'] = bothOutdoor && isBridge ? 'fence' : bothOutdoor && theme.borderKind === 'trees' ? 'fence' : 'wall';
-        const cMat: IsoSolid['material'] = cKind === 'fence' ? 'wood' : 'stone';
-        const cH = cKind === 'fence' ? 14 : 24;
-        solids.push(
-          { x: cx - WALL_T, y: cy1, w: WALL_T, h: ch, wallH: cH, kind: cKind, material: cMat, occludes: false, blocksShots: cKind === 'wall' },
-          { x: cx + CORR_W, y: cy1, w: WALL_T, h: ch, wallH: cH, kind: cKind, material: cMat, occludes: false, blocksShots: cKind === 'wall' }
-        );
-        props.push(
-          { x: cx + 10, y: cy1 + 10, kind: 'lantern', color: theme.propAccent },
-          { x: cx + CORR_W - 10, y: cy2 - 10, kind: 'lantern', color: theme.propAccent }
-        );
-      }
-    });
+  const recordConnection = (rm: IsoZoneRoom, d: CardinalDir) => {
+    if (!rm.connections.includes(d)) rm.connections.push(d);
+  };
+
+  // 1. Connect each undirected edge via a straight span (when aligned) or a clean 2-segment L-corridor
+  edges.forEach(([idA, idB], edgeIdx) => {
+    const rA = rooms[idA];
+    const rB = rooms[idB];
+    const bothOutdoor = rA.outdoor && rB.outdoor;
+    const overlapX0 = Math.max(rA.x + 28, rB.x + 28);
+    const overlapX1 = Math.min(rA.x + rA.w - 28, rB.x + rB.w - 28);
+    const overlapY0 = Math.max(rA.y + 28, rB.y + 28);
+    const overlapY1 = Math.min(rA.y + rA.h - 28, rB.y + rB.h - 28);
+
+    const aCx = rA.x + rA.w * 0.5;
+    const aCy = rA.y + rA.h * 0.5;
+    const bCx = rB.x + rB.w * 0.5;
+    const bCy = rB.y + rB.h * 0.5;
+
+    const dx = bCx - aCx;
+    const dy = bCy - aCy;
+
+    // Straight Horizontal Corridor if strong Y-overlap and separated horizontally
+    if (overlapY1 - overlapY0 >= CORR_H + 8 && Math.abs(dx) >= (rA.w + rB.w) * 0.45) {
+      const leftR = aCx < bCx ? rA : rB;
+      const rightR = aCx < bCx ? rB : rA;
+      recordConnection(leftR, 'E');
+      recordConnection(rightR, 'W');
+      const cx1 = leftR.x + leftR.w - 10;
+      const cx2 = rightR.x + 10;
+      const midY = (overlapY0 + overlapY1) * 0.5;
+      const cy = Math.round(midY - CORR_H * 0.5);
+      const cw = Math.max(24, cx2 - cx1);
+      corridors.push({
+        x: cx1,
+        y: cy,
+        w: cw,
+        h: CORR_H,
+        dir: 'horizontal',
+        outdoor: bothOutdoor,
+        isBridge: isBridgeTheme,
+        fromRoomId: leftR.id,
+        toRoomId: rightR.id
+      });
+      return;
+    }
+
+    // Straight Vertical Corridor if strong X-overlap and separated vertically
+    if (overlapX1 - overlapX0 >= CORR_W + 8 && Math.abs(dy) >= (rA.h + rB.h) * 0.45) {
+      const topR = aCy < bCy ? rA : rB;
+      const botR = aCy < bCy ? rB : rA;
+      recordConnection(topR, 'S');
+      recordConnection(botR, 'N');
+      const cy1 = topR.y + topR.h - 10;
+      const cy2 = botR.y + 10;
+      const midX = (overlapX0 + overlapX1) * 0.5;
+      const cx = Math.round(midX - CORR_W * 0.5);
+      const ch = Math.max(24, cy2 - cy1);
+      corridors.push({
+        x: cx,
+        y: cy1,
+        w: CORR_W,
+        h: ch,
+        dir: 'vertical',
+        outdoor: bothOutdoor,
+        isBridge: isBridgeTheme,
+        fromRoomId: topR.id,
+        toRoomId: botR.id
+      });
+      return;
+    }
+
+    // 2-Segment L-Corridor! Choose H-first or V-first based on edge parity / relative offset
+    const horizFirst = Math.abs(dx) >= Math.abs(dy) ? edgeIdx % 3 !== 2 : edgeIdx % 3 === 0;
+    if (horizFirst) {
+      // Horizontal from rA (E or W edge) to x=bCx, then Vertical to rB (N or S edge)
+      const goingRight = bCx >= aCx;
+      const goingDown = bCy >= aCy;
+      const hY = Math.round(Math.max(rA.y + 24, Math.min(rA.y + rA.h - CORR_H - 24, aCy - CORR_H * 0.5)));
+      const vX = Math.round(Math.max(rB.x + 24, Math.min(rB.x + rB.w - CORR_W - 24, bCx - CORR_W * 0.5)));
+      const hStartX = goingRight ? rA.x + rA.w - 10 : vX;
+      const hEndX = goingRight ? vX + CORR_W : rA.x + 10;
+      const vStartY = goingDown ? hY : rB.y + rB.h - 10;
+      const vEndY = goingDown ? rB.y + 10 : hY + CORR_H;
+
+      recordConnection(rA, goingRight ? 'E' : 'W');
+      recordConnection(rB, goingDown ? 'N' : 'S');
+
+      corridors.push({
+        x: Math.min(hStartX, hEndX),
+        y: hY,
+        w: Math.max(CORR_W, Math.abs(hEndX - hStartX)),
+        h: CORR_H,
+        dir: 'horizontal',
+        outdoor: bothOutdoor,
+        isBridge: isBridgeTheme,
+        fromRoomId: rA.id,
+        toRoomId: rB.id
+      });
+      corridors.push({
+        x: vX,
+        y: Math.min(vStartY, vEndY),
+        w: CORR_W,
+        h: Math.max(CORR_H, Math.abs(vEndY - vStartY)),
+        dir: 'vertical',
+        outdoor: bothOutdoor,
+        isBridge: isBridgeTheme,
+        fromRoomId: rA.id,
+        toRoomId: rB.id
+      });
+    } else {
+      // Vertical from rA (N or S edge) to y=bCy, then Horizontal to rB (E or W edge)
+      const goingRight = bCx >= aCx;
+      const goingDown = bCy >= aCy;
+      const vX = Math.round(Math.max(rA.x + 24, Math.min(rA.x + rA.w - CORR_W - 24, aCx - CORR_W * 0.5)));
+      const hY = Math.round(Math.max(rB.y + 24, Math.min(rB.y + rB.h - CORR_H - 24, bCy - CORR_H * 0.5)));
+      const vStartY = goingDown ? rA.y + rA.h - 10 : hY;
+      const vEndY = goingDown ? hY + CORR_H : rA.y + 10;
+      const hStartX = goingRight ? vX : rB.x + rB.w - 10;
+      const hEndX = goingRight ? rB.x + 10 : vX + CORR_W;
+
+      recordConnection(rA, goingDown ? 'S' : 'N');
+      recordConnection(rB, goingRight ? 'W' : 'E');
+
+      corridors.push({
+        x: vX,
+        y: Math.min(vStartY, vEndY),
+        w: CORR_W,
+        h: Math.max(CORR_H, Math.abs(vEndY - vStartY)),
+        dir: 'vertical',
+        outdoor: bothOutdoor,
+        isBridge: isBridgeTheme,
+        fromRoomId: rA.id,
+        toRoomId: rB.id
+      });
+      corridors.push({
+        x: Math.min(hStartX, hEndX),
+        y: hY,
+        w: Math.max(CORR_W, Math.abs(hEndX - hStartX)),
+        h: CORR_H,
+        dir: 'horizontal',
+        outdoor: bothOutdoor,
+        isBridge: isBridgeTheme,
+        fromRoomId: rA.id,
+        toRoomId: rB.id
+      });
+    }
   });
 
-  // 2. Build perimeter walls/borders around each room WITH clean carved doorways matching corridors
+  // Helper to subtract intervals cleanly from any wall strip
+  const subtractIntervals = (start: number, end: number, holes: [number, number][]): [number, number][] => {
+    let segs: [number, number][] = [[start, end]];
+    holes
+      .slice()
+      .sort((a, b) => a[0] - b[0])
+      .forEach(([hs, he]) => {
+        const next: [number, number][] = [];
+        segs.forEach(([s, e]) => {
+          if (he <= s || hs >= e) {
+            next.push([s, e]);
+          } else {
+            if (hs > s + 6) next.push([s, hs]);
+            if (he < e - 6) next.push([he, e]);
+          }
+        });
+        segs = next;
+      });
+    return segs;
+  };
+
+  // Collect all walkable floor rectangles (rooms + corridors) so NO corridor guard-rail ever blocks an L-corner or doorway!
+  const overlapsRectX = (rx: number, ry: number, rw: number, rh: number, y0: number, y1: number): [number, number] | null => {
+    if (ry + rh < y0 || ry > y1) return null;
+    return [rx - 2, rx + rw + 2];
+  };
+  const overlapsRectY = (rx: number, ry: number, rw: number, rh: number, x0: number, x1: number): [number, number] | null => {
+    if (rx + rw < x0 || rx > x1) return null;
+    return [ry - 2, ry + rh + 2];
+  };
+
+  // Emit corridor decals & corner-safe guard rails/walls
+  corridors.forEach((c, ci) => {
+    const cKind: IsoSolid['kind'] = c.outdoor && isBridgeTheme ? 'fence' : c.outdoor && theme.borderKind === 'trees' ? 'fence' : 'wall';
+    const cMat: IsoSolid['material'] = cKind === 'fence' ? 'wood' : 'stone';
+    const cH = cKind === 'fence' ? 14 : 24;
+
+    if (c.dir === 'horizontal') {
+      if (c.isBridge) decals.push({ x: c.x + 2, y: c.y + 4, w: Math.max(8, c.w - 4), h: c.h - 8, kind: 'planks' });
+      else decals.push({ x: c.x + 2, y: c.y + 16, w: Math.max(8, c.w - 4), h: c.h - 32, kind: 'carpet', alpha: 0.28 });
+
+      const topHoles: [number, number][] = [];
+      const botHoles: [number, number][] = [];
+      rooms.forEach((rm) => {
+        const th = overlapsRectX(rm.x, rm.y, rm.w, rm.h, c.y - WALL_T, c.y + 2);
+        if (th) topHoles.push(th);
+        const bh = overlapsRectX(rm.x, rm.y, rm.w, rm.h, c.y + c.h - 2, c.y + c.h + WALL_T);
+        if (bh) botHoles.push(bh);
+      });
+      corridors.forEach((oc, oci) => {
+        if (oci === ci) return;
+        const th = overlapsRectX(oc.x, oc.y, oc.w, oc.h, c.y - WALL_T, c.y + 2);
+        if (th) topHoles.push(th);
+        const bh = overlapsRectX(oc.x, oc.y, oc.w, oc.h, c.y + c.h - 2, c.y + c.h + WALL_T);
+        if (bh) botHoles.push(bh);
+      });
+
+      subtractIntervals(c.x, c.x + c.w, topHoles).forEach(([s, e]) => {
+        solids.push({ x: s, y: c.y - WALL_T, w: e - s, h: WALL_T, wallH: cH, kind: cKind, material: cMat, occludes: false, blocksShots: cKind === 'wall' });
+      });
+      subtractIntervals(c.x, c.x + c.w, botHoles).forEach(([s, e]) => {
+        solids.push({ x: s, y: c.y + c.h, w: e - s, h: WALL_T, wallH: Math.min(14, cH), kind: cKind, material: cMat, occludes: false, blocksShots: false });
+      });
+    } else {
+      if (c.isBridge) decals.push({ x: c.x + 4, y: c.y + 2, w: c.w - 8, h: Math.max(8, c.h - 4), kind: 'planks' });
+      else decals.push({ x: c.x + 20, y: c.y + 2, w: c.w - 40, h: Math.max(8, c.h - 4), kind: 'carpet', alpha: 0.28 });
+
+      const leftHoles: [number, number][] = [];
+      const rightHoles: [number, number][] = [];
+      rooms.forEach((rm) => {
+        const lh = overlapsRectY(rm.x, rm.y, rm.w, rm.h, c.x - WALL_T, c.x + 2);
+        if (lh) leftHoles.push(lh);
+        const rh = overlapsRectY(rm.x, rm.y, rm.w, rm.h, c.x + c.w - 2, c.x + c.w + WALL_T);
+        if (rh) rightHoles.push(rh);
+      });
+      corridors.forEach((oc, oci) => {
+        if (oci === ci) return;
+        const lh = overlapsRectY(oc.x, oc.y, oc.w, oc.h, c.x - WALL_T, c.x + 2);
+        if (lh) leftHoles.push(lh);
+        const rh = overlapsRectY(oc.x, oc.y, oc.w, oc.h, c.x + c.w - 2, c.x + c.w + WALL_T);
+        if (rh) rightHoles.push(rh);
+      });
+
+      subtractIntervals(c.y, c.y + c.h, leftHoles).forEach(([s, e]) => {
+        solids.push({ x: c.x - WALL_T, y: s, w: WALL_T, h: e - s, wallH: cH, kind: cKind, material: cMat, occludes: false, blocksShots: cKind === 'wall' });
+      });
+      subtractIntervals(c.y, c.y + c.h, rightHoles).forEach(([s, e]) => {
+        solids.push({ x: c.x + c.w, y: s, w: WALL_T, h: e - s, wallH: cH, kind: cKind, material: cMat, occludes: false, blocksShots: cKind === 'wall' });
+      });
+    }
+  });
+
+  // 2. Build perimeter walls/borders around every room WITH exact carved openings matching ANY attached corridor
   const corridorIntervalsForRoom = (rm: IsoZoneRoom, edge: CardinalDir): [number, number][] => {
     const out: [number, number][] = [];
     corridors.forEach((c) => {
-      if (c.fromRoomId !== rm.id && c.toRoomId !== rm.id) return;
-      if ((edge === 'E' || edge === 'W') && c.dir === 'horizontal') {
-        const touchesEdge = edge === 'E' ? Math.abs(c.x - (rm.x + rm.w - 4)) < 16 : Math.abs(c.x + c.w - (rm.x + 4)) < 16;
-        if (touchesEdge) out.push([c.y - 2, c.y + c.h + 2]);
-      } else if ((edge === 'N' || edge === 'S') && c.dir === 'vertical') {
-        const touchesEdge = edge === 'S' ? Math.abs(c.y - (rm.y + rm.h - 4)) < 16 : Math.abs(c.y + c.h - (rm.y + 4)) < 16;
-        if (touchesEdge) out.push([c.x - 2, c.x + c.w + 2]);
+      if (edge === 'N') {
+        const h = overlapsRectX(c.x, c.y, c.w, c.h, rm.y - WALL_T, rm.y + 6);
+        if (h) out.push(h);
+      } else if (edge === 'S') {
+        const h = overlapsRectX(c.x, c.y, c.w, c.h, rm.y + rm.h - 6, rm.y + rm.h + WALL_T);
+        if (h) out.push(h);
+      } else if (edge === 'W') {
+        const h = overlapsRectY(c.x, c.y, c.w, c.h, rm.x - WALL_T, rm.x + 6);
+        if (h) out.push(h);
+      } else {
+        const h = overlapsRectY(c.x, c.y, c.w, c.h, rm.x + rm.w - 6, rm.x + rm.w + WALL_T);
+        if (h) out.push(h);
       }
     });
     return out.sort((a, b) => a[0] - b[0]);
-  };
-
-  const subtractIntervals = (start: number, end: number, holes: [number, number][]): [number, number][] => {
-    let segs: [number, number][] = [[start, end]];
-    holes.forEach(([hs, he]) => {
-      const next: [number, number][] = [];
-      segs.forEach(([s, e]) => {
-        if (he <= s || hs >= e) {
-          next.push([s, e]);
-        } else {
-          if (hs > s + 6) next.push([s, hs]);
-          if (he < e - 6) next.push([he, e]);
-        }
-      });
-      segs = next;
-    });
-    return segs;
   };
 
   let spiritAlcove: IsoArenaLayout['spiritAlcove'] = undefined;
@@ -726,19 +937,17 @@ export function buildIsoProceduralZone(
     const wallHSide = rm.outdoor ? (wallKind === 'fence' ? 12 : 6) : 24;
     const blocksShots = !rm.outdoor && wallKind === 'wall';
 
-    // North wall segments
-    subtractIntervals(rm.x - WALL_T, rm.x + rm.w + WALL_T, corridorIntervalsForRoom(rm, 'N')).forEach(([s, e]) => {
+    const northOpenings = corridorIntervalsForRoom(rm, 'N');
+
+    subtractIntervals(rm.x - WALL_T, rm.x + rm.w + WALL_T, northOpenings).forEach(([s, e]) => {
       solids.push({ x: s, y: rm.y - WALL_T, w: e - s, h: WALL_T, wallH: wallHTop, kind: wallKind, material: wallMat, occludes: false, blocksShots });
     });
-    // South wall segments
     subtractIntervals(rm.x - WALL_T, rm.x + rm.w + WALL_T, corridorIntervalsForRoom(rm, 'S')).forEach(([s, e]) => {
       solids.push({ x: s, y: rm.y + rm.h, w: e - s, h: WALL_T, wallH: wallHBot, kind: wallKind, material: wallMat, occludes: false, blocksShots: false });
     });
-    // West wall segments
     subtractIntervals(rm.y, rm.y + rm.h, corridorIntervalsForRoom(rm, 'W')).forEach(([s, e]) => {
       solids.push({ x: rm.x - WALL_T, y: s, w: WALL_T, h: e - s, wallH: wallHSide, kind: wallKind, material: wallMat, occludes: false, blocksShots });
     });
-    // East wall segments
     subtractIntervals(rm.y, rm.y + rm.h, corridorIntervalsForRoom(rm, 'E')).forEach(([s, e]) => {
       solids.push({ x: rm.x + rm.w, y: s, w: WALL_T, h: e - s, wallH: wallHSide, kind: wallKind, material: wallMat, occludes: false, blocksShots });
     });
@@ -746,24 +955,29 @@ export function buildIsoProceduralZone(
     const cx = Math.round(rm.x + rm.w * 0.5);
     const cy = Math.round(rm.y + rm.h * 0.5);
 
-    // 3. Rim decorations & signature Act interior dressing (keep center open for dodge circles!)
+    const pointNearCorridor = (px: number, py: number, pad = 28): boolean =>
+      corridors.some((c) => px >= c.x - pad && px <= c.x + c.w + pad && py >= c.y - pad && py <= c.y + c.h + pad);
+
+    // 3. Rim decorations & signature Act interior dressing (never blocking doorways!)
     const rimProps = rm.outdoor ? theme.outdoorProps : theme.indoorProps;
-    // Scatter rim trees/pillars/lanterns along outer corners well clear of doorways & center
     const cornerOffsets = [
-      [rm.x + 42, rm.y + 38],
-      [rm.x + rm.w - 42, rm.y + 38],
-      [rm.x + 42, rm.y + rm.h - 38],
-      [rm.x + rm.w - 42, rm.y + rm.h - 38]
+      [rm.x + 36, rm.y + 34],
+      [rm.x + rm.w - 36, rm.y + 34],
+      [rm.x + 36, rm.y + rm.h - 34],
+      [rm.x + rm.w - 36, rm.y + rm.h - 34]
     ];
     cornerOffsets.forEach(([px, py], ci) => {
-      const pKind = rimProps[(rIdx + ci) % rimProps.length];
-      props.push({ x: px, y: py, kind: pKind, color: theme.propAccent });
+      if (!pointNearCorridor(px, py, 24)) {
+        const pKind = rimProps[(rIdx + ci) % rimProps.length];
+        props.push({ x: px, y: py, kind: pKind, color: theme.propAccent });
+      }
     });
 
-    // Extra outdoor rim trees/standing stones outside border for strong biome silhouette!
+    // Extra outdoor rim trees/standing stones outside North horizon border clear of any N corridor opening
     if (rm.outdoor && (theme.borderKind === 'trees' || theme.borderKind === 'bog_mist')) {
       for (let tx = rm.x + 56; tx < rm.x + rm.w - 56; tx += 110) {
-        if (!rm.connections.includes('N') || Math.abs(tx - cx) > CORR_W * 0.85) {
+        const blockedByDoor = northOpenings.some(([hs, he]) => tx >= hs - 22 && tx <= he + 22);
+        if (!blockedByDoor) {
           props.push({ x: tx + (rng() - 0.5) * 18, y: rm.y - 18, kind: theme.borderKind === 'trees' ? 'tree' : 'standing_stone', color: theme.propAccent });
         }
       }
@@ -771,10 +985,9 @@ export function buildIsoProceduralZone(
 
     // Room-role signature architectural features
     if (rm.role === 'landmark') {
-      // Grand central scenic floor mosaic + 4 wide framing pillars/braziers (huge open fighting ring!)
       decals.push({ x: cx - 118, y: cy - 78, w: 236, h: 156, kind: 'mosaic', color: theme.propAccent });
-      const lx = [cx - 175, cx + 175];
-      const ly = [cy - 108, cy + 108];
+      const lx = [cx - 165, cx + 165];
+      const ly = [cy - 98, cy + 98];
       lx.forEach((px) =>
         ly.forEach((py) => {
           solids.push({ x: px - 15, y: py - 14, w: 30, h: 28, wallH: 32, kind: 'pillar', material: wallMat === 'metal' ? 'metal' : 'stone', occludes: true, blocksShots: true });
@@ -795,27 +1008,26 @@ export function buildIsoProceduralZone(
         props.push({ x: cx, y: cy - 10, kind: 'statue', color: theme.propAccent });
       }
     } else if (rm.role === 'combat') {
-      // Spacious middle with optional 2 symmetrical cover pillars pushed well out from center (full dodge circle clear!)
-      if (rIdx % 2 === 0) {
-        const offX = Math.round(rm.w * 0.27);
-        const offY = Math.round(rm.h * 0.24);
+      if (rIdx % 2 === 0 && rm.w >= 410 && rm.h >= 300) {
+        const offX = Math.round(rm.w * 0.25);
+        const offY = Math.round(rm.h * 0.22);
         solids.push(
           { x: cx - offX - 14, y: cy - offY - 12, w: 28, h: 24, wallH: 30, kind: 'pillar', material: 'stone', occludes: true, blocksShots: true },
           { x: cx + offX - 14, y: cy + offY - 12, w: 28, h: 24, wallH: 30, kind: 'pillar', material: 'stone', occludes: true, blocksShots: true }
         );
       } else {
-        decals.push({ x: cx - 84, y: cy - 54, w: 168, h: 108, kind: 'sigil', color: theme.propAccent });
+        decals.push({ x: cx - 78, y: cy - 50, w: 156, h: 100, kind: 'sigil', color: theme.propAccent });
       }
     } else if (rm.role === 'elite') {
       decals.push({ x: cx - 96, y: cy - 64, w: 192, h: 128, kind: 'sigil', color: '#fbbf24' });
       props.push(
-        { x: cx - 105, y: cy - 62, kind: 'brazier', color: '#fbbf24' },
-        { x: cx + 105, y: cy - 62, kind: 'brazier', color: '#fbbf24' }
+        { x: cx - 95, y: cy - 58, kind: 'brazier', color: '#fbbf24' },
+        { x: cx + 95, y: cy - 58, kind: 'brazier', color: '#fbbf24' }
       );
     } else if (rm.role === 'treasure') {
       decals.push({ x: cx - 72, y: cy - 48, w: 144, h: 96, kind: 'mosaic', color: '#ffe066' });
-      // Safe Spirit Wall Alcove ONLY inside a Treasure/Combat room on a wall with NO North corridor!
-      if (opts?.withSpiritAlcove && !spiritAlcovePlaced && !rm.connections.includes('N')) {
+      // Safe Spirit Wall Alcove ONLY on a North wall with zero corridors!
+      if (opts?.withSpiritAlcove && !spiritAlcovePlaced && northOpenings.length === 0) {
         const ax = Math.round(cx - 46);
         const ay = rm.y + 4;
         const aw = 92;
@@ -836,29 +1048,27 @@ export function buildIsoProceduralZone(
       decals.push({ x: cx - 88, y: cy - 58, w: 176, h: 116, kind: 'mosaic', color: '#7fe0ff' });
     }
 
-    // Add biome floor detail decals (cracks, moss, puddles)
-    for (let d = 0; d < 5; d++) {
-      const dx = rm.x + 48 + Math.floor(rng() * Math.max(40, rm.w - 116));
-      const dy = rm.y + 48 + Math.floor(rng() * Math.max(40, rm.h - 110));
+    // Biome floor detail decals (cracks, moss, puddles)
+    for (let d = 0; d < 4; d++) {
+      const dx = rm.x + 42 + Math.floor(rng() * Math.max(40, rm.w - 104));
+      const dy = rm.y + 42 + Math.floor(rng() * Math.max(40, rm.h - 100));
       const kind = d % 3 === 0 ? 'puddle' : d % 3 === 1 ? 'crack' : 'moss';
-      decals.push({ x: dx, y: dy, w: 24 + Math.floor(rng() * 28), h: 14 + Math.floor(rng() * 16), kind, seed: rIdx * 31 + d * 13 });
+      decals.push({ x: dx, y: dy, w: 24 + Math.floor(rng() * 26), h: 14 + Math.floor(rng() * 14), kind, seed: rIdx * 31 + d * 13 });
     }
 
-    // Room enemy spawn spots (never in Entrance; fewer in Landmark; dense pack in Combat & Elite)
+    // Room enemy spawn spots (never in Entrance; scaled per chamber role across 15–30 rooms!)
     if (rm.role !== 'entrance') {
-      const spotCount = rm.role === 'landmark' ? 3 : rm.role === 'treasure' ? 2 : rm.role === 'elite' ? 5 : 5;
+      const spotCount = rm.role === 'landmark' ? 3 : rm.role === 'treasure' ? 2 : rm.role === 'elite' ? 5 : 4;
       for (let si = 0; si < spotCount; si++) {
         const ang = (si / spotCount) * Math.PI * 2 + rng() * 0.6;
         const radX = (0.14 + rng() * 0.2) * rm.w;
         const radY = (0.14 + rng() * 0.2) * rm.h;
-        let sx = cx + Math.cos(ang) * radX;
+        const sx = cx + Math.cos(ang) * radX;
         let sy = cy + Math.sin(ang) * radY;
-        // Keep away from spirit alcove interior if present in this room
         if (spiritAlcove && sx >= spiritAlcove.interior.x - 24 && sx <= spiritAlcove.interior.x + spiritAlcove.interior.w + 24 && sy <= spiritAlcove.interior.y + spiritAlcove.interior.h + 36) {
           sy = cy + 68;
         }
-        const clean = nudgeClearOfIsoSolids(sx, sy, 16, solids, ww, wh, 36);
-        rm.enemySpots.push(clean);
+        rm.enemySpots.push(nudgeClearOfIsoSolids(sx, sy, 16, solids, ww, wh, 36));
       }
     }
 
@@ -869,9 +1079,9 @@ export function buildIsoProceduralZone(
     }
   });
 
-  // Fallback Spirit Alcove placement if requested and treasure room had a North corridor
+  // Fallback Spirit Alcove placement if requested and treasure rooms all had North corridors
   if (opts?.withSpiritAlcove && !spiritAlcovePlaced) {
-    const safeRoom = rooms.find((rm) => rm.role !== 'entrance' && rm.role !== 'exit' && !rm.connections.includes('N'));
+    const safeRoom = rooms.find((rm) => rm.role !== 'entrance' && rm.role !== 'exit' && corridorIntervalsForRoom(rm, 'N').length === 0);
     if (safeRoom) {
       const cx = Math.round(safeRoom.x + safeRoom.w * 0.5);
       const ax = Math.round(cx - 46);
@@ -891,42 +1101,44 @@ export function buildIsoProceduralZone(
     }
   }
 
-  // Entrance spawn strictly centered inside the Entrance room (guaranteed miles clear of any Spirit Wall!)
+  // Entrance spawn strictly centered inside Entrance chamber
   const startRoom = rooms[0];
   const spawn = nudgeClearOfIsoSolids(startRoom.x + startRoom.w * 0.5, startRoom.y + startRoom.h * 0.5, 16, solids, ww, wh, 48);
 
-  // Exits placed on far graph edges (Main Continue Exit in Exit Room + optional Side Elite/Branch Exit!)
+  // Place Exits cleanly inside the hidden distant Exit room (on an edge without corridors!)
   const exitRoom = rooms.find((r) => r.role === 'exit') || rooms[rooms.length - 1];
   const exits: IsoArenaLayout['exits'] = [];
-  const exEdge: 'left' | 'right' | 'top' | 'bottom' = !exitRoom.connections.includes('E')
-    ? 'right'
-    : !exitRoom.connections.includes('S')
-      ? 'bottom'
-      : !exitRoom.connections.includes('N')
-        ? 'top'
-        : 'left';
-  const mainExX = exEdge === 'right' ? exitRoom.x + exitRoom.w - 46 : exEdge === 'left' ? exitRoom.x + 46 : Math.round(exitRoom.x + exitRoom.w * 0.5);
-  const mainExY = exEdge === 'bottom' ? exitRoom.y + exitRoom.h - 46 : exEdge === 'top' ? exitRoom.y + 58 : Math.round(exitRoom.y + exitRoom.h * 0.5);
+  const exEdge: 'left' | 'right' | 'top' | 'bottom' =
+    corridorIntervalsForRoom(exitRoom, 'E').length === 0
+      ? 'right'
+      : corridorIntervalsForRoom(exitRoom, 'S').length === 0
+        ? 'bottom'
+        : corridorIntervalsForRoom(exitRoom, 'N').length === 0
+          ? 'top'
+          : 'left';
+  const mainExX = exEdge === 'right' ? exitRoom.x + exitRoom.w - 48 : exEdge === 'left' ? exitRoom.x + 48 : Math.round(exitRoom.x + exitRoom.w * 0.5);
+  const mainExY = exEdge === 'bottom' ? exitRoom.y + exitRoom.h - 48 : exEdge === 'top' ? exitRoom.y + 60 : Math.round(exitRoom.y + exitRoom.h * 0.5);
   exits.push({ x: mainExX, y: mainExY, edge: exEdge, kind: 'main' });
 
-  // Secondary branch exit on the Elite or Landmark wing if far from entrance
+  // Secondary branch exit on a distant Elite or Treasure wing
   const sideExitRoom = rooms.find((r) => r.id !== exitRoom.id && r.id !== startRoom.id && (r.role === 'elite' || r.role === 'treasure'));
   if (sideExitRoom) {
-    const sEdge: 'left' | 'right' | 'top' | 'bottom' = !sideExitRoom.connections.includes('N')
-      ? 'top'
-      : !sideExitRoom.connections.includes('S')
-        ? 'bottom'
-        : 'right';
-    const sx = sEdge === 'right' ? sideExitRoom.x + sideExitRoom.w - 48 : Math.round(sideExitRoom.x + sideExitRoom.w * 0.5);
+    const sEdge: 'left' | 'right' | 'top' | 'bottom' =
+      corridorIntervalsForRoom(sideExitRoom, 'N').length === 0
+        ? 'top'
+        : corridorIntervalsForRoom(sideExitRoom, 'S').length === 0
+          ? 'bottom'
+          : corridorIntervalsForRoom(sideExitRoom, 'E').length === 0
+            ? 'right'
+            : 'left';
+    const sx = sEdge === 'right' ? sideExitRoom.x + sideExitRoom.w - 48 : sEdge === 'left' ? sideExitRoom.x + 48 : Math.round(sideExitRoom.x + sideExitRoom.w * 0.5);
     const sy = sEdge === 'top' ? sideExitRoom.y + 62 : sEdge === 'bottom' ? sideExitRoom.y + sideExitRoom.h - 48 : Math.round(sideExitRoom.y + sideExitRoom.h * 0.5);
-    // Keep away from spirit alcove
     const nearSpirit = spiritAlcove && Math.hypot(sx - spiritAlcove.cache.x, sy - spiritAlcove.cache.y) < 110;
     if (!nearSpirit) {
       exits.push({ x: sx, y: sy, edge: sEdge, kind: sideExitRoom.role === 'elite' ? 'high' : 'low' });
     }
   }
 
-  // Aggregate enemy spots & chest spots across all rooms
   const enemySpots: WorldPos[] = [];
   const chestSpots: WorldPos[] = [];
   rooms.forEach((rm) => {

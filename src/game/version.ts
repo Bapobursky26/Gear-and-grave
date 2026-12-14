@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '3.8.0';
+export const APP_VERSION = '3.9.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,26 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '3.9.0',
+    date: '2026-12-13',
+    title: 'Proc Stability, Xbox Twin-Stick Aiming, 15–30 Non-Grid Zones & Full Isometric Hero Customization',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        '15–30 Organic Non-Grid Interconnected Chambers: Rebuilt procedural zone generation so campaign, Astrolabe, and Endless zones branch and loop freely across 15–30 variably sized chambers connected by straight and L-shaped corridors without rigid grid snapping.',
+        'True Exit & Chest Discovery Minimap: Expanded the multi-room zone minimap into a zoomed player-centered radar that keeps exit doors, chests, and distant monsters hidden until you physically explore near them.',
+        'Full Isometric Character & Customization Port: Brought all 15 races (stature, ears, horns, halos, glowing eyes), 20 hair styles, 18 face/headpiece details, 7 back styles (cloaks, wings, scarf, pack), 6 ambient auras, eye/trim colors, and Hide Helm into the 3/4 isometric renderer and character preview.'
+      ],
+      changed: [
+        'Xbox / Gamepad Twin-Stick Aiming: Independent right-stick 360° aiming now locks aim direction smoothly while strafing with the left stick without movement overriding your aim vector.'
+      ],
+      fixed: [
+        'Heavy Proc Chain Stutters & Crash Prevention: Bounded delayed proc queues, cloud/hazard spawns, recursive kill-blast chains, and per-frame WebAudio voices, plus wrapped the game UI in a resilient recovery boundary so dense proc storms never freeze or reset your session.'
+      ]
+    }
+  },
   {
     version: '3.8.0',
     date: '2026-12-12',

@@ -1990,7 +1990,7 @@ export class AuthoritativePartyHub {
       if (this.isDuplicateRoomEvent(roomId, `rint:${token}`)) return;
       const validKinds = new Set([
         'brazier', 'statue', 'relic', 'pedestal', 'gate', 'pull',
-        'sym_drop', 'sym_pickup', 'sym_dunk', 'conduit', 'side_key', 'vault_node', 'room_nav', 'segment', 'stele'
+        'sym_drop', 'sym_pickup', 'sym_dunk', 'oracle_attune', 'conduit', 'side_key', 'vault_node', 'room_nav', 'segment', 'stele'
       ]);
       const kind = (validKinds.has(msg.kind) ? msg.kind : 'brazier') as any;
       const id = sanitizeText(msg.id, 128);
@@ -2018,7 +2018,7 @@ export class AuthoritativePartyHub {
       if (this.isDuplicateRoomEvent(roomId, `rres:${token}`)) return;
       const validKinds = new Set([
         'brazier', 'statue', 'relic', 'pedestal', 'gate', 'pull',
-        'sym_drop', 'sym_pickup', 'sym_dunk', 'conduit', 'side_key', 'vault_node', 'room_nav', 'segment', 'stele'
+        'sym_drop', 'sym_pickup', 'sym_dunk', 'oracle_attune', 'conduit', 'side_key', 'vault_node', 'room_nav', 'segment', 'stele'
       ]);
       const kind = (validKinds.has(msg.kind) ? msg.kind : 'brazier') as any;
       this.broadcast(
@@ -2088,6 +2088,29 @@ export class AuthoritativePartyHub {
       const sideKeyFound = typeof msg.sideKeyFound === 'boolean' ? msg.sideKeyFound : undefined;
       const dunkedCount = typeof msg.dunkedCount === 'number' ? Math.floor(clampNum(msg.dunkedCount, 0, 10, 0)) : undefined;
       const floodInset = typeof msg.floodInset === 'number' ? Math.round(clampNum(msg.floodInset, 0, 0.45, 0) * 1000) / 1000 : undefined;
+      const stage1SeqStarted = typeof msg.stage1SeqStarted === 'boolean' ? msg.stage1SeqStarted : undefined;
+      const wardenRitual =
+        msg.wardenRitual && typeof msg.wardenRitual === 'object'
+          ? {
+              phase: (msg.wardenRitual.phase === 'listen' || msg.wardenRitual.phase === 'resetting' || msg.wardenRitual.phase === 'dps'
+                ? msg.wardenRitual.phase
+                : 'playback') as 'playback' | 'listen' | 'resetting' | 'dps',
+              round: Math.floor(clampNum(msg.wardenRitual.round, 1, 3, 1)),
+              seq: Array.isArray(msg.wardenRitual.seq)
+                ? msg.wardenRitual.seq.slice(0, 5).map((n: any) => Math.floor(clampNum(n, 0, 5, 0)))
+                : [],
+              step: Math.floor(clampNum(msg.wardenRitual.step, 0, 5, 0)),
+              dpsT: typeof msg.wardenRitual.dpsT === 'number' ? Math.round(clampNum(msg.wardenRitual.dpsT, 0, 30, 0) * 10) / 10 : undefined,
+              seqCursor: typeof msg.wardenRitual.seqCursor === 'number' ? Math.floor(clampNum(msg.wardenRitual.seqCursor, -1, 6, -1)) : undefined,
+              playbackActiveIdx: typeof msg.wardenRitual.playbackActiveIdx === 'number' ? Math.floor(clampNum(msg.wardenRitual.playbackActiveIdx, -1, 5, -1)) : undefined,
+              wrongFlashIdx: typeof msg.wardenRitual.wrongFlashIdx === 'number' ? Math.floor(clampNum(msg.wardenRitual.wrongFlashIdx, -1, 5, -1)) : undefined,
+              wrongFlashT: typeof msg.wardenRitual.wrongFlashT === 'number' ? Math.round(clampNum(msg.wardenRitual.wrongFlashT, 0, 5, 0) * 10) / 10 : undefined,
+              chainBreaks: typeof msg.wardenRitual.chainBreaks === 'number' ? Math.floor(clampNum(msg.wardenRitual.chainBreaks, 0, 3, 0)) : undefined,
+              wardenState: (msg.wardenRitual.wardenState === 'breached' || msg.wardenRitual.wardenState === 'collapse'
+                ? msg.wardenRitual.wardenState
+                : 'sealed') as 'sealed' | 'breached' | 'collapse'
+            }
+          : undefined;
       const safeZone =
         msg.safeZone && typeof msg.safeZone === 'object'
           ? {
@@ -2128,6 +2151,8 @@ export class AuthoritativePartyHub {
               sideKeyFound,
               dunkedCount,
               floodInset,
+              stage1SeqStarted,
+              wardenRitual,
               safeZone
             });
           }

@@ -618,12 +618,18 @@ export function mountGearAndGrave(elements: {
   const MAX_TEXTS = 22;
   const MAX_SLASHES = 14;
   const MAX_SHOTS = 115;
+  const MAX_DELAYED_ACTIONS = 48;
+  const MAX_CLOUDS = 16;
+  const MAX_HAZARDS = 32;
   const MAX_COMBAT_DEPTH = 2;
   const MAX_FX_PER_FRAME = 18;
   let combatDepth = 0;
+  let killBlastDepth = 0;
   let frameFxCount = 0;
   let frameHeavyFxCount = 0;
   let frameProcCount = 0;
+  let frameSfxCount = 0;
+  let activeAudioVoices = 0;
   let ewmaFrameMs = 16.6;
   let fpsThrottleLevel: 0 | 1 | 2 = 0; // 0 = smooth (>=50fps), 1 = moderate load, 2 = heavy proc storm
   const procLastAt: Record<string, number> = {};
@@ -890,6 +896,11 @@ export function mountGearAndGrave(elements: {
               : 45
             : 22;
     if (nowMs - (sfxLastAt[type] || 0) < cdMs) return;
+    if (!isUiSound) {
+      const maxSfxPerFrame = fpsThrottleLevel === 2 ? 2 : fpsThrottleLevel === 1 ? 3 : 4;
+      if (frameSfxCount >= maxSfxPerFrame || activeAudioVoices >= 16) return;
+      frameSfxCount++;
+    }
     sfxLastAt[type] = nowMs;
     try {
       const AudioCtx =
@@ -913,37 +924,47 @@ export function mountGearAndGrave(elements: {
           delay = 0,
           exp = true
         ) => {
-        const o = ctx.createOscillator();
-        const gn = ctx.createGain();
-        o.type = oscType;
-        o.frequency.setValueAtTime(Math.max(20, f0), t + delay);
-        if (exp) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + delay + dur);
-        else o.frequency.linearRampToValueAtTime(Math.max(20, f1), t + delay + dur);
-        gn.gain.setValueAtTime(Math.max(0.0001, gainVal * vol), t + delay);
-        gn.gain.exponentialRampToValueAtTime(0.0008, t + delay + dur);
-        o.connect(gn);
-        gn.connect(ctx.destination);
-        o.start(t + delay);
-        o.stop(t + delay + dur + 0.01);
-      };
+          if (!isUiSound && activeAudioVoices >= 24) return;
+          activeAudioVoices++;
+          const o = ctx.createOscillator();
+          const gn = ctx.createGain();
+          o.type = oscType;
+          o.frequency.setValueAtTime(Math.max(20, f0), t + delay);
+          if (exp) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + delay + dur);
+          else o.frequency.linearRampToValueAtTime(Math.max(20, f1), t + delay + dur);
+          gn.gain.setValueAtTime(Math.max(0.0001, gainVal * vol), t + delay);
+          gn.gain.exponentialRampToValueAtTime(0.0008, t + delay + dur);
+          o.connect(gn);
+          gn.connect(ctx.destination);
+          o.onended = () => {
+            activeAudioVoices = Math.max(0, activeAudioVoices - 1);
+          };
+          o.start(t + delay);
+          o.stop(t + delay + dur + 0.01);
+        };
 
-      const noise = (filterType: BiquadFilterType, freq: number, q: number, dur: number, gainVal: number, delay = 0, freqEnd?: number) => {
-        const src = ctx.createBufferSource();
-        src.buffer = ensureNoise(ctx);
-        const flt = ctx.createBiquadFilter();
-        flt.type = filterType;
-        flt.frequency.setValueAtTime(freq, t + delay);
-        if (freqEnd) flt.frequency.exponentialRampToValueAtTime(freqEnd, t + delay + dur);
-        flt.Q.value = q;
-        const gn = ctx.createGain();
-        gn.gain.setValueAtTime(Math.max(0.0001, gainVal * vol), t + delay);
-        gn.gain.exponentialRampToValueAtTime(0.0008, t + delay + dur);
-        src.connect(flt);
-        flt.connect(gn);
-        gn.connect(ctx.destination);
-        src.start(t + delay);
-        src.stop(t + delay + dur + 0.01);
-      };
+        const noise = (filterType: BiquadFilterType, freq: number, q: number, dur: number, gainVal: number, delay = 0, freqEnd?: number) => {
+          if (!isUiSound && activeAudioVoices >= 24) return;
+          activeAudioVoices++;
+          const src = ctx.createBufferSource();
+          src.buffer = ensureNoise(ctx);
+          const flt = ctx.createBiquadFilter();
+          flt.type = filterType;
+          flt.frequency.setValueAtTime(freq, t + delay);
+          if (freqEnd) flt.frequency.exponentialRampToValueAtTime(freqEnd, t + delay + dur);
+          flt.Q.value = q;
+          const gn = ctx.createGain();
+          gn.gain.setValueAtTime(Math.max(0.0001, gainVal * vol), t + delay);
+          gn.gain.exponentialRampToValueAtTime(0.0008, t + delay + dur);
+          src.connect(flt);
+          flt.connect(gn);
+          gn.connect(ctx.destination);
+          src.onended = () => {
+            activeAudioVoices = Math.max(0, activeAudioVoices - 1);
+          };
+          src.start(t + delay);
+          src.stop(t + delay + dur + 0.01);
+        };
 
       if (type === 'swing') {
         noise('bandpass', 1600, 1.6, 0.11, 0.14, 0, 320);
@@ -1281,7 +1302,7 @@ export function mountGearAndGrave(elements: {
     }
   }
 
-  /** Distinct pitch-stepped bronze-bell + crystal-harmonic cue for Cistern depository/brazier sequential order flashes (0=low, 1=mid, 2=high). */
+  /** Distinct 5-voice pitch-stepped bronze-bell + crystal-harmonic cue for Cistern Oracle sequences (0..4). */
   function playDepositoryTone(stepIdx: number) {
     if (muted || settings.muted || settings.sfxVolume <= 0.01) return;
     try {
@@ -1295,42 +1316,75 @@ export function mountGearAndGrave(elements: {
       const playDepNow = () => {
         if (ctx.state !== 'running') return;
         const t = ctx.currentTime;
-        // Distinct ascending Destiny-style Oracle pitch ladder: D4 (293.66Hz), A4 (440Hz), D5 (587.33Hz) + crystalline fifth shimmer
-        const freqs = [293.66, 440.0, 587.33];
-        const baseF = freqs[Math.max(0, Math.min(2, stepIdx | 0))];
-        const oMain = ctx.createOscillator();
-        const oHarm = ctx.createOscillator();
-        const oBell = ctx.createOscillator();
-        oMain.type = 'sine';
-        oHarm.type = 'triangle';
-        oBell.type = 'sine';
-        oMain.frequency.setValueAtTime(baseF, t);
-        oHarm.frequency.setValueAtTime(baseF * 1.5, t);
-        oBell.frequency.setValueAtTime(baseF * 2.0, t);
-        const gn = ctx.createGain();
-        gn.gain.setValueAtTime(0.0001, t);
-        gn.gain.linearRampToValueAtTime(0.16 * vol, t + 0.03);
-        gn.gain.exponentialRampToValueAtTime(0.0008, t + 1.05);
-        const gnH = ctx.createGain();
-        gnH.gain.setValueAtTime(0.0001, t);
-        gnH.gain.linearRampToValueAtTime(0.065 * vol, t + 0.025);
-        gnH.gain.exponentialRampToValueAtTime(0.0006, t + 0.72);
-        const gnB = ctx.createGain();
-        gnB.gain.setValueAtTime(0.0001, t);
-        gnB.gain.linearRampToValueAtTime(0.045 * vol, t + 0.015);
-        gnB.gain.exponentialRampToValueAtTime(0.0005, t + 0.54);
-        oMain.connect(gn);
-        oHarm.connect(gnH);
-        oBell.connect(gnB);
-        gnB.connect(ctx.destination);
-        oBell.start(t);
-        oBell.stop(t + 0.58);
-        gn.connect(ctx.destination);
-        gnH.connect(ctx.destination);
-        oMain.start(t);
-        oHarm.start(t);
-        oMain.stop(t + 0.82);
-        oHarm.stop(t + 0.6);
+        // 5 clearly distinct ascending Oracle chime voices (pitch + timbre + overtone ratio + echo cadence):
+        // 0: D4 Deep Bronze Bell | 1: F4 Hollow Reed-Glass | 2: A4 Cathedral Fifth | 3: C5 Crystal Choir | 4: E5 Astral Crown
+        const voices: Array<{
+          freq: number;
+          mainWave: OscillatorType;
+          harmWave: OscillatorType;
+          harmRatio: number;
+          bellRatio: number;
+          dur: number;
+          echoCount: number;
+          echoGap: number;
+        }> = [
+          { freq: 293.66, mainWave: 'sine', harmWave: 'triangle', harmRatio: 1.5, bellRatio: 2.0, dur: 1.32, echoCount: 1, echoGap: 0.21 },
+          { freq: 349.23, mainWave: 'triangle', harmWave: 'sine', harmRatio: 1.498, bellRatio: 2.5, dur: 1.18, echoCount: 1, echoGap: 0.19 },
+          { freq: 440.0, mainWave: 'sine', harmWave: 'triangle', harmRatio: 1.5, bellRatio: 2.0, dur: 1.12, echoCount: 1, echoGap: 0.17 },
+          { freq: 523.25, mainWave: 'sine', harmWave: 'sine', harmRatio: 2.0, bellRatio: 2.996, dur: 1.02, echoCount: 1, echoGap: 0.15 },
+          { freq: 659.25, mainWave: 'triangle', harmWave: 'sine', harmRatio: 2.0, bellRatio: 3.0, dur: 0.96, echoCount: 2, echoGap: 0.14 }
+        ];
+        const v = voices[Math.max(0, Math.min(4, stepIdx | 0))];
+        const strikeOracleVoice = (startAt: number, gainScale: number, durScale: number) => {
+          const oSub = ctx.createOscillator();
+          const oMain = ctx.createOscillator();
+          const oHarm = ctx.createOscillator();
+          const oBell = ctx.createOscillator();
+          oSub.type = 'sine';
+          oMain.type = v.mainWave;
+          oHarm.type = v.harmWave;
+          oBell.type = 'sine';
+          oSub.frequency.setValueAtTime(v.freq * 0.5, startAt);
+          oMain.frequency.setValueAtTime(v.freq, startAt);
+          oHarm.frequency.setValueAtTime(v.freq * v.harmRatio, startAt);
+          oBell.frequency.setValueAtTime(v.freq * v.bellRatio, startAt);
+          const gnS = ctx.createGain();
+          gnS.gain.setValueAtTime(0.0001, startAt);
+          gnS.gain.linearRampToValueAtTime(0.08 * vol * gainScale, startAt + 0.035);
+          gnS.gain.exponentialRampToValueAtTime(0.0005, startAt + v.dur * durScale);
+          const gn = ctx.createGain();
+          gn.gain.setValueAtTime(0.0001, startAt);
+          gn.gain.linearRampToValueAtTime(0.175 * vol * gainScale, startAt + 0.025);
+          gn.gain.exponentialRampToValueAtTime(0.0008, startAt + (v.dur + 0.12) * durScale);
+          const gnH = ctx.createGain();
+          gnH.gain.setValueAtTime(0.0001, startAt);
+          gnH.gain.linearRampToValueAtTime(0.075 * vol * gainScale, startAt + 0.02);
+          gnH.gain.exponentialRampToValueAtTime(0.0006, startAt + v.dur * 0.72 * durScale);
+          const gnB = ctx.createGain();
+          gnB.gain.setValueAtTime(0.0001, startAt);
+          gnB.gain.linearRampToValueAtTime(0.056 * vol * gainScale, startAt + 0.012);
+          gnB.gain.exponentialRampToValueAtTime(0.0005, startAt + v.dur * 0.56 * durScale);
+          oSub.connect(gnS);
+          oMain.connect(gn);
+          oHarm.connect(gnH);
+          oBell.connect(gnB);
+          gnS.connect(ctx.destination);
+          gn.connect(ctx.destination);
+          gnH.connect(ctx.destination);
+          gnB.connect(ctx.destination);
+          oSub.start(startAt);
+          oMain.start(startAt);
+          oHarm.start(startAt);
+          oBell.start(startAt);
+          oSub.stop(startAt + (v.dur + 0.08) * durScale);
+          oMain.stop(startAt + (v.dur + 0.18) * durScale);
+          oHarm.stop(startAt + v.dur * 0.78 * durScale);
+          oBell.stop(startAt + v.dur * 0.62 * durScale);
+        };
+        strikeOracleVoice(t, 1.0, 1.0);
+        for (let ei = 1; ei <= v.echoCount; ei++) {
+          strikeOracleVoice(t + v.echoGap * ei, Math.pow(0.38, ei), Math.pow(0.8, ei));
+        }
       };
       if (ctx.state === 'suspended') {
         ctx.resume().then(playDepNow).catch(() => {});
@@ -4594,7 +4648,7 @@ export function mountGearAndGrave(elements: {
     if (!P) return null;
     let best: any = null;
     let bestDist = maxRange;
-    const allowDummy = S && S.mode === 'hub';
+    const allowDummy = isAnyHubMode();
     for (let i = 0; i < foes.length; i++) {
       const f = foes[i];
       if (!f || f.dead || f.born > 0) continue;
@@ -4665,7 +4719,7 @@ export function mountGearAndGrave(elements: {
   function startOrToggleRecall(): void {
     if (!P || !hero || !S || !menu.hidden || S.trans || S.cinematic || P.downed) return;
     if (S.mode !== 'run') {
-      if (S.mode === 'hub') toggleDummyOverlay();
+      if (isAnyHubMode()) toggleDummyOverlay();
       return;
     }
     if (recallActive) {
@@ -4951,7 +5005,7 @@ export function mountGearAndGrave(elements: {
   }
 
   function spawnRemoteCombatVisual(playerId: string, action: CombatActionPayload): void {
-    if (!S || (S.mode !== 'run' && S.mode !== 'hub')) return;
+    if (!S || (S.mode !== 'run' && !isAnyHubMode())) return;
     if (action.zoneId !== currentZoneId()) return;
     mpClient.triggerRemoteSwing(playerId, action.ang);
 
@@ -5927,6 +5981,72 @@ export function mountGearAndGrave(elements: {
         }
         if (msg.sideKeyFound) cr.sideKeyFound = true;
         if (typeof msg.dunkedCount === 'number') cr.pillarNextIdx = Math.max(cr.pillarNextIdx || 0, msg.dunkedCount);
+        if (cr.stage === 1 && msg.stage1SeqStarted && !cr.stage1SeqStarted) {
+          cr.stage1SeqTriggered = true;
+          cr.stage1SeqDelayT = 0;
+          cr.stage1SeqStarted = true;
+          cr.stage1SeqCursor = 0;
+          cr.stage1StepT = 0;
+          cr.brazierFlashActiveOrder = 0;
+          cr.brazierFlashLastStep = 0;
+          cr.flashT = 4.05;
+          playDepositoryTone(0);
+          const bz0 = (cr.braziers || []).find((b: any) => b.orderIdx === 0);
+          if (bz0) {
+            fx.push({ ring: [bz0.x, bz0.y - 44, 88], c: '#7fe0ff', t: 0.78, maxT: 0.78 });
+            burstParticles(bz0.x, bz0.y - 46, 14, '#fef08a', 36, 110, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.48 });
+          }
+          queueCisternWhisper('Three voices wake above the drain.', 4.6, { id: 'stage1_brazier_seq', replace: true });
+        }
+        if (cr.stage === 2 && msg.wardenRitual) {
+          const nw = msg.wardenRitual;
+          const prevWr = cr.wardenRitual || {};
+          const prevActive = typeof prevWr.playbackActiveIdx === 'number' ? prevWr.playbackActiveIdx : -1;
+          const prevPhase = prevWr.phase;
+          const nextActive = typeof nw.playbackActiveIdx === 'number' ? nw.playbackActiveIdx : -1;
+          cr.wardenRitual = {
+            ...prevWr,
+            phase: nw.phase,
+            round: nw.round,
+            seq: Array.isArray(nw.seq) ? nw.seq.slice() : [],
+            step: nw.step,
+            dpsT: nw.dpsT ?? 0,
+            seqCursor: nw.seqCursor ?? -1,
+            playbackActiveIdx: nextActive,
+            wrongFlashIdx: nw.wrongFlashIdx ?? -1,
+            wrongFlashT: nw.wrongFlashT ?? 0,
+            chainBreaks: nw.chainBreaks ?? 0,
+            wardenState: nw.wardenState || 'sealed'
+          };
+          const wr = cr.wardenRitual;
+          cr.wardenChainBreaks = wr.chainBreaks || 0;
+          cr.wardenState = wr.wardenState || 'sealed';
+          cr.wardenPhase = wr.wardenState === 'collapse' ? 3 : wr.wardenState === 'breached' ? 2 : 1;
+          if (Array.isArray(cr.depositories)) {
+            const litSet = new Set(wr.phase === 'dps' ? [0, 1, 2, 3, 4, 5] : (wr.seq || []).slice(0, wr.step || 0));
+            cr.depositories.forEach((d: any, idx: number) => {
+              d.attuned = litSet.has(idx);
+            });
+          }
+          if (wr.phase === 'playback' && nextActive >= 0 && (nextActive !== prevActive || prevPhase !== 'playback')) {
+            playDepositoryTone(Math.max(0, wr.seqCursor || 0));
+            const dep = (cr.depositories || [])[nextActive];
+            if (dep) {
+              fx.push({ ring: [dep.x, dep.y - 36, 92], c: '#7fe0ff', t: 0.72, maxT: 0.72 });
+              burstParticles(dep.x, dep.y - 44, 14, '#fde047', 38, 118, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.46 });
+            }
+          }
+          if (wr.phase === 'dps' && prevPhase !== 'dps') {
+            sfx('parry');
+            addShake(8, 0.35);
+          }
+          foes.forEach((f) => {
+            if ((f.type === 'boss' || f.reliquaryBossId) && !f.dead) {
+              f.raidImmune = wr.phase !== 'dps';
+              f.phase = cr.wardenPhase >= 2 ? 2 : 1;
+            }
+          });
+        }
       }
     } else if (msg.type === 'raid:whisper') {
       if (S && S.cisternRaid) {
@@ -9850,6 +9970,9 @@ export function mountGearAndGrave(elements: {
       drownT: 0,
       addWave: 0,
       wardenPhase: 1,
+      wardenRitual: null as any,
+      stage1SeqCursor: -1,
+      stage1StepT: 0,
       pillarsSpawned: false,
       pillarWaveCount: 0,
       pillarSeq: [] as CisternSymbolId[],
@@ -10118,6 +10241,7 @@ export function mountGearAndGrave(elements: {
     cr.wardenState = 'sealed';
     cr.wardenChains = [0, 0, 0];
     cr.wardenChainBreaks = 0;
+    cr.wardenRitual = null;
     cr.pillarsSpawned = false;
     cr.pillarWaveCount = 0;
     cr.pillarSeq = [];
@@ -10173,7 +10297,7 @@ export function mountGearAndGrave(elements: {
     cr.stelePos = { ...anchors.stele };
     cr.secretSymbolPos = { ...anchors.secretSymbol };
     // Pull threshold sits well INSIDE the boss hall (past the west vestibule corridor), never on entrance walk-in!
-    cr.pullLineX = layout.stage === 2 ? 438 : Math.round(anchors.center.x - 165);
+    cr.pullLineX = layout.stage === 2 ? 410 : Math.round(anchors.center.x - 165);
 
     const isBossSeg = Boolean(layout.isBossSegment);
     cr.pullState = isBossSeg && !returningToArena && !stageAlreadyCleared ? 'waiting' : 'active';
@@ -10186,6 +10310,8 @@ export function mountGearAndGrave(elements: {
     cr.stage1SeqTriggered = stageAlreadyCleared;
     cr.stage1SeqDelayT = 0;
     cr.stage1SeqStarted = stageAlreadyCleared;
+    cr.stage1SeqCursor = -1;
+    cr.stage1StepT = 0;
 
     let spawnX = anchors.spawn.x;
     let spawnY = anchors.spawn.y;
@@ -10222,6 +10348,7 @@ export function mountGearAndGrave(elements: {
     cr.bossStareT = 0;
     cr.seenVistas = cr.seenVistas || {};
     cr.vista = null;
+    cr.entryCutscene = null;
     if (streamSide && prevLayout) {
       cr.prevWingTail = {
         side: streamSide,
@@ -10239,16 +10366,16 @@ export function mountGearAndGrave(elements: {
       cr.streamBlendMax = 0;
     }
 
-    // Scripted Architectural Landmark Vista Camera Beats (1.8–2.2s ease in/out ending strictly on real architectural subjects — NEVER empty wall/space!)
+    // Scripted Architectural Landmark Vista Camera Beats (2.1–2.85s ease in/out ending strictly on real architectural subjects)
     if (!opts?.isWipeReset && !stageAlreadyCleared && !returningToArena && opts?.spawnSide !== 'east') {
-      const tryVista = (id: string, targetX: number, targetY: number, zoomDelta: number, whisper: string) => {
+      const tryVista = (id: string, targetX: number, targetY: number, zoomDelta: number, whisper: string, maxT = 2.15, lockT = 0.9) => {
         if (cr.seenVistas[id]) return;
         cr.seenVistas[id] = true;
         cr.vista = {
           id,
           t: 0,
-          maxT: 2.15,
-          lockT: 0.9,
+          maxT,
+          lockT,
           targetX,
           targetY,
           zoomDelta,
@@ -10257,8 +10384,58 @@ export function mountGearAndGrave(elements: {
         };
       };
       if (layout.stage === 1) {
-        // Stage I: Hold on the Colossal North Sluice Face & pouring spillways!
-        tryVista('vista_drowned_gate', anchors.center.x, 195, -0.14, 'The sluice remembers every footstep that descended.');
+        if (!cr.seenVistas.vista_drowned_gate && P) {
+          // Stage I Opening Descent Cutscene (Co-op Formation): West Stone Iris opens -> all party players stride cleanly side-by-side -> lifts onto Sluice Face!
+          cr.seenVistas.vista_drowned_gate = true;
+          const localId = mpClient.localPlayerId || 'local';
+          const curZid = currentZoneId();
+          const remoteIds = Object.keys(mpClient.remotePlayers || {}).filter((pid) => {
+            const rp = mpClient.remotePlayers[pid];
+            return Boolean(rp && (!rp.zoneId || rp.zoneId === curZid));
+          });
+          const partyIds = Array.from(new Set([localId, ...remoteIds])).sort();
+          const nParty = Math.max(1, partyIds.length);
+          const formation: Record<string, { startX: number; endX: number; y: number; delay: number }> = {};
+          partyIds.forEach((pid, idx) => {
+            const rowOff = (idx - (nParty - 1) / 2) * 28;
+            const colBack = Math.floor(idx / 2) * 18 + (idx % 2) * 8;
+            formation[pid] = {
+              startX: Math.round(64 - colBack * 0.5),
+              endX: Math.round(282 - colBack),
+              y: Math.round(anchors.spawn.y + rowOff),
+              delay: idx * 0.14
+            };
+          });
+          const mySlot = formation[localId] || { startX: 64, endX: 282, y: anchors.spawn.y, delay: 0 };
+          P.x = mySlot.startX;
+          P.y = mySlot.y;
+          P.vx = 0;
+          P.vy = 0;
+          P.face = 1;
+          P.aimAngle = 0;
+          cr.entryCutscene = {
+            t: 0,
+            maxT: 1.95 + Math.max(0, nParty - 1) * 0.14,
+            startX: mySlot.startX,
+            endX: mySlot.endX,
+            y: mySlot.y,
+            delay: mySlot.delay,
+            formation,
+            stepCd: 0.34,
+            irisSfxDone: false,
+            pendingVista: {
+              id: 'vista_drowned_gate',
+              t: 0,
+              maxT: 2.85,
+              lockT: 1.15,
+              targetX: anchors.center.x,
+              targetY: 294,
+              zoomDelta: -0.13,
+              whisper: 'The sluice remembers every footstep that descended.',
+              whisperSent: false
+            }
+          };
+        }
       } else if (layout.stage === 2 && layout.id === 'seg_approach') {
         // Stage II: End directly on the Giant Rotating Bronze Chain-Wheel Sluice Lock & ceiling chains!
         tryVista('vista_sluice', anchors.center.x, anchors.center.y, -0.14, 'Iron remembers the order.');
@@ -10268,9 +10445,9 @@ export function mountGearAndGrave(elements: {
       } else if (layout.stage === 4 && layout.isBossSegment) {
         // Stage IV: End directly on the Twin Mirror Sanctum opposing thrones across still obsidian water!
         tryVista('vista_twins_thrones', anchors.center.x, anchors.center.y, -0.15, 'Two thrones face across water that refuses to match.');
-      } else if (layout.stage === 5 && layout.id === 'seg_span_1') {
-        // Stage V: End directly on the Abyssal Aqueduct Span with the distant golden Heart glowing ahead
-        tryVista('vista_span', anchors.center.x + 120, anchors.center.y, -0.15, 'No floor holds what refuses to move.');
+      } else if (layout.stage === 5 && layout.id === 'seg_span1') {
+        // Stage V: Long sightline down the Grand Aqueduct Nave toward the distant glowing Heart light!
+        tryVista('vista_heart_approach', anchors.eastGate.x - 160, anchors.center.y, -0.14, 'Beyond the last span, the Heart still remembers its beat.', 2.6, 1.85);
       } else if (layout.stage === 6 && layout.id === 'seg_outer') {
         // Stage VI: End directly on the Heart Cathedral Sunburst Core Dais
         tryVista('vista_heart', anchors.center.x, anchors.center.y, -0.16, 'At the bottom of every drain, something still beats.');
@@ -10285,16 +10462,21 @@ export function mountGearAndGrave(elements: {
     }
 
     // Only display full chamber banner on initial raid arrival or boss entry (never on every hallway crossing)
-    if (!opts?.fromStream || layout.isBossSegment) {
-      S.chamberBanner = {
-        region: `${cr.practice ? 'PRACTICE · ' : ''}THE CISTERN RELIQUARY · STAGE ${layout.stage}/6${stageAlreadyCleared ? ' (CLEARED)' : ''}`,
-        chamber: layout.name,
-        act: cr.practice && cr.practiceHints ? layout.subtitle : '',
-        t: layout.isBossSegment ? 2.4 : 2.8,
-        max: layout.isBossSegment ? 2.4 : 2.8
-      };
-    } else {
+    const entryBanner =
+      !opts?.fromStream || layout.isBossSegment
+        ? {
+            region: `${cr.practice ? 'PRACTICE · ' : ''}THE CISTERN RELIQUARY · STAGE ${layout.stage}/6${stageAlreadyCleared ? ' (CLEARED)' : ''}`,
+            chamber: layout.name,
+            act: cr.practice && cr.practiceHints ? layout.subtitle : '',
+            t: layout.isBossSegment ? 2.4 : 2.8,
+            max: layout.isBossSegment ? 2.4 : 2.8
+          }
+        : null;
+    if (cr.entryCutscene && entryBanner) {
+      cr.entryCutscene.pendingBanner = entryBanner;
       S.chamberBanner = null;
+    } else {
+      S.chamberBanner = entryBanner;
     }
 
     const spawnStageBoss = (
@@ -10379,6 +10561,8 @@ export function mountGearAndGrave(elements: {
           dash: 0,
           rest: 0,
           raidWaitingPull: !returningToArena,
+          raidImmune: false,
+          raidImmuneHint: '',
           ...(overrides.twinRole ? { twinRole: overrides.twinRole, twinGroupId: overrides.twinGroupId } : {})
         };
       };
@@ -10448,12 +10632,15 @@ export function mountGearAndGrave(elements: {
       cr.brazierSeq = seq;
       cr.brazierNextIdx = stageAlreadyCleared ? 3 : 0;
       cr.brazierFirstLit = stageAlreadyCleared;
+      cr.gateMistakes = 0;
       cr.entryFreezeT = 0;
       cr.flashPassDur = 3.6;
       cr.flashT = 0;
       cr.stage1SeqTriggered = stageAlreadyCleared;
       cr.stage1SeqDelayT = 0;
       cr.stage1SeqStarted = stageAlreadyCleared;
+      cr.stage1SeqCursor = -1;
+      cr.stage1StepT = 0;
       cr.brazierFlashActiveOrder = -1;
       cr.brazierFlashLastStep = -1;
       const brazierIsoSpots = anchors.braziers.map((bp) =>
@@ -10484,15 +10671,8 @@ export function mountGearAndGrave(elements: {
       };
       cr.stage1HazardT = 3.4;
       if (!stageAlreadyCleared) {
-        // Mixed-role Cistern vanguard distributed across Central Courtyard, North Spillway, South Basin & East Gate Apron!
-        const s1Kinds: CisternEnemyKind[] = [
-          'brine_cantor',
-          'anchor_dredger',
-          'salt_veined_sentinel',
-          'echo_bell_drone',
-          'brine_cantor',
-          'salt_veined_sentinel'
-        ];
+        // Light East-Apron sentries so entry vista & Courtyard Oracle ritual are pure awe
+        const s1Kinds: CisternEnemyKind[] = ['salt_veined_sentinel', 'brine_cantor'];
         anchors.enemySpawns.forEach((pt, idx) => {
           const sp = nudgeClearOfIsoSolids(pt.x, pt.y, 16, SOLIDS, WW, WH, 32);
           const f = spawnCisternEnemy(s1Kinds[idx % s1Kinds.length], sp.x, sp.y, depth);
@@ -10521,7 +10701,7 @@ export function mountGearAndGrave(elements: {
         ]);
       }
     } else if (layout.stage === 2 && layout.isBossSegment) {
-      // Stage II-B — Thalassar, The Gate Warden
+      // Stage II-B — Thalassar, The Gate Warden (6 Rim Oracles, 3 -> 4 -> 5 Progressive Ritual Rounds before each DPS Window)
       const seq =
         opts?.symbolSeq && opts.symbolSeq.length === 3
           ? opts.symbolSeq.slice()
@@ -10531,20 +10711,48 @@ export function mountGearAndGrave(elements: {
       cr.savedEchoSeq = seq;
       cr.symbolRelics = [];
       const hallRoom = Array.isArray(S?.zoneRooms)
-        ? S.zoneRooms.find((r: any) => r.role === 'landmark') || S.zoneRooms[2] || S.zoneRooms[0]
+        ? S.zoneRooms.find((r: any) => r.role === 'landmark' || r.role === 'boss') || S.zoneRooms[1] || S.zoneRooms[0]
         : null;
-      const depSpots = anchors.depositories.slice(0, 3).map((dp) =>
-        clampToWalkableZoneNav(dp.x, dp.y, 16, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id)
+      const depSpots = anchors.depositories.slice(0, 6).map((dp) =>
+        clampToWalkableZoneNav(dp.x, dp.y, 18, S?.zoneRooms, S?.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id)
       );
       cr.depositories = depSpots.map((sp, i) => ({
         id: `dep_${i}`,
         x: sp.x,
         y: sp.y,
         orderIdx: i,
-        dunkedSym: (stageAlreadyCleared ? seq[i] : null) as CisternSymbolId | null
+        attuned: stageAlreadyCleared,
+        dunkedSym: null as CisternSymbolId | null
       }));
+      cr.wardenPhase = 1;
+      cr.wardenState = 'sealed';
+      cr.wardenChainBreaks = 0;
+      cr.wardenChains = [0, 0, 0];
+      cr.wardenRitual = stageAlreadyCleared
+        ? null
+        : {
+            phase: 'playback' as 'playback' | 'listen' | 'resetting' | 'dps',
+            round: 1,
+            seq: [] as number[],
+            step: 0,
+            dpsT: 0,
+            preDelayT: 0.55,
+            seqCursor: -1,
+            stepTimer: 0,
+            playbackActiveIdx: -1,
+            wrongFlashIdx: -1,
+            wrongFlashT: 0,
+            resetT: 0,
+            pendingNextRound: 1,
+            chainBreaks: 0,
+            wardenState: 'sealed' as 'sealed' | 'breached' | 'collapse'
+          };
       if (!stageAlreadyCleared) {
-        spawnStageBoss('reliquary_warden', 'STAGE II', 'cold', ['charge', 'slam', 'pillars', 'ring']);
+        const wb = spawnStageBoss('reliquary_warden', 'STAGE II', 'cold', ['warden_slam', 'warden_cleave', 'warden_flood_ring', 'charge']);
+        if (wb) {
+          wb.raidImmune = true;
+          wb.raidImmuneHint = 'ANSWER THE 3 RIM ORACLE HYMNS (3 → 4 → 5)';
+        }
       }
     } else if (layout.stage === 3) {
       // Stage III — The Whispering Gallery (6 statues in symmetrical 3x2 colonnade alcoves)
@@ -10639,25 +10847,12 @@ export function mountGearAndGrave(elements: {
     } else if (layout.stage === 4 && layout.isSideWing) {
       spawnVanguardLine([620, 1180, 1760], ['looking_glass_husk', 'echo_bell_drone', 'riptide_larva']);
     } else if (layout.stage === 5) {
-      // Stage V — Isometric Aqueduct Viaduct Crossing (zero side-view floating platforms!)
+      // Stage V — The Heart Approach (Pure long-sightline cathedral nave: minimal/zero combat, zero loot clutter)
       cr.spanPlats = [];
-      if (!stageAlreadyCleared && !segAlreadyCleared) {
-        const spots = [
-          { x: Math.round(WW * 0.34), y: Math.round(WH * 0.34) },
-          { x: Math.round(WW * 0.66), y: Math.round(WH * 0.66) },
-          { x: Math.round(WW * 0.56), y: Math.round(WH * 0.34) },
-          { x: Math.round(WW * 0.42), y: Math.round(WH * 0.66) }
-        ];
-        spots.forEach((hs, idx) => {
-          const sp = nudgeClearOfIsoSolids(hs.x, hs.y, 14, SOLIDS, WW, WH, 42);
-          const h = spawnCisternEnemy('looking_glass_husk', sp.x, sp.y, depth);
-          if (h && idx < 2) {
-            h.isAnchorHusk = true;
-            h.name = 'Anchor Looking-Glass Husk';
-            h.color = '#fbbf24';
-          }
-        });
-      }
+      cr.holdPlateCleared = true;
+      cr.stageClear = true;
+      cr.vaultState = null;
+      S.chests = [];
     } else if (layout.stage === 6 && !layout.isBossSegment) {
       // Stage VI-A — Outer Reliquary Ring
       if (!stageAlreadyCleared && !segAlreadyCleared) {
@@ -10716,6 +10911,7 @@ export function mountGearAndGrave(elements: {
       | 'sym_drop'
       | 'sym_pickup'
       | 'sym_dunk'
+      | 'oracle_attune'
       | 'conduit'
       | 'side_key'
       | 'vault_node'
@@ -10733,6 +10929,77 @@ export function mountGearAndGrave(elements: {
     if (processedRaidTokens.size > 200) {
       const first = processedRaidTokens.values().next().value;
       if (first) processedRaidTokens.delete(first);
+    }
+
+    if (kind === 'oracle_attune' && cr.stage === 2 && cr.wardenRitual) {
+      const wr = cr.wardenRitual;
+      if (wr.phase !== 'listen' || !Array.isArray(wr.seq) || wr.seq.length === 0) return;
+      const oracleIdx = Math.floor(Number(id));
+      if (!Number.isFinite(oracleIdx) || oracleIdx < 0 || oracleIdx >= (cr.depositories || []).length) return;
+      const expectedOracleIdx = wr.seq[wr.step];
+      if (oracleIdx === expectedOracleIdx) {
+        const curStep = wr.step;
+        wr.step += 1;
+        playDepositoryTone(curStep);
+        mpClient.emitRaidInteractResult('oracle_attune', id, token, true, wr.step, byPlayerId);
+        applyRaidInteractResult('oracle_attune', id, true, wr.step, byPlayerId);
+        if (wr.step >= wr.seq.length) {
+          if (wr.round < 3) {
+            wr.phase = 'resetting';
+            wr.resetT = 0.95;
+            wr.pendingNextRound = wr.round + 1;
+            queueCisternWhisper(
+              wr.round === 1 ? 'Four bells gather behind the floodgate.' : 'Five voices crown the sluice.',
+              4.4,
+              { id: `warden_round_${wr.round + 1}`, replace: true }
+            );
+          } else {
+            wr.phase = 'dps';
+            wr.dpsT = 22.0;
+            wr.playbackActiveIdx = -1;
+            foes = foes.filter((f) => f.type === 'boss' || Boolean(f.reliquaryBossId) || f.type === 'dummy' || f.isAlly);
+            const wBoss = foes.find((f) => (f.type === 'boss' || Boolean(f.reliquaryBossId)) && !f.dead);
+            if (wBoss) {
+              wBoss.raidImmune = false;
+              wBoss.raidImmuneHint = '';
+              fx.push({ ring: [wBoss.x, wBoss.y - wBoss.h * 0.45, 190], c: '#54d17a', t: 0.62, maxT: 0.62 });
+              burstParticles(wBoss.x, wBoss.y - wBoss.h * 0.45, 26, '#54d17a', 70, 210, { grav: 90, size: 3.2, altCol: '#fde047', life: 0.56 });
+              say(wBoss.x, wBoss.y - wBoss.h - 26, 'FLOODGATE SEAL BROKEN — DAMAGE PHASE!', '#54d17a', true);
+            }
+            sfx('parry');
+            sfx('seal_open');
+            addShake(10, 0.45);
+            speakCisternBoss('warden', 'break', { id: 'warden_dps_open', replace: true });
+          }
+        }
+      } else {
+        wr.chainBreaks = (wr.chainBreaks || 0) + 1;
+        cr.wardenChainBreaks = wr.chainBreaks;
+        cr.wardenChains = cr.wardenChains || [0, 0, 0];
+        const snapIdx = Math.min(2, wr.chainBreaks - 1);
+        cr.wardenChains[snapIdx] = 100;
+        wr.wrongFlashIdx = oracleIdx;
+        wr.wrongFlashT = 1.65;
+        wr.step = 0;
+        (cr.depositories || []).forEach((d: any) => {
+          d.attuned = false;
+        });
+        mpClient.emitRaidInteractResult('oracle_attune', id, token, false, wr.chainBreaks, byPlayerId);
+        applyRaidInteractResult('oracle_attune', id, false, wr.chainBreaks, byPlayerId);
+        if (wr.chainBreaks >= 3) {
+          triggerRaidWipe('Three Discordant Hymns — Floodgate collapses.');
+        } else {
+          const wBoss = foes.find((f) => (f.type === 'boss' || Boolean(f.reliquaryBossId)) && !f.dead);
+          if (wBoss) {
+            wBoss.hp = Math.min(wBoss.max, Math.round(wBoss.hp + wBoss.max * 0.06));
+          }
+          wr.phase = 'resetting';
+          wr.resetT = 1.05;
+          wr.pendingNextRound = wr.round;
+          speakCisternBoss('warden', 'wrongOrder', { id: `warden_wrong_${wr.chainBreaks}`, replace: true });
+        }
+      }
+      return;
     }
 
     if (kind === 'brazier' && cr.stage === 1) {
@@ -10852,14 +11119,17 @@ export function mountGearAndGrave(elements: {
 
     if (kind === 'pull' && cr.pullState === 'waiting') {
       cr.pullState = 'countdown';
-      cr.pullCountdown = 2.0;
-      cr.bossStareT = 2.0;
+      cr.pullCountdown = 2.1;
+      cr.bossStareT = 2.1;
       cr.bossIrisClosedAnim = Math.max(cr.bossIrisClosedAnim || 0, 0.05);
-      mpClient.emitRaidPull(cr.stage, 2.0);
+      mpClient.emitRaidPull(cr.stage, 2.1);
       sfx('stone_iris');
+      sfx('phase_drop');
       sfx('boss_roar');
-      addShake(6, 0.32);
+      addShake(7.5, 0.36);
       if (cr.stage === 2) {
+        spawnCisternScreenSpray(6, '#7dd3fc');
+        burstParticles(342, 470, 14, '#fbbf24', 36, 110, { grav: 120, size: 2.6, altCol: '#94a3b8', life: 0.48 });
         speakCisternBoss('warden', 'engage', { id: 'warden_engage', replace: true });
       } else if (cr.stage === 4) {
         sfx('glass_tone');
@@ -10966,7 +11236,8 @@ export function mountGearAndGrave(elements: {
         cr.stageClear = false;
         return;
       }
-      const nextStage = cr.stage + 1;
+      const unlockedForStage = Object.values(cr.unlockedDoors || {}).find((d: any) => d && d.hostStage === cr.stage && !d.entered) as any;
+      const nextStage = unlockedForStage?.targetStage || (cr.stage === 2 ? 5 : cr.stage + 1);
       if (cr.unlockedDoors?.[nextStage]) cr.unlockedDoors[nextStage].entered = true;
       loadCisternStage(nextStage, { spawnSide: 'west', fromStream: true });
     }
@@ -10983,6 +11254,7 @@ export function mountGearAndGrave(elements: {
       | 'sym_drop'
       | 'sym_pickup'
       | 'sym_dunk'
+      | 'oracle_attune'
       | 'conduit'
       | 'side_key'
       | 'vault_node'
@@ -10996,6 +11268,39 @@ export function mountGearAndGrave(elements: {
   ) {
     const cr = S?.cisternRaid;
     if (!cr) return;
+    if (kind === 'oracle_attune' && cr.stage === 2) {
+      const oracleIdx = Math.floor(Number(id));
+      const dep = (cr.depositories || [])[oracleIdx];
+      const wr = cr.wardenRitual;
+      if (dep && success) {
+        dep.attuned = true;
+        if (wr) wr.step = nextIdx;
+        sfx('oracle_absorb');
+        fx.push({ ring: [dep.x, dep.y - 38, 76], c: '#54d17a', t: 0.44, maxT: 0.44 });
+        burstParticles(dep.x, dep.y - 42, 16, '#86efac', 42, 130, { grav: 40, size: 2.6, altCol: '#fef08a', life: 0.48 });
+        say(dep.x, dep.y - 52, `ORACLE ${nextIdx}/${wr?.seq?.length || 3} ATTUNED`, '#54d17a');
+      } else if (dep && !success) {
+        cr.wardenChainBreaks = nextIdx;
+        if (wr) {
+          wr.chainBreaks = nextIdx;
+          wr.wrongFlashIdx = oracleIdx;
+          wr.wrongFlashT = 1.65;
+          wr.step = 0;
+        }
+        (cr.depositories || []).forEach((d: any) => {
+          d.attuned = false;
+        });
+        sfx('oracle_scream');
+        addShake(11, 0.48);
+        fx.push({ ring: [dep.x, dep.y - 38, 132], c: '#fb7185', t: 0.54, maxT: 0.54 });
+        burstParticles(dep.x, dep.y - 42, 20, '#fb7185', 58, 175, { grav: 80, size: 2.8, altCol: '#fde047', life: 0.48 });
+        if (P && !sbFlags().godMode) {
+          damagePlayer(Math.max(16, Math.round(ST.maxLife * 0.2)), 'Discordant Oracle Surge', false, 'cold', 1);
+        }
+        say(dep.x, dep.y - 56, `WRONG ORACLE! CHAIN ${nextIdx}/3 SNAPPED`, '#f87171');
+      }
+      return;
+    }
     if (kind === 'brazier') {
       const b = (cr.braziers || []).find((x: any) => x.id === id);
       if (b && success) {
@@ -11548,72 +11853,185 @@ export function mountGearAndGrave(elements: {
       return;
     }
 
-    // === STAGE 2: THALASSAR, THE GATE WARDEN (70% & 35% Echo Waves -> 14s Symbol Relics -> Dunk in Order!) ===
+    // === STAGE 2: THALASSAR, THE GATE WARDEN (6 Rim Oracles · 3 -> 4 -> 5 Rounds -> 22s Damage Phase) ===
     if (isWarden) {
-      if (isCistern) {
-        // Warden 3 Spatial States: Sealed (100-70%) -> Breached (70-35%, side channels surge) -> Collapse (<35%, central floor cracks!)
-        const nextWState = hpPct <= 0.35 ? 'collapse' : hpPct <= 0.7 ? 'breached' : 'sealed';
-        if (st.wardenState !== nextWState) {
+      if (isCistern && st.wardenRitual) {
+        const wr = st.wardenRitual;
+        const bossActive = st.pullState === 'active';
+
+        // Phase 2 Visual Break (<= 60% HP) & Collapse (<= 25% HP)
+        const nextWState: 'sealed' | 'breached' | 'collapse' =
+          hpPct <= 0.25 ? 'collapse' : hpPct <= 0.60 ? 'breached' : 'sealed';
+        if (wr.wardenState !== nextWState) {
+          wr.wardenState = nextWState;
           st.wardenState = nextWState;
-          addShake(8, 0.42);
+          addShake(10, 0.48);
           if (nextWState === 'breached') {
+            st.wardenPhase = 2;
+            boss.phase = 2;
+            if (boss.bossDef) {
+              boss.bossDef.moves = ['warden_slam', 'warden_cleave', 'warden_flood_ring', 'warden_chain_quake', 'charge'];
+            }
             sfx('water_surge');
-            spawnCisternScreenSpray(8, '#38bdf8');
+            sfx('boss_roar');
+            spawnCisternScreenSpray(8, '#fb923c');
+            burstParticles(boss.x, boss.y - boss.h * 0.55, 28, '#fb923c', 65, 210, { grav: 130, size: 3.4, altCol: '#fde047', life: 0.55 });
             speakCisternBoss('warden', 'phase2', { id: 'warden_breach', replace: true });
           } else if (nextWState === 'collapse') {
+            st.wardenPhase = 3;
+            boss.phase = 2;
             sfx('stone_iris');
+            sfx('boss_roar');
             speakCisternBoss('warden', 'phase3', { id: 'warden_collapse', replace: true });
           }
         }
-        // Spatial hazards for Breached (side sluice channels inside Floodgate Hall) & Collapse (central rift) — isometric plane coordinates
-        if (P && !P.downed && !sbFlags().godMode && (P.z || 0) < 4) {
-          const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
-          const hx0 = hallRoom ? hallRoom.x : 370;
-          const hx1 = hallRoom ? hallRoom.x + hallRoom.w : 990;
-          const hcx = hallRoom ? hallRoom.x + hallRoom.w * 0.5 : 680;
-          const hcy = hallRoom ? hallRoom.y + hallRoom.h * 0.5 : 474;
-          if (st.wardenState === 'breached' && P.x >= hx0 - 8 && P.x <= hx1 + 8 && (P.x < hx0 + 54 || P.x > hx1 - 54)) {
-            damagePlayer(Math.max(6, Math.round(ST.maxLife * 0.08 * dt)), 'Breached Sluice Surge', false, 'cold', 1);
-          } else if (st.wardenState === 'collapse' && Math.hypot(P.x - hcx, P.y - hcy) < 76) {
-            damagePlayer(Math.max(8, Math.round(ST.maxLife * 0.10 * dt)), 'Collapsed Cistern Rift', false, 'cold', 1);
+
+        // Outer side-channel surge in Phase 2 Breached (wide interior remains clean to orbit Thalassar!)
+        if (bossActive && P && !P.downed && !sbFlags().godMode && (P.z || 0) < 4) {
+          if (wr.wardenState === 'breached' || wr.wardenState === 'collapse') {
+            if (P.x < 390 || P.x > 1370) {
+              damagePlayer(Math.max(5, Math.round(ST.maxLife * 0.08 * dt)), 'Breached Sluice Surge', false, 'cold', 1);
+            }
+          }
+          if (wr.wardenState === 'collapse' && Math.hypot(P.x - 880, P.y - 610) < 44) {
+            damagePlayer(Math.max(7, Math.round(ST.maxLife * 0.1 * dt)), 'Collapsed Floodgate Rift', false, 'cold', 1);
           }
         }
-        // Anchor Chain Tension drifts gently while conduit is unheld
-        st.wardenChains = st.wardenChains || [0, 0, 0];
-        const chainDrift = st.conduitHeld ? -8 : 2.2;
-        for (let ci = 0; ci < 3; ci++) {
-          if (st.wardenChains[ci] < 100) {
-            st.wardenChains[ci] = clamp(st.wardenChains[ci] + chainDrift * dt, 0, 96);
+
+        if ((wr.wrongFlashT || 0) > 0) {
+          wr.wrongFlashT = Math.max(0, wr.wrongFlashT - dt);
+          if (wr.wrongFlashT <= 0) wr.wrongFlashIdx = -1;
+        }
+
+        const rollWardenSeq = (roundNum: number, waveIdx: number) => {
+          const len = roundNum === 1 ? 3 : roundNum === 2 ? 4 : 5;
+          const seed = (st.stageSeed || 100) + waveIdx * 313 + roundNum * 97 + 19;
+          return cisternSeededShuffle([0, 1, 2, 3, 4, 5], seed).slice(0, len);
+        };
+
+        if (bossActive && isHost) {
+          if (wr.phase === 'playback') {
+            boss.raidImmune = true;
+            boss.raidImmuneHint = `LISTEN TO RIM ORACLES · ROUND ${wr.round}/3 (${wr.seq?.length || 3} CHIMES)`;
+            if (!Array.isArray(wr.seq) || wr.seq.length === 0) {
+              wr.seq = rollWardenSeq(wr.round || 1, st.pillarWaveCount || 0);
+            }
+            if ((wr.preDelayT || 0) > 0) {
+              wr.preDelayT = Math.max(0, wr.preDelayT - dt);
+              wr.playbackActiveIdx = -1;
+              if (wr.preDelayT <= 0) {
+                wr.seqCursor = 0;
+                wr.stepTimer = 0;
+                const firstOracle = wr.seq[0];
+                wr.playbackActiveIdx = firstOracle;
+                playDepositoryTone(0);
+                const d0 = (st.depositories || [])[firstOracle];
+                if (d0) {
+                  fx.push({ ring: [d0.x, d0.y - 36, 94], c: '#7fe0ff', t: 0.72, maxT: 0.72 });
+                  burstParticles(d0.x, d0.y - 44, 14, '#fde047', 40, 118, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.46 });
+                }
+              }
+            } else {
+              const stepDur = 1.08;
+              const litDur = 0.78;
+              wr.stepTimer = (wr.stepTimer || 0) + dt;
+              if (wr.stepTimer >= stepDur) {
+                wr.seqCursor = (wr.seqCursor ?? 0) + 1;
+                wr.stepTimer = 0;
+                if (wr.seqCursor < wr.seq.length) {
+                  const oracleIdx = wr.seq[wr.seqCursor];
+                  wr.playbackActiveIdx = oracleIdx;
+                  playDepositoryTone(wr.seqCursor);
+                  const dep = (st.depositories || [])[oracleIdx];
+                  if (dep) {
+                    fx.push({ ring: [dep.x, dep.y - 36, 94], c: '#7fe0ff', t: 0.72, maxT: 0.72 });
+                    burstParticles(dep.x, dep.y - 44, 14, '#fde047', 40, 118, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.46 });
+                  }
+                } else {
+                  wr.phase = 'listen';
+                  wr.playbackActiveIdx = -1;
+                  wr.step = 0;
+                  wr.seqCursor = -1;
+                }
+              } else {
+                const curIdx = wr.seq[wr.seqCursor ?? 0];
+                wr.playbackActiveIdx = wr.stepTimer <= litDur && typeof curIdx === 'number' ? curIdx : -1;
+              }
+            }
+          } else if (wr.phase === 'listen') {
+            boss.raidImmune = true;
+            boss.raidImmuneHint = `ATTUNE ${wr.seq?.length || 3} RIM ORACLES IN ORDER (${wr.step || 0}/${wr.seq?.length || 3})`;
+            // Keep at most 3 thematic raid adds on outer rim during ritual
+            const liveAdds = foes.filter((f) => !f.dead && f.type !== 'boss' && !f.reliquaryBossId && f.type !== 'dummy' && !f.isAlly);
+            wr.addSpawnCd = (wr.addSpawnCd ?? 1.8) - dt;
+            if (liveAdds.length < 3 && wr.addSpawnCd <= 0) {
+              wr.addSpawnCd = 5.4;
+              const a2 = getCisternStageAnchors(2);
+              const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
+              const kinds: CisternEnemyKind[] = ['anchor_dredger', 'salt_veined_sentinel', 'brine_cantor'];
+              const spIdx = (st.addWave || 0) % a2.enemySpawns.length;
+              st.addWave = (st.addWave || 0) + 1;
+              const rawPt = a2.enemySpawns[spIdx];
+              const pt = clampToWalkableZoneNav(rawPt.x, rawPt.y, 16, S.zoneRooms, S.zoneCorridors, SOLIDS as IsoSolid[], WW, WH, hallRoom?.id);
+              spawnCisternEnemy(kinds[spIdx % kinds.length], pt.x, pt.y, 27);
+            }
+          } else if (wr.phase === 'resetting') {
+            boss.raidImmune = true;
+            wr.playbackActiveIdx = -1;
+            wr.resetT = Math.max(0, (wr.resetT || 0) - dt);
+            if (wr.resetT <= 0) {
+              (st.depositories || []).forEach((d: any) => {
+                d.attuned = false;
+                d.dunkedSym = null;
+              });
+              wr.round = wr.pendingNextRound || wr.round || 1;
+              wr.seq = rollWardenSeq(wr.round, st.pillarWaveCount || 0);
+              wr.step = 0;
+              wr.phase = 'playback';
+              wr.preDelayT = 0.45;
+              wr.seqCursor = -1;
+              wr.stepTimer = 0;
+              wr.playbackActiveIdx = -1;
+            }
+          } else if (wr.phase === 'dps') {
+            boss.raidImmune = false;
+            boss.raidImmuneHint = '';
+            wr.dpsT = Math.max(0, (wr.dpsT || 0) - dt);
+            if (wr.dpsT <= 0 && !boss.dead) {
+              boss.raidImmune = true;
+              boss.raidImmuneHint = 'ANSWER THE 3 RIM ORACLE HYMNS (3 → 4 → 5)';
+              st.pillarWaveCount = (st.pillarWaveCount || 0) + 1;
+              wr.phase = 'resetting';
+              wr.resetT = 0.95;
+              wr.pendingNextRound = 1;
+              wr.step = 0;
+              wr.seq = [];
+              sfx('stone_iris');
+              addShake(6, 0.35);
+              queueCisternWhisper('The floodgate seals anew. Listen to the rim.', 4.6, { id: `warden_reseal_${st.pillarWaveCount}`, replace: true });
+            }
           }
         }
-        if (st.wardenPhase === 1 && hpPct <= 0.7 && st.phaseTransitionT <= 0) {
-          st.phaseTransitionT = 1.5;
-          st.phaseTransitionMax = 1.5;
-          st.phaseTransitionLabel = '';
-          st.phaseTransitionPendingPhase = 2;
-          boss.raidImmune = true;
-          boss.phaseInvuln = 1.5;
-          sfx('boss_roar');
-          return;
+
+        // Local [E] interaction on any of the 6 Rim Oracles during 'listen'
+        if (bossActive && wr.phase === 'listen' && P && !P.downed && pressed.use) {
+          const nearIdx = (st.depositories || []).findIndex(
+            (dep: any) => !dep.attuned && Math.hypot(P.x - dep.x, P.y - dep.y) < 74
+          );
+          if (nearIdx >= 0) {
+            if (mpClient.inRoom && !isHost) {
+              mpClient.emitRaidInteract('oracle_attune', String(nearIdx));
+            } else {
+              handleAuthoritativeRaidInteract(
+                'oracle_attune',
+                String(nearIdx),
+                `oat_${wr.round}_${wr.step}_${nearIdx}_${Math.round(S.t * 100)}`,
+                mpClient.localPlayerId || 'local'
+              );
+            }
+          }
         }
-        if (st.wardenPhase === 2 && !st.pillarsSpawned && hpPct <= 0.35 && st.phaseTransitionT <= 0) {
-          st.phaseTransitionT = 1.5;
-          st.phaseTransitionMax = 1.5;
-          st.phaseTransitionLabel = '';
-          st.phaseTransitionPendingPhase = 3;
-          boss.raidImmune = true;
-          boss.phaseInvuln = 1.5;
-          sfx('boss_roar');
-          return;
-        }
-        const a2Conduit = getCisternStageAnchors(2);
-        const hold = isLiveHumanInRadius(a2Conduit.center.x, a2Conduit.center.y, 74, true);
-        st.conduitHeld = hold.count > 0;
-        const healers = foes.filter((f) => f.isTetherHealer && !f.dead);
-        if (healers.length > 0 && isHost) {
-          boss.hp = Math.min(boss.max, boss.hp + boss.max * 0.015 * healers.length * dt);
-        }
-      } else if (hpPct <= 0.62 && !st.pillarsSpawned) {
+      } else if (!isCistern && hpPct <= 0.62 && !st.pillarsSpawned) {
         st.pillarsSpawned = true;
         st.pillarSeq = rollCisternSymbolSequence(3);
         st.pillarNextIdx = 0;
@@ -12380,7 +12798,23 @@ export function mountGearAndGrave(elements: {
             : undefined,
           conduitSlammed: Boolean(st.conduitSlammed),
           sideKeyFound: Boolean(st.sideKeyFound),
-          dunkedCount: st.pillarNextIdx || 0
+          dunkedCount: st.pillarNextIdx || 0,
+          wardenRitual:
+            isWarden && st.wardenRitual
+              ? {
+                  phase: st.wardenRitual.phase,
+                  round: st.wardenRitual.round,
+                  seq: Array.isArray(st.wardenRitual.seq) ? st.wardenRitual.seq.slice(0, 5) : [],
+                  step: st.wardenRitual.step || 0,
+                  dpsT: Math.round((st.wardenRitual.dpsT || 0) * 10) / 10,
+                  seqCursor: st.wardenRitual.seqCursor ?? -1,
+                  playbackActiveIdx: st.wardenRitual.playbackActiveIdx ?? -1,
+                  wrongFlashIdx: st.wardenRitual.wrongFlashIdx ?? -1,
+                  wrongFlashT: Math.round((st.wardenRitual.wrongFlashT || 0) * 10) / 10,
+                  chainBreaks: st.wardenRitual.chainBreaks || 0,
+                  wardenState: st.wardenRitual.wardenState || 'sealed'
+                }
+              : undefined
         }
       );
     }
@@ -12610,7 +13044,7 @@ export function mountGearAndGrave(elements: {
       fx.push({ ring: [cr.gateX, (cr.gateY || curFloor) - 16, 72], c: '#54d17a', t: 0.45, maxT: 0.45 });
     }
     const vanguardLocked = Boolean(layout.nextSegmentId && !cr.clearedSegments?.[segKey] && hasLivingVanguard);
-    const plateLocked = Boolean(cr.stage === 5 && !cr.holdPlateCleared);
+    const plateLocked = false;
     const eastGateLocked = Boolean(
       bossCombatLocked ||
         vanguardLocked ||
@@ -12719,7 +13153,7 @@ export function mountGearAndGrave(elements: {
       cr.bossSpawned = true;
       cr.stageClear = false;
     }
-    const isoPullX = cr.pullLineX ?? (cr.stage === 2 ? 438 : Math.round(WW * 0.34));
+    const isoPullX = cr.pullLineX ?? (cr.stage === 2 ? 410 : Math.round(WW * 0.34));
     if (boss && layout.isBossSegment) {
       if ((cr.bossBreakerLineCd || 0) > 0) cr.bossBreakerLineCd = Math.max(0, cr.bossBreakerLineCd - dt);
       if (cr.pullState === 'waiting') {
@@ -12792,20 +13226,32 @@ export function mountGearAndGrave(elements: {
             b.raidWaitingPull = false;
           });
           if (cr.stage === 2) {
-            // Post-pull single sequential flash of the 3 Symbol Depositories with pitch-stepped audio cues!
-            cr.depFlashT = 3.3;
-            cr.depFlashLastStep = -1;
-            cr.depFlashActiveIdx = -1;
-            queueCisternWhisper('Iron remembers the order.', 4.6, { id: 'warden_dep_order_init', replace: true });
+            if (cr.wardenRitual) {
+              cr.wardenRitual.phase = 'playback';
+              cr.wardenRitual.round = 1;
+              cr.wardenRitual.seq = cisternSeededShuffle([0, 1, 2, 3, 4, 5], (cr.stageSeed || 100) + 19).slice(0, 3);
+              cr.wardenRitual.step = 0;
+              cr.wardenRitual.preDelayT = 0.55;
+              cr.wardenRitual.seqCursor = -1;
+              cr.wardenRitual.stepTimer = 0;
+              cr.wardenRitual.playbackActiveIdx = -1;
+            }
+            bosses.forEach((b) => {
+              b.raidImmune = true;
+              b.raidImmuneHint = 'ANSWER THE 3 RIM ORACLE HYMNS (3 → 4 → 5)';
+            });
+            queueCisternWhisper('Three bells wake along the rim.', 4.6, { id: 'warden_dep_order_init', replace: true });
           }
           if (cr.stage === 4) {
             sfx('glass_tone');
           } else {
             sfx('boss_roar');
+            if (cr.stage === 2) sfx('phase_drop');
           }
-          addShake(7.5, 0.34);
+          addShake(9.0, 0.38);
           bosses.forEach((b) => {
-            fx.push({ ring: [b.x, b.y - b.h * 0.5, 138], c: cr.stage === 4 ? (b.color || '#c084fc') : '#fbbf24', t: 0.45, maxT: 0.45 });
+            fx.push({ ring: [b.x, b.y - b.h * 0.5, 165], c: cr.stage === 4 ? (b.color || '#c084fc') : '#fbbf24', t: 0.52, maxT: 0.52 });
+            burstParticles(b.x, b.y - b.h * 0.45, 22, '#fbbf24', 65, 185, { grav: 120, size: 3.0, altCol: '#7fe0ff', life: 0.52 });
           });
         }
         return;
@@ -12814,31 +13260,7 @@ export function mountGearAndGrave(elements: {
         b.raidWaitingPull = false;
       });
       cr.combatT = (cr.combatT || 0) + dt;
-
-      // Stage 2: Tick the single sequential depository flash (dep_0 -> dep_1 -> dep_2, 0.85s lit + 0.25s dark gap) + audio tone!
-      if (cr.stage === 2 && (cr.depFlashT || 0) > 0 && Array.isArray(cr.depositories) && cr.depositories.length >= 3) {
-        const totalDur = 3.3;
-        cr.depFlashT = Math.max(0, (cr.depFlashT || 0) - dt);
-        if (cr.depFlashT <= 0) {
-          cr.depFlashActiveIdx = -1;
-        } else {
-          const elapsed = totalDur - cr.depFlashT;
-          const stepIdx = clamp(Math.floor(elapsed / 1.1), 0, 2);
-          const inGap = elapsed % 1.1 > 0.85;
-          cr.depFlashActiveIdx = inGap ? -1 : stepIdx;
-          if (!inGap && stepIdx !== cr.depFlashLastStep) {
-            cr.depFlashLastStep = stepIdx;
-            playDepositoryTone(stepIdx);
-            const dep = cr.depositories[stepIdx];
-            if (dep) {
-              fx.push({ ring: [dep.x, dep.y - 16, 72], c: '#67e8f9', t: 0.65, maxT: 0.65 });
-              burstParticles(dep.x, dep.y - 18, 12, '#fde047', 42, 118, { grav: 60, size: 2.8, altCol: '#38bdf8', life: 0.42 });
-            }
-          }
-        }
-      } else if (cr.stage === 2) {
-        cr.depFlashActiveIdx = -1;
-      }
+      cr.depFlashActiveIdx = -1;
 
       if (layout.softEnrageSec && !cr.enrageSoft && cr.combatT >= layout.softEnrageSec) {
         cr.enrageSoft = true;
@@ -12868,7 +13290,7 @@ export function mountGearAndGrave(elements: {
         cr.safeZone = { x: Math.round(WW * 0.5), y: Math.round(WH * 0.5), r: 72, active: false, warning: false, phase: 'calm', timer: 4.0, anchorIdx: 0, tickCd: 0 };
       }
       const sz = cr.safeZone;
-      if (!cr.stageClear && cr.entryFreezeT <= 0) {
+      if (!cr.stageClear && cr.entryFreezeT <= 0 && !cr.entryCutscene && !cr.vista && cr.stage1SeqStarted) {
         if (isHost) {
           const anchors = [
             { x: Math.round(WW * 0.50), y: Math.round(WH * 0.50) },
@@ -12920,7 +13342,7 @@ export function mountGearAndGrave(elements: {
           // Periodic floor brine-surge telegraph circles to reward crisp 3/4 dodging
           cr.stage1HazardT = (cr.stage1HazardT ?? 3.2) - dt;
           if (cr.stage1HazardT <= 0 && P && !P.downed) {
-            cr.stage1HazardT = cr.brazierFirstLit ? 3.0 : 3.8;
+            cr.stage1HazardT = cr.brazierFirstLit ? 3.2 : 4.2;
             const hx = clamp(P.x + rnd(-48, 48), 54, WW - 54);
             const hy = clamp(P.y + rnd(-36, 36), 54, WH - 54);
             pushEnemyHazard({ x: hx, y: hy, t: 1.05, dmg: Math.max(24, Math.round((ST?.maxLife || 240) * 0.14)), chill: true, elem: 'cold', elemRatio: 0.75 });
@@ -12932,6 +13354,7 @@ export function mountGearAndGrave(elements: {
               segmentId: cr.segmentId,
               sideKeyFound: Boolean(cr.sideKeyFound),
               floodInset: cr.floodInset || 0,
+              stage1SeqStarted: Boolean(cr.stage1SeqStarted),
               safeZone: { x: sz.x, y: sz.y, r: sz.r, active: Boolean(sz.active), warning: Boolean(sz.warning) }
             });
           }
@@ -12955,7 +13378,7 @@ export function mountGearAndGrave(elements: {
         } else {
           cr.drownT = Math.max(0, (cr.drownT || 0) - dt * 2.5);
         }
-      } else if (cr.stageClear) {
+      } else {
         sz.active = false;
         sz.warning = false;
         cr.floodInset = Math.max(0, (cr.floodInset || 0) - dt * 0.22);
@@ -12973,34 +13396,54 @@ export function mountGearAndGrave(elements: {
         }
       }
 
-      // Stage 1 Delayed Post-Entry Oracle Wake (3.0s quiet water-tick breath after entering courtyard before first Oracle wakes!)
-      if (!cr.stageClear && !cr.stage1SeqTriggered && P && (P.x >= 445 || foes.some((f) => !f.dead && f.hp < f.max))) {
+      // Stage 1 Delayed Post-Vista Oracle Wake (deterministic step-cursor state machine: 1st, 2nd, and 3rd NEVER skip!)
+      if (!cr.stageClear && !cr.entryCutscene && !cr.vista && !cr.stage1SeqTriggered && P && (P.x >= 425 || foes.some((f) => !f.dead && f.hp < f.max))) {
         cr.stage1SeqTriggered = true;
-        cr.stage1SeqDelayT = 3.0;
+        cr.stage1SeqDelayT = 1.35;
       }
       if (!cr.stageClear && cr.stage1SeqTriggered && !cr.stage1SeqStarted) {
         cr.stage1SeqDelayT = Math.max(0, (cr.stage1SeqDelayT || 0) - dt);
         if (cr.stage1SeqDelayT <= 0) {
           cr.stage1SeqStarted = true;
-          cr.flashT = 3.9;
-          cr.brazierFlashLastStep = -1;
-          cr.brazierFlashActiveOrder = -1;
+          cr.stage1SeqCursor = 0;
+          cr.stage1StepT = 0;
+          cr.brazierFlashLastStep = 0;
+          cr.brazierFlashActiveOrder = 0;
+          cr.flashT = 4.05;
+          playDepositoryTone(0);
+          const bz0 = (cr.braziers || []).find((b: any) => b.orderIdx === 0);
+          if (bz0) {
+            fx.push({ ring: [bz0.x, bz0.y - 44, 88], c: '#7fe0ff', t: 0.78, maxT: 0.78 });
+            burstParticles(bz0.x, bz0.y - 46, 14, '#fef08a', 36, 110, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.48 });
+          }
           queueCisternWhisper('Three voices wake above the drain.', 4.6, { id: 'stage1_brazier_seq', replace: true });
         }
       }
-      if (!cr.stageClear && (cr.flashT || 0) > 0 && Array.isArray(cr.braziers) && cr.braziers.length >= 3) {
-        const elapsed = 3.9 - cr.flashT;
-        const stepIdx = clamp(Math.floor(elapsed / 1.3), 0, 2);
-        const inGap = elapsed % 1.3 > 1.0;
-        cr.brazierFlashActiveOrder = inGap ? -1 : stepIdx;
-        if (!inGap && stepIdx !== cr.brazierFlashLastStep) {
-          cr.brazierFlashLastStep = stepIdx;
-          playDepositoryTone(stepIdx);
-          const bz = cr.braziers.find((b: any) => b.orderIdx === stepIdx);
-          if (bz) {
-            fx.push({ ring: [bz.x, bz.y - 44, 82], c: '#7fe0ff', t: 0.72, maxT: 0.72 });
-            burstParticles(bz.x, bz.y - 46, 14, '#fef08a', 36, 110, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.48 });
+      if (!cr.stageClear && cr.stage1SeqStarted && (cr.stage1SeqCursor ?? -1) >= 0 && (cr.stage1SeqCursor ?? -1) < 3 && Array.isArray(cr.braziers) && cr.braziers.length >= 3) {
+        const stepDur = 1.35;
+        const litDur = 1.02;
+        cr.stage1StepT = (cr.stage1StepT || 0) + dt;
+        if (cr.stage1StepT >= stepDur) {
+          cr.stage1SeqCursor = (cr.stage1SeqCursor ?? 0) + 1;
+          cr.stage1StepT = 0;
+          if (cr.stage1SeqCursor < 3) {
+            const sIdx = cr.stage1SeqCursor;
+            cr.brazierFlashLastStep = sIdx;
+            cr.brazierFlashActiveOrder = sIdx;
+            playDepositoryTone(sIdx);
+            const bz = cr.braziers.find((b: any) => b.orderIdx === sIdx);
+            if (bz) {
+              fx.push({ ring: [bz.x, bz.y - 44, 88], c: '#7fe0ff', t: 0.78, maxT: 0.78 });
+              burstParticles(bz.x, bz.y - 46, 14, '#fef08a', 36, 110, { grav: 40, size: 2.8, altCol: '#7fe0ff', life: 0.48 });
+            }
+          } else {
+            cr.brazierFlashActiveOrder = -1;
+            cr.flashT = 0;
           }
+        }
+        if ((cr.stage1SeqCursor ?? 3) < 3) {
+          cr.brazierFlashActiveOrder = (cr.stage1StepT || 0) <= litDur ? (cr.stage1SeqCursor ?? 0) : -1;
+          cr.flashT = Math.max(0.05, (3 - (cr.stage1SeqCursor ?? 0)) * stepDur - (cr.stage1StepT || 0));
         }
       } else {
         cr.brazierFlashActiveOrder = -1;
@@ -13009,8 +13452,14 @@ export function mountGearAndGrave(elements: {
       if (!cr.stageClear && !P.downed && pressed.use) {
         const nearB = (cr.braziers || []).find((b: any) => !b.lit && Math.hypot(P.x - b.x, P.y - b.y) < 58);
         if (nearB) {
-          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('brazier', nearB.id);
-          else handleAuthoritativeRaidInteract('brazier', nearB.id, `br_${nearB.id}_${Math.round(cr.stageT * 100)}`, mpClient.localPlayerId || 'local');
+          if (!cr.stage1SeqStarted) {
+            cr.stage1SeqTriggered = true;
+            cr.stage1SeqDelayT = 0;
+          } else if (mpClient.inRoom && !isHost) {
+            mpClient.emitRaidInteract('brazier', nearB.id);
+          } else {
+            handleAuthoritativeRaidInteract('brazier', nearB.id, `br_${nearB.id}_${Math.round(cr.stageT * 100)}`, mpClient.localPlayerId || 'local');
+          }
         }
       }
       if (!cr.stageClear && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 68 && pressed.use) {
@@ -13028,16 +13477,6 @@ export function mountGearAndGrave(elements: {
       }
     } else if (cr.stage === 2 && layout.isBossSegment) {
       if (boss) {
-        if (cr.addWave === 0 && boss.hp / Math.max(1, boss.max) < 0.85 && isHost) {
-          cr.addWave = 1;
-          const a2 = getCisternStageAnchors(2);
-          const sp0 = nudgeClearOfIsoSolids(a2.enemySpawns[0].x, a2.enemySpawns[0].y, 14, SOLIDS, WW, WH, 32);
-          const sp1 = nudgeClearOfIsoSolids(a2.enemySpawns[1].x, a2.enemySpawns[1].y, 14, SOLIDS, WW, WH, 32);
-          const sp2 = nudgeClearOfIsoSolids(a2.enemySpawns[2].x, a2.enemySpawns[2].y, 14, SOLIDS, WW, WH, 32);
-          spawnCisternEnemy('brine_cantor', sp0.x, sp0.y, 27);
-          spawnCisternEnemy('anchor_dredger', sp1.x, sp1.y, 27);
-          spawnCisternEnemy('riptide_larva', sp2.x, sp2.y, 27);
-        }
         updateRaidMechanicShared(dt, boss, cr, false, false, true, false, false);
       } else if (cr.bossSpawned && cr.pullState === 'active' && !cr.stageClear) {
         cr.stageClear = true;
@@ -13054,7 +13493,7 @@ export function mountGearAndGrave(elements: {
           queueCisternWhisper('The iron holds — the gallery above remembers.', 5.2, { id: 'warden_mastery' });
         }
         grantCisternMidBossSpoils('Thalassar, The Gate Warden', 2);
-        manifestNextEncounterDoor(cr, 3);
+        manifestNextEncounterDoor(cr, 5);
       }
       if (!cr.stageClear && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 68 && pressed.use) {
         say(cr.gateX, (cr.gateY || curFloor) - 52, 'DEFEAT THALASSAR TO UNSEAL GATE!', '#fbbf24');
@@ -13179,76 +13618,15 @@ export function mountGearAndGrave(elements: {
         sfx('deny');
       }
     } else if (cr.stage === 5) {
-      // Stage V — Isometric Aqueduct Viaduct Crossing (Counterweight Lever + Active 1.5s Seal Break)
-      const a5 = getCisternStageAnchors(5);
-      const plateX = Math.round(a5.center.x + 80);
-      const plateY = Math.round(a5.center.y);
-      const cwLeverX = Math.round(a5.braziers[0].x);
-      const cwLeverY = Math.round(a5.braziers[0].y);
-      if (!cr.spanCounterweightPulled && !P.downed && Math.hypot(P.x - cwLeverX, P.y - cwLeverY) < 68 && pressed.use) {
-        cr.spanCounterweightPulled = true;
-        sfx('parry');
-        fx.push({ ring: [cwLeverX, cwLeverY - 12, 62], c: '#fbbf24', t: 0.45, maxT: 0.45 });
-        say(cwLeverX, cwLeverY - 36, 'COUNTERWEIGHT RELEASED!', '#fbbf24', true);
-      }
-
-      if (!cr.holdPlateCleared) {
-        const onPlate = isLiveHumanInRadius(plateX, plateY, 74, true).count > 0;
-        const activeUse = onPlate && (keys.use || pressed.use);
-        if (onPlate) {
-          const prev = cr.holdPlateProgress || 0;
-          const rate = activeUse ? 1.85 : 1.0;
-          cr.holdPlateProgress = Math.min(1.5, prev + dt * rate + (pressed.use ? 0.25 : 0));
-          if (prev < 0.5 && cr.holdPlateProgress >= 0.5 && isHost) {
-            spawnCisternEnemy('salt_veined_sentinel', plateX - 96, plateY - 52, 30);
-            spawnCisternEnemy('echo_bell_drone', plateX + 96, plateY + 52, 30);
-            sfx('boss_roar');
-          }
-          if (cr.holdPlateProgress >= 1.5) {
-            cr.holdPlateCleared = true;
-            cr.clearedSegments = cr.clearedSegments || {};
-            cr.clearedSegments[`5:${cr.segmentId}`] = true;
-            fx.push({ ring: [plateX, plateY - 10, 84], c: '#54d17a', t: 0.42, maxT: 0.42 });
-            sfx('parry');
-            if (!layout.nextSegmentId) {
-              cr.stageClear = true;
-              cr.clearedStages = cr.clearedStages || {};
-              cr.clearedStages[5] = true;
-              if (!cr.spanAnchorKilled && cr.continuity && !cr.continuity.spanMastery) {
-                cr.continuity.spanMastery = true;
-                hero.brandFlux = (hero.brandFlux || 0) + 35;
-                notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
-                say(P.x, P.y - 44, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
-                queueCisternWhisper('The stone remembers who spared its anchors.', 5.0, { id: 'span_mastery' });
-              }
-              manifestNextEncounterDoor(cr, 6);
-            }
-          }
-        }
-      }
-
+      // Stage V — The Heart Approach (Pure long-sightline cathedral nave; no combat gate or loot popups — just arrival)
+      cr.stageClear = true;
+      cr.clearedStages = cr.clearedStages || {};
+      cr.clearedStages[5] = true;
+      cr.clearedSegments = cr.clearedSegments || {};
+      cr.clearedSegments[`5:${cr.segmentId}`] = true;
       if (Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || curFloor)) < 76 && pressed.use) {
-        if (!cr.holdPlateCleared) {
-          say(cr.gateX, (cr.gateY || curFloor) - 52, 'HOLD THE SPAN SEAL PLATE FIRST!', '#fbbf24');
-          sfx('deny');
-        } else if (layout.nextSegmentId) {
-          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('segment', layout.nextSegmentId);
-          else handleAuthoritativeRaidInteract('segment', layout.nextSegmentId, `seg_5_${layout.nextSegmentId}`, mpClient.localPlayerId || 'local');
-        } else if (!cr.clearedStages?.[5]) {
-          cr.stageClear = true;
-          cr.clearedStages = cr.clearedStages || {};
-          cr.clearedStages[5] = true;
-          if (!cr.spanAnchorKilled && cr.continuity && !cr.continuity.spanMastery) {
-            cr.continuity.spanMastery = true;
-            hero.brandFlux = (hero.brandFlux || 0) + 35;
-            notifyQuestProgress({ type: 'raid_mastery', amount: 1 });
-            say(P.x, P.y - 44, 'LIVING SPAN MASTERY! +35 Brand Flux', '#ffd166', true);
-          }
-          manifestNextEncounterDoor(cr, 6);
-        } else if (cr.stageClear) {
-          if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('gate', 'east_gate');
-          else handleAuthoritativeRaidInteract('gate', 'east_gate', `gate_5_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
-        }
+        if (mpClient.inRoom && !isHost) mpClient.emitRaidInteract('gate', 'east_gate');
+        else handleAuthoritativeRaidInteract('gate', 'east_gate', `gate_5_${Math.round(cr.stageT * 10)}`, mpClient.localPlayerId || 'local');
       }
     } else if (cr.stage === 6 && !layout.isBossSegment) {
       if (layout.nextSegmentId && Math.hypot(P.x - cr.gateX, P.y - (cr.gateY || WH * 0.5)) < 72 && pressed.use) {
@@ -13522,8 +13900,8 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
-    // 2. Stage 2 Sluice Conduit Plate (Isometric Ellipse at Floodgate Hall Center) + Symbol Depositories & Symbol Relics
-    if (cr && cr.stage === 2 && layout?.isBossSegment && (cr.pillarsSpawned || cr.wardenPhase >= 2)) {
+    // 2. Stage 2 Sluice Conduit Plate (legacy only when wardenRitual inactive) + 6 Rim Oracles (or legacy depositories)
+    if (cr && cr.stage === 2 && layout?.isBossSegment && !cr.wardenRitual && (cr.pillarsSpawned || cr.wardenPhase >= 2)) {
       const a2 = getCisternStageAnchors(2);
       const cx = a2.center.x;
       const cy = a2.center.y;
@@ -13540,7 +13918,54 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
-    if (Array.isArray(st.depositories) && st.depositories.length > 0 && (st.pillarsSpawned || (cr && cr.stage === 2 && layout?.isBossSegment))) {
+    if (cr && cr.stage === 2 && layout?.isBossSegment && cr.wardenRitual && Array.isArray(st.depositories) && st.depositories.length > 0) {
+      const wr = cr.wardenRitual;
+      const seqArr: number[] = Array.isArray(wr.seq) ? wr.seq : [];
+      const answeredSet = new Set(wr.phase === 'dps' ? [0, 1, 2, 3, 4, 5] : seqArr.slice(0, wr.step || 0));
+      const anySinging = wr.phase === 'playback' && typeof wr.playbackActiveIdx === 'number' && wr.playbackActiveIdx >= 0;
+      const anyWrong = typeof wr.wrongFlashIdx === 'number' && wr.wrongFlashIdx >= 0 && (wr.wrongFlashT || 0) > 0;
+      if ((anySinging || anyWrong) && cr.pullState === 'active') {
+        g.save();
+        g.fillStyle = anyWrong ? 'rgba(28, 4, 14, 0.34)' : 'rgba(2, 7, 16, 0.30)';
+        g.fillRect(0, 0, WW, WH);
+        g.restore();
+      }
+      st.depositories.forEach((dep: any, idx: number) => {
+        const isWrong = wr.wrongFlashIdx === idx && (wr.wrongFlashT || 0) > 0;
+        const isSinging = wr.phase === 'playback' && wr.playbackActiveIdx === idx;
+        const isAttuned = Boolean(dep.attuned) || answeredSet.has(idx);
+        const oState: 'dormant' | 'singing' | 'sealed' | 'hostile' = isWrong
+          ? 'hostile'
+          : isSinging
+            ? 'singing'
+            : isAttuned
+              ? 'sealed'
+              : 'dormant';
+        const symId = CISTERN_SYMBOL_LIST[idx % CISTERN_SYMBOL_LIST.length];
+        drawCisternOracle(g, {
+          x: dep.x,
+          y: dep.y,
+          t: S.t,
+          state: oState,
+          symbol: symId,
+          showSymbol: isSinging || isAttuned || isWrong,
+          scale: 1.08,
+          hoverHeight: 48,
+          darkensRoom: isSinging || isWrong,
+          drawGlyphFn: drawCisternSymbolGlyph
+        });
+
+        const seqPos = seqArr.indexOf(idx);
+        if (isAttuned && showHints) {
+          text(`ORACLE ${idx + 1} ✓`, dep.x, dep.y - 98, '#54d17a', 'center');
+        } else if (wr.phase === 'listen' && !isAttuned && nearP(dep.x, dep.y, 76)) {
+          text(`[${label('use')}]`, dep.x, dep.y - 92, '#fde047', 'center');
+        } else if (showHints) {
+          const badge = seqPos >= 0 ? `RIM ORACLE ${idx + 1} (#${seqPos + 1})` : `RIM ORACLE ${idx + 1}`;
+          text(badge, dep.x, dep.y - 94, isSinging ? '#fde047' : '#7dd3fc', 'center');
+        }
+      });
+    } else if (Array.isArray(st.depositories) && st.depositories.length > 0 && (st.pillarsSpawned || (cr && cr.stage === 2 && layout?.isBossSegment))) {
       const localId = mpClient.localPlayerId || 'local';
       const localCarrying = Array.isArray(st.symbolRelics) && st.symbolRelics.some((r: any) => !r.dunked && r.carriedBy === localId);
       const flashIdx = typeof cr?.depFlashActiveIdx === 'number' ? cr.depFlashActiveIdx : -1;
@@ -13806,14 +14231,13 @@ export function mountGearAndGrave(elements: {
 
     // 4. Stage 1 Sluice Braziers & Stage 3 Stele / 6 Statues / Hidden 6th Symbol are rendered depth-sorted in isoWorldPass.ts!
 
-    // 4B. Stage 2 Warden — 3 Massive Anchor Chains & Spatial Breach / Collapse Visuals inside Floodgate Hall
-    if (cr && cr.stage === 2 && layout?.isBossSegment) {
+    // 4B. Stage 2 Warden — Legacy chain hooks when wardenRitual inactive (live arena chains are rendered in cisternMonumentRenderer.ts!)
+    if (cr && cr.stage === 2 && layout?.isBossSegment && !cr.wardenRitual) {
       const a2 = getCisternStageAnchors(2);
       const hallRoom = (S.zoneRooms || []).find((r: any) => r.role === 'landmark' || r.role === 'boss');
-      const hx0 = hallRoom ? hallRoom.x : 370;
-      const hx1 = hallRoom ? hallRoom.x + hallRoom.w : 990;
-      const hy0 = hallRoom ? hallRoom.y : 316;
-      const hy1 = hallRoom ? hallRoom.y + hallRoom.h : 672;
+      const hx0 = hallRoom ? hallRoom.x : 340;
+      const hx1 = hallRoom ? hallRoom.x + hallRoom.w : 1420;
+      const hy0 = hallRoom ? hallRoom.y : 210;
       const mcx = Math.round((hx0 + hx1) * 0.5);
       const chainXs = [mcx - 160, mcx, mcx + 160];
       const chains = cr.wardenChains || [0, 0, 0];
@@ -13830,57 +14254,12 @@ export function mountGearAndGrave(elements: {
         g.stroke();
       });
       g.setLineDash([]);
-      if (cr.wardenState === 'breached') {
-        g.fillStyle = 'rgba(56, 189, 248, 0.24)';
-        g.fillRect(hx0, hy0, 54, hy1 - hy0);
-        g.fillRect(hx1 - 54, hy0, 54, hy1 - hy0);
-      } else if (cr.wardenState === 'collapse') {
-        g.fillStyle = 'rgba(239, 68, 68, 0.24)';
-        g.beginPath();
-        g.ellipse(a2.center.x, a2.center.y, 76, 76 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#fb923c';
+      if (cr.wardenState === 'collapse') {
+        g.strokeStyle = 'rgba(251, 146, 60, 0.72)';
         g.lineWidth = 2;
+        g.beginPath();
+        g.ellipse(a2.center.x, a2.center.y, 44, 44 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
         g.stroke();
-      }
-      g.restore();
-    }
-
-    // 6. Stage 5 Isometric Counterweight Lever & Span Seal Plate (anchors-aligned!)
-    if (cr && cr.stage === 5) {
-      const a5 = getCisternStageAnchors(5);
-      const cwLeverX = Math.round(a5.braziers[0].x);
-      const cwLeverY = Math.round(a5.braziers[0].y);
-      const pulled = !!cr.spanCounterweightPulled;
-      g.save();
-      g.fillStyle = 'rgba(0,0,0,0.34)';
-      g.beginPath();
-      g.ellipse(cwLeverX, cwLeverY + 3, 18, 9, 0, 0, Math.PI * 2);
-      g.fill();
-      box(cwLeverX - 10, cwLeverY - 24, 20, 24, pulled ? '#14532d' : '#2a1f0b');
-      box(cwLeverX - 4, cwLeverY - 34, 8, 12, pulled ? '#54d17a' : '#fbbf24');
-      if (!pulled && nearP(cwLeverX, cwLeverY, 72)) {
-        text(`[${label('use')}]`, cwLeverX, cwLeverY - 42, '#fbbf24', 'center');
-      }
-      const hx = Math.round(a5.center.x + 80);
-      const hy = Math.round(a5.center.y);
-      const cleared = Boolean(cr.holdPlateCleared);
-      const prog = clamp((cr.holdPlateProgress || 0) / 1.5, 0, 1);
-      g.fillStyle = cleared ? 'rgba(84, 209, 122, 0.26)' : 'rgba(56, 189, 248, 0.22)';
-      g.beginPath();
-      g.ellipse(hx, hy, 56, 56 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = cleared ? '#54d17a' : '#38bdf8';
-      g.lineWidth = 2;
-      g.stroke();
-      if (!cleared && prog > 0) {
-        box(hx - 48, hy - 32, Math.round(96 * prog), 5, '#fbbf24');
-      }
-      if (!cleared && nearP(hx, hy, 88)) {
-        text(`[${label('use')}]`, hx, hy - 40, '#fde047', 'center');
-      }
-      if (showHints) {
-        text(cleared ? 'SPAN SEAL BROKEN ✓' : `BREAK SEAL (${(cr.holdPlateProgress || 0).toFixed(1)}s / 1.5s)`, hx, hy - 48, cleared ? '#54d17a' : '#fde047', 'center');
       }
       g.restore();
     }
@@ -14076,9 +14455,12 @@ export function mountGearAndGrave(elements: {
     if (!st || S.mode !== 'run') return 0;
     const showHints = Boolean(!cr || (cr.practice && cr.practiceHints));
     const isStage1Flash = Boolean(showHints && cr && cr.stage === 1 && cr.flashT > 0 && cr.brazierSeq?.length === 3);
+    const isWardenFlash = Boolean(
+      showHints && cr && cr.stage === 2 && cr.wardenRitual?.phase === 'playback' && cr.pullState === 'active' && cr.wardenRitual?.seq?.length >= 3
+    );
     const isPillarFlash = Boolean(showHints && (st.pillarFlashT > 0 || (cr?.depFlashT || 0) > 0) && st.pillarSeq?.length === 3);
     const showTopObj = Boolean(cr && (cr.pullState === 'countdown' || showHints));
-    let y = isStage1Flash || isPillarFlash ? 37 : showTopObj ? 21 : 4;
+    let y = isStage1Flash || isWardenFlash || isPillarFlash ? 37 : showTopObj ? 21 : 4;
     if (cr && Array.isArray(cr.visitedRooms) && cr.visitedRooms.length > 0) y += 13;
     if (cr && showHints && cr.stage === 3 && cr.savedEchoSeq?.length === 3) y += 28;
     if ((st.instability || 0) > 1) y += 13;
@@ -14276,11 +14658,33 @@ export function mountGearAndGrave(elements: {
     const centerX = 250;
     let stackY = 4;
 
-    // 1. Sequence Flash Strip (Practice Hints ONLY — in live raid, players watch the physical braziers/depositories flash + hear the chimes!)
+    // 1. Sequence Flash Strip (Practice Hints ONLY — in live raid, players watch the physical Oracles flash + hear the 5 distinct chimes!)
     const isStage1Flash = Boolean(showHints && cr && cr.stage === 1 && cr.flashT > 0 && cr.brazierSeq?.length === 3);
+    const isWardenFlash = Boolean(
+      showHints && cr && cr.stage === 2 && cr.wardenRitual?.phase === 'playback' && cr.pullState === 'active' && cr.wardenRitual?.seq?.length >= 3
+    );
     const isPillarFlash = Boolean(showHints && (st.pillarFlashT > 0 || (cr?.depFlashT || 0) > 0) && st.pillarSeq?.length === 3);
 
-    if (isStage1Flash || isPillarFlash) {
+    if (isWardenFlash && cr?.wardenRitual) {
+      const wr = cr.wardenRitual;
+      const wSeq: number[] = wr.seq || [];
+      const bw = 206;
+      const bh = 32;
+      const bx = Math.round(centerX - bw / 2);
+      drawHudPlate(g, bx, stackY, bw, bh, hudPal, { accentBorder: hudPal.barAccent, cut: 3 });
+      text(`PRACTICE: ROUND ${wr.round}/3 ORACLE HYMN`, centerX, stackY + 9, hudPal.barAccent, 'center');
+      const stepX = Math.min(40, Math.floor((bw - 32) / Math.max(1, wSeq.length)));
+      const startX = Math.round(centerX - ((wSeq.length - 1) * stepX) / 2);
+      wSeq.forEach((oracleIdx, idx) => {
+        const sx = startX + idx * stepX;
+        const sy = stackY + 21;
+        const litNow = wr.playbackActiveIdx === oracleIdx;
+        const symId = CISTERN_SYMBOL_LIST[oracleIdx % CISTERN_SYMBOL_LIST.length];
+        drawCisternSymbolGlyph(g, symId, sx, sy, litNow ? 15 : 11, litNow ? 0.9 : 0, !litNow);
+        if (idx < wSeq.length - 1) text('→', sx + Math.round(stepX / 2), sy + 3, hudPal.textMuted, 'center');
+      });
+      stackY += bh + 2;
+    } else if (isStage1Flash || isPillarFlash) {
       const seq: CisternSymbolId[] = isStage1Flash ? cr.brazierSeq : st.pillarSeq;
       const activeIdx = isStage1Flash ? (cr.brazierFlashActiveOrder ?? -1) : (cr?.depFlashActiveIdx ?? -1);
       const bw = 206;
@@ -14310,6 +14714,14 @@ export function mountGearAndGrave(elements: {
         objText = `Light ${nextSym.name} brazier (${cr.brazierNextIdx}/3)`;
       } else if (cr.pullState === 'waiting') {
         objText = `${layout.shortName} · Cross Pull Line`;
+      } else if (cr.stage === 2 && cr.wardenRitual) {
+        const wr = cr.wardenRitual;
+        objText =
+          wr.phase === 'dps'
+            ? `DPS Window (${(wr.dpsT || 0).toFixed(1)}s) · Strikes ${wr.chainBreaks || 0}/3`
+            : wr.phase === 'listen'
+              ? `Round ${wr.round}/3 · Attune Oracles (${wr.step || 0}/${wr.seq?.length || 3})`
+              : `Round ${wr.round}/3 · Resetting Rim Oracles...`;
       } else if (cr.stage === 2 && cr.pillarsSpawned) {
         objText = `Slay Echoes & Dunk Symbols (${cr.pillarNextIdx || 0}/3)`;
       } else if (cr.stage === 3 && !cr.stageClear) {
@@ -14628,7 +15040,14 @@ export function mountGearAndGrave(elements: {
     ISO_PROPS = ENDGAME_HUB_ISO.props.slice();
     clearAll();
     resetPlayer(ENDGAME_HUB_ISO.spawn.x, ENDGAME_HUB_ISO.spawn.y);
-    foes = [];
+    const egSolo = ENDGAME_HUB_ISO.nodes.solo || { x: 472, y: 418 };
+    const egGrp = ENDGAME_HUB_ISO.nodes.group || { x: 582, y: 418 };
+    foes = [
+      dummy(egSolo.x, 0, egSolo.y),
+      dummy(egGrp.x - 20, 1, egGrp.y - 14),
+      dummy(egGrp.x, 1, egGrp.y + 4),
+      dummy(egGrp.x + 20, 1, egGrp.y - 14)
+    ];
     hydrateZoneSharedDrops();
     closeMenu();
     persist();
@@ -15070,7 +15489,12 @@ export function mountGearAndGrave(elements: {
       if (!sc.discovered && Math.hypot(sc.x - P.x, sc.y - P.y) <= objR) sc.discovered = true;
     });
     (S.exits || []).forEach((ex: any) => {
-      if (!ex.discovered && Math.hypot(ex.x - P.x, ex.y - P.y) <= objR) ex.discovered = true;
+      if (!ex.discovered && Math.hypot(ex.x - P.x, ex.y - P.y) <= objR) {
+        ex.discovered = true;
+        if (Array.isArray(S.zoneRooms) && S.zoneRooms.length > 1) {
+          say(ex.x, ex.y - 44, `${ex.label || 'EXIT DOOR'} FOUND!`, ex.color || '#7fe0ff');
+        }
+      }
     });
     if (S.trialAltar && !S.trialAltar.discovered && Math.hypot(S.trialAltar.x - P.x, S.trialAltar.y - P.y) <= 155) {
       S.trialAltar.discovered = true;
@@ -15399,6 +15823,13 @@ export function mountGearAndGrave(elements: {
       { kind: 'side_wing', name: 'Hidden Side Wing', col: '#f2c14e' }
     ];
 
+    const isMultiZone = Array.isArray(S.zoneRooms) && S.zoneRooms.length > 1;
+    const isInStartZoneRoom = (px: number, py: number): boolean => {
+      if (!isMultiZone || !S.zoneRooms?.[0]) return true;
+      const r0 = S.zoneRooms[0];
+      return px >= r0.x && px <= r0.x + r0.w && py >= r0.y && py <= r0.y + r0.h;
+    };
+
     S.exits = isoArena.exits.map((ex, exIdx) => {
       if (S.room >= totalRooms) {
         return {
@@ -15413,7 +15844,7 @@ export function mountGearAndGrave(elements: {
           locked: true,
           lockReason: 'CLEAR FOES',
           color: '#b99cff',
-          discovered: true
+          discovered: !isMultiZone
         };
       }
       const nextPoi =
@@ -15441,7 +15872,7 @@ export function mountGearAndGrave(elements: {
           poiKind: nextPoi.kind,
           label: purposeTag,
           color: pCol,
-          discovered: true
+          discovered: !isMultiZone
         };
       }
       const fb = wingFallbacks[(exIdx + (S.room || 1)) % wingFallbacks.length];
@@ -15455,7 +15886,7 @@ export function mountGearAndGrave(elements: {
         poiKind: fb.kind,
         label: purposeTag,
         color: fb.col,
-        discovered: true
+        discovered: !isMultiZone
       };
     });
 
@@ -15543,12 +15974,12 @@ export function mountGearAndGrave(elements: {
           y: sPos.y,
           kind: isReliqPoi && idx === 0 ? 'reliquary' : secretKinds[idx % secretKinds.length],
           opened: false,
-          discovered: true
+          discovered: isInStartZoneRoom(sPos.x, sPos.y)
         });
       }
       if (idx <= 1 || isReliqPoi || roomRng() < 0.65) {
         const cPos = placeIsoInteractable(pt.x + (pt.x > WW * 0.5 ? -56 : 56), pt.y + (pt.y > WH * 0.5 ? -36 : 36), 28);
-        S.chests.push({ x: cPos.x, y: cPos.y, opened: false, kind: idx === 0 ? 'high' : 'low', discovered: true });
+        S.chests.push({ x: cPos.x, y: cPos.y, opened: false, kind: idx === 0 ? 'high' : 'low', discovered: isInStartZoneRoom(cPos.x, cPos.y) });
       }
     });
 
@@ -15591,7 +16022,7 @@ export function mountGearAndGrave(elements: {
         tier: nextTrial.tier,
         reqLvl: nextTrial.reqLvl,
         name: nextTrial.name,
-        discovered: true
+        discovered: isInStartZoneRoom(aPos.x, aPos.y)
       };
     }
 
@@ -20848,11 +21279,15 @@ export function mountGearAndGrave(elements: {
       }
     }
     if (fpsThrottleLevel < 2) {
-      burstParticles(x, y, fpsThrottleLevel === 1 ? 6 : 12, c, 55, 195, { grav: 95, altCol: '#ffffff', size: 2.8 });
+      burstParticles(x, y, fpsThrottleLevel === 1 ? 5 : 10, c, 55, 195, { grav: 95, altCol: '#ffffff', size: 2.8 });
     }
-    foes.slice().forEach((f) => {
-      if (f !== skip && !f.dead && Math.hypot(f.x - x, f.y - f.h / 2 - y) < r + f.w / 2) strike(f, mult, true, false, sup);
-    });
+    const fLen = foes.length;
+    for (let fi = 0; fi < fLen; fi++) {
+      const f = foes[fi];
+      if (f && f !== skip && !f.dead && Math.hypot(f.x - x, f.y - f.h / 2 - y) < r + f.w / 2) {
+        strike(f, mult, true, false, sup);
+      }
+    }
   }
 
   function dropOnFloor(it: any, x: number, y?: number, bypassFilter = false, localOnly = false) {
@@ -20951,26 +21386,33 @@ export function mountGearAndGrave(elements: {
     const d = S.depth,
       bossFlag = e.type === 'boss',
       rar = e.rarity || 0;
-    if (hasAffix(e, 'volatile') || hasEnemyMod(e, 'em_pyre_nova') || hasEnemyMod(e, 'em_curse_volatile') || (S.astStats && S.astStats.volatileCorpses)) {
+    if ((hasAffix(e, 'volatile') || hasEnemyMod(e, 'em_pyre_nova') || hasEnemyMod(e, 'em_curse_volatile') || (S.astStats && S.astStats.volatileCorpses)) && hazards.length < MAX_HAZARDS) {
       hazards.push({ x: e.x, y: Math.min(curFloor, e.y), t: 0.65, dmg: e.dmg * 1.28, elem: 'fire', elemRatio: 0.95 });
       fx.push({ ring: [e.x, e.y - e.h / 2, 36], c: '#ff7a3d', t: 0.24 });
     }
-    // Draft Boon: Combustion Cascade (On Kill Fire Explosion scaling off enemy Max HP)
+    // Draft Boon: Combustion Cascade (On Kill Fire Explosion scaling off enemy Max HP — capped cascade depth)
     const pyreKillRk = boonRank('boon_pyre_kill');
-    if (pyreKillRk > 0) {
-      const boomDmg = e.max * 0.18 * pyreKillRk;
-      fx.push({ ring: [e.x, e.y - e.h / 2, 62], c: '#ff7a3d', t: 0.24 });
-      foes.slice().forEach((f) => {
-        if (f !== e && !f.dead && Math.hypot(f.x - e.x, f.y - e.y) < 68) {
-          hurt(f, boomDmg, '#ff7a3d');
-          f.st.burn = { t: 3, d: ST.damage * 0.4 * pyreKillRk };
-          if (f.hp <= 0) kill(f);
+    if (pyreKillRk > 0 && killBlastDepth < 2 && combatDepth < MAX_COMBAT_DEPTH) {
+      killBlastDepth++;
+      try {
+        const boomDmg = e.max * 0.18 * pyreKillRk;
+        fx.push({ ring: [e.x, e.y - e.h / 2, 62], c: '#ff7a3d', t: 0.24 });
+        const fLen = foes.length;
+        for (let fi = 0; fi < fLen; fi++) {
+          const f = foes[fi];
+          if (f && f !== e && !f.dead && Math.hypot(f.x - e.x, f.y - e.y) < 68) {
+            hurt(f, boomDmg, '#ff7a3d');
+            f.st.burn = { t: 3, d: ST.damage * 0.4 * pyreKillRk };
+            if (f.hp <= 0) kill(f);
+          }
         }
-      });
+      } finally {
+        killBlastDepth--;
+      }
     }
     // Draft Boon: Plague Catalyst (Poisoned foes burst into toxic cloud on death)
     const venRk = boonRank('boon_venom_bloom');
-    if (venRk > 0 && has(e, 'poison')) {
+    if (venRk > 0 && has(e, 'poison') && clouds.length < MAX_CLOUDS) {
       clouds.push({ x: e.x, y: e.y, r: 58, t: 4.5, tick: 0, mult: 0.45 * venRk });
       fx.push({ ring: [e.x, e.y - e.h / 2, 54], c: '#8ee05a', t: 0.22 });
     }
@@ -20981,17 +21423,24 @@ export function mountGearAndGrave(elements: {
       P.reaperT = 4.5;
       if (P.reaperStacks !== prevRp) markStatsDirty();
     }
-    if (ST.ascNightbladeMark && (e.deathMarkDmg || 0) > 0) {
-      const dm = e.deathMarkDmg;
-      e.deathMarkDmg = 0;
-      e.deathMarkT = 0;
-      fx.push({ ring: [e.x, e.y - e.h / 2, 68], c: '#e056fd', t: 0.28, maxT: 0.28 });
-      foes.slice().forEach((o) => {
-        if (o !== e && !o.dead && o.born <= 0 && Math.hypot(o.x - e.x, o.y - e.y) < 76) {
-          hurt(o, dm, '#e056fd', 'Death-Mark');
-          if (o.hp <= 0) kill(o);
+    if (ST.ascNightbladeMark && (e.deathMarkDmg || 0) > 0 && killBlastDepth < 2 && combatDepth < MAX_COMBAT_DEPTH) {
+      killBlastDepth++;
+      try {
+        const dm = e.deathMarkDmg;
+        e.deathMarkDmg = 0;
+        e.deathMarkT = 0;
+        fx.push({ ring: [e.x, e.y - e.h / 2, 68], c: '#e056fd', t: 0.28, maxT: 0.28 });
+        const fLen = foes.length;
+        for (let fi = 0; fi < fLen; fi++) {
+          const o = foes[fi];
+          if (o && o !== e && !o.dead && o.born <= 0 && Math.hypot(o.x - e.x, o.y - e.y) < 76) {
+            hurt(o, dm, '#e056fd', 'Death-Mark');
+            if (o.hp <= 0) kill(o);
+          }
         }
-      });
+      } finally {
+        killBlastDepth--;
+      }
       if (P.skillCds) for (let si = 0; si < P.skillCds.length; si++) P.skillCds[si] = Math.max(0, P.skillCds[si] - 0.8);
       P.rollCd = Math.max(0, (P.rollCd || 0) - 0.5);
     }
@@ -21005,15 +21454,24 @@ export function mountGearAndGrave(elements: {
       P.bloodrageT = 5.0;
       if (P.bloodrageStacks !== prevBg) markStatsDirty();
     }
-    if ((hasU('pyre') || hasU('sunreaver')) && has(e, 'burn'))
-      blast(e.x, e.y - e.h / 2, hasU('sunreaver') ? 68 : 50, hasU('sunreaver') ? 1.8 : 1, '#ff7a3d', e);
-    if ((hasU('plague') || ST.spreadPoison) && has(e, 'poison'))
-      foes.forEach((f) => {
-        if (f !== e && !f.dead && Math.hypot(f.x - e.x, f.y - e.y) < 100) {
-          const p = e.st.poison;
+    if ((hasU('pyre') || hasU('sunreaver')) && has(e, 'burn') && killBlastDepth < 2) {
+      killBlastDepth++;
+      try {
+        blast(e.x, e.y - e.h / 2, hasU('sunreaver') ? 68 : 50, hasU('sunreaver') ? 1.8 : 1, '#ff7a3d', e);
+      } finally {
+        killBlastDepth--;
+      }
+    }
+    if ((hasU('plague') || ST.spreadPoison) && has(e, 'poison')) {
+      const p = e.st.poison;
+      const fLen = foes.length;
+      for (let fi = 0; fi < fLen; fi++) {
+        const f = foes[fi];
+        if (f && f !== e && !f.dead && Math.hypot(f.x - e.x, f.y - e.y) < 100) {
           addPoisonStack(f, p.d * 0.45, Math.min(6, p.n), 4);
         }
-      });
+      }
+    }
     sfx('kill');
     spawnDeathBurst(e);
     const kCol = e.color || '#c9cde0';
@@ -22769,7 +23227,11 @@ export function mountGearAndGrave(elements: {
     mouseAt: 0,
     joyActive: false,
     joyAngle: 0,
-    joyMag: 0
+    joyMag: 0,
+    padActive: false,
+    padAngle: 0,
+    padMag: 0,
+    padHoldT: 0
   };
   let moveJoyX = 0;
   let moveJoyY = 0;
@@ -23222,7 +23684,7 @@ export function mountGearAndGrave(elements: {
       }
       const dummyBtn = document.getElementById('pad-dummy-btn');
       if (dummyBtn) {
-        const inHub = Boolean(S && S.mode === 'hub');
+        const inHub = Boolean(S && isAnyHubMode());
         dummyBtn.hidden = !inHub;
         if (inHub) {
           dummyBtn.classList.toggle('dummy-off', !showDummyOverlay);
@@ -23459,10 +23921,20 @@ export function mountGearAndGrave(elements: {
       } else if (cr.stage === 6 && cr.stageClear) {
         desired = 'cistern_aftermath';
         fadeOpts = { fadeSec: 3.4 };
+      } else if (cr.entryCutscene) {
+        if (cr.entryCutscene.t >= 1.35) {
+          desired = 'cistern_vista';
+          fadeOpts = { fadeSec: 0.85 };
+          dynIntensity = 0.72;
+        } else {
+          desired = 'cistern_approach';
+          fadeOpts = { fadeSec: 0.9 };
+          dynIntensity = 0.14;
+        }
       } else if (cr.vista && cr.vista.t < cr.vista.maxT) {
         desired = 'cistern_vista';
-        fadeOpts = { fadeSec: 1.5 };
-        dynIntensity = 0.5;
+        fadeOpts = { fadeSec: 0.8 };
+        dynIntensity = 0.82;
       } else if (layout.isBossSegment && liveBoss) {
         if (cr.pullState === 'waiting') {
           // Quiet before the drop
@@ -23498,20 +23970,25 @@ export function mountGearAndGrave(elements: {
             dynIntensity = clamp((hp - 1) * 0.34 + Math.min(0.28, (cr.combatT || 0) / 150) + (cr.enrageSoft ? 0.35 : 0), 0, 1);
           }
         }
-      } else if (cr.stage === 1 && !cr.brazierFirstLit && !cr.stageClear) {
-        // Stage 1: Flooded Intake — low subterranean drones, water, distant metal
-        desired = 'cistern_approach';
-        fadeOpts = { fadeSec: 3.0 };
+      } else if (cr.stage === 1 && (!cr.stage1SeqStarted || (cr.flashT || 0) > 0)) {
+        // Silence before first Oracle wake (and during wake song) so every ascending Oracle bell cuts cleanly through cavern stillness
+        desired = 'silence';
+        fadeOpts = { fadeSec: (cr.flashT || 0) > 0 ? 0.55 : 1.5 };
+      } else if (cr.stage === 1 && !cr.stageClear) {
+        // Stage 1 active courtyard ritual & sentry combat — swells denser after first Oracle attunes
+        desired = cr.brazierFirstLit ? 'cistern_explore' : 'cistern_approach';
+        fadeOpts = { fadeSec: 2.0 };
+        dynIntensity = cr.brazierFirstLit ? 0.65 : 0.38;
       } else if (cr.stage === 3) {
         // Stage 3: Whispering Gallery — gothic choir nave resonance
         desired = 'cistern_gallery';
         fadeOpts = { fadeSec: 2.6 };
         dynIntensity = cr.stageClear ? 0.15 : 0.35;
       } else if (cr.stage === 5) {
-        // Stage 5: Abyssal Viaduct Span — wind-swept brass pendulum propulsion
-        desired = 'cistern_span';
-        fadeOpts = { fadeSec: 2.4 };
-        dynIntensity = cr.holdPlateCleared ? 0.25 : 0.65;
+        // Stage 5: Heart Approach Nave — thin lone bell/drone -> swelling cathedral motif as player walks east toward Heart light!
+        desired = 'cistern_heart_approach';
+        fadeOpts = { fadeSec: 2.0 };
+        dynIntensity = P ? clamp((P.x - 160) / Math.max(1, WW - 420), 0, 1) : 0;
       } else {
         // Between encounters: cavernous cistern exploration bed
         desired = 'cistern_explore';
@@ -23689,7 +24166,7 @@ export function mountGearAndGrave(elements: {
         released[k] = true;
       }
     });
-    const stickActive = Math.hypot(ax, ay) > 0.35 || Math.hypot(rax, ray) > 0.35;
+    const stickActive = Math.hypot(ax, ay) > 0.30 || Math.hypot(rax, ray) > 0.22;
     padDown = now;
 
     if (anyFresh || anyHeld || stickActive) {
@@ -23739,9 +24216,21 @@ export function mountGearAndGrave(elements: {
 
     padCursor.setVisible(false);
 
-    if (Math.hypot(rax, ray) > 0.3 && P) {
-      P.aimAngle = Math.atan2(ray, rax);
-      P.aimActive = true;
+    // True 360° Twin-Stick Aiming for Xbox / Standard Gamepads (independent of left-stick walk!)
+    const rMag = Math.hypot(rax, ray);
+    if (rMag > 0.20) {
+      const padAng = Math.atan2(ray, rax);
+      aimInput.padActive = true;
+      aimInput.padAngle = padAng;
+      aimInput.padMag = Math.min(1, rMag);
+      aimInput.padHoldT = 0.9;
+      if (P) {
+        P.aimAngle = padAng;
+        P.face = Math.cos(padAng) >= 0 ? 1 : -1;
+        P.aimActive = true;
+      }
+    } else {
+      aimInput.padMag = 0;
     }
     // Full 360° left-stick analog planar movement for gamepads
     const lMag = Math.hypot(ax, ay);
@@ -24810,16 +25299,61 @@ export function mountGearAndGrave(elements: {
 
     updateCisternScreenSpray(dt);
 
-    // Scripted Cistern Vista Camera Beat (~2.15s architectural pan onto real landmark — skippable after 0.9s)
-    if (S.cisternRaid?.vista) {
+    // Scripted Cistern Opening Descent Cutscene -> Vista Camera Beat (~4.8s continuous cinema entry)
+    if (S.cisternRaid?.entryCutscene && P) {
+      const ec = S.cisternRaid.entryCutscene;
+      ec.t += dt;
+      if (!ec.irisSfxDone && ec.t >= 0.06) {
+        ec.irisSfxDone = true;
+        sfx('stone_iris');
+        spawnCisternScreenSpray(6, '#7dd3fc');
+        burstParticles(76, ec.y - 16, 16, '#94a3b8', 35, 110, { grav: 90, size: 2.8, altCol: '#7fe0ff', life: 0.52 });
+      }
+      if (ec.t >= 0.95 && (pressed.jump || pressed.dodge || pressed.attack)) {
+        ec.t = ec.maxT || 1.95;
+      }
+      const startDelay = 0.35 + (ec.delay || 0);
+      const walkFrac = clamp((ec.t - startDelay) / Math.max(0.25, (ec.maxT || 1.95) - startDelay), 0, 1);
+      const easeWalk = walkFrac * walkFrac * (3 - 2 * walkFrac);
+      P.x = ec.startX + (ec.endX - ec.startX) * easeWalk;
+      P.y = ec.y;
+      P.z = 0;
+      P.onGround = true;
+      P.face = 1;
+      P.aimAngle = 0;
+      P.vx = walkFrac > 0 && walkFrac < 1 ? 135 : 0;
+      P.vy = 0;
+      P.inv = Math.max(P.inv || 0, 0.5);
+      if (walkFrac > 0.02 && walkFrac < 0.98) {
+        P.walkT = (P.walkT || 0) + dt * 11;
+        ec.stepCd -= dt;
+        if (ec.stepCd <= 0) {
+          ec.stepCd = 0.34;
+          sfx('step_wet');
+          fx.push({ ring: [P.x, P.y + 1, 14], c: 'rgba(125, 211, 252, 0.55)', t: 0.34, maxT: 0.34 });
+        }
+      } else {
+        P.walkT = 0;
+      }
+      if (ec.t >= (ec.maxT || 1.95)) {
+        P.x = ec.endX;
+        P.vx = 0;
+        P.walkT = 0;
+        const nextV = ec.pendingVista || null;
+        const nextB = ec.pendingBanner || null;
+        S.cisternRaid.entryCutscene = null;
+        if (nextV) S.cisternRaid.vista = nextV;
+        if (nextB) S.chamberBanner = nextB;
+      }
+    } else if (S.cisternRaid?.vista) {
       const v = S.cisternRaid.vista;
       v.t += dt;
-      if (!v.whisperSent && v.t >= 0.75) {
+      if (!v.whisperSent && v.t >= 0.45) {
         v.whisperSent = true;
         if (v.whisper) queueCisternWhisper(v.whisper, 4.6, { id: v.id });
       }
       if (P) P.inv = Math.max(P.inv || 0, 0.35);
-      if (v.t >= 0.9 && (pressed.jump || pressed.dodge || pressed.attack)) {
+      if (v.t >= (v.lockT || 2.0) && (pressed.jump || pressed.dodge || pressed.attack)) {
         v.lockT = 0;
       }
       if (v.t >= v.maxT) {
@@ -24827,11 +25361,13 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // Lock movement & attacks cleanly during post-wipe ready lock (0.5s) or brief vista opening breath (1.6s)
+    // Lock movement & attacks cleanly during post-wipe ready lock, entry descent cutscene, boss seal stare, or vista breath
     if (
       S.cisternRaid &&
       ((S.cisternRaid.entryFreezeT || 0) > 0 ||
         (S.cisternRaid.readyLockT || 0) > 0 ||
+        Boolean(S.cisternRaid.entryCutscene) ||
+        S.cisternRaid.pullState === 'countdown' ||
         (S.cisternRaid.vista && S.cisternRaid.vista.t < S.cisternRaid.vista.lockT))
     ) {
       uiOpen = true;
@@ -25050,16 +25586,30 @@ export function mountGearAndGrave(elements: {
         if (P.metaFlash && (P.metaFlash[mk] || 0) > 0) P.metaFlash[mk] = Math.max(0, P.metaFlash[mk] - dt);
       });
     }
+    if (delayedActions.length > MAX_DELAYED_ACTIONS) {
+      delayedActions.splice(0, delayedActions.length - MAX_DELAYED_ACTIONS);
+    }
     if (delayedActions.length) {
       const ready: (() => void)[] = [];
       for (let di = delayedActions.length - 1; di >= 0; di--) {
         delayedActions[di].t -= dt;
         if (delayedActions[di].t <= 0) {
-          ready.push(delayedActions[di].fn);
-          delayedActions.splice(di, 1);
+          if (ready.length < 12) {
+            ready.push(delayedActions[di].fn);
+            delayedActions.splice(di, 1);
+          } else {
+            // Defer overflow smoothly by 1 frame so heavy proc storms never stall or lose triggers
+            delayedActions[di].t = 0.016;
+          }
         }
       }
-      ready.forEach((fn) => fn());
+      for (let ri = 0; ri < ready.length; ri++) {
+        try {
+          ready[ri]();
+        } catch (err) {
+          console.error('Delayed action recovered:', err);
+        }
+      }
     }
     let buffExpired = false;
     if (P.warcryT > 0) {
@@ -25885,7 +26435,7 @@ export function mountGearAndGrave(elements: {
       if (pressed.s1) useSkill(0);
       if (pressed.lockon) toggleMobileLockOn();
       if (pressed.recall) startOrToggleRecall();
-      if (pressed.dummy && S.mode === 'hub') toggleDummyOverlay();
+      if (pressed.dummy && isAnyHubMode()) toggleDummyOverlay();
     }
 
     // Crossbow Magazine Sync, Reload Timer & Manual Reload
@@ -26034,81 +26584,90 @@ export function mountGearAndGrave(elements: {
       hubBoost = isAnyHubMode() ? 1.32 : 1,
       relicCarryMult = isCarryingCoreRelic ? 0.78 : 1,
       spd = (118 + (ST.baseMoveFlat || 0)) * (1 + ST.move / 100) * chillMult * hubBoost * relicCarryMult;
-    if (dirLen > 0.12 && P.roll <= 0 && !aimInput.joyActive) {
+    if (aimInput.padHoldT > 0 && aimInput.padMag <= 0.20) {
+      const padFiring = keys.attack || keys.s1 || keys.s2 || keys.s3 || keys.s4 || keys.s5;
+      aimInput.padHoldT = padFiring
+        ? Math.max(0.25, aimInput.padHoldT - dt * 0.35)
+        : Math.max(0, aimInput.padHoldT - dt);
+      if (aimInput.padHoldT <= 0) aimInput.padActive = false;
+    }
+    if (dirLen > 0.12 && P.roll <= 0 && !aimInput.joyActive && !aimInput.padActive) {
       if (Math.abs(dirX) > 0.15) P.face = dirX > 0 ? 1 : -1;
       P.moveAngle = Math.atan2(dirY, dirX);
     }
 
     const dreadVault = boonRank('curse_dread_vault');
-    if (P.roll > 0) {
-      const rollSpd = (dreadVault > 0 ? 315 : 275) * (isCarryingCoreRelic ? 0.72 : 1);
-      const rAng = P.rollAngle !== undefined ? P.rollAngle : P.moveAngle !== undefined ? P.moveAngle : P.face >= 0 ? 0 : Math.PI;
-      P.vx = Math.cos(rAng) * rollSpd;
-      P.vy = Math.sin(rAng) * rollSpd;
-      if (S.mode === 'run' && (P.perfectDodgeCd || 0) <= 0) {
-        const dodgedThreat =
-          shots.some((s) => !s.mine && Math.hypot(s.x - P.x, s.y - P.y) < 28) ||
-          foes.some((f) => !f.dead && f.wind > 0 && Math.hypot(f.x - P.x, f.y - P.y) < (f.r || 14) + 52);
-        if (dodgedThreat) {
-          P.perfectDodgeT = 2.5;
-          P.perfectDodgeCd = 3.0;
-          markStatsDirty();
-          fx.push({ ring: [P.x, P.y - 8, 26], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
-          say(P.x, P.y - 32, 'PERFECT DODGE! +25% SPD · +15% DMG', '#7fe0ff');
-          if ((ST?.dodgeDotCleanse || 0) > 0 && shavePlayerDots(1.5)) {
-            say(P.x, P.y - 46, 'AILMENT SHAVED (-1.5s)!', '#34d399');
+    if (!S.cisternRaid?.entryCutscene) {
+      if (P.roll > 0) {
+        const rollSpd = (dreadVault > 0 ? 315 : 275) * (isCarryingCoreRelic ? 0.72 : 1);
+        const rAng = P.rollAngle !== undefined ? P.rollAngle : P.moveAngle !== undefined ? P.moveAngle : P.face >= 0 ? 0 : Math.PI;
+        P.vx = Math.cos(rAng) * rollSpd;
+        P.vy = Math.sin(rAng) * rollSpd;
+        if (S.mode === 'run' && (P.perfectDodgeCd || 0) <= 0) {
+          const dodgedThreat =
+            shots.some((s) => !s.mine && Math.hypot(s.x - P.x, s.y - P.y) < 28) ||
+            foes.some((f) => !f.dead && f.wind > 0 && Math.hypot(f.x - P.x, f.y - P.y) < (f.r || 14) + 52);
+          if (dodgedThreat) {
+            P.perfectDodgeT = 2.5;
+            P.perfectDodgeCd = 3.0;
+            markStatsDirty();
+            fx.push({ ring: [P.x, P.y - 8, 26], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+            say(P.x, P.y - 32, 'PERFECT DODGE! +25% SPD · +15% DMG', '#7fe0ff');
+            if ((ST?.dodgeDotCleanse || 0) > 0 && shavePlayerDots(1.5)) {
+              say(P.x, P.y - 46, 'AILMENT SHAVED (-1.5s)!', '#34d399');
+            }
+            chargeCastOnMeter('cast_on_evade', 30);
           }
-          chargeCastOnMeter('cast_on_evade', 30);
         }
-      }
-    } else {
-      const targetVx = dirX * spd;
-      const targetVy = dirY * spd;
-      const accel = P.onFrost ? (dirLen > 0.05 ? 360 : 210) : dirLen > 0.05 ? 1420 : 1620;
-      const dvx = targetVx - (P.vx || 0);
-      const dvy = targetVy - (P.vy || 0);
-      const dv = Math.hypot(dvx, dvy);
-      if (dv <= accel * dt || dv < 0.01) {
-        P.vx = targetVx;
-        P.vy = targetVy;
       } else {
-        P.vx += (dvx / dv) * accel * dt;
-        P.vy += (dvy / dv) * accel * dt;
-      }
-    }
-
-    const moveSpd = Math.hypot(P.vx || 0, P.vy || 0);
-    if (moveSpd > spd * 0.8 && dirLen > 0.2) {
-      P._momBuild = (P._momBuild || 0) + dt;
-      if (P._momBuild >= 0.75) {
-        P._momBuild = 0;
-        const nextMom = 1;
-        if (nextMom !== P.momentum) {
-          P.momentum = nextMom;
-          ST = stats();
+        const targetVx = dirX * spd;
+        const targetVy = dirY * spd;
+        const accel = P.onFrost ? (dirLen > 0.05 ? 360 : 210) : dirLen > 0.05 ? 1420 : 1620;
+        const dvx = targetVx - (P.vx || 0);
+        const dvy = targetVy - (P.vy || 0);
+        const dv = Math.hypot(dvx, dvy);
+        if (dv <= accel * dt || dv < 0.01) {
+          P.vx = targetVx;
+          P.vy = targetVy;
+        } else {
+          P.vx += (dvx / dv) * accel * dt;
+          P.vy += (dvy / dv) * accel * dt;
         }
-        P.momentumT = 2.6;
-      } else if (P.momentum > 0) {
-        P.momentumT = Math.max(P.momentumT, 1.8);
       }
-    } else {
-      P._momBuild = Math.max(0, (P._momBuild || 0) - dt * 0.7);
-    }
 
-    if (moveSpd > 14 && (P.z || 0) <= 0.5) {
-      const prevStep = Math.floor(P.walkT / 3.4);
-      P.walkT += dt * 11;
-      if (Math.floor(P.walkT / 3.4) !== prevStep) {
-        const regStr = String(S.region || '');
-        const stepSfx =
-          S.cisternRaid || S.reliquaryArena || regStr === 'blight_marsh' || regStr === 'sunken_aqueduct'
-            ? 'step_wet'
-            : S.mode === 'endgame_hub' || regStr === 'brass_foundry' || regStr === 'clockwork_spire'
-              ? 'step_metal'
-              : 'step_stone';
-        sfx(stepSfx);
+      const moveSpd = Math.hypot(P.vx || 0, P.vy || 0);
+      if (moveSpd > spd * 0.8 && dirLen > 0.2) {
+        P._momBuild = (P._momBuild || 0) + dt;
+        if (P._momBuild >= 0.75) {
+          P._momBuild = 0;
+          const nextMom = 1;
+          if (nextMom !== P.momentum) {
+            P.momentum = nextMom;
+            ST = stats();
+          }
+          P.momentumT = 2.6;
+        } else if (P.momentum > 0) {
+          P.momentumT = Math.max(P.momentumT, 1.8);
+        }
+      } else {
+        P._momBuild = Math.max(0, (P._momBuild || 0) - dt * 0.7);
       }
-    } else P.walkT = 0;
+
+      if (moveSpd > 14 && (P.z || 0) <= 0.5) {
+        const prevStep = Math.floor(P.walkT / 3.4);
+        P.walkT += dt * 11;
+        if (Math.floor(P.walkT / 3.4) !== prevStep) {
+          const regStr = String(S.region || '');
+          const stepSfx =
+            S.cisternRaid || S.reliquaryArena || regStr === 'blight_marsh' || regStr === 'sunken_aqueduct'
+              ? 'step_wet'
+              : S.mode === 'endgame_hub' || regStr === 'brass_foundry' || regStr === 'clockwork_spire'
+                ? 'step_metal'
+                : 'step_stone';
+          sfx(stepSfx);
+        }
+      } else P.walkT = 0;
+    }
 
     if (lockOnActive && lockedFoe && !lockedFoe.dead) {
       P.aimAngle = Math.atan2(lockedFoe.y - P.y, lockedFoe.x - P.x);
@@ -26118,6 +26677,10 @@ export function mountGearAndGrave(elements: {
       P.aimActive = true;
     } else if (aimInput.joyActive && aimInput.joyMag > 0.14) {
       P.aimAngle = aimInput.joyAngle;
+      P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
+      P.aimActive = true;
+    } else if (aimInput.padActive) {
+      P.aimAngle = aimInput.padAngle;
       P.face = Math.cos(P.aimAngle) >= 0 ? 1 : -1;
       P.aimActive = true;
     } else if (device === 'keys' && (mouse || aimInput.mouseAt > 0)) {
@@ -26251,10 +26814,12 @@ export function mountGearAndGrave(elements: {
         attack();
       }
     }
-    const wasAir = (P.z || 0) > 4;
-    const landed = physics(P, dt, true);
-    if (landed && wasAir) {
-      sfx('land');
+    if (!S.cisternRaid?.entryCutscene) {
+      const wasAir = (P.z || 0) > 4;
+      const landed = physics(P, dt, true);
+      if (landed && wasAir) {
+        sfx('land');
+      }
     }
     revealFog();
 
@@ -28915,15 +29480,16 @@ export function mountGearAndGrave(elements: {
       !P.spectral &&
       menu.hidden &&
       !(device === 'keys' && !(lockOnActive && lockedFoe)) &&
-      (P.aimActive || aimInput.joyActive || device === 'touch' || lockOnActive)
+      (P.aimActive || aimInput.joyActive || aimInput.padActive || device === 'touch' || device === 'pad' || lockOnActive)
     ) {
       const a = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
-      const rx = P.x + Math.cos(a) * 34;
-      const ry = P.y - 10 + Math.sin(a) * 34;
-      g.strokeStyle = lockOnActive && lockedFoe ? '#ffe066' : aimInput.joyActive ? '#ff9a47' : 'rgba(242,193,78,0.8)';
+      const distRet = aimInput.padActive ? 46 : 36;
+      const rx = P.x + Math.cos(a) * distRet;
+      const ry = P.y - 10 + Math.sin(a) * distRet;
+      g.strokeStyle = lockOnActive && lockedFoe ? '#ffe066' : aimInput.joyActive || aimInput.padActive ? '#7fe0ff' : 'rgba(242,193,78,0.8)';
       g.lineWidth = 1.5;
       g.beginPath();
-      g.arc(rx, ry, 4, 0, Math.PI * 2);
+      g.arc(rx, ry, aimInput.padActive ? 5 : 4, 0, Math.PI * 2);
       g.stroke();
       box(rx - 1, ry - 1, 2, 2, '#fff');
     }
@@ -29900,15 +30466,24 @@ export function mountGearAndGrave(elements: {
 
     if (S.mode === 'run' && (S.cisternRaid || S.reliquaryArena)) {
       drawCisternScreenSpray(g);
-      // Subtle cinematic letterbox framing during scripted Cistern Vista camera beats
-      if (S.cisternRaid?.vista) {
-        const v = S.cisternRaid.vista;
-        const p = clamp(v.t / Math.max(0.1, v.maxT), 0, 1);
-        const barFrac = p < 0.18 ? p / 0.18 : p > 0.78 ? (1 - p) / 0.22 : 1;
-        const barH = Math.round(16 * clamp(barFrac, 0, 1));
+      // Subtle cinematic letterbox framing during scripted Cistern entry cutscene, Vista beats & boss seal stare
+      if (S.cisternRaid?.entryCutscene || S.cisternRaid?.vista || S.cisternRaid?.pullState === 'countdown') {
+        let barFrac = 0;
+        if (S.cisternRaid?.entryCutscene) {
+          const ec = S.cisternRaid.entryCutscene;
+          barFrac = clamp(ec.t / 0.28, 0, 1);
+        } else if (S.cisternRaid?.vista) {
+          const v = S.cisternRaid.vista;
+          const p = clamp(v.t / Math.max(0.1, v.maxT), 0, 1);
+          barFrac = p > 0.78 ? (1 - p) / 0.22 : 1;
+        } else if (S.cisternRaid?.pullState === 'countdown') {
+          const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.1, 0, 1);
+          barFrac = sp < 0.2 ? sp / 0.2 : sp > 0.85 ? (1 - sp) / 0.15 : 0.88;
+        }
+        const barH = Math.round(18 * clamp(barFrac, 0, 1));
         if (barH > 0) {
           g.save();
-          g.fillStyle = 'rgba(2, 6, 12, 0.88)';
+          g.fillStyle = 'rgba(2, 6, 12, 0.90)';
           g.fillRect(0, 0, W, barH);
           g.fillRect(0, H - barH, W, barH);
           g.restore();
@@ -29979,8 +30554,8 @@ export function mountGearAndGrave(elements: {
       text(`Auras ${db.auraCount} (${Math.round(db.auraEff * 100)}%) · Res +${db.resPct}% · FINAL: ${formatNum(db.finalDmg)}`, dx + 4, dy + 46, '#54d17a');
     }
 
-    // Smart Dummy Per-Source Damage Breakdown Overlay (Dry Harbor only, toggleable via [B]/Gamepad/Touch/Chip/Settings/Sandbox, reset via [Y])
-    if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
+    // Smart Dummy Per-Source Damage Breakdown Overlay (Dry Harbor & Astrolabe Sanctum, toggleable via [B]/Gamepad/Touch/Chip/Settings/Sandbox, reset via [Y])
+    if (isAnyHubMode() && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
       const entries = Object.entries(dummyDamageLog).sort((a, b) => b[1].dmg - a[1].dmg);
       const totalDmg = entries.reduce((acc, [, v]) => acc + v.dmg, 0);
       // True rolling 3-second DPS window (never displays cumulative total damage as DPS!)
@@ -30082,7 +30657,7 @@ export function mountGearAndGrave(elements: {
       const pulseCol = Math.floor(S.t * 4) % 2 ? '#ffe066' : '#ff9a47';
       botChips.push({ label: `DRAFT (${hero.pendingDrafts.length})`, border: pulseCol, col: pulseCol, w: 52 });
     }
-    if (S.mode === 'hub') {
+    if (isAnyHubMode()) {
       botChips.push({
         label: showDummyOverlay ? 'DUMMY ON' : 'DUMMY OFF',
         border: showDummyOverlay ? hudPal.barAccent : hudPal.panelEdgeLo,
@@ -31131,6 +31706,7 @@ export function mountGearAndGrave(elements: {
     frameFxCount = 0;
     frameHeavyFxCount = 0;
     frameProcCount = 0;
+    frameSfxCount = 0;
     const maxDt = settings.fpsCap === 30 ? 0.05 : 0.033;
     const dt = Math.min(maxDt, Math.max(0, (ts - last) / 1000 || 0));
     lastFrameDt = dt || 1 / 60;
@@ -31219,6 +31795,8 @@ export function mountGearAndGrave(elements: {
     } catch (err) {
       console.error('Frame error recovered:', err);
       combatDepth = 0;
+      killBlastDepth = 0;
+      castOnRecurseGuard = false;
     }
     rafId = requestAnimationFrame(frame);
   }
@@ -49090,8 +49668,8 @@ export function mountGearAndGrave(elements: {
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     const kl = e.key.toLowerCase();
-    // Dry Harbor Smart Dummy Breakdown Overlay hotkeys: [B] toggle, [Y] reset log
-    if (!typing && menu.hidden && S && S.mode === 'hub') {
+    // Hub & Sanctum Smart Dummy Breakdown Overlay hotkeys: [B] toggle, [Y] reset log
+    if (!typing && menu.hidden && S && isAnyHubMode()) {
       if (kl === 'b') {
         toggleDummyOverlay();
         return;
@@ -49217,7 +49795,7 @@ export function mountGearAndGrave(elements: {
         }
       }
       // Click [×] on Smart Dummy panel (ONLY active when panel is actually visible — zero input block when hidden!)
-      if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
+      if (isAnyHubMode() && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
         const closeX = W - 8 - 14;
         const closeY = 54 + 2;
         if (cx >= closeX - 2 && cx <= closeX + 14 && cy >= closeY - 2 && cy <= closeY + 12) {
@@ -49230,7 +49808,7 @@ export function mountGearAndGrave(elements: {
         if (sandboxActive) chips.push({ w: 38, run: () => sandboxMenu() });
         if (hero.soulUnlocked || sandboxActive) chips.push({ w: 44, run: () => toggleSpectralForm() });
         if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 52, run: () => claimNextPendingDraft() });
-        if (S.mode === 'hub') chips.push({ w: 50, run: () => toggleDummyOverlay() });
+        if (isAnyHubMode()) chips.push({ w: 50, run: () => toggleDummyOverlay() });
         if (S.mode === 'run') chips.push({ w: 48, run: () => startOrToggleRecall() });
         if (chips.length > 0) {
           const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 3;
@@ -49338,7 +49916,7 @@ export function mountGearAndGrave(elements: {
         }
       }
       // Tap [×] on Smart Dummy panel (ONLY when visible!)
-      if (S.mode === 'hub' && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
+      if (isAnyHubMode() && showDummyOverlay && Object.keys(dummyDamageLog).length > 0 && (S.t - dummyLastHitAt) < 25) {
         const closeX = W - 8 - 14;
         const closeY = 54 + 2;
         if (cx >= closeX - 4 && cx <= closeX + 16 && cy >= closeY - 4 && cy <= closeY + 14) {
@@ -49351,7 +49929,7 @@ export function mountGearAndGrave(elements: {
         if (sandboxActive) chips.push({ w: 38, run: () => sandboxMenu() });
         if (hero.soulUnlocked || sandboxActive) chips.push({ w: 44, run: () => toggleSpectralForm() });
         if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 52, run: () => claimNextPendingDraft() });
-        if (S.mode === 'hub') chips.push({ w: 50, run: () => toggleDummyOverlay() });
+        if (isAnyHubMode()) chips.push({ w: 50, run: () => toggleDummyOverlay() });
         if (S.mode === 'run') chips.push({ w: 48, run: () => startOrToggleRecall() });
         if (chips.length > 0) {
           const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 3;
