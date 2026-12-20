@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { detectDefaultGraphicsPreset, type GraphicsPreset } from './perfBudgets';
 
 export type RaceId =
   | 'human'
@@ -944,10 +945,12 @@ export interface GameSettings {
   touchLayout: Record<string, TouchControlOffset>;
   pixelSharp: boolean;
   antiAlias: AntiAliasMode;
+  graphicsPreset: GraphicsPreset;
   fpsCap: FpsCapOption;
   hudTheme: HudThemeId;
   hudAccent: string;
   hudBgAlpha: number;
+  cameraZoom: number;
 }
 
 const SETTINGS_KEY = 'gearAndGrave.settings.v1';
@@ -976,10 +979,12 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchLayout: {},
   pixelSharp: false,
   antiAlias: 'auto',
+  graphicsPreset: detectDefaultGraphicsPreset(),
   fpsCap: 0,
   hudTheme: 'harbor_brass',
   hudAccent: '#ffd166',
-  hudBgAlpha: 0.90
+  hudBgAlpha: 0.90,
+  cameraZoom: 1.0
 };
 
 const LEGACY_HUD_THEME_MAP: Record<string, Exclude<HudThemeId, 'custom'>> = {
@@ -1095,10 +1100,12 @@ export function loadSettings(): GameSettings {
       touchLayout,
       pixelSharp: validAA === 'off',
       antiAlias: validAA,
+      graphicsPreset: p.graphicsPreset === 'low' || p.graphicsPreset === 'high' ? p.graphicsPreset : detectDefaultGraphicsPreset(),
       fpsCap: validFps,
       hudTheme: validTheme,
       hudAccent: validAccent,
-      hudBgAlpha: typeof p.hudBgAlpha === 'number' ? Math.max(0.55, Math.min(0.98, p.hudBgAlpha)) : DEFAULT_SETTINGS.hudBgAlpha
+      hudBgAlpha: typeof p.hudBgAlpha === 'number' ? Math.max(0.55, Math.min(0.98, p.hudBgAlpha)) : DEFAULT_SETTINGS.hudBgAlpha,
+      cameraZoom: typeof p.cameraZoom === 'number' && Number.isFinite(p.cameraZoom) ? Math.max(0.62, Math.min(1.15, p.cameraZoom)) : 1.0
     };
   } catch {
     return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS }, padBindings: { ...DEFAULT_PAD_BINDINGS }, touchLayout: {} };

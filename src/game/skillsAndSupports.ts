@@ -51,6 +51,7 @@ export interface SkillDef {
   tier: 1 | 2 | 3 | 4;
   req: number;
   cost: number;
+  manaCost?: number;
   cd: number;
   kind: string;
   weaponReq: WeaponReqId;
@@ -104,6 +105,11 @@ export interface SupportGemDef {
     cascade?: boolean; // Spells cast 2 follow-up advancing blasts
     momentumBuff?: boolean; // Movement/Buff skills empower next skill by +30% & trim Parry CD
     pinpoint?: boolean; // Tightens spread & +35% single-target damage
+    manaCostMult?: number; // Multiplier on supported skill mana cost (e.g. 0.72 = -28%, 1.45 = +45%)
+    manaLeechPct?: number; // % of skill damage leeched as Mana
+    manaOnHit?: number; // Flat Mana restored per enemy hit
+    archmagePct?: number; // % of Max Mana added as bonus skill power
+    bonusSkillLvl?: number; // +N levels to supported active skill gem
   };
 }
 
@@ -1587,6 +1593,262 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     color: '#f59e0b',
     desc: 'Surge forward in a twin cross-slash (220% × 2), lock Gun Form, and unleash a 9-round storm of piercing explosive tracers (145% × 9)!',
     synergyNote: 'Tier-4 Apex Gunblade mastery uniting melee lunge slashes with full-screen Gun Form firepower!'
+  },
+  // === EXPANSION ACTIVE SKILLS ACROSS EVERY WEAPON ARCHETYPE ===
+  tempest_flurry: {
+    id: 'tempest_flurry',
+    name: 'Tempest Flurry',
+    tier: 2,
+    req: 14,
+    cost: 12,
+    manaCost: 22,
+    cd: 3.8,
+    kind: 'melee',
+    weaponReq: 'onehand_blade',
+    tags: ['melee', 'strike', 'phys', 'light', 'crit'],
+    color: '#7fe0ff',
+    desc: 'Unleash 5 blinding 1H blade thrusts forward (92% × 5) with +25% Skill Crit Chance and a shockwave finisher!',
+    synergyNote: 'Rapid multi-hit 1H sword skill that shreds bosses and procs Mana-on-Hit rapidly.'
+  },
+  sovereign_riposte_slash: {
+    id: 'sovereign_riposte_slash',
+    name: 'Sovereign Cross-Cut',
+    tier: 4,
+    req: 50,
+    cost: 38,
+    manaCost: 42,
+    cd: 6.4,
+    kind: 'melee',
+    weaponReq: 'onehand_blade',
+    tags: ['melee', 'strike', 'aoe', 'phys', 'blood', 'crit', 'move'],
+    color: '#ff4d79',
+    desc: 'Dash through enemies in a gleaming crimson X-slash (340% × 2) inflicting Sunder, Bleed & 20% Cull execution!',
+    synergyNote: 'Apex 1H blade dash-executioner scaling with Crit, Physical, and AoE.'
+  },
+  worldbreaker_quake: {
+    id: 'worldbreaker_quake',
+    name: 'Worldbreaker Quake',
+    tier: 2,
+    req: 18,
+    cost: 14,
+    manaCost: 26,
+    cd: 4.8,
+    kind: 'melee',
+    weaponReq: 'twohand_melee',
+    tags: ['melee', 'aoe', 'phys', 'stun', 'strike'],
+    color: '#fb923c',
+    desc: 'Crash your 2H weapon down (265% AoE) sending 3 advancing earth fissures forward (135% each) that Sunder & Stun!',
+    synergyNote: 'Heavy 2H lane-clearing slam that shines with +8 2H skill levels and Seismic Aftershock.'
+  },
+  cataclysm_cleave: {
+    id: 'cataclysm_cleave',
+    name: 'Cataclysm Guillotine',
+    tier: 4,
+    req: 52,
+    cost: 40,
+    manaCost: 48,
+    cd: 7.4,
+    kind: 'melee',
+    weaponReq: 'twohand_melee',
+    tags: ['melee', 'aoe', 'phys', 'fire', 'crit', 'strike'],
+    color: '#ff5924',
+    desc: 'Colossal 2H execution arc (480% Phys+Fire AoE) with 22% Cull, massive ignite & a delayed seismic shockwave!',
+    synergyNote: 'Tier-4 2H boss-melter built to scale exponentially with +Skill Levels.'
+  },
+  phantom_lotus: {
+    id: 'phantom_lotus',
+    name: 'Phantom Lotus',
+    tier: 2,
+    req: 16,
+    cost: 13,
+    manaCost: 22,
+    cd: 4.2,
+    kind: 'melee',
+    weaponReq: 'dagger',
+    tags: ['melee', 'projectile', 'chaos', 'dot', 'crit', 'move'],
+    color: '#34d399',
+    desc: 'Blink toward your aim and fan out 7 poisoned lotus kunai (88% × 7) that Mark and stack Venom!',
+    synergyNote: 'High-hit-count Dagger ambush opener that pairs with Poison, Pierce, and Return.'
+  },
+  nightfall_eviscerate: {
+    id: 'nightfall_eviscerate',
+    name: 'Nightfall Eviscerate',
+    tier: 4,
+    req: 52,
+    cost: 38,
+    manaCost: 40,
+    cd: 6.2,
+    kind: 'melee',
+    weaponReq: 'dagger',
+    tags: ['melee', 'strike', 'chaos', 'dot', 'crit', 'move'],
+    color: '#10b981',
+    desc: 'Shadowstep blitz slicing 4 times (175% × 4), detonating Poison & Mark stacks in a void-emerald nova!',
+    synergyNote: 'Apex Dagger finisher that converts stacked ailments into sudden critical bursts.'
+  },
+  sandstorm_dervish: {
+    id: 'sandstorm_dervish',
+    name: 'Sandstorm Dervish',
+    tier: 2,
+    req: 16,
+    cost: 13,
+    manaCost: 24,
+    cd: 4.6,
+    kind: 'melee',
+    weaponReq: 'scimitar',
+    tags: ['melee', 'aoe', 'phys', 'blood', 'move'],
+    color: '#fbbf24',
+    desc: 'Spin in a slicing desert gale (105% × 5 AoE), pulling nearby enemies inward and inflicting deep Bleed!',
+    synergyNote: 'Vortex Scimitar whirl that clusters packs for melee leech & crit chains.'
+  },
+  mirage_scimitar_dance: {
+    id: 'mirage_scimitar_dance',
+    name: 'Mirage Crescent Waltz',
+    tier: 3,
+    req: 36,
+    cost: 28,
+    manaCost: 34,
+    cd: 5.6,
+    kind: 'melee',
+    weaponReq: 'scimitar',
+    tags: ['melee', 'projectile', 'phys', 'elem', 'crit'],
+    color: '#fde047',
+    desc: 'Hurl 2 golden crescent wind-blades (210% × 2) that boomerang back through foes, Sundering armor and surging Haste!',
+    synergyNote: 'Mid-range Scimitar signature blending melee power with boomerang projectiles.'
+  },
+  starfall_barrage: {
+    id: 'starfall_barrage',
+    name: 'Starfall Barrage',
+    tier: 2,
+    req: 16,
+    cost: 13,
+    manaCost: 24,
+    cd: 4.4,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'aoe', 'light', 'elem'],
+    color: '#38bdf8',
+    desc: 'Loose 6 arcing starlight arrows (102% × 6) that rain down across target zone and Shock struck foes!',
+    synergyNote: 'Screen-clearing Bow volley that scales explosively with Extra Projectiles & AoE.'
+  },
+  horizon_piercer: {
+    id: 'horizon_piercer',
+    name: 'Horizon Piercer',
+    tier: 4,
+    req: 50,
+    cost: 38,
+    manaCost: 44,
+    cd: 6.8,
+    kind: 'bow',
+    weaponReq: 'bow',
+    tags: ['bow', 'projectile', 'fire', 'light', 'crit'],
+    color: '#ffe066',
+    desc: 'Release a hyper-condensed celestial rail-arrow (490% full-pierce crit beam) scorching every foe in its path!',
+    synergyNote: 'Tier-4 Bow sniper beam engineered for massive single-target Overcrit & +8 2H skill levels.'
+  },
+  siege_ballista_bolt: {
+    id: 'siege_ballista_bolt',
+    name: 'Siege Harpoon Bolt',
+    tier: 2,
+    req: 16,
+    cost: 13,
+    manaCost: 24,
+    cd: 4.5,
+    kind: 'bow',
+    weaponReq: 'crossbow',
+    tags: ['bow', 'projectile', 'aoe', 'phys', 'stun'],
+    color: '#f97316',
+    desc: 'Fire a heavy iron harpoon bolt (245% Phys) that pierces, Sunders armor, and detonates into shrapnel (125% AoE)!',
+    synergyNote: 'Hard-hitting Crossbow opener that primes Sunder for Combo Finisher bursts.'
+  },
+  thunder_repeater_storm: {
+    id: 'thunder_repeater_storm',
+    name: 'Voltaic Repeater Storm',
+    tier: 4,
+    req: 50,
+    cost: 38,
+    manaCost: 46,
+    cd: 7.0,
+    kind: 'bow',
+    weaponReq: 'crossbow',
+    tags: ['bow', 'projectile', 'light', 'chain', 'crit'],
+    color: '#67e8f9',
+    desc: 'Overclock your crossbow to unleash 10 rapid voltaic bolts (118% × 10) that Chain & Shock without draining ammo!',
+    synergyNote: 'Apex Crossbow bullet-hose that pairs cleanly with Mana Leech & Chain supports.'
+  },
+  aether_discharge_slug: {
+    id: 'aether_discharge_slug',
+    name: 'Overpressure Buckshot',
+    tier: 2,
+    req: 18,
+    cost: 14,
+    manaCost: 24,
+    cd: 4.4,
+    kind: 'gunblade',
+    weaponReq: 'gunblade',
+    tags: ['gunblade', 'projectile', 'aoe', 'fire', 'light', 'move'],
+    color: '#ff9a47',
+    desc: 'Blast a point-blank twin-barrel buckshot cone (215% Fire+Light), vaulting back slightly and charging +3 Chamber!',
+    synergyNote: 'Tactical Gunblade disengage & Chamber builder for high-tempo Gun Form loops.'
+  },
+  glacial_comet: {
+    id: 'glacial_comet',
+    name: 'Glacial Comet',
+    tier: 2,
+    req: 16,
+    cost: 14,
+    manaCost: 28,
+    cd: 4.6,
+    kind: 'magic',
+    weaponReq: 'magic',
+    tags: ['spell', 'aoe', 'cold', 'elem', 'projectile'],
+    color: '#7fe0ff',
+    desc: 'Call down a towering Cistern ice meteor (285% Cold AoE) inflicting Chill + Brittle and bursting into 6 ice shards!',
+    synergyNote: 'Versatile Wand/Staff/Sceptre cold nuker that sets up Brittle crits and shatters.'
+  },
+  astral_singularity: {
+    id: 'astral_singularity',
+    name: 'Astral Singularity',
+    tier: 4,
+    req: 52,
+    cost: 42,
+    manaCost: 54,
+    cd: 7.8,
+    kind: 'magic',
+    weaponReq: 'staff',
+    tags: ['spell', 'aoe', 'chaos', 'elem', 'crit'],
+    color: '#c084fc',
+    desc: 'Tear open a cosmic vortex pulsing 3 times (185% × 3) to pull enemies inward before collapsing in a 420% supernova!',
+    synergyNote: 'Tier-4 2H Staff spectacle designed to skyrocket with Archmage Mana & +8 Staff skill levels.'
+  },
+  choir_of_ash: {
+    id: 'choir_of_ash',
+    name: 'Choir of Ash',
+    tier: 2,
+    req: 16,
+    cost: 14,
+    manaCost: 26,
+    cd: 5.0,
+    kind: 'magic',
+    weaponReq: 'sceptre',
+    tags: ['spell', 'minion', 'aoe', 'chaos', 'elem', 'buff'],
+    color: '#a78bfa',
+    desc: 'Toll an abyssal bell (195% Void AoE) that Marks all foes, frenzies active Minions, and launches 4 homing spirit lances!',
+    synergyNote: 'Signature Sceptre command skill uniting direct spellcraft with Minion focus-fire.'
+  },
+  aegis_cataclysm: {
+    id: 'aegis_cataclysm',
+    name: 'Aegis Shockwave',
+    tier: 2,
+    req: 14,
+    cost: 12,
+    manaCost: 22,
+    cd: 5.2,
+    kind: 'melee',
+    weaponReq: 'shield',
+    tags: ['melee', 'aoe', 'phys', 'stun', 'buff'],
+    color: '#93c5fd',
+    desc: 'Slam your shield into the earth (235% Armor-scaled AoE), stunning enemies, granting Aegis Ward & hurling 5 shards!',
+    synergyNote: 'Defensive-offensive Shield slam that turns high Armor into stunning AoE bursts.'
   }
 };
 
@@ -2809,6 +3071,187 @@ export const SUPPORT_GEMS: Record<string, SupportGemDef> = {
     lineageTitle: 'LINEAGE SUPPORT',
     desc: '✦ LINEAGE: +34% flat Skill Crit Chance, +95% Skill Crit Damage & +40% MORE hit damage!',
     mods: { dmgMult: 0.40, critChanceBonus: 34, critDmgBonus: 95 }
+  },
+  // === 12 NEW EXPANSION LINEAGE SUPPORT GEMS (MANA, SKILL LEVELS & ALL ARCHETYPES) ===
+  sup_lin_archmage_conduit: {
+    id: 'sup_lin_archmage_conduit',
+    name: "Archmage's Conduit",
+    code: 'L-AM',
+    tier: 3,
+    req: 46,
+    cost: 52,
+    color: '#3b82f6',
+    tags: ['any'],
+    cdMult: 1.04,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +45% MORE damage, adds +14% of Max Mana as bonus skill damage & +1 Skill Level! (+45% Mana Cost)',
+    mods: { dmgMult: 0.45, archmagePct: 14, bonusSkillLvl: 1, manaCostMult: 1.45 }
+  },
+  sup_lin_siphon_well: {
+    id: 'sup_lin_siphon_well',
+    name: "Siphoner's Wellspring",
+    code: 'L-SW',
+    tier: 3,
+    req: 42,
+    cost: 46,
+    color: '#60a5fa',
+    tags: ['any'],
+    cdMult: 0.96,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: -28% Skill Mana Cost, +3.5% Mana Leech, +6 Mana on Hit & +32% MORE damage!',
+    mods: { dmgMult: 0.32, manaCostMult: 0.72, manaLeechPct: 3.5, manaOnHit: 6 }
+  },
+  sup_lin_gem_sovereign: {
+    id: 'sup_lin_gem_sovereign',
+    name: "Sovereign's Empower",
+    code: 'L-EM',
+    tier: 3,
+    req: 54,
+    cost: 60,
+    color: '#fde047',
+    tags: ['any'],
+    cdMult: 1.04,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: Grants +2 to Supported Active Skill Level (exponential scaling!), +28% MORE damage & +20% AoE! (+25% Mana Cost)',
+    mods: { bonusSkillLvl: 2, dmgMult: 0.28, aoePct: 20, manaCostMult: 1.25 }
+  },
+  sup_lin_frost_monarch: {
+    id: 'sup_lin_frost_monarch',
+    name: "Rime-Monarch's Crown",
+    code: 'L-RM',
+    tier: 3,
+    req: 48,
+    cost: 52,
+    color: '#7fe0ff',
+    tags: ['any'],
+    cdMult: 1.05,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +50% MORE dmg, +42% Added Cold, guarantees Chill + Brittle & detonates chilled foes (+55%)!',
+    mods: { dmgMult: 0.50, addedElem: 'cold', addedDmgPct: 0.42, chillForce: true, applyBrittle: true, detonateAilments: 0.55 }
+  },
+  sup_lin_cinder_seraph: {
+    id: 'sup_lin_cinder_seraph',
+    name: "Cinder-Seraph's Pyre",
+    code: 'L-CS',
+    tier: 3,
+    req: 48,
+    cost: 52,
+    color: '#ff7a3d',
+    tags: ['any'],
+    cdMult: 1.06,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +52% MORE dmg, +44% Added Fire, 100% Burn, +38% AoE & erupts in a blistering Aftershock!',
+    mods: { dmgMult: 0.52, addedElem: 'fire', addedDmgPct: 0.44, burnChance: 1.0, aoePct: 38, aftershock: true }
+  },
+  sup_lin_plague_alchemist: {
+    id: 'sup_lin_plague_alchemist',
+    name: "Plague-King's Alembic",
+    code: 'L-PK',
+    tier: 3,
+    req: 48,
+    cost: 52,
+    color: '#84cc16',
+    tags: ['any'],
+    cdMult: 1.04,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +48% MORE dmg, +45% Added Chaos, guarantees Wither, +2 Chains & detonates Poison/Ailments (+60%)!',
+    mods: { dmgMult: 0.48, addedElem: 'chaos', addedDmgPct: 0.45, witherForce: true, chain: 2, detonateAilments: 0.60 }
+  },
+  sup_lin_deadeye_mirage: {
+    id: 'sup_lin_deadeye_mirage',
+    name: "Deadeye's Horizon",
+    code: 'L-DH',
+    tier: 3,
+    req: 50,
+    cost: 54,
+    color: '#34d399',
+    tags: ['projectile', 'bow', 'gunblade', 'spell'],
+    cdMult: 1.04,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +46% MORE dmg, Pinpoint precision, +3 Pierce, +2 Extra Projectiles & +30% flat Skill Crit Chance!',
+    mods: { dmgMult: 0.46, pinpoint: true, pierce: 3, extraProj: 2, critChanceBonus: 30 }
+  },
+  sup_lin_gunbreaker_ordnance: {
+    id: 'sup_lin_gunbreaker_ordnance',
+    name: "Ordnance-Marshal's Core",
+    code: 'L-OM',
+    tier: 3,
+    req: 50,
+    cost: 54,
+    color: '#f59e0b',
+    tags: ['gunblade', 'projectile', 'aoe', 'bow'],
+    cdMult: 1.04,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +56% MORE dmg, +2 Extra Projectiles, +32% AoE, +1 Skill Level & +2% Mana Leech!',
+    mods: { dmgMult: 0.56, extraProj: 2, aoePct: 32, bonusSkillLvl: 1, manaLeechPct: 2 }
+  },
+  sup_lin_shepherd_choir: {
+    id: 'sup_lin_shepherd_choir',
+    name: "Shepherd's Grand Choir",
+    code: 'L-SC',
+    tier: 3,
+    req: 48,
+    cost: 52,
+    color: '#c084fc',
+    tags: ['minion', 'aura', 'spell', 'buff'],
+    cdMult: 0.94,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +58% MORE Skill & Minion dmg, Marks + Sunders foes, +1 Skill Level & -20% Skill Mana Cost!',
+    mods: { dmgMult: 0.58, applyMark: true, applySunder: true, bonusSkillLvl: 1, manaCostMult: 0.80 }
+  },
+  sup_lin_blade_tempest: {
+    id: 'sup_lin_blade_tempest',
+    name: "Blademaster's Flurry",
+    code: 'L-BF',
+    tier: 3,
+    req: 50,
+    cost: 54,
+    color: '#fb7185',
+    tags: ['melee', 'strike', 'phys', 'gunblade'],
+    cdMult: 0.82,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: -18% Cooldown, +42% MORE dmg, Melee Multistrike Repeat, Aftershock & +4 Mana on Hit!',
+    mods: { dmgMult: 0.42, repeatMelee: true, aftershock: true, manaOnHit: 4 }
+  },
+  sup_lin_void_cascade: {
+    id: 'sup_lin_void_cascade',
+    name: "Abyss-Weaver's Cascade",
+    code: 'L-AW',
+    tier: 3,
+    req: 52,
+    cost: 56,
+    color: '#a855f7',
+    tags: ['spell', 'aoe', 'elem', 'chaos'],
+    cdMult: 1.06,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: +50% MORE dmg, triggers Arcane Cascade + Spell Echo, +35% Added Chaos & +1 Skill Level!',
+    mods: { dmgMult: 0.50, cascade: true, spellEcho: true, addedElem: 'chaos', addedDmgPct: 0.35, bonusSkillLvl: 1 }
+  },
+  sup_lin_manaforged_tempest: {
+    id: 'sup_lin_manaforged_tempest',
+    name: 'Manaforged Catalyst',
+    code: 'L-MC',
+    tier: 3,
+    req: 44,
+    cost: 48,
+    color: '#38bdf8',
+    tags: ['any'],
+    cdMult: 0.82,
+    isLineage: true,
+    lineageTitle: 'LINEAGE SUPPORT',
+    desc: '✦ LINEAGE: -35% Skill Mana Cost, -18% Skill Cooldown, +35% MORE dmg, +2.5% Mana Leech & Momentum Surge!',
+    mods: { manaCostMult: 0.65, dmgMult: 0.35, manaLeechPct: 2.5, momentumBuff: true }
   }
 };
 
@@ -2831,10 +3274,40 @@ export function supportPurchaseShardCost(sg: SupportGemDef, currentRank: number)
 }
 
 export const MAX_SUPPORT_SOCKETS = 6;
+export const MAX_CORRUPTED_SUPPORT_SOCKETS = 7;
+export const MAX_SKILL_QUALITY = 10;
+export const MAX_OVERCAP_SKILL_QUALITY = 12;
+export const MAX_SKILL_BASE_LEVEL = 20;
 
-export function unlockedSupportSocketsForLevel(lvl: number, isSandbox = false, bonusSockets = 0): number {
+export function skillQualityBonuses(quality: number): {
+  quality: number;
+  dmgPct: number;
+  aoePct: number;
+  critPct: number;
+  cdRedPct: number;
+  cdMult: number;
+} {
+  const q = Math.max(0, Math.min(MAX_OVERCAP_SKILL_QUALITY, Math.floor(quality || 0)));
+  return {
+    quality: q,
+    dmgPct: Math.round(q * 2.5 * 10) / 10,
+    aoePct: Math.round(q * 1.5 * 10) / 10,
+    critPct: Math.round(q * 0.5 * 10) / 10,
+    cdRedPct: q,
+    cdMult: Math.max(0.75, Math.round((1 - q * 0.01) * 1000) / 1000)
+  };
+}
+
+export function unlockedSupportSocketsForLevel(
+  lvl: number,
+  isSandbox = false,
+  bonusSockets = 0,
+  corruptBonusSockets = 0
+): number {
   const base = isSandbox ? 4 : lvl >= 35 ? 3 : lvl >= 15 ? 2 : 1;
-  return Math.min(MAX_SUPPORT_SOCKETS, base + Math.max(0, Math.floor(bonusSockets || 0)));
+  const normalCap = Math.min(MAX_SUPPORT_SOCKETS, base + Math.max(0, Math.floor(bonusSockets || 0)));
+  const extra = Math.max(0, Math.min(1, Math.floor(corruptBonusSockets || 0)));
+  return Math.min(MAX_CORRUPTED_SUPPORT_SOCKETS, normalCap + extra);
 }
 
 export function basicAttackTags(weaponBase?: string | null): SkillTag[] {
@@ -2891,8 +3364,34 @@ export interface AggregatedSupportMods {
   cascade: boolean;
   momentumBuff: boolean;
   pinpoint: boolean;
+  manaCostMult: number;
+  manaLeechPct: number;
+  manaOnHit: number;
+  archmagePct: number;
+  bonusSkillLvl: number;
   colors: string[];
   names: string[];
+}
+
+/** Base Mana Cost for active skills — Minion skills are FREE (0 MP)! */
+export function skillBaseManaCost(sk: SkillDef | null | undefined): number {
+  if (!sk) return 18;
+  if (Array.isArray(sk.tags) && sk.tags.includes('minion')) return 0;
+  if (typeof sk.manaCost === 'number' && sk.manaCost > 0) return sk.manaCost;
+  const tierBase = sk.tier === 1 ? 18 : sk.tier === 2 ? 28 : sk.tier === 3 ? 40 : 54;
+  const cdAdd = Math.round(Math.min(18, (sk.cd || 4) * 1.6));
+  return Math.max(12, tierBase + cdAdd);
+}
+
+/**
+ * Exponential Skill Gem Level Damage Multiplier (starts gently, accelerates into endgame!).
+ * Lv 1 = 1.00x, Lv 5 = 1.20x, Lv 10 = 1.52x, Lv 15 = 2.05x, Lv 20 = 3.13x, Lv 24 = 5.01x, Lv 28 = 8.92x, Lv 30 = 12.33x.
+ */
+export function skillLevelDamageMult(effectiveLvl: number): number {
+  const clamped = Math.max(1, Math.min(40, Math.floor(effectiveLvl || 1)));
+  const x = clamped - 1;
+  if (x <= 0) return 1;
+  return Math.round((1 + 0.04 * x + 0.032 * (Math.pow(1.22, x) - 1)) * 1000) / 1000;
 }
 
 export function softCapSupportMoreMult(rawMult: number): number {
@@ -2943,6 +3442,11 @@ export function aggregateSupports(
     cascade: false,
     momentumBuff: false,
     pinpoint: false,
+    manaCostMult: 1,
+    manaLeechPct: 0,
+    manaOnHit: 0,
+    archmagePct: 0,
+    bonusSkillLvl: 0,
     colors: [],
     names: []
   };
@@ -2997,10 +3501,20 @@ export function aggregateSupports(
     if (m.cascade) out.cascade = true;
     if (m.momentumBuff) out.momentumBuff = true;
     if (m.pinpoint) out.pinpoint = true;
+    if (m.manaCostMult !== undefined) out.manaCostMult *= m.manaCostMult;
+    else out.manaCostMult *= def.isLineage ? 1.12 : 1.08;
+    if (m.manaLeechPct) out.manaLeechPct += m.manaLeechPct * rkScale;
+    if (m.manaOnHit) out.manaOnHit += Math.round(m.manaOnHit * rkScale);
+    if (m.archmagePct) out.archmagePct += Math.round(m.archmagePct * rkScale);
+    if (m.bonusSkillLvl) out.bonusSkillLvl += m.bonusSkillLvl;
   });
 
   out.rawDmgMult = Math.round(out.dmgMult * 1000) / 1000;
   out.dmgMult = softCapSupportMoreMult(out.rawDmgMult);
+  if (out.manaCostMult > 1.85) {
+    out.manaCostMult = Math.min(2.35, 1.85 + (out.manaCostMult - 1.85) * 0.45);
+  }
+  out.manaCostMult = Math.round(out.manaCostMult * 1000) / 1000;
 
   if (out.physOnly) {
     out.addedFire = 0;

@@ -31,6 +31,7 @@ export type MusicTrackId =
   | 'cistern_vista'
   | 'cistern_seal'
   | 'cistern_warden'
+  | 'cistern_warden_p2'
   | 'cistern_twins'
   | 'cistern_heart_p1'
   | 'cistern_heart_p2'
@@ -1027,6 +1028,55 @@ const TRACKS: Record<Exclude<MusicTrackId, 'silence'>, TrackSpec> = {
     intensity: 0.92
   },
 
+  // 5B. Stage II Boss Phase 2 — Thalassar Breached (Molten Furnace Brass & Driving Cistern Drums)
+  cistern_warden_p2: {
+    id: 'cistern_warden_p2',
+    label: 'Thalassar — Floodgate Breached',
+    bpm: 134,
+    stepsPerBar: 8,
+    // Cracked D Phrygian furnace power chords
+    chords: [
+      [38, 45, 50, 57],
+      [39, 46, 51, 58],
+      [34, 41, 46, 53],
+      [33, 40, 45, 52],
+      [38, 45, 50, 62],
+      [43, 50, 55, 62],
+      [39, 46, 51, 55],
+      [33, 40, 45, 55]
+    ],
+    // Unleashed higher-register Cistern motif hammered over driving furnace percussion
+    melodyA: [
+      74, 74, 81, null, 82, 81, 77, null,
+      75, null, 77, 74, 69, null, 70, 69,
+      74, 77, 81, 81, 82, null, 86, 82,
+      81, null, 77, 74, 73, null, 76, null
+    ],
+    melodyB: [
+      86, null, 81, 82, 81, null, 77, 74,
+      75, 74, 70, null, 69, null, 74, null,
+      79, 82, 86, null, 89, 86, 82, 81,
+      81, null, 85, null, 86, null, 81, null
+    ],
+    arp: [
+      62, 69, 70, 65, 62, 69, 74, 70,
+      63, 67, 70, 63, 58, 65, 69, 62
+    ],
+    padWave: 'sawtooth',
+    padCutoff: 780,
+    padGain: 0.14,
+    leadVoice: 'brass',
+    leadGain: 0.19,
+    bassWave: 'sawtooth',
+    bassGain: 0.21,
+    bassPattern: [1, 1, 0, 1, 2, 1, 3, 1],
+    perc: 'cistern_drums',
+    percGain: 0.2,
+    echoMix: 0.26,
+    echoTime: 0.375,
+    intensity: 0.98
+  },
+
   // 6. Stage IV Boss — Vespera & Nyx, The Twin Refractions (Mirrored Glass Celesta & Counterpoint)
   cistern_twins: {
     id: 'cistern_twins',
@@ -1609,8 +1659,24 @@ export class SoundtrackEngine {
           ? 2.8
           : 2.0;
 
-    // Fade out existing active layer smoothly (or hard-cut on wipe)
+    // Fade out existing active layer smoothly (or hard-cut on wipe) without ever stacking >1 fading track
     if (this.active) {
+      while (this.fading.length >= 1) {
+        const stale = this.fading.shift();
+        if (stale) {
+          try {
+            stale.bus.gain.cancelScheduledValues(now);
+            stale.bus.gain.value = 0;
+            stale.bus.disconnect();
+            stale.dryGain.disconnect();
+            stale.echoDelay.disconnect();
+            stale.echoFeedback.disconnect();
+            stale.echoWet.disconnect();
+          } catch {
+            /* ignore */
+          }
+        }
+      }
       const old = this.active;
       old.fadingOut = true;
       old.fadeEndAt = now + fadeSec + 0.35;

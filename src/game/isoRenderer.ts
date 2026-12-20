@@ -29,8 +29,28 @@ import {
   type AuraStyleId
 } from './racesAndAppearance';
 
+import { activeRenderPerf } from './perfBudgets';
+import {
+  ORTHO_SHADOW_DX,
+  ORTHO_SHADOW_DY,
+  drawDimetricDiamondTile,
+  drawElevationZonesStatic,
+  computeBipedFootIK,
+  solveTwoBoneIK2D,
+  type IsoElevationZone,
+  type IsoStairZone
+} from './isoProjectionAndLighting';
+
+import {
+  drawIsoNpcDetailed,
+  drawIsoVowShrine,
+  drawIsoCaptiveNpc
+} from './isoNpcRenderer';
+export { drawIsoVowShrine, drawIsoCaptiveNpc };
+
 export interface IsoDrawable {
   sortY: number;
+  elevY?: number;
   draw: (g: CanvasRenderingContext2D) => void;
 }
 
@@ -60,7 +80,79 @@ function tintHex(hex: string, delta: number): string {
   return out;
 }
 
-/** Draws a grounded elliptical shadow beneath any entity or prop. */
+// Reusable single-buffer offscreen static floor cache (zero memory growth across zone switches)
+interface FloorCacheState {
+  canvas: HTMLCanvasElement | null;
+  ctx: CanvasRenderingContext2D | null;
+  key: string;
+  originX: number;
+  originY: number;
+  w: number;
+  h: number;
+  isMultiRoom: boolean;
+}
+const _floorCache: FloorCacheState = {
+  canvas: null,
+  ctx: null,
+  key: '',
+  originX: 0,
+  originY: 0,
+  w: 0,
+  h: 0,
+  isMultiRoom: false
+};
+
+// Reusable offscreen minimap cache refreshed at 5-8 Hz instead of 60 Hz
+interface MinimapCacheState {
+  canvas: HTMLCanvasElement | null;
+  ctx: CanvasRenderingContext2D | null;
+  w: number;
+  h: number;
+  lastRenderMs: number;
+  lastKey: string;
+}
+const _minimapCache: MinimapCacheState = {
+  canvas: null,
+  ctx: null,
+  w: 0,
+  h: 0,
+  lastRenderMs: 0,
+  lastKey: ''
+};
+const _minimapRoomById = new Map<number, IsoZoneRoom>();
+const _minimapDiscoveredRooms: IsoZoneRoom[] = [];
+
+/** Clears offscreen floor & minimap caches on zone transitions so heap stays flat over long sessions. */
+export function clearIsoRendererCaches(): void {
+  _floorCache.key = '';
+  _minimapCache.lastKey = '';
+  _minimapCache.lastRenderMs = 0;
+  _minimapRoomById.clear();
+  _minimapDiscoveredRooms.length = 0;
+}
+
+function ensureOffscreenCanvas(
+  holder: { canvas: HTMLCanvasElement | null; ctx: CanvasRenderingContext2D | null },
+  w: number,
+  h: number
+): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  const iw = Math.max(1, Math.ceil(w));
+  const ih = Math.max(1, Math.ceil(h));
+  if (!holder.canvas) {
+    holder.canvas = document.createElement('canvas');
+    holder.canvas.width = iw;
+    holder.canvas.height = ih;
+    holder.ctx = holder.canvas.getContext('2d');
+  } else if (holder.canvas.width !== iw || holder.canvas.height !== ih) {
+    holder.canvas.width = iw;
+    holder.canvas.height = ih;
+    holder.ctx = holder.canvas.getContext('2d');
+  }
+  return holder.ctx;
+}
+
+/** Draws a 2-stage grounded shadow: tight Contact AO core + uniform Orthographic directional cast shadow. */
 export function drawIsoShadow(
   g: CanvasRenderingContext2D,
   x: number,
@@ -69,15 +161,38 @@ export function drawIsoShadow(
   z = 0,
   alpha = 0.48
 ): void {
-  const scale = Math.max(0.45, 1 - z * 0.008);
+  const scale = Math.max(0.42, 1 - z * 0.008);
   const rX = Math.max(3, rx * scale);
   const rY = Math.max(2, rX * ISO_ELLIPSE_Y);
-  g.save();
-  g.fillStyle = `rgba(4, 8, 16, ${(alpha * scale).toFixed(3)})`;
-  g.beginPath();
-  g.ellipse(Math.round(x + 2), Math.round(y + 1), rX, rY, 0, 0, Math.PI * 2);
-  g.fill();
-  g.restore();
+  const prevAlpha = g.globalAlpha;
+
+  if (activeRenderPerf.budget.shadowMode === 'full') {
+    // Stage 1: Elongated orthographic parallel cast shadow (top-left key light -> bottom-right)
+    const castOffX = 2.6 + Math.min(12, z * ORTHO_SHADOW_DX * 1.1);
+    const castOffY = 1.6 + Math.min(8, z * ORTHO_SHADOW_DY * 1.1);
+    g.globalAlpha = prevAlpha * alpha * 0.56 * scale;
+    g.fillStyle = '#040812';
+    g.beginPath();
+    g.ellipse(Math.round(x + castOffX), Math.round(y + castOffY), rX * 1.08, rY * 0.94, 0.14, 0, Math.PI * 2);
+    g.fill();
+
+    // Stage 2: Tight high-contrast Ambient Occlusion contact core beneath feet/bases when near floor
+    if (z < 16) {
+      const aoFade = 1 - z / 16;
+      g.globalAlpha = prevAlpha * Math.min(0.76, alpha * 1.25) * aoFade;
+      g.fillStyle = '#02040a';
+      g.beginPath();
+      g.ellipse(Math.round(x), Math.round(y + 0.5), rX * 0.64, rY * 0.58, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else {
+    g.globalAlpha = prevAlpha * alpha * scale;
+    g.fillStyle = '#040810';
+    g.beginPath();
+    g.ellipse((x + 2.5) | 0, (y + 1.5) | 0, rX, rY, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.globalAlpha = prevAlpha;
 }
 
 /**
@@ -99,6 +214,8 @@ export function drawIsoArenaFloor(
     rooms?: IsoZoneRoom[];
     corridors?: IsoZoneCorridor[];
     actThemeId?: string;
+    elevations?: IsoElevationZone[];
+    stairs?: IsoStairZone[];
   }
 ): void {
   // Deep void backdrop outside arena bounds
@@ -108,7 +225,50 @@ export function drawIsoArenaFloor(
   // MULTI-ROOM PROCEDURAL ZONE RENDERING (PoE / Diablo interconnected rooms + outdoor sky strips!)
   const rooms = zoneOpts?.rooms;
   const corridors = zoneOpts?.corridors;
-  if (Array.isArray(rooms) && rooms.length > 0) {
+  const elevations = zoneOpts?.elevations;
+  const stairs = zoneOpts?.stairs;
+  const hasRooms = Array.isArray(rooms) && rooms.length > 0;
+
+  // Compute static floor cache key & reuse baked offscreen buffer to avoid ~1,800 tile draws per frame!
+  const firstDecal = decals.length > 0 ? decals[0] : null;
+  const lastDecal = decals.length > 0 ? decals[decals.length - 1] : null;
+  const firstRoom = hasRooms ? rooms![0] : null;
+  const staticFloorKey = `${pal.id}|${zoneOpts?.actThemeId || ''}|${ww}x${wh}|d${decals.length}:${firstDecal ? `${firstDecal.x},${firstDecal.y}` : ''}:${lastDecal ? `${lastDecal.x},${lastDecal.y}` : ''}|r${hasRooms ? rooms!.length : 0}:${firstRoom ? `${firstRoom.x},${firstRoom.y}` : ''}|c${corridors ? corridors.length : 0}|e${elevations ? elevations.length : 0}s${stairs ? stairs.length : 0}|${activeRenderPerf.preset}`;
+
+  // Fast path: Single-chamber arenas (Hub, Sanctum, Boss, Cistern, Side Room) baked once per zone!
+  if (!hasRooms && ww <= 2200 && wh <= 1500) {
+    const canCache = typeof document !== 'undefined';
+    if (canCache) {
+      let cacheHit = _floorCache.key === staticFloorKey && _floorCache.canvas && !_floorCache.isMultiRoom;
+      if (!cacheHit) {
+        const bgCtx = ensureOffscreenCanvas(_floorCache, ww, wh);
+        if (bgCtx) {
+          _floorCache.key = staticFloorKey;
+          _floorCache.originX = 0;
+          _floorCache.originY = 0;
+          _floorCache.w = ww;
+          _floorCache.h = wh;
+          _floorCache.isMultiRoom = false;
+          bgCtx.clearRect(0, 0, ww, wh);
+          bakeSingleChamberStaticFloor(bgCtx, ww, wh, pal, decals, elevations, stairs);
+          cacheHit = true;
+        }
+      }
+      if (cacheHit && _floorCache.canvas) {
+        const sx = Math.max(0, Math.floor(camX - 8));
+        const sy = Math.max(0, Math.floor(camY - 8));
+        const sw = Math.min(ww - sx, Math.ceil(viewW + 16));
+        const sh = Math.min(wh - sy, Math.ceil(viewH + 16));
+        if (sw > 0 && sh > 0) {
+          g.drawImage(_floorCache.canvas, sx, sy, sw, sh, sx, sy, sw, sh);
+        }
+        drawAnimatedDecalsOnly(g, pal, decals, t, camX, camY, viewW, viewH);
+        return;
+      }
+    }
+  }
+
+  if (hasRooms) {
     const theme = ACT_VISUAL_THEMES[zoneOpts?.actThemeId || pal.id] || ACT_VISUAL_THEMES.whisperwood;
 
     // 1. Subtle outer-void biome atmosphere (canopy shadows / water shimmer / magma glow / prism stars)
@@ -120,25 +280,158 @@ export function drawIsoArenaFloor(
       g.fillStyle = mg;
       g.fillRect(camX - 32, camY - 32, viewW + 64, viewH + 64);
     } else if (theme.borderKind === 'canal_quay' || theme.borderKind === 'spillway_cliff') {
-      g.fillStyle = pal.waterDeep;
-      g.globalAlpha = 0.55;
-      g.fillRect(camX - 32, camY - 32, viewW + 64, viewH + 64);
-      g.strokeStyle = pal.accentGlow;
-      g.globalAlpha = 0.14;
-      g.lineWidth = 1;
-      const startY = Math.floor((camY - 20) / 34) * 34;
-      for (let wy = startY; wy < camY + viewH + 34; wy += 34) {
-        const off = Math.sin(t * 1.4 + wy * 0.05) * 12;
-        g.beginPath();
-        g.moveTo(camX - 20 + off, wy);
-        g.lineTo(camX + viewW + 20 + off, wy);
-        g.stroke();
+      if (theme.id === 'cistern_reliquary') {
+        // Deep Abyssal Drowned Cathedral-Machine Reservoir: DSC submerged mega-ribs + Vow inverted pyramid monoliths
+        const abG = g.createLinearGradient(0, camY - 32, 0, camY + viewH + 32);
+        abG.addColorStop(0, '#01050b');
+        abG.addColorStop(0.48, pal.waterDeep || '#061928');
+        abG.addColorStop(1, '#020811');
+        g.fillStyle = abG;
+        g.fillRect(camX - 32, camY - 32, viewW + 64, viewH + 64);
+
+        // Submerged brutalist pyramid monoliths & distant rotating turbine silhouettes in the deep void
+        const pStep = 240;
+        const startPX = Math.floor((camX - 120) / pStep) * pStep;
+        const startPY = Math.floor((camY - 90) / 220) * 220;
+        for (let py = startPY; py < camY + viewH + 220; py += 220) {
+          for (let px = startPX; px < camX + viewW + 240; px += pStep) {
+            const hIdx = Math.abs((px * 17 + py * 31) | 0) % 3;
+            if (hIdx === 0) {
+              // Inverted obsidian pyramid wedge fading into the depths
+              g.fillStyle = 'rgba(8, 22, 36, 0.56)';
+              g.beginPath();
+              g.moveTo(px - 44, py - 88);
+              g.lineTo(px + 44, py - 88);
+              g.lineTo(px, py + 34);
+              g.closePath();
+              g.fill();
+              g.strokeStyle = 'rgba(212, 168, 79, 0.14)';
+              g.lineWidth = 1.2;
+              g.stroke();
+            } else if (hIdx === 1) {
+              // Sunken DSC cryo-turbine ring ghost
+              g.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+              g.lineWidth = 3;
+              g.beginPath();
+              g.arc(px, py - 30, 52, 0, Math.PI * 2);
+              g.stroke();
+              g.lineWidth = 1.2;
+              for (let s = 0; s < 6; s++) {
+                const sa = t * 0.14 + (s * Math.PI) / 3;
+                g.beginPath();
+                g.moveTo(px + Math.cos(sa) * 14, py - 30 + Math.sin(sa) * 14);
+                g.lineTo(px + Math.cos(sa) * 50, py - 30 + Math.sin(sa) * 50);
+                g.stroke();
+              }
+            }
+          }
+        }
+
+        // Distant receding drowned aqueduct arches & buttresses
+        const colStep = 148;
+        const startColX = Math.floor((camX - 80) / colStep) * colStep;
+        const baseRowY = Math.floor((camY - 60) / 180) * 180;
+        g.fillStyle = '#071c2b';
+        g.globalAlpha = 0.44;
+        for (let ay = baseRowY; ay < camY + viewH + 180; ay += 180) {
+          for (let ax = startColX; ax < camX + viewW + 150; ax += colStep) {
+            g.fillRect(ax - 10, ay - 96, 20, 128);
+            g.beginPath();
+            g.arc(ax + colStep * 0.5, ay - 88, colStep * 0.42, Math.PI, 0);
+            g.lineWidth = 7;
+            g.strokeStyle = '#092336';
+            g.stroke();
+          }
+        }
+        // Subtle water-caustic shimmer lines across the deep reservoir
+        g.strokeStyle = pal.accentGlow;
+        g.globalAlpha = 0.13;
+        g.lineWidth = 1.2;
+        const startY = Math.floor((camY - 24) / 38) * 38;
+        for (let wy = startY; wy < camY + viewH + 38; wy += 38) {
+          const off = Math.sin(t * 1.25 + wy * 0.045) * 16;
+          for (let wx = Math.floor((camX - 60) / 120) * 120; wx < camX + viewW + 120; wx += 120) {
+            g.beginPath();
+            g.moveTo(wx + off, wy);
+            g.quadraticCurveTo(wx + 32 + off, wy - 3 * Math.sin(t + wx * 0.02), wx + 64 + off, wy);
+            g.stroke();
+          }
+        }
+      } else {
+        g.fillStyle = pal.waterDeep;
+        g.globalAlpha = 0.55;
+        g.fillRect(camX - 32, camY - 32, viewW + 64, viewH + 64);
+        g.strokeStyle = pal.accentGlow;
+        g.globalAlpha = 0.14;
+        g.lineWidth = 1;
+        const startY = Math.floor((camY - 20) / 34) * 34;
+        for (let wy = startY; wy < camY + viewH + 34; wy += 34) {
+          const off = Math.sin(t * 1.4 + wy * 0.05) * 12;
+          g.beginPath();
+          g.moveTo(camX - 20 + off, wy);
+          g.lineTo(camX + viewW + 20 + off, wy);
+          g.stroke();
+        }
       }
     } else if (theme.borderKind === 'trees' || theme.borderKind === 'bog_mist') {
       g.fillStyle = theme.borderKind === 'trees' ? '#0b1711' : '#0b1409';
       g.fillRect(camX - 32, camY - 32, viewW + 64, viewH + 64);
     }
     g.restore();
+
+    // Sliding-window offscreen cache for multi-room floor slabs + static decals (95%+ frames = 1 drawImage!)
+    const padX = 160;
+    const padY = 128;
+    const reqW = Math.ceil(viewW + padX * 2);
+    const reqH = Math.ceil(viewH + padY * 2);
+    const canMultiCache = typeof document !== 'undefined' && reqW <= 1800 && reqH <= 1200;
+    if (canMultiCache) {
+      const margin = 12;
+      const inBounds =
+        _floorCache.key === staticFloorKey &&
+        _floorCache.isMultiRoom &&
+        _floorCache.canvas &&
+        camX >= _floorCache.originX + margin &&
+        camY >= _floorCache.originY + margin &&
+        camX + viewW <= _floorCache.originX + _floorCache.w - margin &&
+        camY + viewH <= _floorCache.originY + _floorCache.h - margin;
+      if (!inBounds) {
+        const bgCtx = ensureOffscreenCanvas(_floorCache, reqW, reqH);
+        if (bgCtx) {
+          const origX = Math.floor(camX - padX);
+          const origY = Math.floor(camY - padY);
+          _floorCache.key = staticFloorKey;
+          _floorCache.originX = origX;
+          _floorCache.originY = origY;
+          _floorCache.w = reqW;
+          _floorCache.h = reqH;
+          _floorCache.isMultiRoom = true;
+          bgCtx.clearRect(0, 0, reqW, reqH);
+          bgCtx.save();
+          bgCtx.translate(-origX, -origY);
+          drawMultiRoomStaticSlabsAndDecals(
+            bgCtx,
+            pal,
+            theme,
+            rooms!,
+            corridors,
+            decals,
+            origX,
+            origY,
+            reqW,
+            reqH,
+            elevations,
+            stairs
+          );
+          bgCtx.restore();
+        }
+      }
+      if (_floorCache.canvas && _floorCache.key === staticFloorKey && _floorCache.isMultiRoom) {
+        g.drawImage(_floorCache.canvas, _floorCache.originX, _floorCache.originY);
+        drawAnimatedDecalsOnly(g, pal, decals, t, camX, camY, viewW, viewH);
+        return;
+      }
+    }
 
     // Helper: draw one styled room or corridor slab clipped cleanly to its floor bounds
     const drawStyledFloorSlab = (
@@ -191,8 +484,24 @@ export function drawIsoArenaFloor(
       }
 
       // Drop-lip thickness below slab so rooms float above water/chasm/void with 3D depth
-      g.fillStyle = pal.wallSide;
-      g.fillRect(rx, ry + rh, rw, 10);
+      if (theme.id === 'cistern_reliquary') {
+        const lipH = 18;
+        g.fillStyle = '#08151f';
+        g.fillRect(rx, ry + rh, rw, lipH);
+        // Carved submerged stone undercroft pilaster ribs
+        g.fillStyle = '#122938';
+        for (let px = rx + 10; px < rx + rw - 10; px += 28) {
+          g.fillRect(px, ry + rh, 6, lipH);
+        }
+        // Subtle waterline turquoise foam rim at bottom of stone piers
+        g.fillStyle = 'rgba(127, 224, 255, 0.24)';
+        g.fillRect(rx, ry + rh + lipH - 2, rw, 2);
+        g.fillStyle = '#b88844';
+        g.fillRect(rx, ry + rh, rw, 1.5);
+      } else {
+        g.fillStyle = pal.wallSide;
+        g.fillRect(rx, ry + rh, rw, 10);
+      }
 
       // Clip tiled pattern inside slab
       g.beginPath();
@@ -297,6 +606,29 @@ export function drawIsoArenaFloor(
             g.strokeStyle = 'rgba(226, 217, 243, 0.08)';
             g.lineWidth = 1;
             g.strokeRect(tx + 3.5, ty + 3.5, tileW - 7, tileH - 7);
+          } else if (theme.id === 'cistern_reliquary') {
+            // Drowned Cathedral Flagstones: wet obsidian-jade slate, bronze mortar hairline, specular bevel, & drainage grates
+            g.fillStyle = hash % 5 === 0 ? '#0c1d28' : (hash & 1) ? '#132a3a' : '#102330';
+            g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+            // Subtle wet top-left bevel sheen
+            g.fillStyle = 'rgba(155, 242, 234, 0.065)';
+            g.fillRect(tx + 1, ty + 1, tileW - 2, 2);
+            g.fillRect(tx + 1, ty + 1, 2, tileH - 2);
+            // Recessed oxidized brass drainage grate or carved rune slab
+            if (hash % 13 === 0) {
+              g.strokeStyle = 'rgba(184, 136, 68, 0.26)';
+              g.lineWidth = 1;
+              g.strokeRect(tx + 5.5, ty + 4.5, tileW - 11, tileH - 9);
+              g.fillStyle = '#07121a';
+              for (let gx = tx + 8; gx < tx + tileW - 7; gx += 5) {
+                g.fillRect(gx, ty + 6, 2, tileH - 12);
+              }
+            } else if (hash % 9 === 0) {
+              g.fillStyle = 'rgba(45, 212, 191, 0.075)';
+              g.beginPath();
+              g.ellipse(tx + tileW * 0.5, ty + tileH * 0.5, 11, 5.5, 0, 0, Math.PI * 2);
+              g.fill();
+            }
           } else {
             g.fillStyle = (hash & 3) === 0 ? pal.floorB : pal.floorA;
             g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
@@ -314,7 +646,7 @@ export function drawIsoArenaFloor(
         }
       }
 
-      // Role floor border highlight (Treasure gold trim, Elite crimson trim, Exit cyan plaza trim)
+      // Role floor border highlight (Cathedral bronze filigree coffered border in Cistern Reliquary)
       const roleCol =
         role === 'treasure'
           ? '#ffe066'
@@ -325,10 +657,31 @@ export function drawIsoArenaFloor(
               : role === 'landmark'
                 ? theme.propAccent
                 : pal.wallHighlight;
-      g.strokeStyle = roleCol;
-      g.globalAlpha = role === 'combat' || role === 'entrance' ? 0.18 : 0.34;
-      g.lineWidth = 2;
-      g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+      if (theme.id === 'cistern_reliquary') {
+        g.strokeStyle = '#c9934c';
+        g.globalAlpha = role === 'landmark' || role === 'exit' ? 0.45 : 0.26;
+        g.lineWidth = 2;
+        g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+        g.strokeStyle = roleCol;
+        g.globalAlpha = role === 'landmark' || role === 'exit' ? 0.34 : 0.18;
+        g.lineWidth = 1;
+        g.strokeRect(rx + 7.5, ry + 7.5, Math.max(4, rw - 15), Math.max(4, rh - 15));
+        if (role === 'landmark' || role === 'exit' || role === 'treasure') {
+          g.fillStyle = '#d4a359';
+          g.globalAlpha = 0.45;
+          [
+            [rx + 7, ry + 7],
+            [rx + rw - 11, ry + 7],
+            [rx + 7, ry + rh - 11],
+            [rx + rw - 11, ry + rh - 11]
+          ].forEach(([cxp, cyp]) => g.fillRect(cxp, cyp, 4, 4));
+        }
+      } else {
+        g.strokeStyle = roleCol;
+        g.globalAlpha = role === 'combat' || role === 'entrance' ? 0.18 : 0.34;
+        g.lineWidth = 2;
+        g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+      }
 
       // Subtle Act ambient light tint
       g.globalAlpha = 1;
@@ -453,35 +806,77 @@ export function drawIsoArenaFloor(
       const mx = d.x + d.w / 2;
       const my = d.y + d.h / 2;
       const col = d.color || pal.accent;
-      g.fillStyle = pal.floorTrim;
-      g.beginPath();
-      g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = col;
-      g.globalAlpha = 0.42;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.ellipse(mx, my, d.w * 0.46, d.h * 0.46, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.lineWidth = 1;
-      g.beginPath();
-      g.ellipse(mx, my, d.w * 0.3, d.h * 0.3, 0, 0, Math.PI * 2);
-      g.stroke();
-      // Compass diamond rays
-      g.beginPath();
-      g.moveTo(mx - d.w * 0.44, my);
-      g.lineTo(mx + d.w * 0.44, my);
-      g.moveTo(mx, my - d.h * 0.44);
-      g.lineTo(mx, my + d.h * 0.44);
-      g.stroke();
+      if (pal.id === 'cistern_reliquary') {
+        const mg = g.createRadialGradient(mx, my, 4, mx, my, d.w * 0.52);
+        mg.addColorStop(0, 'rgba(18, 54, 76, 0.72)');
+        mg.addColorStop(0.75, 'rgba(11, 30, 44, 0.52)');
+        mg.addColorStop(1, 'rgba(6, 16, 26, 0.1)');
+        g.fillStyle = mg;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#c9934c';
+        g.globalAlpha = 0.48;
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.47, d.h * 0.47, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle = col;
+        g.globalAlpha = 0.34;
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.32, d.h * 0.32, 0, 0, Math.PI * 2);
+        g.stroke();
+        // 8-ray nautical astrolabe rose
+        for (let ri = 0; ri < 8; ri++) {
+          const a = (ri * Math.PI) / 4;
+          const len = ri % 2 === 0 ? 0.45 : 0.31;
+          g.beginPath();
+          g.moveTo(mx, my);
+          g.lineTo(mx + Math.cos(a) * d.w * len, my + Math.sin(a) * d.h * len);
+          g.stroke();
+        }
+        g.fillStyle = '#7fe0ff';
+        g.globalAlpha = 0.36;
+        g.beginPath();
+        g.ellipse(mx, my, 8, 5, 0, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        g.fillStyle = pal.floorTrim;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = col;
+        g.globalAlpha = 0.42;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.46, d.h * 0.46, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.lineWidth = 1;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.3, d.h * 0.3, 0, 0, Math.PI * 2);
+        g.stroke();
+        // Compass diamond rays
+        g.beginPath();
+        g.moveTo(mx - d.w * 0.44, my);
+        g.lineTo(mx + d.w * 0.44, my);
+        g.moveTo(mx, my - d.h * 0.44);
+        g.lineTo(mx, my + d.h * 0.44);
+        g.stroke();
+      }
     } else if (d.kind === 'carpet' || d.kind === 'rug') {
-      g.globalAlpha = d.alpha ?? 0.42;
-      g.fillStyle = d.color || pal.floorTrim;
+      g.globalAlpha = d.alpha ?? 0.44;
+      g.fillStyle = pal.id === 'cistern_reliquary' ? '#0e2d3f' : d.color || pal.floorTrim;
       g.fillRect(d.x, d.y, d.w, d.h);
-      g.globalAlpha = 0.55;
-      g.strokeStyle = pal.accent;
-      g.lineWidth = 1;
+      g.globalAlpha = pal.id === 'cistern_reliquary' ? 0.62 : 0.55;
+      g.strokeStyle = pal.id === 'cistern_reliquary' ? '#c9934c' : pal.accent;
+      g.lineWidth = 1.2;
       g.strokeRect(d.x + 3.5, d.y + 3.5, d.w - 7, d.h - 7);
+      if (pal.id === 'cistern_reliquary' && d.w > 24 && d.h > 24) {
+        g.strokeStyle = 'rgba(127, 224, 255, 0.25)';
+        g.lineWidth = 1;
+        g.strokeRect(d.x + 7.5, d.y + 7.5, d.w - 15, d.h - 15);
+      }
     } else if (d.kind === 'sigil') {
       const mx = d.x + d.w / 2;
       const my = d.y + d.h / 2;
@@ -533,7 +928,7 @@ export function drawIsoArenaFloor(
   }
 
   // Crisp arena perimeter curb border + subtle top-left atmospheric skylight gradient (for single-chamber arenas)
-  if (!Array.isArray(rooms) || rooms.length === 0) {
+  if (!hasRooms) {
     g.save();
     g.strokeStyle = pal.wallHighlight;
     g.globalAlpha = 0.22;
@@ -551,6 +946,535 @@ export function drawIsoArenaFloor(
   }
 }
 
+/** Renders only animated floor decals (sigil pulse, puddle shimmer) on top of the cached static floor. */
+function drawAnimatedDecalsOnly(
+  g: CanvasRenderingContext2D,
+  pal: IsoBiomePalette,
+  decals: IsoDecal[],
+  t: number,
+  camX: number,
+  camY: number,
+  viewW: number,
+  viewH: number
+): void {
+  for (let i = 0; i < decals.length; i++) {
+    const d = decals[i];
+    if (d.kind !== 'sigil' && d.kind !== 'puddle') continue;
+    if (d.x + d.w < camX - 40 || d.x > camX + viewW + 40 || d.y + d.h < camY - 40 || d.y > camY + viewH + 40) continue;
+    g.save();
+    if (d.kind === 'sigil') {
+      const mx = d.x + d.w / 2;
+      const my = d.y + d.h / 2;
+      const col = d.color || pal.accent;
+      g.strokeStyle = col;
+      g.globalAlpha = 0.28 + Math.sin(t * 2.2) * 0.08;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.ellipse(mx, my, d.w * 0.48, d.h * 0.48, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(mx, my - d.h * 0.44);
+      g.lineTo(mx + d.w * 0.44, my);
+      g.lineTo(mx, my + d.h * 0.44);
+      g.lineTo(mx - d.w * 0.44, my);
+      g.closePath();
+      g.stroke();
+    } else if (d.kind === 'puddle') {
+      const mx = d.x + d.w / 2;
+      const my = d.y + d.h / 2;
+      g.fillStyle = pal.puddle;
+      g.globalAlpha = 0.55;
+      g.beginPath();
+      g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = pal.accentGlow;
+      g.globalAlpha = 0.22 + Math.sin(t * 2.6 + (d.seed || 0)) * 0.1;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.ellipse(mx - 2, my - 1, d.w * 0.34, d.h * 0.28, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.restore();
+  }
+}
+
+/** Renders all static (non-animated) floor decals into an offscreen floor cache buffer. */
+function drawStaticDecalsIntoBuffer(
+  g: CanvasRenderingContext2D,
+  pal: IsoBiomePalette,
+  decals: IsoDecal[],
+  camX: number,
+  camY: number,
+  viewW: number,
+  viewH: number
+): void {
+  for (let i = 0; i < decals.length; i++) {
+    const d = decals[i];
+    if (d.kind === 'sigil' || d.kind === 'puddle') continue;
+    if (d.x + d.w < camX - 40 || d.x > camX + viewW + 40 || d.y + d.h < camY - 40 || d.y > camY + viewH + 40) continue;
+    g.save();
+    if (d.kind === 'planks') {
+      g.fillStyle = '#4a3525';
+      g.fillRect(d.x, d.y, d.w, d.h);
+      g.fillStyle = '#5c4330';
+      for (let py = d.y + 2; py < d.y + d.h - 2; py += 8) {
+        g.fillRect(d.x + 1, py, d.w - 2, 6);
+        g.fillStyle = 'rgba(0,0,0,0.28)';
+        g.fillRect(d.x, py + 6, d.w, 1);
+        g.fillStyle = '#5c4330';
+      }
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      for (let px = d.x + 24; px < d.x + d.w; px += 28) {
+        g.fillRect(px, d.y, 1, d.h);
+      }
+      g.strokeStyle = '#7c5d41';
+      g.lineWidth = 1;
+      g.strokeRect(d.x + 0.5, d.y + 0.5, d.w - 1, d.h - 1);
+    } else if (d.kind === 'mosaic') {
+      const mx = d.x + d.w / 2;
+      const my = d.y + d.h / 2;
+      const col = d.color || pal.accent;
+      if (pal.id === 'cistern_reliquary') {
+        const mg = g.createRadialGradient(mx, my, 4, mx, my, d.w * 0.52);
+        mg.addColorStop(0, 'rgba(18, 54, 76, 0.72)');
+        mg.addColorStop(0.75, 'rgba(11, 30, 44, 0.52)');
+        mg.addColorStop(1, 'rgba(6, 16, 26, 0.1)');
+        g.fillStyle = mg;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#c9934c';
+        g.globalAlpha = 0.48;
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.47, d.h * 0.47, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle = col;
+        g.globalAlpha = 0.34;
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.32, d.h * 0.32, 0, 0, Math.PI * 2);
+        g.stroke();
+        for (let ri = 0; ri < 8; ri++) {
+          const a = (ri * Math.PI) / 4;
+          const len = ri % 2 === 0 ? 0.45 : 0.31;
+          g.beginPath();
+          g.moveTo(mx, my);
+          g.lineTo(mx + Math.cos(a) * d.w * len, my + Math.sin(a) * d.h * len);
+          g.stroke();
+        }
+        g.fillStyle = '#7fe0ff';
+        g.globalAlpha = 0.36;
+        g.beginPath();
+        g.ellipse(mx, my, 8, 5, 0, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        g.fillStyle = pal.floorTrim;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = col;
+        g.globalAlpha = 0.42;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.46, d.h * 0.46, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.lineWidth = 1;
+        g.beginPath();
+        g.ellipse(mx, my, d.w * 0.3, d.h * 0.3, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(mx - d.w * 0.44, my);
+        g.lineTo(mx + d.w * 0.44, my);
+        g.moveTo(mx, my - d.h * 0.44);
+        g.lineTo(mx, my + d.h * 0.44);
+        g.stroke();
+      }
+    } else if (d.kind === 'carpet' || d.kind === 'rug') {
+      g.globalAlpha = d.alpha ?? 0.44;
+      g.fillStyle = pal.id === 'cistern_reliquary' ? '#0e2d3f' : d.color || pal.floorTrim;
+      g.fillRect(d.x, d.y, d.w, d.h);
+      g.globalAlpha = pal.id === 'cistern_reliquary' ? 0.62 : 0.55;
+      g.strokeStyle = pal.id === 'cistern_reliquary' ? '#c9934c' : pal.accent;
+      g.lineWidth = 1.2;
+      g.strokeRect(d.x + 3.5, d.y + 3.5, d.w - 7, d.h - 7);
+      if (pal.id === 'cistern_reliquary' && d.w > 24 && d.h > 24) {
+        g.strokeStyle = 'rgba(127, 224, 255, 0.25)';
+        g.lineWidth = 1;
+        g.strokeRect(d.x + 7.5, d.y + 7.5, d.w - 15, d.h - 15);
+      }
+    } else if (d.kind === 'moss') {
+      g.fillStyle = pal.id === 'whisperwood' || pal.id === 'blight_marsh' ? '#365e32' : pal.floorTrim;
+      g.globalAlpha = 0.38;
+      g.beginPath();
+      g.ellipse(d.x + d.w / 2, d.y + d.h / 2, d.w * 0.45, d.h * 0.4, 0, 0, Math.PI * 2);
+      g.fill();
+    } else if (d.kind === 'crack') {
+      g.strokeStyle = pal.crack;
+      g.lineWidth = 1.3;
+      g.beginPath();
+      g.moveTo(d.x, d.y + d.h * 0.5);
+      g.lineTo(d.x + d.w * 0.38, d.y + d.h * 0.2);
+      g.lineTo(d.x + d.w * 0.72, d.y + d.h * 0.75);
+      g.lineTo(d.x + d.w, d.y + d.h * 0.4);
+      g.stroke();
+    }
+    g.restore();
+  }
+}
+
+/** Bakes a full single-chamber arena floor (2:1 dimetric vertex-lit flagstones, static decals, elevations/stairs, crevice AO). */
+function bakeSingleChamberStaticFloor(
+  g: CanvasRenderingContext2D,
+  ww: number,
+  wh: number,
+  pal: IsoBiomePalette,
+  decals: IsoDecal[],
+  elevations?: IsoElevationZone[],
+  stairs?: IsoStairZone[]
+): void {
+  const halfW = 24;
+  const halfH = 12; // Strict 2:1 dimetric step ratio
+  const stepX = halfW * 2;
+  const stepY = halfH * 2;
+  const cols = Math.ceil(ww / stepX) + 2;
+  const rows = Math.ceil(wh / halfH) + 3;
+
+  g.fillStyle = pal.mortar;
+  g.fillRect(0, 0, ww, wh);
+
+  for (let r = -1; r <= rows; r++) {
+    const offsetX = (r & 1) * halfW;
+    const cy = r * halfH;
+    for (let c = -1; c <= cols; c++) {
+      const cx = c * stepX + offsetX;
+      if (cx + halfW < 0 || cx - halfW > ww || cy + halfH < 0 || cy - halfH > wh) continue;
+      const hash = ((c * 73856093) ^ (r * 19349663)) >>> 0;
+      const isEdge = cx <= 48 || cx >= ww - 48 || cy <= 54 || cy >= wh - 42;
+      const fillCol = isEdge ? pal.floorTrim : (hash & 3) === 0 ? pal.floorB : pal.floorA;
+      // Smooth vertex attenuation weighting across top-left -> bottom-right diagonal + subtle stone noise
+      const cornerBias = ((ww - cx) / Math.max(1, ww) + (wh - cy) / Math.max(1, wh)) * 0.14 - 0.12;
+      const vN = cornerBias + (((hash >>> 2) & 7) - 3) * 0.02;
+      const vE = cornerBias - 0.06 + (((hash >>> 5) & 7) - 3) * 0.02;
+      const vS = cornerBias - 0.14;
+      const vW = cornerBias + 0.08;
+      const inlayCol = !isEdge && hash % 7 === 0 ? 'rgba(255,255,255,0.048)' : undefined;
+
+      drawDimetricDiamondTile(g, cx, cy, halfW, halfH, [vN, vE, vS, vW], fillCol, pal.mortar, inlayCol);
+
+      if (!isEdge && hash % 11 === 0) {
+        g.strokeStyle = pal.crack;
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(cx - 8, cy - 2);
+        g.lineTo(cx, cy + 2);
+        g.lineTo(cx + 7, cy - 1);
+        g.stroke();
+      }
+      if (!isEdge && hash % 19 === 0) {
+        g.fillStyle = pal.puddle;
+        g.globalAlpha = 0.22;
+        g.beginPath();
+        g.ellipse(cx + 2, cy + 1, 11, 5.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.12)';
+        g.beginPath();
+        g.ellipse(cx - 2, cy - 1, 4.5, 1.6, -0.2, 0, Math.PI * 2);
+        g.fill();
+        g.globalAlpha = 1;
+      }
+    }
+  }
+
+  drawStaticDecalsIntoBuffer(g, pal, decals, 0, 0, ww, wh);
+  drawElevationZonesStatic(g, elevations, stairs, pal);
+
+  // Perimeter wall crevice Ambient Occlusion framing around chamber borders
+  g.save();
+  const topAo = g.createLinearGradient(0, 36, 0, 56);
+  topAo.addColorStop(0, 'rgba(2, 6, 14, 0.44)');
+  topAo.addColorStop(1, 'rgba(2, 6, 14, 0)');
+  g.fillStyle = topAo;
+  g.fillRect(24, 36, Math.max(0, ww - 48), 20);
+
+  g.strokeStyle = pal.wallHighlight;
+  g.globalAlpha = 0.22;
+  g.lineWidth = 2;
+  g.strokeRect(27, 41, Math.max(4, ww - 54), Math.max(4, wh - 66));
+
+  const skyGlow = g.createRadialGradient(ww * 0.25, wh * 0.25, 24, ww * 0.5, wh * 0.5, Math.max(ww, wh) * 0.68);
+  skyGlow.addColorStop(0, 'rgba(255, 250, 235, 0.05)');
+  skyGlow.addColorStop(0.6, 'rgba(0, 0, 0, 0)');
+  skyGlow.addColorStop(1, 'rgba(2, 6, 14, 0.22)');
+  g.globalAlpha = 1;
+  g.fillStyle = skyGlow;
+  g.fillRect(0, 0, ww, wh);
+  g.restore();
+}
+
+/** Bakes a sliding-window patch of multi-room procedural slabs, 2:1 dimetric inlays, elevations & static decals into an offscreen buffer. */
+function drawMultiRoomStaticSlabsAndDecals(
+  g: CanvasRenderingContext2D,
+  pal: IsoBiomePalette,
+  theme: any,
+  rooms: IsoZoneRoom[],
+  corridors: IsoZoneCorridor[] | undefined,
+  decals: IsoDecal[],
+  camX: number,
+  camY: number,
+  viewW: number,
+  viewH: number,
+  elevations?: IsoElevationZone[],
+  stairs?: IsoStairZone[]
+): void {
+  const drawSlab = (
+    rx: number,
+    ry: number,
+    rw: number,
+    rh: number,
+    outdoor: boolean,
+    isBridge = false,
+    role?: string
+  ) => {
+    if (rx + rw < camX - 64 || rx > camX + viewW + 64 || ry + rh < camY - 84 || ry > camY + viewH + 64) return;
+    g.save();
+    if (outdoor && !isBridge) {
+      const skyH = 44;
+      const sg = g.createLinearGradient(rx, ry - skyH, rx, ry + 10);
+      sg.addColorStop(0, theme.skyTop);
+      sg.addColorStop(0.72, theme.skyHorizon);
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sg;
+      g.fillRect(rx - 14, ry - skyH, rw + 28, skyH + 12);
+
+      g.fillStyle = pal.voidBg;
+      g.globalAlpha = 0.52;
+      for (let sx = rx - 8; sx < rx + rw + 8; sx += 26) {
+        const h = 8 + (((sx * 37) >>> 0) % 14);
+        if (theme.borderKind === 'trees') {
+          g.beginPath();
+          g.arc(sx + 10, ry - 4, 10 + (h % 6), Math.PI, Math.PI * 2);
+          g.fill();
+        } else {
+          g.fillRect(sx, ry - h, 20, h);
+        }
+      }
+      g.globalAlpha = 0.14;
+      g.fillStyle = theme.skyHorizon;
+      g.beginPath();
+      g.moveTo(rx + rw * 0.18, ry - skyH);
+      g.lineTo(rx + rw * 0.34, ry - skyH);
+      g.lineTo(rx + rw * 0.56, ry + rh * 0.55);
+      g.lineTo(rx + rw * 0.38, ry + rh * 0.55);
+      g.closePath();
+      g.fill();
+      g.globalAlpha = 1;
+    }
+
+    if (theme.id === 'cistern_reliquary') {
+      const lipH = 18;
+      g.fillStyle = '#08151f';
+      g.fillRect(rx, ry + rh, rw, lipH);
+      g.fillStyle = '#122938';
+      for (let px = rx + 10; px < rx + rw - 10; px += 28) g.fillRect(px, ry + rh, 6, lipH);
+      g.fillStyle = 'rgba(127, 224, 255, 0.24)';
+      g.fillRect(rx, ry + rh + lipH - 2, rw, 2);
+      g.fillStyle = '#b88844';
+      g.fillRect(rx, ry + rh, rw, 1.5);
+    } else {
+      g.fillStyle = pal.wallSide;
+      g.fillRect(rx, ry + rh, rw, 10);
+    }
+
+    g.beginPath();
+    g.rect(rx, ry, rw, rh);
+    g.clip();
+
+    if (isBridge) {
+      g.fillStyle = '#473322';
+      g.fillRect(rx, ry, rw, rh);
+      g.fillStyle = '#60452e';
+      if (rw >= rh) {
+        for (let px = rx + 2; px < rx + rw; px += 10) g.fillRect(px, ry + 2, 8, rh - 4);
+      } else {
+        for (let py = ry + 2; py < ry + rh; py += 10) g.fillRect(rx + 2, py, rw - 4, 8);
+      }
+      g.strokeStyle = '#8b6848';
+      g.lineWidth = 2;
+      g.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+      g.restore();
+      return;
+    }
+
+    const fs = theme.floorStyle;
+    g.fillStyle =
+      fs === 'dirt_path' && outdoor
+        ? '#1e2c1d'
+        : fs === 'bog_boardwalk'
+          ? '#172214'
+          : fs === 'iron_grate'
+            ? '#1b1617'
+            : pal.mortar;
+    g.fillRect(rx, ry, rw, rh);
+
+    const tileW = fs === 'iron_grate' ? 28 : fs === 'marble_quiet' ? 42 : 34;
+    const tileH = fs === 'iron_grate' ? 22 : fs === 'marble_quiet' ? 30 : 24;
+    const c0 = Math.max(Math.floor(rx / tileW) - 1, Math.floor((camX - tileW) / tileW));
+    const c1 = Math.min(Math.ceil((rx + rw) / tileW) + 1, Math.ceil((camX + viewW + tileW) / tileW));
+    const r0 = Math.max(Math.floor(ry / tileH) - 1, Math.floor((camY - tileH) / tileH));
+    const r1 = Math.min(Math.ceil((ry + rh) / tileH) + 1, Math.ceil((camY + viewH + tileH) / tileH));
+
+    for (let r = r0; r <= r1; r++) {
+      const stagger = fs === 'iron_grate' || fs === 'marble_quiet' ? 0 : (r & 1) * (tileW >> 1);
+      const ty = r * tileH;
+      for (let c = c0; c <= c1; c++) {
+        const tx = c * tileW + stagger;
+        if (tx + tileW < rx || tx > rx + rw || ty + tileH < ry || ty > ry + rh) continue;
+        const hash = ((c * 73856093) ^ (r * 19349663)) >>> 0;
+        if (fs === 'dirt_path' && outdoor) {
+          const cxDist = Math.abs(tx + tileW * 0.5 - (rx + rw * 0.5)) / Math.max(1, rw * 0.5);
+          const cyDist = Math.abs(ty + tileH * 0.5 - (ry + rh * 0.5)) / Math.max(1, rh * 0.5);
+          const onPath = Math.min(cxDist, cyDist) < 0.34;
+          g.fillStyle = onPath ? ((hash & 1) ? '#2e382c' : '#263024') : (hash & 3) === 0 ? '#18281c' : '#1d2f21';
+          g.fillRect(tx, ty, tileW, tileH);
+          if (!onPath && hash % 5 === 0) {
+            g.fillStyle = '#2d4d32';
+            g.fillRect(tx + 6, ty + 8, 3, 5);
+            g.fillRect(tx + 10, ty + 10, 2, 4);
+          } else if (onPath && hash % 3 === 0) {
+            g.fillStyle = 'rgba(255,255,255,0.06)';
+            g.fillRect(tx + 3, ty + 3, tileW - 8, tileH - 8);
+          }
+        } else if (fs === 'iron_grate') {
+          g.fillStyle = (hash & 1) ? pal.floorA : pal.floorB;
+          g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+          if (hash % 4 === 0) {
+            g.fillStyle = 'rgba(251, 146, 60, 0.16)';
+            g.fillRect(tx + 5, ty + 5, tileW - 10, tileH - 10);
+            g.fillStyle = '#2b2022';
+            for (let gx = tx + 7; gx < tx + tileW - 5; gx += 5) g.fillRect(gx, ty + 5, 2, tileH - 10);
+          }
+          g.fillStyle = 'rgba(255,255,255,0.12)';
+          g.fillRect(tx + 2, ty + 2, 2, 2);
+          g.fillRect(tx + tileW - 4, ty + 2, 2, 2);
+        } else if (fs === 'prism_tile') {
+          g.fillStyle = (hash & 3) === 0 ? pal.floorB : pal.floorA;
+          g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+          if (hash % 5 === 0) {
+            g.strokeStyle = 'rgba(127, 224, 255, 0.14)';
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(tx + tileW * 0.5, ty + 3);
+            g.lineTo(tx + tileW - 4, ty + tileH * 0.5);
+            g.lineTo(tx + tileW * 0.5, ty + tileH - 3);
+            g.lineTo(tx + 4, ty + tileH * 0.5);
+            g.closePath();
+            g.stroke();
+          }
+        } else if (fs === 'marble_quiet') {
+          g.fillStyle = (hash & 1) ? '#2f2e3d' : '#262533';
+          g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+          g.strokeStyle = 'rgba(226, 217, 243, 0.08)';
+          g.lineWidth = 1;
+          g.strokeRect(tx + 3.5, ty + 3.5, tileW - 7, tileH - 7);
+        } else if (theme.id === 'cistern_reliquary') {
+          g.fillStyle = hash % 5 === 0 ? pal.mortar : (hash & 1) ? pal.floorA : pal.floorB;
+          g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+          // Crisp top-left stone bevel specular rim
+          g.fillStyle = 'rgba(205, 240, 255, 0.08)';
+          g.fillRect(tx + 1, ty + 1, tileW - 2, 2);
+          g.fillRect(tx + 1, ty + 1, 2, tileH - 2);
+          if (hash % 13 === 0) {
+            // Recessed DSC drainage grating with brass bezel
+            g.strokeStyle = 'rgba(212, 168, 79, 0.34)';
+            g.lineWidth = 1;
+            g.strokeRect(tx + 5.5, ty + 4.5, tileW - 11, tileH - 9);
+            g.fillStyle = '#050e15';
+            for (let gx = tx + 8; gx < tx + tileW - 7; gx += 5) g.fillRect(gx, ty + 6, 2, tileH - 12);
+          } else if (hash % 11 === 0) {
+            // Vow of the Disciple carved diamond-chevron relief inlaid in bronze
+            g.strokeStyle = 'rgba(212, 168, 79, 0.24)';
+            g.lineWidth = 1.1;
+            g.beginPath();
+            g.moveTo(tx + tileW * 0.5, ty + 4);
+            g.lineTo(tx + tileW - 5, ty + tileH * 0.5);
+            g.lineTo(tx + tileW * 0.5, ty + tileH - 4);
+            g.lineTo(tx + 5, ty + tileH * 0.5);
+            g.closePath();
+            g.stroke();
+          } else if (hash % 9 === 0) {
+            g.fillStyle = pal.puddle || 'rgba(45, 212, 191, 0.085)';
+            g.globalAlpha = 0.28;
+            g.beginPath();
+            g.ellipse(tx + tileW * 0.5, ty + tileH * 0.5, 11, 5.5, 0, 0, Math.PI * 2);
+            g.fill();
+            g.globalAlpha = 1;
+          }
+        } else {
+          g.fillStyle = (hash & 3) === 0 ? pal.floorB : pal.floorA;
+          g.fillRect(tx + 1, ty + 1, tileW - 2, tileH - 2);
+          g.fillStyle = 'rgba(255,255,255,0.045)';
+          g.fillRect(tx + 1, ty + 1, tileW - 2, 2);
+          if (hash % 11 === 0) {
+            g.fillStyle = pal.puddle;
+            g.globalAlpha = 0.25;
+            g.beginPath();
+            g.ellipse(tx + tileW * 0.5, ty + tileH * 0.5, 11, 5.5, 0, 0, Math.PI * 2);
+            g.fill();
+            g.globalAlpha = 1;
+          }
+        }
+      }
+    }
+
+    const roleCol =
+      role === 'treasure'
+        ? '#ffe066'
+        : role === 'elite'
+          ? '#ff5d6c'
+          : role === 'exit'
+            ? '#7fe0ff'
+            : role === 'landmark'
+              ? theme.propAccent
+              : pal.wallHighlight;
+    if (theme.id === 'cistern_reliquary') {
+      g.strokeStyle = '#c9934c';
+      g.globalAlpha = role === 'landmark' || role === 'exit' ? 0.45 : 0.26;
+      g.lineWidth = 2;
+      g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+      g.strokeStyle = roleCol;
+      g.globalAlpha = role === 'landmark' || role === 'exit' ? 0.34 : 0.18;
+      g.lineWidth = 1;
+      g.strokeRect(rx + 7.5, ry + 7.5, Math.max(4, rw - 15), Math.max(4, rh - 15));
+    } else {
+      g.strokeStyle = roleCol;
+      g.globalAlpha = role === 'combat' || role === 'entrance' ? 0.18 : 0.34;
+      g.lineWidth = 2;
+      g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+    }
+
+    g.globalAlpha = 1;
+    g.fillStyle = theme.lightTint;
+    g.fillRect(rx, ry, rw, rh);
+    g.restore();
+  };
+
+  if (Array.isArray(corridors)) {
+    for (let i = 0; i < corridors.length; i++) {
+      const cor = corridors[i];
+      drawSlab(cor.x, cor.y, cor.w, cor.h, cor.outdoor, Boolean(cor.isBridge));
+    }
+  }
+  for (let i = 0; i < rooms.length; i++) {
+    const rm = rooms[i];
+    drawSlab(rm.x, rm.y, rm.w, rm.h, rm.outdoor, false, rm.role);
+  }
+  drawStaticDecalsIntoBuffer(g, pal, decals, camX, camY, viewW, viewH);
+  if ((elevations && elevations.length) || (stairs && stairs.length)) {
+    drawElevationZonesStatic(g, elevations, stairs, pal);
+  }
+}
+
 /**
  * Renders an extruded 3/4 isometric wall, pillar, market stall, fence, or water basin.
  * Automatically fades to alpha = 0.36 when a focus point (player/ally/telegraph) is behind it!
@@ -560,7 +1484,8 @@ export function drawIsoSolid(
   s: IsoSolid,
   pal: IsoBiomePalette,
   t: number,
-  occludePoints: WorldPos[]
+  occludePoints: WorldPos[],
+  lod: 0 | 1 | 2 = 0
 ): void {
   g.save();
 
@@ -634,12 +1559,14 @@ export function drawIsoSolid(
   }
 
   const wh = s.wallH || 24;
-  // Ground cast shadow to bottom-right (top-left key light)
+  // Scale-invariant Orthographic parallel cast shadow (top-left key light)
+  const shOffX = Math.max(4, Math.min(22, wh * ORTHO_SHADOW_DX * 1.35));
+  const shOffY = Math.max(3, Math.min(13, wh * ORTHO_SHADOW_DY * 1.35));
   g.fillStyle = pal.shadowTint;
   g.beginPath();
-  g.moveTo(s.x + 4, s.y + s.h);
-  g.lineTo(s.x + s.w + Math.min(18, wh * 0.45), s.y + s.h + Math.min(10, wh * 0.25));
-  g.lineTo(s.x + s.w + Math.min(18, wh * 0.45), s.y + Math.min(10, wh * 0.25));
+  g.moveTo(s.x + 3, s.y + s.h);
+  g.lineTo(s.x + s.w + shOffX, s.y + s.h + shOffY);
+  g.lineTo(s.x + s.w + shOffX, s.y + shOffY);
   g.lineTo(s.x + s.w, s.y);
   g.lineTo(s.x + s.w, s.y + s.h);
   g.closePath();
@@ -738,54 +1665,100 @@ export function drawIsoSolid(
   }
 
   // Extruded Ashlar Stone / Metal / Brine Wall or Pillar (strong wall-vs-floor separation!)
-  const frontCol = s.material === 'metal' ? '#3b4959' : pal.wallFront;
-  const topCol = s.material === 'metal' ? '#66788e' : pal.wallTop;
-  const hiCol = s.material === 'metal' ? '#b0c6de' : pal.wallHighlight;
+  const isCisternStone = pal.id === 'cistern_reliquary' || s.material === 'brine';
+  const frontCol = s.material === 'metal' ? '#364556' : pal.wallFront;
+  const topCol = s.material === 'metal' ? '#62768c' : pal.wallTop;
+  const hiCol = s.material === 'metal' ? '#b8cee3' : pal.wallHighlight;
 
   // Front vertical masonry face
-  g.fillStyle = frontCol;
-  g.fillRect(s.x, frontTop, s.w, wh);
-  // Subtle masonry brick courses on front face
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  for (let by = frontTop + 8; by < s.y + s.h - 2; by += 8) {
-    g.fillRect(s.x + 1, by, s.w - 2, 1);
+  if (isCisternStone) {
+    const wg = g.createLinearGradient(s.x, frontTop, s.x, s.y + s.h);
+    wg.addColorStop(0, s.material === 'metal' ? '#4a5d73' : '#254254');
+    wg.addColorStop(0.65, frontCol);
+    wg.addColorStop(1, '#0c1c26');
+    g.fillStyle = wg;
+  } else {
+    g.fillStyle = frontCol;
   }
-  for (let bx = s.x + 16; bx < s.x + s.w - 4; bx += 18) {
-    g.fillRect(bx, frontTop + 1, 1, wh - 2);
+  g.fillRect(s.x, frontTop, s.w, wh);
+  // Subtle masonry brick courses on front face (skipped cleanly at zoomed-out LOD >= 1)
+  if (lod === 0) {
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    for (let by = frontTop + 8; by < s.y + s.h - 2; by += 8) {
+      g.fillRect(s.x + 1, by, s.w - 2, 1);
+    }
+    for (let bx = s.x + 16; bx < s.x + s.w - 4; bx += 18) {
+      g.fillRect(bx, frontTop + 1, 1, wh - 2);
+    }
+  }
+  if (isCisternStone) {
+    // Gothic pointed arch relief niches along cathedral walls + verdigris waterline patina + bronze cornice trim
+    if (lod === 0 && s.w >= 48 && wh >= 20) {
+      g.strokeStyle = 'rgba(201, 147, 76, 0.35)';
+      g.lineWidth = 1;
+      for (let nx = s.x + 16; nx < s.x + s.w - 16; nx += 32) {
+        g.beginPath();
+        g.arc(nx, frontTop + 10, 6, Math.PI, 0);
+        g.lineTo(nx + 6, s.y + s.h - 6);
+        g.lineTo(nx - 6, s.y + s.h - 6);
+        g.closePath();
+        g.stroke();
+      }
+    }
+    // Verdigris water-line patina at floor contact
+    g.fillStyle = 'rgba(45, 212, 191, 0.22)';
+    g.fillRect(s.x, s.y + s.h - 7, s.w, 4);
+    // Oxidized bronze cornice strip beneath cap
+    g.fillStyle = 'rgba(201, 147, 76, 0.65)';
+    g.fillRect(s.x - 1, frontTop, s.w + 2, 2);
   }
   // Deep ambient occlusion strip where wall meets floor
-  g.fillStyle = 'rgba(2, 5, 12, 0.54)';
-  g.fillRect(s.x, s.y + s.h - 5, s.w, 5);
-  // Crisp outer silhouette rim
-  g.strokeStyle = 'rgba(6, 10, 18, 0.72)';
-  g.lineWidth = 1;
+  g.fillStyle = 'rgba(2, 5, 12, 0.56)';
+  g.fillRect(s.x - 1, s.y + s.h - 5, s.w + 2, 6);
+  // Crisp outer silhouette rim (reinforced on distant LOD for figure-ground separation)
+  g.strokeStyle = 'rgba(6, 10, 18, 0.78)';
+  g.lineWidth = lod >= 2 ? 1.5 : 1;
   g.strokeRect(s.x + 0.5, frontTop + 0.5, s.w - 1, wh - 1);
 
-  // Top horizontal cap plane
+  // Overhanging 2.5D top horizontal cap plane with 1px cornice lip
   g.fillStyle = topCol;
-  g.fillRect(s.x, topY, s.w, s.h);
+  g.fillRect(s.x - 0.5, topY, s.w + 1, s.h + 1);
   // Strong top-left key light capstone bevel edge
   g.fillStyle = hiCol;
-  g.fillRect(s.x, topY, s.w, 2.5);
-  g.fillRect(s.x, topY, 2.5, s.h);
+  g.fillRect(s.x - 0.5, topY, s.w + 1, 2.5);
+  g.fillRect(s.x - 0.5, topY, 2.5, s.h + 1);
   // Bottom-right rim darkening
   g.fillStyle = pal.wallSide;
-  g.fillRect(s.x, topY + s.h - 2, s.w, 2);
-  g.fillRect(s.x + s.w - 2, topY, 2, s.h);
+  g.fillRect(s.x - 0.5, topY + s.h - 1.5, s.w + 1, 2.5);
+  g.fillRect(s.x + s.w - 1.5, topY, 2, s.h + 1);
 
   // Pillar capital accent rune/trim
   if (s.kind === 'pillar') {
-    g.strokeStyle = pal.accent;
-    g.globalAlpha = faded ? 0.25 : 0.42;
-    g.lineWidth = 1;
-    g.strokeRect(s.x + 4.5, topY + 4.5, Math.max(2, s.w - 9), Math.max(2, s.h - 9));
+    if (isCisternStone) {
+      // Fluted vertical pilaster ribs + gilded bronze capital collar + pulsing rune band
+      if (lod === 0) {
+        g.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        g.fillRect(s.x + 4, frontTop + 4, 3, wh - 9);
+        g.fillRect(s.x + Math.max(8, s.w * 0.45), frontTop + 4, 3, wh - 9);
+      }
+      g.fillStyle = '#c9934c';
+      g.fillRect(s.x - 1, frontTop - 1, s.w + 2, 3);
+      g.fillStyle = 'rgba(127, 224, 255, 0.55)';
+      g.fillRect(s.x + 4, frontTop + Math.round(wh * 0.44), Math.max(4, s.w - 8), 2);
+    }
+    if (lod < 2) {
+      g.strokeStyle = isCisternStone ? '#d4a359' : pal.accent;
+      g.globalAlpha = faded ? 0.25 : 0.52;
+      g.lineWidth = 1.2;
+      g.strokeRect(s.x + 4.5, topY + 4.5, Math.max(2, s.w - 9), Math.max(2, s.h - 9));
+    }
   }
 
   g.restore();
 }
 
 /** Renders 3/4 top-down environmental props (fountains, anvils, braziers, lanterns, crates, boats, echo bells, crystals). */
-export function drawIsoProp(g: CanvasRenderingContext2D, p: IsoProp, pal: IsoBiomePalette, t: number): void {
+export function drawIsoProp(g: CanvasRenderingContext2D, p: IsoProp, pal: IsoBiomePalette, t: number, lod: 0 | 1 | 2 = 0): void {
   const x = Math.round(p.x);
   const y = Math.round(p.y);
   const col = p.color || pal.accent;
@@ -797,23 +1770,27 @@ export function drawIsoProp(g: CanvasRenderingContext2D, p: IsoProp, pal: IsoBio
     g.fillRect(x - 4, y - 10, 8, 10);
     g.fillStyle = '#505b73';
     g.fillRect(x - 6, y - 13, 12, 4);
-    // Warm flickering flame + floor light pool
+    // Warm flickering flame + floor light pool (coarse disc on LOD 2 to save gradient fills)
     const fl = Math.sin(t * 9 + x) * 1.4;
-    const grd = g.createRadialGradient(x, y - 14, 1, x, y - 10, 26);
-    grd.addColorStop(0, col + '66');
-    grd.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grd;
-    g.beginPath();
-    g.ellipse(x, y - 6, 26, 17, 0, 0, Math.PI * 2);
-    g.fill();
+    if (lod < 2 && activeRenderPerf.budget.shadowMode === 'full') {
+      const grd = g.createRadialGradient(x, y - 14, 1, x, y - 10, 26);
+      grd.addColorStop(0, col + '66');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.ellipse(x, y - 6, 26, 17, 0, 0, Math.PI * 2);
+      g.fill();
+    }
     g.fillStyle = col;
     g.beginPath();
     g.arc(x, y - 15 + fl * 0.4, 3.8, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = '#fff9db';
-    g.beginPath();
-    g.arc(x, y - 15.5, 1.8, 0, Math.PI * 2);
-    g.fill();
+    if (lod < 2) {
+      g.fillStyle = '#fff9db';
+      g.beginPath();
+      g.arc(x, y - 15.5, 1.8, 0, Math.PI * 2);
+      g.fill();
+    }
   } else if (p.kind === 'fountain') {
     // Central Dry Harbor stone fountain with shimmering turquoise water
     g.fillStyle = pal.wallFront;
@@ -1041,11 +2018,13 @@ function resolveArmorPalette(
   main: string;
   trim: string;
   accent: string;
-  style: 'plate' | 'scale' | 'saintplate' | 'silk' | 'leather' | 'shadowcoat';
-  helmKind: 'greathelm' | 'sallet' | 'hood' | 'circlet' | 'crown' | 'mask';
+  style: 'plate' | 'scale' | 'saintplate' | 'silk' | 'leather' | 'shadowcoat' | 'lensplate' | 'glass_plate';
+  helmKind: 'greathelm' | 'sallet' | 'hood' | 'circlet' | 'crown' | 'mask' | 'saltmask' | 'prism_crown' | 'crimson_crown';
+  pieceKind: 'plate' | 'brigandine' | 'templar' | 'silk' | 'leather' | 'mirage';
   setCrest?: string;
 } {
   const b = String(item?.base || '').toLowerCase();
+  const u = String(item?.u || item?.uniqueId || '').toLowerCase();
   const setId = String(item?.setId || '').toLowerCase();
   const rar = Number(item?.rar || 0);
   const rarTrim =
@@ -1067,46 +2046,84 @@ function resolveArmorPalette(
   let main = fallback;
   let trim = rarTrim;
   let accent = '#cbd5e1';
-  let style: 'plate' | 'scale' | 'saintplate' | 'silk' | 'leather' | 'shadowcoat' = 'leather';
-  let helmKind: 'greathelm' | 'sallet' | 'hood' | 'circlet' | 'crown' | 'mask' = 'greathelm';
+  let style: 'plate' | 'scale' | 'saintplate' | 'silk' | 'leather' | 'shadowcoat' | 'lensplate' | 'glass_plate' = 'leather';
+  let helmKind: 'greathelm' | 'sallet' | 'hood' | 'circlet' | 'crown' | 'mask' | 'saltmask' | 'prism_crown' | 'crimson_crown' = 'greathelm';
+  let pieceKind: 'plate' | 'brigandine' | 'templar' | 'silk' | 'leather' | 'mirage' = 'leather';
 
-  if (b.includes('hy_ar_es') || b.includes('saint') || b.includes('crown')) {
-    main = '#dbe4f0';
+  if (u === 'lensplate') {
+    return { main: '#244675', trim: '#7fe0ff', accent: '#d9a8ff', style: 'lensplate', helmKind: 'crown', pieceKind: 'templar', setCrest: '#7fe0ff' };
+  }
+  if (u === 'glass') {
+    return { main: '#8c1d32', trim: '#ff9aa8', accent: '#ffe066', style: 'glass_plate', helmKind: 'crown', pieceKind: 'plate', setCrest: '#ff9aa8' };
+  }
+  if (u === 'saltmask') {
+    return { main: '#e2ebf5', trim: '#7fe0ff', accent: '#38bdf8', style: 'silk', helmKind: 'saltmask', pieceKind: 'mirage', setCrest: '#7fe0ff' };
+  }
+  if (u === 'prism_chorus_crown') {
+    return { main: '#f2c14e', trim: '#7fe0ff', accent: '#f0abfc', style: 'saintplate', helmKind: 'prism_crown', pieceKind: 'templar', setCrest: '#f0abfc' };
+  }
+  if (u === 'last') {
+    return { main: '#a82237', trim: '#ffe066', accent: '#ff9aa8', style: 'plate', helmKind: 'crimson_crown', pieceKind: 'plate', setCrest: '#ff5d6c' };
+  }
+  if (u === 'cinder') {
+    return { main: '#7d2820', trim: '#ff9a47', accent: '#ffe066', style: 'plate', helmKind: 'greathelm', pieceKind: 'plate', setCrest: '#ff7a3d' };
+  }
+  if (u === 'sky') {
+    return { main: '#5cb5e0', trim: '#eef4ff', accent: '#7fe0ff', style: 'saintplate', helmKind: 'crown', pieceKind: 'templar', setCrest: '#7fe0ff' };
+  }
+  if (u === 'inkgrips') {
+    return { main: '#1e1938', trim: '#c98aff', accent: '#7fe0ff', style: 'shadowcoat', helmKind: 'mask', pieceKind: 'mirage', setCrest: '#c98aff' };
+  }
+  if (u === 'tallowboots') {
+    return { main: '#c99b53', trim: '#ff7a3d', accent: '#ffe066', style: 'leather', helmKind: 'hood', pieceKind: 'leather', setCrest: '#ffe066' };
+  }
+  if (u === 'rustgreaves') {
+    return { main: '#7a442d', trim: '#f2c14e', accent: '#ff9a47', style: 'scale', helmKind: 'sallet', pieceKind: 'brigandine', setCrest: '#ff9a47' };
+  }
+
+  if (b.includes('hy_ar_es') || b.includes('greaves_ar_es') || b.includes('saint') || b.includes('crown')) {
+    main = '#cfdbe8';
     trim = rar >= 3 ? rarTrim : '#fbbf24';
-    accent = '#fde047';
+    accent = '#7fe0ff';
     style = 'saintplate';
     helmKind = 'crown';
-  } else if (b.includes('hy_ev_es') || b.includes('shadow') || b.includes('mirage') || b.includes('mask')) {
-    main = '#173647';
-    trim = rar >= 3 ? rarTrim : '#5eead4';
-    accent = '#99f6e4';
+    pieceKind = 'templar';
+  } else if (b.includes('hy_ev_es') || b.includes('greaves_ev_es') || b.includes('shadow') || b.includes('mirage') || b.includes('mask')) {
+    main = '#1b2744';
+    trim = rar >= 3 ? rarTrim : '#c084fc';
+    accent = '#5eead4';
     style = 'shadowcoat';
     helmKind = 'mask';
-  } else if (b.includes('hy_ar_ev') || b.includes('scale') || b.includes('sallet') || b.includes('brigandine')) {
-    main = '#7f2d2d';
-    trim = rar >= 3 ? rarTrim : '#e2e8f0';
-    accent = '#f87171';
+    pieceKind = 'mirage';
+  } else if (b.includes('hy_ar_ev') || b.includes('greaves_hybrid') || b.includes('scale') || b.includes('sallet') || b.includes('brigandine')) {
+    main = '#6e4e3a';
+    trim = rar >= 3 ? rarTrim : '#54d17a';
+    accent = '#f2c14e';
     style = 'scale';
     helmKind = 'sallet';
-  } else if (b.startsWith('es_') || b.includes('vestment') || b.includes('circlet')) {
-    main = '#4c2d85';
+    pieceKind = 'brigandine';
+  } else if (b.startsWith('es_') || b.includes('greaves_es') || b.includes('vestment') || b.includes('circlet')) {
+    main = '#3b2878';
     trim = rar >= 3 ? rarTrim : '#c084fc';
-    accent = '#e9d5ff';
+    accent = '#7fe0ff';
     style = 'silk';
     helmKind = 'circlet';
-  } else if (b.startsWith('ev_') || b.includes('garb') || b.includes('hood')) {
-    main = '#285235';
-    trim = rar >= 3 ? rarTrim : '#a3e635';
+    pieceKind = 'silk';
+  } else if (b.startsWith('ev_') || b.includes('greaves_ev') || b.includes('garb') || b.includes('hood')) {
+    main = '#285238';
+    trim = rar >= 3 ? rarTrim : '#54d17a';
     accent = '#d9f99d';
     style = 'leather';
     helmKind = 'hood';
+    pieceKind = 'leather';
   } else if (b) {
-    // Pure armor/helm base: vary metal finish subtly by rarity tier (iron -> steel -> cobalt -> gilded -> mythic)
-    main = rar >= 5 ? '#312e81' : rar === 4 ? '#475569' : rar === 3 ? '#5b6b82' : rar === 2 ? '#52657a' : '#64748b';
+    // Pure armor/helm base: vary metal finish by rarity tier (iron -> steel -> cobalt -> gilded -> mythic)
+    main = rar >= 5 ? '#312e81' : rar === 4 ? '#4b5c74' : rar === 3 ? '#5b6f8a' : rar === 2 ? '#586c84' : '#66758f';
     trim = rarTrim;
     accent = rar >= 3 ? '#fde047' : '#cbd5e1';
     style = 'plate';
     helmKind = 'greathelm';
+    pieceKind = 'plate';
   }
 
   if (setTint) {
@@ -1115,7 +2132,7 @@ function resolveArmorPalette(
     accent = setTint.crest;
   }
 
-  return { main, trim, accent, style, helmKind, setCrest: setTint?.crest || (rar >= 4 ? rarTrim : undefined) };
+  return { main, trim, accent, style, helmKind, pieceKind, setCrest: setTint?.crest || (rar >= 4 ? rarTrim : undefined) };
 }
 
 export function drawIsoPlayer(
@@ -1222,6 +2239,7 @@ export function drawIsoPlayer(
   const eqGloves = gear.gloves || null;
   const eqGreaves = gear.greaves || null;
   const eqBoots = gear.boots || null;
+  const eqBelt = gear.belt || null;
   const eqOff = gear.off || null;
   const eqMain = gear.main || null;
 
@@ -1240,7 +2258,7 @@ export function drawIsoPlayer(
               : '#4a3d5e');
   const chestPal = eqArmor
     ? resolveArmorPalette(eqArmor, classFallback)
-    : { main: classFallback, trim: opts?.trimColor || '#64748b', accent: '#94a3b8', style: 'leather' as const, helmKind: 'hood' as const };
+    : { main: classFallback, trim: opts?.trimColor || '#64748b', accent: '#94a3b8', style: 'leather' as const, helmKind: 'hood' as const, pieceKind: 'leather' as const };
   const helmPal = eqHelm ? resolveArmorPalette(eqHelm, '#94a3b8') : null;
   const glovePal = eqGloves ? resolveArmorPalette(eqGloves, chestPal.trim) : null;
   const greavePal = eqGreaves ? resolveArmorPalette(eqGreaves, '#334155') : null;
@@ -1291,13 +2309,14 @@ export function drawIsoPlayer(
   }
   const bx = x + ax * lungeDist;
   const by = drawY + ay * lungeDist * 0.62;
-  const bob = Math.abs(stride) * 1.4;
+  const breathe = speed <= 10 && z <= 0.5 && !swinging ? Math.sin(t * 2.9) * 0.55 : 0;
+  const bob = Math.abs(stride) * 1.4 - breathe;
 
   // Derived vertical & horizontal body anchors (keep head crisp & circular!)
   const torsoCy = by - 10.2 * stH - bob;
   const shoulderY = torsoCy - 4.0 * stH;
   const waistY = torsoCy + 3.4 * stH;
-  const headY = torsoCy - 7.3 * stH;
+  const headY = torsoCy - 7.3 * stH - breathe * 0.35;
   const handYBase = torsoCy + 0.6;
 
   const drawWeapon = () => {
@@ -1520,18 +2539,26 @@ export function drawIsoPlayer(
       g.stroke();
     }
 
-    // Weapon gripping gauntlet
+    // Weapon gripping gauntlet / bracer / silk wrap
     g.fillStyle = '#090d16';
     g.beginPath();
-    g.arc(hx, hy, 2.8, 0, Math.PI * 2);
+    g.arc(hx, hy, glovePal?.pieceKind === 'plate' || glovePal?.pieceKind === 'templar' ? 3.2 : 2.8, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = spectral ? '#9bf2ea' : glovePal ? glovePal.main : skinCol;
     g.beginPath();
-    g.arc(hx, hy, 2.0, 0, Math.PI * 2);
+    g.arc(hx, hy, glovePal?.pieceKind === 'plate' || glovePal?.pieceKind === 'templar' ? 2.3 : 2.0, 0, Math.PI * 2);
     g.fill();
     if (glovePal && !spectral) {
       g.fillStyle = tintHex(glovePal.main, 26);
-      g.fillRect(hx - 0.9, hy - 1.1, 1.3, 1.1);
+      g.fillRect(hx - 1.0, hy - 1.2, 1.5, 1.1);
+      g.fillStyle = glovePal.trim;
+      if (glovePal.pieceKind === 'templar' || glovePal.pieceKind === 'mirage') {
+        g.fillRect(hx - 1.7, hy + 0.9, 3.4, 1.1);
+      } else if (glovePal.pieceKind === 'silk') {
+        g.fillRect(hx - 0.6, hy - 0.8, 1.2, 1.2);
+      } else if (glovePal.pieceKind === 'brigandine') {
+        g.fillRect(hx - 1.4, hy - 0.2, 2.8, 0.9);
+      }
     }
 
     if (swinging && swingProg < 0.28) {
@@ -1957,33 +2984,99 @@ export function drawIsoPlayer(
     }
   }
 
-  // Animated stepping Boots & Greaves
-  const lFootY = by - 4.1 + stride * 2.2;
-  const rFootY = by - 4.1 - stride * 2.2;
-  const footSpread = 5.4 * stW;
-  g.fillStyle = '#090d16';
-  g.fillRect(bx - footSpread - 0.6, lFootY - (eqGreaves ? 3.8 : 0.8), 5.8, eqGreaves ? 8.2 : 5.2);
-  g.fillRect(bx + footSpread - 5.2, rFootY - (eqGreaves ? 3.8 : 0.8), 5.8, eqGreaves ? 8.2 : 5.2);
-  if (eqGreaves) {
-    const grMain = spectral ? '#5eead4' : greavePal!.main;
-    g.fillStyle = tintHex(grMain, -10);
-    g.fillRect(bx - footSpread + 0.3, lFootY - 3, 4.2, 3.8);
-    g.fillRect(bx + footSpread - 4.5, rFootY - 3, 4.2, 3.8);
-    g.fillStyle = greavePal!.trim;
-    g.fillRect(bx - footSpread + 0.3, lFootY - 3, 4.2, 1.1);
-    g.fillRect(bx + footSpread - 4.5, rFootY - 3, 4.2, 1.1);
-  }
+  // Analytical 2-Bone IK stepping Legs, Greaves & Grounded Boots (adapts smoothly to stairs & slopes)
+  const ikMoving = speed > 10 && z <= 0.5;
+  const ikWalkPhase = (p.walkT || t * 11) * 1.2;
+  const ikFaceDir: -1 | 1 = ax >= 0 ? 1 : -1;
+  const slopeDy = Number(p.slopeDy || 0);
+  const footSpread = 4.9 * stW;
+  const hipY = torsoCy + 4.4;
+  const lIk = computeBipedFootIK(bx - footSpread * 0.68, hipY, ikWalkPhase, ikMoving, -1, ikFaceDir, 3.2, 2.7, 3.9, 3.9, by - 1.6, slopeDy);
+  const rIk = computeBipedFootIK(bx + footSpread * 0.68, hipY, ikWalkPhase, ikMoving, 1, ikFaceDir, 3.2, 2.7, 3.9, 3.9, by - 1.6, slopeDy);
+
+  const legCol = spectral ? '#5eead4' : eqGreaves ? tintHex(greavePal!.main, -8) : '#334155';
   const bCol = spectral ? '#2dd4bf' : bootPal ? bootPal.main : '#232836';
-  g.fillStyle = tintHex(bCol, -14);
-  g.fillRect(bx - footSpread + 0.2, lFootY, 4.4, 3.8);
-  g.fillRect(bx + footSpread - 4.6, rFootY, 4.4, 3.8);
-  g.fillStyle = tintHex(bCol, 20);
-  g.fillRect(bx - footSpread + 0.5, lFootY + 0.5, 2.6, 1.5);
-  g.fillRect(bx + footSpread - 4.3, rFootY + 0.5, 2.6, 1.5);
-  if (bootPal && (eqBoots?.rar || 0) >= 2) {
-    g.fillStyle = bootPal.trim;
-    g.fillRect(bx - footSpread + 0.3, lFootY, 4.2, 1);
-    g.fillRect(bx + footSpread - 4.5, rFootY, 4.2, 1);
+  const legsArr = [lIk, rIk];
+  for (let li = 0; li < legsArr.length; li++) {
+    const leg = legsArr[li];
+    // Dark ink articulated limb silhouette (hip -> knee -> ankle)
+    g.strokeStyle = '#090d16';
+    g.lineWidth = 4.5;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(leg.hipX, leg.hipY);
+    g.lineTo(leg.kneeX, leg.kneeY);
+    g.lineTo(leg.footX, leg.footY - 0.8);
+    g.stroke();
+
+    // Inner thigh & greave fill
+    g.strokeStyle = legCol;
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(leg.hipX, leg.hipY);
+    g.lineTo(leg.kneeX, leg.kneeY);
+    g.lineTo(leg.footX, leg.footY - 0.8);
+    g.stroke();
+
+    if (eqGreaves && greavePal && !spectral) {
+      if (greavePal.pieceKind === 'mirage') {
+        // Glowing crescent knee-guards
+        g.fillStyle = greavePal.trim;
+        g.fillRect(leg.kneeX - 1.8, leg.kneeY - 1.4, 3.6, 1.8);
+        g.fillStyle = greavePal.accent;
+        g.fillRect(leg.kneeX - 0.9, leg.kneeY - 0.8, 1.8, 1.0);
+      } else if (greavePal.pieceKind === 'templar') {
+        g.fillStyle = '#090d16';
+        g.fillRect(leg.kneeX - 2.1, leg.kneeY - 1.6, 4.2, 2.8);
+        g.fillStyle = greavePal.trim;
+        g.fillRect(leg.kneeX - 1.6, leg.kneeY - 1.2, 3.2, 2.0);
+        g.fillStyle = greavePal.accent;
+        g.fillRect(leg.kneeX - 0.6, leg.kneeY - 0.7, 1.2, 1.1);
+      } else if (greavePal.pieceKind === 'silk') {
+        g.fillStyle = greavePal.accent;
+        g.fillRect(leg.kneeX - 1.0, leg.kneeY - 0.9, 2.0, 1.2);
+        g.fillStyle = '#f2c14e';
+        g.fillRect(leg.footX - 1.8, leg.footY - 2.6, 3.6, 0.9);
+      } else if (greavePal.pieceKind === 'brigandine') {
+        g.fillStyle = '#cfd9f2';
+        g.fillRect(leg.kneeX - 1.7, leg.kneeY - 1.2, 3.4, 1.5);
+        g.fillStyle = '#f2c14e';
+        g.fillRect(leg.kneeX - 0.5, leg.kneeY - 0.9, 1.0, 0.9);
+      } else {
+        g.fillStyle = greavePal.trim;
+        g.fillRect(leg.kneeX - 1.6, leg.kneeY - 1.3, 3.2, 1.6);
+      }
+    }
+
+    // Planted boot / sabaton / strider wing / arcane slipper at IK foot endpoint
+    const bKind = bootPal?.pieceKind || 'plate';
+    const bWing = !spectral && eqBoots && (String(eqBoots.base || '').includes('strider') || eqBoots.u === 'cinder' || eqBoots.u === 'tallowboots' || bKind === 'templar');
+    if (bWing) {
+      g.fillStyle = eqBoots.u === 'cinder' ? '#ff7a3d' : bootPal?.trim || '#a8f288';
+      const wDir = li === 0 ? -1 : 1;
+      g.beginPath();
+      g.moveTo(leg.footX + wDir * 1.4, leg.footY - 1.4);
+      g.lineTo(leg.footX + wDir * 4.2, leg.footY - 3.6);
+      g.lineTo(leg.footX + wDir * 3.4, leg.footY - 0.8);
+      g.closePath();
+      g.fill();
+    }
+    g.fillStyle = '#090d16';
+    g.fillRect(leg.footX - 2.8, leg.footY - 2.1, 5.6, 4.0);
+    g.fillStyle = tintHex(bCol, -12);
+    g.fillRect(leg.footX - 2.1, leg.footY - 1.5, 4.2, 2.8);
+    g.fillStyle = tintHex(bCol, 28);
+    g.fillRect(leg.footX - 1.7, leg.footY - 1.2, 2.5, 1.2);
+    if (bootPal && !spectral) {
+      if (bKind === 'mirage' || eqBoots?.u === 'cinder') {
+        g.fillStyle = eqBoots?.u === 'cinder' ? '#ffe066' : bootPal.accent;
+        g.fillRect(leg.footX - 2.1, leg.footY + 0.6, 4.2, 0.9);
+      } else if (bKind === 'silk' || bKind === 'templar' || (eqBoots?.rar || 0) >= 2) {
+        g.fillStyle = bootPal.trim;
+        g.fillRect(leg.footX - 2.1, leg.footY - 1.6, 4.2, 0.9);
+      }
+    }
   }
 
   // 6 DISTINCT MULTI-TONE CHEST ARMOR SILHOUETTES
@@ -2033,40 +3126,94 @@ export function drawIsoPlayer(
 
   if (eqArmor && !spectral) {
     if (chestPal.style === 'plate') {
-      const pX = 6.6 * stW;
+      const pX = 7.0 * stW;
+      // Layered steel pauldrons + trim rim + gorget collar
       g.fillStyle = '#090d16';
       g.beginPath();
-      g.ellipse(bx - pX, shoulderY + 1.8, 3.8, 3.0, -0.25, 0, Math.PI * 2);
-      g.ellipse(bx + pX, shoulderY + 1.8, 3.8, 3.0, 0.25, 0, Math.PI * 2);
+      g.ellipse(bx - pX, shoulderY + 1.6, 4.3, 3.3, -0.26, 0, Math.PI * 2);
+      g.ellipse(bx + pX, shoulderY + 1.6, 4.3, 3.3, 0.26, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = tintHex(chestPal.main, 12);
+      g.fillStyle = tintHex(chestPal.main, 16);
       g.beginPath();
-      g.ellipse(bx - pX, shoulderY + 1.8, 2.8, 2.1, -0.25, 0, Math.PI * 2);
-      g.ellipse(bx + pX, shoulderY + 1.8, 2.8, 2.1, 0.25, 0, Math.PI * 2);
+      g.ellipse(bx - pX, shoulderY + 1.5, 3.2, 2.3, -0.26, 0, Math.PI * 2);
+      g.ellipse(bx + pX, shoulderY + 1.5, 3.2, 2.3, 0.26, 0, Math.PI * 2);
       g.fill();
+      g.strokeStyle = chestPal.trim;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(bx - pX, shoulderY + 1.8, 3.1, Math.PI * 0.15, Math.PI * 0.85);
+      g.stroke();
+      g.beginPath();
+      g.arc(bx + pX, shoulderY + 1.8, 3.1, Math.PI * 0.15, Math.PI * 0.85);
+      g.stroke();
+      // Gorget + chevron cuirass ridge
+      g.fillStyle = '#1e293b';
+      g.fillRect(bx - 3.6 * stW, shoulderY - 0.8, 7.2 * stW, 1.8);
       g.strokeStyle = chestPal.trim;
       g.lineWidth = 1.4;
       g.beginPath();
-      g.moveTo(bx - 4.5 * stW, shoulderY + 0.8);
-      g.lineTo(bx, waistY - 0.5);
-      g.lineTo(bx + 4.5 * stW, shoulderY + 0.8);
+      g.moveTo(bx - 4.6 * stW, shoulderY + 0.9);
+      g.lineTo(bx, waistY - 0.4);
+      g.lineTo(bx + 4.6 * stW, shoulderY + 0.9);
       g.stroke();
-      g.fillStyle = '#1e293b';
-      g.fillRect(bx - 5.8 * stW, waistY, 11.6 * stW, 2.2);
-      g.fillStyle = chestPal.trim;
-      g.fillRect(bx - 1.5, waistY - 0.2, 3, 2.6);
+      g.fillStyle = chestPal.accent;
+      g.fillRect(bx - 1.1, torsoCy - 1.6, 2.2, 2.2);
+      // Hip tassets
+      g.fillStyle = tintHex(chestPal.main, -12);
+      g.fillRect(bx - 5.2 * stW, waistY + 1.4, 3.2 * stW, 2.8);
+      g.fillRect(bx + 2.0 * stW, waistY + 1.4, 3.2 * stW, 2.8);
+    } else if (chestPal.style === 'lensplate') {
+      // Mirrored Cistern prism-glass cuirass with glowing refraction lens core
+      const pX = 6.8 * stW;
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.ellipse(bx - pX, shoulderY + 1.5, 4.0, 3.0, -0.25, 0, Math.PI * 2);
+      g.ellipse(bx + pX, shoulderY + 1.5, 4.0, 3.0, 0.25, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#38bdf8';
+      g.beginPath();
+      g.ellipse(bx - pX, shoulderY + 1.5, 2.8, 2.0, -0.25, 0, Math.PI * 2);
+      g.ellipse(bx + pX, shoulderY + 1.5, 2.8, 2.0, 0.25, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.arc(bx, torsoCy - 0.2, 3.6, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#7fe0ff';
+      g.beginPath();
+      g.arc(bx, torsoCy - 0.2, 2.6, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(bx - 0.8, torsoCy - 0.9, 1.0, 0, Math.PI * 2);
+      g.fill();
+    } else if (chestPal.style === 'glass_plate') {
+      // Fractured crimson glass-heart plate with glowing golden cracks
+      g.strokeStyle = '#ffe066';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(bx - 4.2 * stW, shoulderY + 1.0);
+      g.lineTo(bx, torsoCy - 0.4);
+      g.lineTo(bx + 4.4 * stW, shoulderY + 1.2);
+      g.moveTo(bx, torsoCy - 0.4);
+      g.lineTo(bx - 2.0 * stW, waistY + 1.2);
+      g.moveTo(bx, torsoCy - 0.4);
+      g.lineTo(bx + 2.4 * stW, waistY + 1.0);
+      g.stroke();
+      g.fillStyle = '#ffffff';
+      g.fillRect(bx - 1.0, torsoCy - 1.4, 2.0, 2.0);
     } else if (chestPal.style === 'scale') {
       g.fillStyle = '#090d16';
       g.beginPath();
-      g.ellipse(bx - 6.4 * stW, shoulderY + 1.3, 4.0, 3.0, -0.35, 0, Math.PI * 2);
+      g.ellipse(bx - 6.6 * stW, shoulderY + 1.3, 4.3, 3.1, -0.35, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = chestPal.trim;
+      g.fillStyle = '#8f9db8';
       g.beginPath();
-      g.ellipse(bx - 6.4 * stW, shoulderY + 1.3, 2.9, 2.0, -0.35, 0, Math.PI * 2);
+      g.ellipse(bx - 6.6 * stW, shoulderY + 1.3, 3.1, 2.1, -0.35, 0, Math.PI * 2);
       g.fill();
       g.strokeStyle = chestPal.trim;
       g.lineWidth = 1;
-      for (let sy = -2.2; sy <= 2.6; sy += 2.4) {
+      for (let sy = -2.2; sy <= 2.6; sy += 2.3) {
         g.beginPath();
         g.moveTo(bx - 4.5 * stW, torsoCy + sy);
         g.lineTo(bx - 2.0 * stW, torsoCy + sy + 1.4);
@@ -2075,63 +3222,91 @@ export function drawIsoPlayer(
         g.lineTo(bx + 4.5 * stW, torsoCy + sy);
         g.stroke();
       }
+      g.fillStyle = '#f2c14e';
+      g.fillRect(bx - 3.0 * stW, torsoCy - 0.6, 1.2, 1.2);
+      g.fillRect(bx + 1.8 * stW, torsoCy - 0.6, 1.2, 1.2);
     } else if (chestPal.style === 'saintplate') {
+      // Winged gilded Templar pauldrons + heraldic cross tabard + radiant core gem
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.moveTo(bx - 10.2 * stW, shoulderY - 1.2);
+      g.lineTo(bx - 2.8 * stW, shoulderY + 0.8);
+      g.lineTo(bx - 6.4 * stW, shoulderY + 4.4);
+      g.closePath();
+      g.moveTo(bx + 10.2 * stW, shoulderY - 1.2);
+      g.lineTo(bx + 2.8 * stW, shoulderY + 0.8);
+      g.lineTo(bx + 6.4 * stW, shoulderY + 4.4);
+      g.closePath();
+      g.fill();
       g.fillStyle = chestPal.trim;
       g.beginPath();
-      g.moveTo(bx - 9 * stW, shoulderY - 0.5);
-      g.lineTo(bx - 3 * stW, shoulderY + 1.0);
-      g.lineTo(bx - 6 * stW, shoulderY + 3.8);
+      g.moveTo(bx - 9.4 * stW, shoulderY - 0.7);
+      g.lineTo(bx - 3.0 * stW, shoulderY + 1.0);
+      g.lineTo(bx - 6.0 * stW, shoulderY + 3.8);
       g.closePath();
-      g.moveTo(bx + 9 * stW, shoulderY - 0.5);
-      g.lineTo(bx + 3 * stW, shoulderY + 1.0);
-      g.lineTo(bx + 6 * stW, shoulderY + 3.8);
+      g.moveTo(bx + 9.4 * stW, shoulderY - 0.7);
+      g.lineTo(bx + 3.0 * stW, shoulderY + 1.0);
+      g.lineTo(bx + 6.0 * stW, shoulderY + 3.8);
       g.closePath();
       g.fill();
       g.fillStyle = '#1e293b';
-      g.fillRect(bx - 2.4, shoulderY + 0.5, 4.8, 9.2 * stH);
+      g.fillRect(bx - 2.5, shoulderY + 0.5, 5.0, 9.6 * stH);
+      g.fillStyle = chestPal.trim;
+      g.fillRect(bx - 0.9, shoulderY + 1.2, 1.8, 7.6 * stH);
+      g.fillRect(bx - 2.5, shoulderY + 3.4, 5.0, 1.6);
       g.fillStyle = chestPal.accent;
-      g.fillRect(bx - 1, shoulderY + 1.5, 2, 7 * stH);
-      g.fillRect(bx - 2.4, shoulderY + 3.4, 4.8, 1.6);
+      g.fillRect(bx - 0.8, shoulderY + 3.4, 1.6, 1.6);
     } else if (chestPal.style === 'silk') {
       g.fillStyle = chestPal.trim;
-      g.fillRect(bx - 1.8, shoulderY - 0.2, 3.6, 11.2 * stH);
+      g.fillRect(bx - 1.9, shoulderY - 0.2, 3.8, 11.4 * stH);
       g.strokeStyle = chestPal.accent;
       g.lineWidth = 1.2;
       g.beginPath();
-      g.arc(bx, shoulderY + 1.5, 5.4 * stW, 0.2, Math.PI - 0.2);
+      g.arc(bx, shoulderY + 1.5, 5.6 * stW, 0.2, Math.PI - 0.2);
       g.stroke();
-      g.fillStyle = chestPal.trim;
-      g.fillRect(bx - 7.4 * stW, by - 5.2, 14.8 * stW, 1.5);
+      g.fillStyle = '#f2c14e';
+      g.fillRect(bx - 7.6 * stW, by - 5.2, 15.2 * stW, 1.4);
+      g.fillStyle = chestPal.accent;
+      g.fillRect(bx - 1.2, torsoCy - 1.2, 2.4, 2.4);
     } else if (chestPal.style === 'shadowcoat') {
       g.fillStyle = '#0c1622';
       g.beginPath();
-      g.moveTo(bx - 6.5 * stW, shoulderY - 1.5);
-      g.lineTo(bx - 3.0 * stW, torsoCy - 1.5);
-      g.lineTo(bx + 3.0 * stW, torsoCy - 1.5);
-      g.lineTo(bx + 6.5 * stW, shoulderY - 1.5);
-      g.lineTo(bx + 4.5 * stW, waistY);
-      g.lineTo(bx - 4.5 * stW, waistY);
+      g.moveTo(bx - 7.2 * stW, shoulderY - 2.0);
+      g.lineTo(bx - 3.0 * stW, torsoCy - 1.6);
+      g.lineTo(bx + 3.0 * stW, torsoCy - 1.6);
+      g.lineTo(bx + 7.2 * stW, shoulderY - 2.0);
+      g.lineTo(bx + 4.8 * stW, waistY + 0.2);
+      g.lineTo(bx - 4.8 * stW, waistY + 0.2);
       g.closePath();
       g.fill();
       g.strokeStyle = chestPal.trim;
       g.lineWidth = 1.2;
       g.beginPath();
-      g.moveTo(bx - 4.5 * stW, shoulderY);
-      g.lineTo(bx - 2.0 * stW, waistY + 1.2);
-      g.moveTo(bx + 4.5 * stW, shoulderY);
+      g.moveTo(bx - 4.8 * stW, shoulderY - 0.2);
       g.lineTo(bx + 2.0 * stW, waistY + 1.2);
+      g.moveTo(bx + 4.8 * stW, shoulderY - 0.2);
+      g.lineTo(bx - 2.0 * stW, waistY + 1.2);
       g.stroke();
+      g.fillStyle = chestPal.accent;
+      g.fillRect(bx - 0.9, torsoCy - 0.2, 1.8, 1.8);
     } else {
+      // Leather ranger jerkin + shoulder pad + cross bandolier + chest pouch
+      g.fillStyle = '#5e3e28';
+      g.beginPath();
+      g.ellipse(bx - 6.0 * stW, shoulderY + 1.4, 3.2, 2.3, -0.3, 0, Math.PI * 2);
+      g.fill();
       g.fillStyle = '#1f2937';
-      g.fillRect(bx - 5.8 * stW, shoulderY + 0.5, 11.6 * stW, 2.8);
-      g.strokeStyle = chestPal.trim;
+      g.fillRect(bx - 5.8 * stW, shoulderY + 0.5, 11.6 * stW, 2.5);
+      g.strokeStyle = '#c48a54';
       g.lineWidth = 1.6;
       g.beginPath();
       g.moveTo(bx - 5.2 * stW, shoulderY + 0.8);
       g.lineTo(bx + 4.8 * stW, waistY + 0.4);
       g.stroke();
-      g.fillStyle = '#e2e8f0';
-      g.fillRect(bx - 1.4, torsoCy - 0.8, 2.2, 2.2);
+      g.fillStyle = chestPal.trim;
+      g.fillRect(bx - 1.5, torsoCy - 0.9, 2.6, 2.4);
+      g.fillStyle = '#7d4f2f';
+      g.fillRect(bx + 2.2 * stW, waistY - 1.8, 2.5, 2.8);
     }
   } else if (!spectral) {
     // Base tunic sash & trim buckle + collar
@@ -2143,11 +3318,31 @@ export function drawIsoPlayer(
     g.fillRect(bx - 3.2 * stW, shoulderY - 0.5, 6.4 * stW, 1.8);
   }
 
-  // Top-left directional specular highlight
-  g.fillStyle = 'rgba(255,255,255,0.24)';
+  // Distinct Equipped Belt & Ornate Buckle
+  if (eqBelt && !spectral) {
+    const bb = String(eqBelt.base || '').toLowerCase();
+    const beltStrap = bb.includes('stalker') ? '#294a38' : bb.includes('arcanist') ? '#3b2b70' : bb.includes('cutthroat') ? '#1f2030' : bb.includes('gunbreaker') ? '#523420' : bb.includes('shepherd') ? '#2c2440' : '#473022';
+    const beltGem = bb.includes('stalker') ? '#54d17a' : bb.includes('arcanist') ? '#7fe0ff' : bb.includes('cutthroat') ? '#f472b6' : bb.includes('gunbreaker') ? '#ffe066' : bb.includes('vanguard') ? '#ff5d6c' : '#f2c14e';
+    g.fillStyle = '#090d16';
+    g.fillRect(bx - 6.0 * stW, waistY - 0.4, 12.0 * stW, 2.6);
+    g.fillStyle = beltStrap;
+    g.fillRect(bx - 5.4 * stW, waistY, 10.8 * stW, 1.8);
+    g.fillStyle = '#f2c14e';
+    g.fillRect(bx - 1.7, waistY - 0.4, 3.4, 2.6);
+    g.fillStyle = beltGem;
+    g.fillRect(bx - 0.8, waistY + 0.1, 1.6, 1.6);
+  }
+
+  // Top-left directional specular highlight + subtle back rim light
+  g.fillStyle = 'rgba(255,255,255,0.26)';
   g.beginPath();
-  g.ellipse(bx - 2.4 * stW, shoulderY + 1.8, 2.8, 1.8, -0.3, 0, Math.PI * 2);
+  g.ellipse(bx - 2.4 * stW, shoulderY + 1.8, 2.9, 1.8, -0.3, 0, Math.PI * 2);
   g.fill();
+  g.strokeStyle = 'rgba(226,232,240,0.20)';
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.arc(bx, torsoCy, Math.max(4, torsoRx - 1.0), Math.PI * 1.15, Math.PI * 1.85);
+  g.stroke();
 
   // Back style drawn over back of torso when facing North
   if (facingNorth) {
@@ -2161,7 +3356,7 @@ export function drawIsoPlayer(
   const hType = raceDef.traits.horns || 'none';
   const showHair = !eqHelm || helmPal?.helmKind === 'circlet' || helmPal?.helmKind === 'mask';
   const helmKind = eqHelm && helmPal ? helmPal.helmKind : null;
-  const isFullHelm = helmKind === 'greathelm' || helmKind === 'sallet' || helmKind === 'crown';
+  const isFullHelm = helmKind === 'greathelm' || helmKind === 'sallet' || helmKind === 'crown' || helmKind === 'prism_crown' || helmKind === 'crimson_crown' || helmKind === 'saltmask';
   const isCowlHair = showHair && (hairStyle === 'hood' || hairStyle === 'cultist');
   const isRoninHair = showHair && hairStyle === 'ronin';
   const hasCowlOrHelm = isFullHelm || helmKind === 'hood' || isCowlHair || isRoninHair;
@@ -2707,15 +3902,46 @@ export function drawIsoPlayer(
       g.beginPath();
       g.arc(bx, headY - 5.8 + Math.sin(t * 5) * 0.8, 2.0, 0, Math.PI * 2);
       g.fill();
-    } else if (hk === 'crown') {
+    } else if (hk === 'crown' || hk === 'prism_crown' || hk === 'crimson_crown') {
       const crY = hasMushroomCap ? headY - 8.4 : headY - 4.8;
-      g.fillStyle = helmPal.trim;
-      g.fillRect(bx - 5, crY, 10, 2.4);
-      g.fillRect(bx - 4.8, crY - 2.4, 1.8, 2.8);
-      g.fillRect(bx - 2.2, crY - 3.4, 1.6, 3.6);
-      g.fillRect(bx - 0.7, crY - 4.6, 1.6, 4.8);
-      g.fillRect(bx + 0.8, crY - 3.4, 1.6, 3.6);
-      g.fillRect(bx + 3.0, crY - 2.4, 1.8, 2.8);
+      const topH = hk === 'prism_crown' ? 6.2 : 4.8;
+      g.fillStyle = '#090d16';
+      g.fillRect(bx - 5.4, crY - 0.5, 10.8, 3.2);
+      g.fillStyle = hk === 'crimson_crown' ? '#f2c14e' : helmPal.trim;
+      g.fillRect(bx - 5.0, crY, 10.0, 2.3);
+      g.fillRect(bx - 4.8, crY - 2.6, 1.7, 2.8);
+      g.fillRect(bx - 2.2, crY - 3.6, 1.6, 3.8);
+      g.fillRect(bx - 0.8, crY - topH, 1.6, topH + 0.2);
+      g.fillRect(bx + 0.8, crY - 3.6, 1.6, 3.8);
+      g.fillRect(bx + 3.1, crY - 2.6, 1.7, 2.8);
+      if (hk === 'prism_crown') {
+        g.fillStyle = '#7fe0ff';
+        g.fillRect(bx - 0.7, crY - topH - 0.6, 1.4, 2.2);
+        g.fillStyle = '#f0abfc';
+        g.fillRect(bx - 4.6, crY - 3.0, 1.2, 1.2);
+        g.fillRect(bx + 3.4, crY - 3.0, 1.2, 1.2);
+      } else if (hk === 'crimson_crown') {
+        g.fillStyle = '#ff5d6c';
+        g.fillRect(bx - 0.8, crY + 0.4, 1.6, 1.4);
+      }
+    } else if (hk === 'saltmask') {
+      // Cracked alabaster porcelain mask with weeping sapphire channels
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.ellipse(bx + faceOff * 0.6, headY + 0.2, 5.2, 5.4, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#e8eef6';
+      g.beginPath();
+      g.ellipse(bx + faceOff * 0.6, headY + 0.2, 4.4, 4.6, 0, 0, Math.PI * 2);
+      g.fill();
+      if (!facingNorth) {
+        g.fillStyle = '#090d16';
+        g.fillRect(bx - 2.2 + faceOff * 0.8, headY - 0.6, 1.6, 1.4);
+        g.fillRect(bx + 0.7 + faceOff * 0.8, headY - 0.6, 1.6, 1.4);
+        g.fillStyle = '#38bdf8';
+        g.fillRect(bx - 1.9 + faceOff * 0.8, headY + 0.7, 1.0, 2.8);
+        g.fillRect(bx + 1.0 + faceOff * 0.8, headY + 0.7, 1.0, 2.3);
+      }
     } else if (hk === 'mask') {
       g.strokeStyle = helmPal.trim;
       g.lineWidth = 1.3;
@@ -2974,7 +4200,7 @@ export function drawIsoPlayer(
 }
 
 /**
- * 3/4 Top-Down NPC Renderer for Dry Harbor & Astrolabe Sanctum.
+ * 3/4 Top-Down Bespoke NPC Renderer for Dry Harbor & Astrolabe Sanctum.
  */
 export function drawIsoNpc(
   g: CanvasRenderingContext2D,
@@ -2984,47 +4210,7 @@ export function drawIsoNpc(
   role: string,
   t: number
 ): void {
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const bob = Math.sin(t * 2.4 + rx * 0.1) * 0.8;
-  drawIsoShadow(g, rx, ry, 9, 0, 0.45);
-  g.save();
-  // Pedestal ring
-  g.strokeStyle = color;
-  g.globalAlpha = 0.28;
-  g.lineWidth = 1;
-  g.beginPath();
-  g.ellipse(rx, ry + 1, 12, 7.5, 0, 0, Math.PI * 2);
-  g.stroke();
-  g.globalAlpha = 1;
-  // Robe / Apron torso
-  g.fillStyle = '#0d111a';
-  g.beginPath();
-  g.ellipse(rx, ry - 9 + bob, 7, 7.5, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = color;
-  g.beginPath();
-  g.ellipse(rx, ry - 9 + bob, 5.8, 6.2, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.22)';
-  g.beginPath();
-  g.ellipse(rx - 2, ry - 11 + bob, 2.5, 2, 0, 0, Math.PI * 2);
-  g.fill();
-  // Head
-  g.fillStyle = '#0d111a';
-  g.beginPath();
-  g.arc(rx, ry - 17 + bob, 5, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = role === 'spirit_broker' ? '#9bf2ea' : '#e5c19c';
-  g.beginPath();
-  g.arc(rx, ry - 17 + bob, 4, 0, Math.PI * 2);
-  g.fill();
-  // Distinct hood/hat crown
-  g.fillStyle = color;
-  g.beginPath();
-  g.arc(rx, ry - 18.5 + bob, 4.1, Math.PI, Math.PI * 2);
-  g.fill();
-  g.restore();
+  drawIsoNpcDetailed(g, x, y, color, role, t);
 }
 
 /**
@@ -3037,8 +4223,9 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
   const x = Math.round(e.x - fDir * hitRecoil);
   const y = Math.round(e.y);
   const z = Math.max(0, Number(e.z || 0));
-  const tierScale = (e.rarity || 0) >= 3 ? 1.18 : (e.rarity || 0) === 2 ? 1.09 : 1.0;
-  const rad = Math.max(9, Number(e.r || (e.w ? e.w * 0.5 : 10))) * tierScale;
+  const rarity = Number(e.rarity || 0);
+  const tierScale = rarity >= 3 ? 1.28 : rarity === 2 ? 1.14 : 1.0;
+  const rad = Math.max(9.5, Number(e.r || (e.w ? e.w * 0.5 : 10))) * tierScale;
   const spr = String(e.spr || e.sprite || e.defId || e.type || 'walker').toLowerCase();
   const isFlyer =
     spr === 'flyer' ||
@@ -3052,16 +4239,25 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
   const col = e.color || '#d9534f';
   const winding = (e.wind || 0) > 0 || (e.castT || 0) > 0;
   const moving = Math.hypot(e.vx || 0, e.vy || 0) > 12;
-  const stride = moving && !isFlyer ? Math.sin(t * 11 + (e.seed || 0)) * 2.4 : 0;
-  const flyLift = isFlyer ? 11 + Math.sin(t * 6.5 + (e.seed || x)) * 2.5 : 0;
+  const seed = Number(e.seed || (x * 0.13 + y * 0.07));
+  const breath = Math.sin(t * 3.8 + seed) * 1.1;
+  const stride = moving && !isFlyer ? Math.sin(t * 11 + seed) * 2.8 : 0;
+  const flyLift = isFlyer ? 12 + Math.sin(t * 5.8 + seed) * 3.0 : 0;
   const dy = Math.round(y - z - flyLift);
 
-  drawIsoShadow(g, Math.round(e.x), y + 1, rad * (isFlyer ? 0.92 : 1.14), z + (isFlyer ? 10 : 0), isFlyer ? 0.42 : 0.56);
+  drawIsoShadow(
+    g,
+    Math.round(e.x),
+    y + 1.5,
+    rad * (isFlyer ? 0.96 : 1.22),
+    z + (isFlyer ? 11 : 0),
+    isFlyer ? 0.44 : 0.62
+  );
 
   g.save();
-  // Filled 3/4 floor danger telegraph before hit
+  // Clean 3/4 floor danger telegraph on windup
   if (winding) {
-    const tRad = rad + 11 + Math.sin(t * 24) * 1.8;
+    const tRad = rad + 11.5 + Math.sin(t * 24) * 1.8;
     const tCol = e.projColor || '#ff5d6c';
     g.fillStyle = 'rgba(255, 93, 108, 0.22)';
     g.beginPath();
@@ -3083,7 +4279,6 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
 
   if (e.type === 'dummy') {
     const wobble = e.hitAt && t - e.hitAt < 0.24 ? Math.sin((t - e.hitAt) * 48) * (1 - (t - e.hitAt) / 0.24) * 0.22 * fDir : 0;
-    // Cross-timber oak base stand
     g.fillStyle = '#090d16';
     g.fillRect(x - 8, y - 3, 16, 4.5);
     g.fillStyle = '#5c3a21';
@@ -3094,14 +4289,12 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
     g.save();
     g.translate(x, y - 2);
     g.rotate(wobble);
-    // Main post + shoulder crossbar
     g.fillStyle = '#090d16';
     g.fillRect(-3.6, -24, 7.2, 24);
     g.fillRect(-12, -16.5, 24, 4.6);
     g.fillStyle = '#784b2a';
     g.fillRect(-2.6, -23, 5.2, 22);
     g.fillRect(-11, -15.6, 22, 2.8);
-    // Burlap straw torso with shaded belly & rope cinch
     g.fillStyle = '#090d16';
     g.beginPath();
     g.ellipse(0, -13, 8.2, 9.0, 0, 0, Math.PI * 2);
@@ -3114,11 +4307,9 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
     g.beginPath();
     g.ellipse(-1.2, -14, 5.0, 5.8, 0, 0, Math.PI * 2);
     g.fill();
-    // Rope lashings
     g.fillStyle = '#5c3a21';
     g.fillRect(-6.5, -17.2, 13, 1.4);
     g.fillRect(-5.6, -9.0, 11.2, 1.4);
-    // Painted target bullseye
     g.fillStyle = '#fef3c7';
     g.beginPath();
     g.arc(0, -13, 4.2, 0, Math.PI * 2);
@@ -3132,7 +4323,6 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
     g.beginPath();
     g.arc(0, -13, 1.3, 0, Math.PI * 2);
     g.fill();
-    // Burlap sack head + tilted dented pot-helm
     g.fillStyle = '#090d16';
     g.beginPath();
     g.arc(0, -24, 5.6, 0, Math.PI * 2);
@@ -3147,7 +4337,6 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
     g.fill();
     g.fillStyle = '#94a3b8';
     g.fillRect(-4.6, -26.2, 8.8, 1.4);
-    // Side training sword tucked in crossbar
     g.strokeStyle = '#090d16';
     g.lineWidth = 3.2;
     g.beginPath();
@@ -3163,956 +4352,1859 @@ export function drawIsoEnemy(g: CanvasRenderingContext2D, e: any, t: number): vo
     return;
   }
 
-  // Distinct footprint ring for elites/rares
-  if ((e.rarity || 0) >= 1) {
-    const rCol = e.rarity >= 3 ? '#ffe066' : e.rarity === 2 ? '#7fa8ff' : '#54d17a';
+  // Ground footprint ring for magic/rare elites
+  if (rarity >= 2) {
+    const rCol = rarity >= 3 ? '#facc15' : '#60a5fa';
     g.strokeStyle = rCol;
-    g.globalAlpha = 0.58;
-    g.lineWidth = e.rarity >= 3 ? 2 : 1.25;
+    g.globalAlpha = rarity >= 3 ? 0.72 : 0.54;
+    g.lineWidth = rarity >= 3 ? 2.1 : 1.35;
     g.beginPath();
-    g.ellipse(x, y + 1, rad + 3, (rad + 3) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.ellipse(x, y + 1.5, rad + 3.5, (rad + 3.5) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
     g.stroke();
+    if (rarity >= 3) {
+      g.globalAlpha = 0.28;
+      g.lineWidth = 1.0;
+      g.beginPath();
+      g.ellipse(x, y + 1.5, rad + 6.5, (rad + 6.5) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
     g.globalAlpha = 1;
   }
 
+  // Material & shading helpers (directional top-left key light + crisp ink contour)
+  const ink = '#070a12';
   const bodyCol = col;
-  const bodyDk = tintHex(bodyCol, -28);
+  const bodyDeep = tintHex(bodyCol, -44);
+  const bodyDk = tintHex(bodyCol, -22);
   const bodyHi = tintHex(bodyCol, 28);
-  const trimSteel = '#cbd5e1';
+  const bodyRim = tintHex(bodyCol, 52);
+  const steelHi = '#e2e8f0';
+  const steelMid = '#94a3b8';
+  const steelDk = '#334155';
   const darkIron = '#1e293b';
+  const goldHi = '#fef08a';
+  const goldMid = '#d97706';
+  const boneHi = '#f5f0e1';
+  const boneDk = '#a89f8c';
+  const S = tierScale;
 
-  // BESPOKE 3/4 ISOMETRIC RENDERERS FOR ALL 25 CAMPAIGN ENEMY `spr` IDs!
-  if (spr === 'wisp') {
-    const pulse = Math.sin(t * 8 + x) * 1.8;
-    g.fillStyle = 'rgba(127, 224, 255, 0.22)';
-    g.beginPath();
-    g.arc(x, dy - 8, 12.5 + pulse, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#090d1a';
-    g.beginPath();
-    g.moveTo(x, dy - 21);
-    g.lineTo(x + 8.5, dy - 8);
-    g.lineTo(x, dy + 3);
-    g.lineTo(x - 8.5, dy - 8);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.moveTo(x, dy - 19);
-    g.lineTo(x + 7, dy - 8);
-    g.lineTo(x, dy + 1);
-    g.lineTo(x - 7, dy - 8);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.moveTo(x, dy - 19);
-    g.lineTo(x + 2.5, dy - 8);
-    g.lineTo(x - 5.5, dy - 8);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(x, dy - 9, 2.8, 0, Math.PI * 2);
-    g.fill();
-    for (let oi = 0; oi < 2; oi++) {
-      const oa = t * 4.5 + oi * Math.PI;
-      g.fillStyle = winding ? '#ffe066' : '#e0f2fe';
-      g.beginPath();
-      g.arc(x + Math.cos(oa) * 11, dy - 8 + Math.sin(oa) * 6, 2.2, 0, Math.PI * 2);
-      g.fill();
+  const linGrad = (x0: number, y0: number, x1: number, y1: number, c0: string, c1: string, c2?: string) => {
+    const gr = g.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, c0);
+    if (c2) {
+      gr.addColorStop(0.55, c1);
+      gr.addColorStop(1, c2);
+    } else {
+      gr.addColorStop(1, c1);
     }
-  } else if (spr === 'storm') {
-    g.fillStyle = '#090f1f';
+    return gr;
+  };
+
+  const radGlow = (cx: number, cy: number, rOut: number, cIn: string, cOut: string) => {
+    const gr = g.createRadialGradient(cx, cy, 0.5, cx, cy, Math.max(1, rOut));
+    gr.addColorStop(0, cIn);
+    gr.addColorStop(1, cOut);
+    g.fillStyle = gr;
     g.beginPath();
-    g.ellipse(x, dy - 10, 10.5, 8.4, 0, 0, Math.PI * 2);
+    g.arc(cx, cy, rOut, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 10, 8.8, 7.0, 0, 0, Math.PI * 2);
+  };
+
+  const fillStroke = (fill: string | CanvasGradient, lw = 1.9, strokeCol = ink) => {
+    g.fillStyle = fill;
     g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 2, dy - 11.5, 5.4, 4.2, 0, 0, Math.PI * 2);
-    g.fill();
-    // Swirling thundercloud tail
-    g.fillStyle = '#334155';
-    g.beginPath();
-    g.moveTo(x - 7, dy - 6);
-    g.lineTo(x + 7, dy - 6);
-    g.lineTo(x + Math.sin(t * 12) * 4, dy + 5);
-    g.closePath();
-    g.fill();
-    g.strokeStyle = '#fbbf24';
-    g.lineWidth = 1.7;
-    g.beginPath();
-    g.ellipse(x, dy - 10, 11.8, 4.6, Math.sin(t * 3) * 0.25, 0, Math.PI * 2);
+    g.strokeStyle = strokeCol;
+    g.lineWidth = lw;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
     g.stroke();
-    g.fillStyle = winding ? '#ffffff' : '#fde047';
-    g.fillRect(x + fDir - 2.6, dy - 11.2, 2, 1.8);
-    g.fillRect(x + fDir + 0.8, dy - 11.2, 2, 1.8);
-    g.strokeStyle = winding ? '#ffffff' : '#fde047';
-    g.lineWidth = winding ? 2.2 : 1.4;
+  };
+
+  // Scale around enemy ground anchor so magic/rare tiers cleanly scale proportions without drift
+  g.save();
+  g.translate(x, dy);
+  g.scale(S, S);
+
+  // Local origin (0, 0) = feet/base at dy; negative Y = upward
+  const b = breath;
+  const st = stride;
+
+  // =========================================================================
+  // 1. WISP — Floating gothic iron lantern-spirit with trailing plasma ribbons
+  // =========================================================================
+  if (spr === 'wisp') {
+    const pulse = Math.sin(t * 8 + seed) * 1.6;
+    radGlow(0, -11, winding ? 19 : 14 + pulse, winding ? 'rgba(255,240,140,0.52)' : 'rgba(125,211,252,0.34)', 'rgba(125,211,252,0)');
+    // Flowing translucent spectral tail ribbons
+    for (let ri = -1; ri <= 1; ri++) {
+      const sway = Math.sin(t * 7 + ri * 1.8 + seed) * 3.2;
+      g.strokeStyle = ri === 0 ? bodyRim : bodyCol;
+      g.globalAlpha = ri === 0 ? 0.85 : 0.55;
+      g.lineWidth = ri === 0 ? 3.0 : 1.9;
+      g.beginPath();
+      g.moveTo(ri * 3.2, -5);
+      g.quadraticCurveTo(ri * 5 + sway, 1, ri * 2 - sway * 0.7, 7);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    // Wrought-iron lantern cage + finial crown
     g.beginPath();
-    g.moveTo(x - 6, dy - 18);
-    g.lineTo(x - 1, dy - 12);
-    g.lineTo(x + 4, dy - 15);
-    g.lineTo(x + 8, dy - 6);
-    g.stroke();
-  } else if (spr === 'valkyrie') {
-    const flap = winding ? -7 : Math.sin(t * 10 + x) * 4;
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.moveTo(x - 4, dy - 14);
-    g.lineTo(x - 19, dy - 25 + flap);
-    g.lineTo(x - 15, dy - 7 + flap * 0.4);
+    g.moveTo(0, -25);
+    g.lineTo(3.2, -19.5);
+    g.lineTo(8.5, -11.5);
+    g.lineTo(5.2, -2.5);
+    g.lineTo(0, 0.5);
+    g.lineTo(-5.2, -2.5);
+    g.lineTo(-8.5, -11.5);
+    g.lineTo(-3.2, -19.5);
     g.closePath();
-    g.moveTo(x + 4, dy - 14);
-    g.lineTo(x + 19, dy - 25 + flap);
-    g.lineTo(x + 15, dy - 7 + flap * 0.4);
+    fillStroke(linGrad(-7, -21, 7, -2, bodyRim, bodyCol, bodyDeep), 2.1);
+    // Faceted inner bright soul prism
+    g.beginPath();
+    g.moveTo(0, -18.5);
+    g.lineTo(4.6, -11.5);
+    g.lineTo(0, -4.5);
+    g.lineTo(-4.6, -11.5);
     g.closePath();
+    g.fillStyle = winding ? '#ffffff' : '#e0f2fe';
     g.fill();
-    g.fillStyle = '#fef3c7';
-    g.beginPath();
-    g.moveTo(x - 4, dy - 14);
-    g.lineTo(x - 17.5, dy - 23.5 + flap);
-    g.lineTo(x - 14, dy - 8.5 + flap * 0.4);
-    g.closePath();
-    g.moveTo(x + 4, dy - 14);
-    g.lineTo(x + 17.5, dy - 23.5 + flap);
-    g.lineTo(x + 14, dy - 8.5 + flap * 0.4);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x, dy - 11, 7.6, 8.6, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 11, 6.4, 7.4, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 1.4, dy - 12.2, 4.2, 4.8, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#fbbf24';
-    g.fillRect(x - 5.2, dy - 9.5, 10.4, 2.0);
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(x, dy - 20, 5.4, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#fde047';
-    g.beginPath();
-    g.arc(x, dy - 20, 4.3, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#090d16';
-    g.fillRect(x + fDir - 2.2, dy - 20.4, 4.4, 1.5);
-    g.fillStyle = '#7fe0ff';
-    g.fillRect(x + fDir - 1.6, dy - 20.2, 1.4, 1.1);
-    g.fillRect(x + fDir + 0.4, dy - 20.2, 1.4, 1.1);
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 4.0;
-    g.beginPath();
-    g.moveTo(x - fDir * 6, dy - 10);
-    g.lineTo(x + fDir * (winding ? 22 : 16), winding ? dy - 12 : dy - 22);
-    g.stroke();
-    g.strokeStyle = winding ? '#ffffff' : '#fde047';
-    g.lineWidth = 2.2;
-    g.stroke();
-  } else if (spr === 'flux_harbinger') {
-    g.strokeStyle = '#e879f9';
+    // Dark iron gothic ribs framing the glowing core
+    g.strokeStyle = darkIron;
     g.lineWidth = 1.6;
     g.beginPath();
-    g.arc(x, dy - 14, 14, t * 2.2, t * 2.2 + Math.PI * 1.4);
+    g.moveTo(0, -23.5);
+    g.lineTo(0, 0);
+    g.moveTo(-7.8, -11.5);
+    g.lineTo(7.8, -11.5);
     g.stroke();
-    g.fillStyle = '#0c061c';
-    g.beginPath();
-    g.moveTo(x, dy - 30);
-    g.lineTo(x + 11, dy - 14);
-    g.lineTo(x + 6, dy);
-    g.lineTo(x - 6, dy);
-    g.lineTo(x - 11, dy - 14);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.moveTo(x, dy - 27);
-    g.lineTo(x + 8.5, dy - 14);
-    g.lineTo(x, dy - 2);
-    g.lineTo(x - 8.5, dy - 14);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.moveTo(x, dy - 27);
-    g.lineTo(x + 1.5, dy - 14);
-    g.lineTo(x - 7.5, dy - 14);
-    g.closePath();
-    g.fill();
-    g.fillStyle = winding ? '#ffffff' : '#f0abfc';
-    g.beginPath();
-    g.arc(x, dy - 15, winding ? 5.2 : 3.4, 0, Math.PI * 2);
-    g.fill();
-  } else if (spr === 'flyer' || isFlyer) {
-    const flap = winding ? -8 : Math.sin(t * 15 + (e.seed || x)) * 5.5;
-    const span = rad + 9.5;
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.moveTo(x, dy - 4);
-    g.lineTo(x - span, dy - 14 + flap);
-    g.lineTo(x - span * 0.65, dy - 4 + flap * 0.4);
-    g.lineTo(x - 4, dy - 11);
-    g.lineTo(x + 4, dy - 11);
-    g.lineTo(x + span * 0.65, dy - 4 + flap * 0.4);
-    g.lineTo(x + span, dy - 14 + flap);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.moveTo(x - 3, dy - 10);
-    g.lineTo(x - span + 2, dy - 12 + flap);
-    g.lineTo(x - span * 0.55, dy - 6 + flap * 0.4);
-    g.closePath();
-    g.fill();
-    g.beginPath();
-    g.moveTo(x + 3, dy - 10);
-    g.lineTo(x + span - 2, dy - 12 + flap);
-    g.lineTo(x + span * 0.55, dy - 6 + flap * 0.4);
-    g.closePath();
-    g.fill();
-    g.strokeStyle = trimSteel;
-    g.lineWidth = 1.4;
-    g.beginPath();
-    g.moveTo(x - 3, dy - 11);
-    g.lineTo(x - span, dy - 14 + flap);
-    g.moveTo(x + 3, dy - 11);
-    g.lineTo(x + span, dy - 14 + flap);
-    g.stroke();
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x, dy - 9.5, 6.8, 5.8, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyCol;
-    g.beginPath();
-    g.ellipse(x, dy - 9.5, 5.6, 4.7, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 1.2, dy - 10.6, 3.2, 2.4, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ff5d6c' : '#ffe066';
-    g.fillRect(x - 2.8, dy - 10.2, 2.0, 2.0);
-    g.fillRect(x + 0.8, dy - 10.2, 2.0, 2.0);
-  } else if (spr === 'mite') {
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 1.9;
-    for (let li = -1; li <= 1; li++) {
-      const lift = Math.sin(t * 20 + li * 2) * 1.5;
+    // 3 orbiting runic crystal shards (flare outward on windup)
+    const oRad = winding ? 14.5 : 11.2;
+    for (let oi = 0; oi < 3; oi++) {
+      const oa = t * (winding ? 7.5 : 4.2) + oi * ((Math.PI * 2) / 3);
+      const ox = Math.cos(oa) * oRad;
+      const oy = -11.5 + Math.sin(oa) * (oRad * 0.48);
       g.beginPath();
-      g.moveTo(x + li * 3, dy - 4);
-      g.lineTo(x + li * 3 - 6, dy - 1 + lift);
-      g.moveTo(x + li * 3, dy - 4);
-      g.lineTo(x + li * 3 + 6, dy - 1 - lift);
+      g.moveTo(ox, oy - 3.6);
+      g.lineTo(ox + 2.2, oy);
+      g.lineTo(ox, oy + 3.6);
+      g.lineTo(ox - 2.2, oy);
+      g.closePath();
+      fillStroke(winding ? '#fef08a' : '#bae6fd', 1.2);
+    }
+
+  // =========================================================================
+  // 2. STORM — Towering crackling tempest-elemental with thunderhead shoulders
+  // =========================================================================
+  } else if (spr === 'storm') {
+    const twist = Math.sin(t * 10 + seed) * 3.4;
+    radGlow(0, -14, winding ? 20 : 14, 'rgba(250,204,21,0.28)', 'rgba(56,189,248,0)');
+    // Tapered swirling funnel torso
+    g.beginPath();
+    g.moveTo(-10, -14);
+    g.quadraticCurveTo(-8 + twist * 0.4, -5, twist * 0.6, 5);
+    g.quadraticCurveTo(8 + twist * 0.4, -5, 10, -14);
+    g.closePath();
+    fillStroke(linGrad(-9, -15, 9, 4, '#64748b', bodyDk, '#0f172a'), 2.0);
+    // Horizontal cyclone wind-rings
+    g.strokeStyle = winding ? '#fef08a' : '#7dd3fc';
+    g.lineWidth = 1.4;
+    for (let wi = 0; wi < 3; wi++) {
+      const wy = -9 + wi * 4.5;
+      const wr = 8.5 - wi * 2.1;
+      g.beginPath();
+      g.ellipse(twist * (wi * 0.16), wy, wr, wr * 0.34, 0, 0, Math.PI * 2);
       g.stroke();
     }
-    g.fillStyle = '#090d16';
+    // Sculpted billowing cumulonimbus storm-cloud shoulders
     g.beginPath();
-    g.ellipse(x, dy - 5.5, 8.2, 5.6, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
+    g.moveTo(-13, -15);
+    g.quadraticCurveTo(-17, -23, -8, -25);
+    g.quadraticCurveTo(0, -30, 8, -25);
+    g.quadraticCurveTo(17, -23, 13, -15);
+    g.quadraticCurveTo(0, -11, -13, -15);
+    g.closePath();
+    fillStroke(linGrad(-12, -28, 12, -13, bodyRim, bodyCol, '#1e293b'), 2.1);
+    // Forged brass lightning-rod crown prongs
     g.beginPath();
-    g.ellipse(x, dy - 5.5, 6.8, 4.4, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
+    g.moveTo(-6, -24);
+    g.lineTo(-9, -32);
+    g.lineTo(-3, -26);
+    g.lineTo(0, -35);
+    g.lineTo(3, -26);
+    g.lineTo(9, -32);
+    g.lineTo(6, -24);
+    g.closePath();
+    fillStroke(linGrad(-6, -34, 6, -24, goldHi, goldMid, '#78350f'), 1.5);
+    // Blazing eyes in dark storm visage
+    g.fillStyle = '#090d1a';
     g.beginPath();
-    g.ellipse(x - 1.0, dy - 6.4, 4.4, 2.6, 0, 0, Math.PI * 2);
+    g.ellipse(fDir * 1.2, -19.5, 5.2, 3.0, 0, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = '#bef264';
+    g.fillStyle = winding ? '#ffffff' : '#fde047';
+    g.fillRect(fDir * 1.2 - 3.2, -20.5, 2.3, 1.9);
+    g.fillRect(fDir * 1.2 + 0.9, -20.5, 2.3, 1.9);
+    // Live jagged lightning arcs crackling across shoulders
+    g.strokeStyle = winding ? '#ffffff' : '#fde047';
+    g.lineWidth = winding ? 2.2 : 1.5;
     g.beginPath();
-    g.arc(x - fDir * 2.8, dy - 5.6, 2.4, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ffffff' : '#ffe066';
-    g.fillRect(x + fDir * 3.8 - 1, dy - 6.2, 1.8, 1.8);
-  } else if (spr === 'imp') {
-    g.fillStyle = '#090d16';
-    g.fillRect(x - 4.8, dy - 4.8 + stride * 0.4, 3.8, 4.8);
-    g.fillRect(x + 1.0, dy - 4.8 - stride * 0.4, 3.8, 4.8);
-    g.fillStyle = darkIron;
-    g.fillRect(x - 4, dy - 4 + stride * 0.4, 2.6, 4);
-    g.fillRect(x + 1.4, dy - 4 - stride * 0.4, 2.6, 4);
-    g.strokeStyle = bodyDk;
+    g.moveTo(-12, -21);
+    g.lineTo(-5, -26 + Math.sin(t * 28) * 2);
+    g.lineTo(2, -17);
+    g.lineTo(12, -22 + Math.cos(t * 24) * 2);
+    g.stroke();
+
+  // =========================================================================
+  // 3. VALKYRIE — Winged gilded war-seraph with layered pinions & diving spear
+  // =========================================================================
+  } else if (spr === 'valkyrie') {
+    const flap = winding ? -7.5 : Math.sin(t * 8.5 + seed) * 4.2;
+    // Dual two-tier feathered steel pinions
+    for (const side of [-1, 1]) {
+      // Upper primary wing
+      g.beginPath();
+      g.moveTo(side * 4, -17);
+      g.lineTo(side * 22, -31 + flap);
+      g.lineTo(side * 20, -21 + flap * 0.7);
+      g.lineTo(side * 16, -15 + flap * 0.45);
+      g.lineTo(side * 11, -10 + flap * 0.2);
+      g.lineTo(side * 4, -12);
+      g.closePath();
+      fillStroke(linGrad(side * 4, -29, side * 21, -12, '#fffbeb', '#fde68a', '#b45309'), 1.8);
+      // Individual feather barbs
+      g.strokeStyle = '#92400e';
+      g.lineWidth = 1.0;
+      g.beginPath();
+      g.moveTo(side * 7, -15);
+      g.lineTo(side * 19, -25 + flap * 0.85);
+      g.moveTo(side * 7, -13);
+      g.lineTo(side * 16, -18 + flap * 0.55);
+      g.stroke();
+    }
+    // Flowing crimson/colored war-cloak behind legs
+    g.beginPath();
+    g.moveTo(-6, -16);
+    g.lineTo(6, -16);
+    g.lineTo(9 + Math.sin(t * 7) * 1.5, 2);
+    g.lineTo(0, -1.5);
+    g.lineTo(-9 + Math.sin(t * 7) * 1.5, 2);
+    g.closePath();
+    fillStroke(linGrad(-8, -16, 8, 2, bodyHi, bodyCol, bodyDeep), 1.8);
+    // Armored greaves hovering in air
+    g.beginPath();
+    g.rect(-4.6, -7.5, 3.6, 8.5);
+    g.rect(1.0, -7.5, 3.6, 8.5);
+    fillStroke(linGrad(-4, -7, 4, 1, steelHi, steelMid, steelDk), 1.6);
+    // Sculpted gilded cuirass + plated waist tassets
+    g.beginPath();
+    g.moveTo(-7.5, -19.5);
+    g.lineTo(7.5, -19.5);
+    g.lineTo(5.6, -8.5);
+    g.lineTo(0, -5.5);
+    g.lineTo(-5.6, -8.5);
+    g.closePath();
+    fillStroke(linGrad(-7, -19, 7, -6, '#fef9c3', '#e2e8f0', '#64748b'), 1.9);
+    // Gold breastplate V-trim & belt
+    g.strokeStyle = goldMid;
     g.lineWidth = 1.8;
     g.beginPath();
-    g.moveTo(x - fDir * 4, dy - 7);
-    g.quadraticCurveTo(x - fDir * 12, dy - 10, x - fDir * 10, dy - 16);
+    g.moveTo(-5.5, -17.5);
+    g.lineTo(0, -11.5);
+    g.lineTo(5.5, -17.5);
     g.stroke();
-    g.fillStyle = '#090d16';
+    // Winged Valkyrie Greathelm
     g.beginPath();
-    g.ellipse(x, dy - 9.5, 7.4, 6.6, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
+    g.arc(0, -24.5, 5.4, 0, Math.PI * 2);
+    fillStroke(linGrad(-4, -29, 4, -20, goldHi, goldMid, '#78350f'), 1.8);
+    // Helm side wings
     g.beginPath();
-    g.ellipse(x, dy - 9.5, 6.0, 5.2, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 1.2, dy - 10.6, 3.8, 3.2, 0, 0, Math.PI * 2);
-    g.fill();
-    // Outlined swept devil horns
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.moveTo(x - 3.6, dy - 14.5);
-    g.lineTo(x - 8.8, dy - 23);
-    g.lineTo(x - 0.6, dy - 15.8);
-    g.moveTo(x + 3.6, dy - 14.5);
-    g.lineTo(x + 8.8, dy - 23);
-    g.lineTo(x + 0.6, dy - 15.8);
-    g.fill();
-    g.fillStyle = '#fef3c7';
-    g.beginPath();
-    g.moveTo(x - 3, dy - 15);
-    g.lineTo(x - 7.8, dy - 21.6);
-    g.lineTo(x - 1, dy - 16);
-    g.moveTo(x + 3, dy - 15);
-    g.lineTo(x + 7.8, dy - 21.6);
-    g.lineTo(x + 1, dy - 16);
-    g.fill();
-    g.fillStyle = '#fde047';
-    g.fillRect(x + fDir * 1 - 2, dy - 13.8, 1.8, 1.8);
-    g.fillRect(x + fDir * 1 + 1, dy - 13.8, 1.8, 1.8);
-    g.fillStyle = winding ? '#ffffff' : '#fb923c';
-    g.beginPath();
-    g.arc(x + fDir * 8, dy - 11, winding ? 4.4 : 3.0, 0, Math.PI * 2);
-    g.fill();
-  } else if (spr === 'shardling') {
-    g.fillStyle = '#09111c';
-    g.fillRect(x - 7, dy - 4 + stride * 0.4, 4, 4.5);
-    g.fillRect(x + 3, dy - 4 - stride * 0.4, 4, 4.5);
-    g.beginPath();
-    g.moveTo(x - 10.5, dy - 3);
-    g.lineTo(x - 6, dy - 18.5);
-    g.lineTo(x, dy - 24);
-    g.lineTo(x + 6, dy - 17.5);
-    g.lineTo(x + 10.5, dy - 3);
+    g.moveTo(-4.8, -25);
+    g.lineTo(-10.5, -31.5);
+    g.lineTo(-4.2, -28.5);
     g.closePath();
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.moveTo(x - 8.5, dy - 4);
-    g.lineTo(x - 4.5, dy - 16);
-    g.lineTo(x, dy - 21.5);
-    g.lineTo(x + 5, dy - 15);
-    g.lineTo(x + 8.5, dy - 4);
+    g.moveTo(4.8, -25);
+    g.lineTo(10.5, -31.5);
+    g.lineTo(4.2, -28.5);
     g.closePath();
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.moveTo(x, dy - 21);
-    g.lineTo(x - 4.2, dy - 12);
-    g.lineTo(x + 1.2, dy - 7);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#e0f2fe';
-    g.beginPath();
-    g.moveTo(x - 0.5, dy - 19.5);
-    g.lineTo(x - 3.2, dy - 13);
-    g.lineTo(x + 0.6, dy - 10);
-    g.closePath();
-    g.fill();
-    g.fillStyle = winding ? '#ffe066' : '#38bdf8';
-    g.fillRect(x + fDir * 2 - 2.5, dy - 12, 2, 2.2);
-    g.fillRect(x + fDir * 2 + 1.2, dy - 12, 2, 2.2);
-  } else if (spr === 'leaper') {
-    const crouch = winding ? 3 : 0;
-    g.fillStyle = '#090d16';
-    g.fillRect(x - 7.5, dy - 6 + stride * 0.5, 4.5, 6);
-    g.fillRect(x + 3, dy - 6 - stride * 0.5, 4.5, 6);
-    g.fillStyle = darkIron;
-    g.fillRect(x - 6.5, dy - 5 + stride * 0.5, 3, 5);
-    g.fillRect(x + 3.8, dy - 5 - stride * 0.5, 3, 5);
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x, dy - 10 + crouch, rad * 0.96, rad * 0.66, fDir * 0.16, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 10 + crouch, rad * 0.82, rad * 0.52, fDir * 0.16, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 1.2, dy - 11 + crouch, rad * 0.52, rad * 0.30, fDir * 0.16, 0, Math.PI * 2);
-    g.fill();
-    const hx = x + fDir * 7.5;
-    const hy = dy - 14 + crouch;
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(hx, hy, 5.4, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyCol;
-    g.beginPath();
-    g.arc(hx, hy, 4.2, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = darkIron;
-    g.beginPath();
-    g.moveTo(hx - fDir * 2, hy - 3);
-    g.lineTo(hx - fDir * 6, hy - 8);
-    g.lineTo(hx, hy - 4);
-    g.fill();
-    g.fillStyle = winding ? '#ff5d6c' : '#fde047';
-    g.fillRect(hx + fDir * 1.2 - 1, hy - 1.5, 2.2, 2);
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 3.6;
-    g.beginPath();
-    g.moveTo(x + fDir * 6, dy - 8 + crouch);
-    g.lineTo(x + fDir * 15, dy - (winding ? 16 : 5));
-    g.moveTo(x + fDir * 4, dy - 6 + crouch);
-    g.lineTo(x + fDir * 12, dy - (winding ? 12 : 2));
-    g.stroke();
-    g.strokeStyle = winding ? '#ffffff' : trimSteel;
-    g.lineWidth = 2.0;
-    g.stroke();
-  } else if (spr === 'stalker' || spr === 'weaver') {
-    const isWeaver = spr === 'weaver';
-    const crouch = winding ? -2.5 : 0;
-    g.strokeStyle = '#090d16';
-    g.lineWidth = isWeaver ? 2.4 : 2.8;
-    for (let li = -1; li <= 1; li++) {
-      const lx = li * 4.5;
-      const legLift = moving ? Math.sin(t * 14 + li * 2) * 2 : 0;
-      g.beginPath();
-      g.moveTo(x + lx, dy - 7);
-      g.lineTo(x + lx - 6, dy - 12);
-      g.lineTo(x + lx - 10, dy - 1 + legLift);
-      g.moveTo(x + lx, dy - 7);
-      g.lineTo(x + lx + 6, dy - 12);
-      g.lineTo(x + lx + 10, dy - 1 - legLift);
-      g.stroke();
-    }
-    if (isWeaver) {
-      g.fillStyle = '#090d16';
-      g.beginPath();
-      g.ellipse(x - fDir * 6, dy - 10 + crouch, 7.6, 6.4, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = bodyDk;
-      g.beginPath();
-      g.ellipse(x - fDir * 6, dy - 10 + crouch, 6.2, 5, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#a3e635';
-      g.fillRect(x - fDir * 7 - 1.5, dy - 12 + crouch, 3, 4);
-    }
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x + (isWeaver ? fDir * 3 : -fDir), dy - 8 + crouch, rad * (isWeaver ? 0.72 : 1.02), rad * 0.62, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x + (isWeaver ? fDir * 3 : -fDir), dy - 8 + crouch, rad * (isWeaver ? 0.6 : 0.88), rad * 0.5, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x + (isWeaver ? fDir * 2.2 : -fDir - 1), dy - 9 + crouch, rad * (isWeaver ? 0.38 : 0.55), rad * 0.30, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = trimSteel;
-    for (let si = -1; si <= 1; si++) g.fillRect(x + si * 4 - 1.5, dy - 12 + crouch, 3, 2.5);
-    const hx = x + fDir * (rad * 0.72);
-    g.fillStyle = winding ? '#ff5d6c' : isWeaver ? '#a3e635' : '#ffe066';
-    g.fillRect(hx - 1, dy - 10 + crouch, 2.2, 2.2);
-    if (isWeaver) g.fillRect(hx + fDir * 2, dy - 11 + crouch, 1.8, 1.8);
-  } else if (spr === 'golem' || spr === 'colossus' || spr === 'plaguehulk') {
-    const wR = Math.max(13, rad * 1.08);
-    g.fillStyle = '#090d16';
-    g.fillRect(x - 9, dy - 8 + stride * 0.4, 7.5, 8);
-    g.fillRect(x + 1.5, dy - 8 - stride * 0.4, 7.5, 8);
-    g.fillStyle = darkIron;
-    g.fillRect(x - 8, dy - 7 + stride * 0.4, 5.5, 6.5);
-    g.fillRect(x + 2.5, dy - 7 - stride * 0.4, 5.5, 6.5);
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x, dy - 16, wR + 3.5, wR * 0.92, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 16, wR + 1.5, wR * 0.8, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 2.4, dy - 18, wR * 0.7, wR * 0.52, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(x, dy - 27, 7.4, 0, Math.PI * 2);
-    g.fill();
-    const hCol = spr === 'colossus' ? '#b45309' : spr === 'plaguehulk' ? '#4d7c0f' : '#475569';
-    g.fillStyle = hCol;
-    g.beginPath();
-    g.arc(x, dy - 27, 6.0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = tintHex(hCol, 28);
-    g.beginPath();
-    g.arc(x - 1.4, dy - 28.4, 3.2, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ffffff' : spr === 'colossus' ? '#fb923c' : spr === 'plaguehulk' ? '#bef264' : '#7fe0ff';
-    g.fillRect(x + fDir - 3.2, dy - 28, 2.4, 2.2);
-    g.fillRect(x + fDir + 0.8, dy - 28, 2.4, 2.2);
-    if (spr === 'plaguehulk') {
-      g.fillStyle = '#bef264';
-      g.beginPath();
-      g.arc(x - 7, dy - 20, 4.2, 0, Math.PI * 2);
-      g.arc(x + 6, dy - 17, 3.6, 0, Math.PI * 2);
-      g.arc(x - 1, dy - 23, 2.8, 0, Math.PI * 2);
-      g.fill();
-    } else if (spr === 'colossus') {
-      g.fillStyle = '#b45309';
-      g.fillRect(x - wR, dy - 22, wR * 2, 6);
-      g.fillStyle = winding ? '#ffffff' : '#fb923c';
-      g.fillRect(x - 5, dy - 18, 10, 6);
-    } else {
-      g.strokeStyle = winding ? '#ffffff' : '#7fe0ff';
-      g.lineWidth = 1.8;
-      g.beginPath();
-      g.moveTo(x - 5, dy - 21);
-      g.lineTo(x + 1, dy - 15);
-      g.lineTo(x - 3, dy - 9);
-      g.stroke();
-    }
-    const fy = winding ? dy - 33 : dy - 10;
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(x - wR - 1, fy, 5.8, 0, Math.PI * 2);
-    g.arc(x + wR + 1, fy, 5.8, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = spr === 'colossus' ? '#f59e0b' : trimSteel;
-    g.beginPath();
-    g.arc(x - wR - 1, fy, 4.4, 0, Math.PI * 2);
-    g.arc(x + wR + 1, fy, 4.4, 0, Math.PI * 2);
-    g.fill();
-  } else if (spr === 'brute' || spr === 'bastion' || spr === 'sentinel') {
-    const wR = Math.max(11.5, rad);
-    g.fillStyle = '#090d16';
-    g.fillRect(x - 6.8, dy - 6.5 + stride * 0.4, 6, 6.5);
-    g.fillRect(x + 0.8, dy - 6.5 - stride * 0.4, 6, 6.5);
-    g.fillStyle = darkIron;
-    g.fillRect(x - 6, dy - 6 + stride * 0.4, 4.5, 5.5);
-    g.fillRect(x + 1.5, dy - 6 - stride * 0.4, 4.5, 5.5);
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x, dy - 14, wR + 2.5, wR * 0.9, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 14, wR + 0.5, wR * 0.76, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 2, dy - 15.5, wR * 0.65, wR * 0.48, 0, 0, Math.PI * 2);
-    g.fill();
-    // Waist belt
-    g.fillStyle = '#1f2937';
-    g.fillRect(x - wR * 0.85, dy - 9.5, wR * 1.7, 2.4);
-    g.fillStyle = '#fbbf24';
-    g.fillRect(x - 1.8, dy - 9.7, 3.6, 2.8);
-    // Outlined shoulder pauldrons & helm
-    g.fillStyle = '#090d16';
-    g.fillRect(x - wR - 2, dy - 21, 8.5, 9.5);
-    g.fillRect(x + wR - 6.5, dy - 21, 8.5, 9.5);
-    g.fillStyle = '#64748b';
-    g.fillRect(x - wR - 1, dy - 20, 6.5, 7.5);
-    g.fillRect(x + wR - 5.5, dy - 20, 6.5, 7.5);
-    g.fillStyle = '#94a3b8';
-    g.fillRect(x - wR - 1, dy - 20, 6.5, 2.4);
-    g.fillRect(x + wR - 5.5, dy - 20, 6.5, 2.4);
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(x, dy - 23, 6.6, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#94a3b8';
-    g.beginPath();
-    g.arc(x, dy - 23, 5.4, 0, Math.PI * 2);
-    g.fill();
-    if (spr === 'brute') {
-      g.fillStyle = '#e2e8f0';
-      g.beginPath();
-      g.moveTo(x - 5, dy - 25);
-      g.lineTo(x - 10, dy - 31);
-      g.lineTo(x - 2, dy - 27);
-      g.moveTo(x + 5, dy - 25);
-      g.lineTo(x + 10, dy - 31);
-      g.lineTo(x + 2, dy - 27);
-      g.fill();
-    } else if (spr === 'sentinel') {
-      g.fillStyle = '#fbbf24';
-      g.fillRect(x - 1.5, dy - 31, 3, 6);
-    }
-    g.fillStyle = '#090d16';
-    g.fillRect(x + fDir - 2.6, dy - 23.4, 6.0, 2.6);
-    g.fillStyle = winding ? '#ffe066' : '#ff5d6c';
-    g.fillRect(x + fDir - 1.8, dy - 23, 4.4, 1.8);
-    // Shield (oversized bulwark on Bastion)
-    const shX = x - fDir * (wR - 1);
-    const shH = spr === 'bastion' ? 18 : 12;
-    g.fillStyle = '#090d16';
-    g.fillRect(shX - 6, dy - shH - 3, 12, shH + 2);
-    g.fillStyle = '#334155';
-    g.fillRect(shX - 5, dy - shH - 2, 10, shH);
-    g.fillStyle = '#475569';
-    g.fillRect(shX - 4, dy - shH - 1, 4, shH - 2);
-    g.strokeStyle = spr === 'bastion' ? '#ffe066' : trimSteel;
-    g.lineWidth = 1.4;
-    g.strokeRect(shX - 5, dy - shH - 2, 10, shH);
-    // Weapon
-    const wx0 = x + fDir * (wR - 1);
-    const wx1 = winding ? x + fDir * (wR + 3) : x + fDir * (wR + 10);
-    const wy1 = winding ? dy - 35 : spr === 'sentinel' ? dy - 28 : dy - 5;
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 3.8;
-    g.beginPath();
-    g.moveTo(wx0, dy - 14);
-    g.lineTo(wx1, wy1);
-    g.stroke();
-    g.strokeStyle = '#78350f';
-    g.lineWidth = 2.2;
-    g.stroke();
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(wx1, wy1, winding ? 6.2 : 5.0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ffe066' : trimSteel;
-    g.beginPath();
-    g.arc(wx1, wy1, winding ? 4.8 : 3.8, 0, Math.PI * 2);
-    g.fill();
-  } else if (spr === 'reaper') {
-    g.fillStyle = '#090914';
-    g.beginPath();
-    g.moveTo(x, dy - 30);
-    g.lineTo(x + 11.5, dy - 1);
-    g.lineTo(x + 4, dy - 4);
-    g.lineTo(x, dy);
-    g.lineTo(x - 4, dy - 4);
-    g.lineTo(x - 11.5, dy - 1);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.moveTo(x, dy - 28);
-    g.lineTo(x + 9.2, dy - 3);
-    g.lineTo(x - 9.2, dy - 3);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.moveTo(x, dy - 28);
-    g.lineTo(x + 1.5, dy - 3);
-    g.lineTo(x - 6.8, dy - 3);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#090914';
-    g.beginPath();
-    g.arc(x, dy - 22, 4.0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ffffff' : '#f43f5e';
-    g.fillRect(x + fDir - 2, dy - 22.5, 2, 2);
-    g.fillRect(x + fDir + 1, dy - 22.5, 2, 2);
-    const sx = x + fDir * 10;
-    const sy = winding ? dy - 35 : dy - 24;
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 3.6;
-    g.beginPath();
-    g.moveTo(sx - fDir * 3, dy - 2);
-    g.lineTo(sx, sy);
-    g.stroke();
-    g.strokeStyle = '#475569';
-    g.lineWidth = 2.0;
-    g.stroke();
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 4.6;
-    g.beginPath();
-    g.arc(sx - fDir * 4, sy + 4, 10, fDir > 0 ? -Math.PI * 0.85 : -Math.PI * 0.15, fDir > 0 ? -0.15 : -Math.PI * 0.85, fDir < 0);
-    g.stroke();
-    g.strokeStyle = winding ? '#ffe066' : '#e2e8f0';
-    g.lineWidth = 2.8;
-    g.stroke();
-  } else if (spr === 'cryolancer') {
-    g.fillStyle = '#09111c';
-    g.fillRect(x - 5.6, dy - 5.6 + stride * 0.4, 4.8, 5.6);
-    g.fillRect(x + 0.8, dy - 5.6 - stride * 0.4, 4.8, 5.6);
-    g.fillStyle = '#1e3a5f';
-    g.fillRect(x - 4.8, dy - 5 + stride * 0.4, 3.4, 4.6);
-    g.fillRect(x + 1.4, dy - 5 - stride * 0.4, 3.4, 4.6);
-    g.fillStyle = '#09111c';
-    g.beginPath();
-    g.ellipse(x, dy - 12, 9.8, 8.4, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 12, 8.2, 7.0, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 1.5, dy - 13.2, 5.0, 4.2, 0, 0, Math.PI * 2);
-    g.fill();
-    // Ice crystal crown helm
-    g.fillStyle = '#09111c';
-    g.beginPath();
-    g.moveTo(x - 6, dy - 18.5);
-    g.lineTo(x, dy - 29);
-    g.lineTo(x + 6, dy - 18.5);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#bae6fd';
-    g.beginPath();
-    g.moveTo(x - 4.6, dy - 19);
-    g.lineTo(x, dy - 27.5);
-    g.lineTo(x + 4.6, dy - 19);
-    g.closePath();
-    g.fill();
-    g.fillStyle = winding ? '#ffffff' : '#38bdf8';
-    g.fillRect(x + fDir - 2.0, dy - 20.4, 1.8, 1.5);
-    g.fillRect(x + fDir + 0.6, dy - 20.4, 1.8, 1.5);
-    // Crystal frost lance
-    g.strokeStyle = '#09111c';
+    fillStroke('#fef3c7', 1.4);
+    // Glowing cyan eye-slit visor
+    g.fillStyle = ink;
+    g.fillRect(fDir * 0.8 - 2.6, -25.2, 5.2, 2.0);
+    g.fillStyle = winding ? '#ffffff' : '#7fe0ff';
+    g.fillRect(fDir * 0.8 - 1.8, -24.9, 3.6, 1.3);
+    // Long gilded Valkyrie lance (angles forward into lethal lunge on windup)
+    const lx0 = -fDir * 7;
+    const ly0 = winding ? -21 : -11;
+    const lx1 = fDir * (winding ? 24 : 17);
+    const ly1 = winding ? -11 : -27;
+    g.strokeStyle = ink;
     g.lineWidth = 4.4;
     g.beginPath();
-    g.moveTo(x - fDir * 5, dy - 11);
-    g.lineTo(x + fDir * (winding ? 21 : 16), dy - 13);
+    g.moveTo(lx0, ly0);
+    g.lineTo(lx1, ly1);
     g.stroke();
-    g.strokeStyle = winding ? '#ffffff' : '#7fe0ff';
-    g.lineWidth = 2.4;
-    g.stroke();
-  } else if (spr === 'pyro' || spr === 'necro' || spr === 'frost' || spr === 'arcmage') {
-    const wR = Math.max(10, rad);
-    g.fillStyle = '#090c18';
-    g.beginPath();
-    g.moveTo(x, dy - 28);
-    g.lineTo(x + wR + 2.5, dy - 1);
-    g.lineTo(x - wR - 2.5, dy - 1);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.moveTo(x, dy - 26);
-    g.lineTo(x + wR + 0.5, dy - 2);
-    g.lineTo(x - wR - 0.5, dy - 2);
-    g.closePath();
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.moveTo(x, dy - 26);
-    g.lineTo(x + 1.4, dy - 2);
-    g.lineTo(x - wR * 0.78, dy - 2);
-    g.closePath();
-    g.fill();
-    const trimC =
-      spr === 'pyro' ? '#fb923c' : spr === 'necro' ? '#84cc16' : spr === 'frost' ? '#7fe0ff' : '#e879f9';
-    g.fillStyle = trimC;
-    g.beginPath();
-    g.moveTo(x - wR * 0.72, dy - 17);
-    g.lineTo(x + wR * 0.72, dy - 17);
-    g.lineTo(x + wR * 0.42, dy - 12);
-    g.lineTo(x - wR * 0.42, dy - 12);
-    g.closePath();
-    g.fill();
-    // Face shadow inside cowl + distinct headgear
-    if (spr === 'necro') {
-      g.fillStyle = '#090d16';
-      g.beginPath();
-      g.arc(x, dy - 22, 5.2, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#e2e8f0';
-      g.beginPath();
-      g.arc(x, dy - 22, 4.2, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#090d16';
-      g.fillRect(x - 2.4, dy - 22.4, 1.7, 1.7);
-      g.fillRect(x + 0.7, dy - 22.4, 1.7, 1.7);
-    } else if (spr === 'pyro') {
-      g.fillStyle = '#090d16';
-      g.beginPath();
-      g.arc(x, dy - 21, 4.8, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#7c2d12';
-      g.beginPath();
-      g.arc(x, dy - 21, 3.8, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#fde047';
-      g.beginPath();
-      g.moveTo(x - 4, dy - 24);
-      g.lineTo(x, dy - 33);
-      g.lineTo(x + 4, dy - 24);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#fde047';
-      g.fillRect(x + fDir - 2.0, dy - 21.4, 1.5, 1.4);
-      g.fillRect(x + fDir + 0.6, dy - 21.4, 1.5, 1.4);
-    } else if (spr === 'arcmage') {
-      g.fillStyle = '#090d16';
-      g.beginPath();
-      g.arc(x, dy - 21, 4.6, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#312e81';
-      g.fillRect(x - 8.5, dy - 24.5, 17, 3.0);
-      g.beginPath();
-      g.moveTo(x - 5.5, dy - 24);
-      g.lineTo(x + 2, dy - 34.5);
-      g.lineTo(x + 5.5, dy - 24);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#e879f9';
-      g.fillRect(x - 4.2, dy - 25.2, 8.4, 1.4);
-    } else {
-      g.fillStyle = '#090d16';
-      g.beginPath();
-      g.arc(x, dy - 21, 4.8, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#bae6fd';
-      g.fillRect(x - 4.2, dy - 25.5, 8.4, 2.2);
-      g.fillStyle = '#7fe0ff';
-      g.fillRect(x + fDir - 2.0, dy - 21.4, 1.5, 1.4);
-      g.fillRect(x + fDir + 0.6, dy - 21.4, 1.5, 1.4);
-    }
-    const sx = x + fDir * (wR + 2);
-    const staffTop = winding ? dy - 34 : dy - 23;
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 3.8;
-    g.beginPath();
-    g.moveTo(sx, dy - 2);
-    g.lineTo(sx, staffTop);
-    g.stroke();
-    g.strokeStyle = '#92400e';
+    g.strokeStyle = goldHi;
     g.lineWidth = 2.0;
     g.stroke();
-    g.fillStyle = '#090d16';
+    // Sculpted spearhead diamond
+    const spAng = Math.atan2(ly1 - ly0, lx1 - lx0);
+    g.save();
+    g.translate(lx1, ly1);
+    g.rotate(spAng);
     g.beginPath();
-    g.arc(sx, staffTop - 2, winding ? 6.2 : 4.2, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ffffff' : trimC;
+    g.moveTo(7.5, 0);
+    g.lineTo(-2.5, -3.2);
+    g.lineTo(0, 0);
+    g.lineTo(-2.5, 3.2);
+    g.closePath();
+    fillStroke(winding ? '#ffffff' : '#7fe0ff', 1.4);
+    g.restore();
+
+  // =========================================================================
+  // 4. FLUX HARBINGER — Tall levitating void-archon with obsidian monoliths
+  // =========================================================================
+  } else if (spr === 'flux_harbinger') {
+    radGlow(0, -17, winding ? 21 : 14, 'rgba(232,121,249,0.34)', 'rgba(88,28,135,0)');
+    // Counter-rotating fractured astral halo ring
+    g.strokeStyle = winding ? '#ffffff' : '#e879f9';
+    g.lineWidth = 1.8;
     g.beginPath();
-    g.arc(sx, staffTop - 2, winding ? 4.8 : 3.2, 0, Math.PI * 2);
-    g.fill();
-  } else if (spr === 'shooter' || spr.includes('archer') || spr.includes('ranger') || e.type === 'shooter') {
-    g.fillStyle = '#090d16';
-    g.fillRect(x - 4.8, dy - 5.5 + stride * 0.4, 4.5, 5.5);
-    g.fillRect(x + 0.4, dy - 5.5 - stride * 0.4, 4.5, 5.5);
-    g.fillStyle = darkIron;
-    g.fillRect(x - 4, dy - 5 + stride * 0.4, 3.2, 4.5);
-    g.fillRect(x + 1, dy - 5 - stride * 0.4, 3.2, 4.5);
-    g.fillStyle = '#090d16';
-    g.fillRect(x - fDir * 7 - 2.6, dy - 22.8, 5.2, 12.2);
-    g.fillStyle = '#78350f';
-    g.fillRect(x - fDir * 7 - 1.8, dy - 22, 3.6, 10.6);
-    g.fillStyle = '#fde047';
-    g.fillRect(x - fDir * 7 - 1.8, dy - 24, 3.6, 2.2);
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.ellipse(x, dy - 11, rad * 0.88, rad * 0.78, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
-    g.beginPath();
-    g.ellipse(x, dy - 11, rad * 0.74, rad * 0.64, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
-    g.beginPath();
-    g.ellipse(x - 1.2, dy - 12.2, rad * 0.46, rad * 0.38, 0, 0, Math.PI * 2);
-    g.fill();
-    // Outlined pointed hood + shadowed face + sharp eyes
-    g.fillStyle = '#090d16';
-    g.beginPath();
-    g.arc(x, dy - 19, 5.6, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#293548';
-    g.beginPath();
-    g.arc(x, dy - 19, 4.4, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyCol;
-    g.beginPath();
-    g.arc(x, dy - 19.6, 4.3, Math.PI, Math.PI * 2);
-    g.fill();
-    g.fillStyle = winding ? '#ffe066' : '#7fe0ff';
-    g.fillRect(x + fDir * 1.4 - 1.5, dy - 19.2, 1.8, 1.6);
-    g.fillRect(x + fDir * 1.4 + 1.0, dy - 19.2, 1.8, 1.6);
-    const bx = x + fDir * 8.5;
-    g.strokeStyle = '#090d16';
-    g.lineWidth = 3.4;
-    g.beginPath();
-    g.arc(bx, dy - 13, 8, fDir > 0 ? -1.2 : Math.PI - 1.2, fDir > 0 ? 1.2 : Math.PI + 1.2);
+    g.arc(0, -20, 14.5, t * 2.4, t * 2.4 + Math.PI * 1.25);
     g.stroke();
-    g.strokeStyle = '#d97706';
+    g.strokeStyle = '#38bdf8';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(0, -20, 11.5, -t * 3.1, -t * 3.1 + Math.PI * 1.15);
+    g.stroke();
+    // Shredded levitating obsidian monolith cloak-plates
+    g.beginPath();
+    g.moveTo(0, -34);
+    g.lineTo(12, -20);
+    g.lineTo(8.5, -3);
+    g.lineTo(3.5, 3);
+    g.lineTo(0, -4);
+    g.lineTo(-3.5, 3);
+    g.lineTo(-8.5, -3);
+    g.lineTo(-12, -20);
+    g.closePath();
+    fillStroke(linGrad(-11, -33, 11, 2, '#3b0764', '#1e1b4b', '#090414'), 2.1);
+    // Floating geometric shoulder wings
+    for (const side of [-1, 1]) {
+      const hover = Math.sin(t * 5 + side) * 1.8;
+      g.beginPath();
+      g.moveTo(side * 9, -22 + hover);
+      g.lineTo(side * 16.5, -28 + hover);
+      g.lineTo(side * 13.5, -13 + hover);
+      g.lineTo(side * 8.5, -15 + hover);
+      g.closePath();
+      fillStroke(linGrad(side * 8, -28, side * 16, -13, bodyRim, bodyDk, '#0f0620'), 1.6);
+    }
+    // Angular horned geometric void crown
+    g.beginPath();
+    g.moveTo(-6, -27);
+    g.lineTo(-9, -37);
+    g.lineTo(-2, -31);
+    g.lineTo(0, -39);
+    g.lineTo(2, -31);
+    g.lineTo(9, -37);
+    g.lineTo(6, -27);
+    g.closePath();
+    fillStroke(linGrad(-6, -38, 6, -27, '#f0abfc', '#7e22ce', '#1e1b4b'), 1.6);
+    // Blazing rift core in hollowed chest cavity
+    g.beginPath();
+    g.moveTo(0, -25);
+    g.lineTo(4.5, -17.5);
+    g.lineTo(0, -10);
+    g.lineTo(-4.5, -17.5);
+    g.closePath();
+    fillStroke(winding ? '#ffffff' : '#f0abfc', 1.4, '#581c87');
+
+  // =========================================================================
+  // 5. FLYER — Gargoyle / Abyssal bat-fiend with ribbed scalloped wings & horns
+  // =========================================================================
+  } else if (spr === 'flyer' || isFlyer) {
+    const flap = winding ? -9.5 : Math.sin(t * 14 + seed) * 6.2;
+    const span = Math.max(18, rad + 9);
+    // Scalloped ribbed bat-wings
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(side * 3, -14);
+      g.lineTo(side * span, -21 + flap);
+      g.quadraticCurveTo(side * span * 0.82, -12 + flap * 0.5, side * span * 0.65, -7 + flap * 0.35);
+      g.quadraticCurveTo(side * span * 0.45, -11 + flap * 0.25, side * 3.5, -7);
+      g.closePath();
+      fillStroke(linGrad(side * 3, -20, side * span, -7, bodyCol, bodyDeep, '#130b18'), 1.9);
+      // Bone wing-finger ribs
+      g.strokeStyle = boneDk;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(side * 3, -14);
+      g.lineTo(side * span, -21 + flap);
+      g.moveTo(side * span * 0.52, -17.5 + flap * 0.5);
+      g.lineTo(side * span * 0.65, -7.5 + flap * 0.35);
+      g.stroke();
+    }
+    // Curled barbed fiend tail
+    g.strokeStyle = ink;
+    g.lineWidth = 3.2;
+    g.beginPath();
+    g.moveTo(0, -6);
+    g.quadraticCurveTo(-fDir * 7, 1, -fDir * 10, -4);
+    g.stroke();
+    g.strokeStyle = bodyDk;
+    g.lineWidth = 1.5;
+    g.stroke();
+    // Muscular gargoyle torso
+    g.beginPath();
+    g.moveTo(-6, -15);
+    g.lineTo(6, -15);
+    g.lineTo(4.2, -5.5);
+    g.lineTo(0, -3);
+    g.lineTo(-4.2, -5.5);
+    g.closePath();
+    fillStroke(linGrad(-6, -15, 6, -3, bodyHi, bodyCol, bodyDeep), 1.9);
+    // Horned gargoyle head + snarling fangs
+    g.beginPath();
+    g.arc(0, -18.5, 5.2, 0, Math.PI * 2);
+    fillStroke(linGrad(-4, -22, 4, -15, bodyHi, bodyCol, bodyDeep), 1.8);
+    g.beginPath();
+    g.moveTo(-3.8, -21.5);
+    g.lineTo(-8.5, -28);
+    g.lineTo(-1.2, -22.8);
+    g.closePath();
+    g.moveTo(3.8, -21.5);
+    g.lineTo(8.5, -28);
+    g.lineTo(1.2, -22.8);
+    g.closePath();
+    fillStroke(boneHi, 1.4);
+    // Glowing eyes
+    g.fillStyle = winding ? '#ffffff' : '#fde047';
+    g.fillRect(fDir * 0.8 - 2.8, -19.5, 2.0, 1.9);
+    g.fillRect(fDir * 0.8 + 0.8, -19.5, 2.0, 1.9);
+    // Outstretched talons
+    g.strokeStyle = winding ? '#fde047' : boneHi;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(-3.5, -4);
+    g.lineTo(-5.5, winding ? 2.5 : 0.5);
+    g.moveTo(3.5, -4);
+    g.lineTo(5.5, winding ? 2.5 : 0.5);
+    g.stroke();
+
+  // =========================================================================
+  // 6. MITE — Low bristling bog-arachnid with 6 2-bone IK hooked legs & venom sac
+  // =========================================================================
+  } else if (spr === 'mite') {
+    const crouch = winding ? -2.2 : 0;
+    // 6 articulated 2-bone IK chitin legs planted cleanly to ground
+    for (let li = -1; li <= 1; li++) {
+      const lift = moving ? Math.max(0, Math.sin(t * 20 + li * 2.1 + seed)) * 2.4 : 0;
+      for (const side of [-1, 1] as const) {
+        const rx = side * 3.5;
+        const ry = -5.5 + crouch;
+        const tx = side * (11.5 - Math.abs(li) * 1.2);
+        const ty = -0.5 + li * 2.2 - (side > 0 ? lift : moving ? Math.max(0, -Math.sin(t * 20 + li * 2.1 + seed)) * 2.4 : 0);
+        const ik = solveTwoBoneIK2D(rx, ry, tx, ty, 5.4, 5.8, side === 1 ? -1 : 1);
+        g.strokeStyle = ink;
+        g.lineWidth = 3.2;
+        g.beginPath();
+        g.moveTo(rx, ry);
+        g.lineTo(ik.jointX, ik.jointY);
+        g.lineTo(ik.endX, ik.endY);
+        g.stroke();
+        g.strokeStyle = bodyDk;
+        g.lineWidth = 1.4;
+        g.stroke();
+      }
+    }
+    // Pulsing toxic rear venom sac
+    const vPulse = 1 + Math.sin(t * 9 + seed) * 0.1;
+    g.beginPath();
+    g.ellipse(-fDir * 5.2, -7.2 + crouch, 5.2 * vPulse, 4.2 * vPulse, 0, 0, Math.PI * 2);
+    fillStroke(linGrad(-fDir * 8, -11, -fDir * 2, -4, '#d9f99d', '#84cc16', '#365314'), 1.8);
+    // Segmented glossy carapace shell
+    g.beginPath();
+    g.ellipse(fDir * 1.2, -6.5 + crouch, 7.6, 5.0, 0, 0, Math.PI * 2);
+    fillStroke(linGrad(-6, -11, 7, -2, bodyRim, bodyCol, bodyDeep), 2.0);
+    // Dorsal chitin plates
+    g.strokeStyle = ink;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(fDir * 1 - 2.5, -10.8 + crouch);
+    g.lineTo(fDir * 1 - 2.5, -2.5 + crouch);
+    g.moveTo(fDir * 1 + 1.5, -10.8 + crouch);
+    g.lineTo(fDir * 1 + 1.5, -2.5 + crouch);
+    g.stroke();
+    // Snapping curved mandibles (open wide on windup)
+    const jawSpread = winding ? 3.8 : 1.6;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.0;
+    g.beginPath();
+    g.moveTo(fDir * 7.5, -6.8 + crouch);
+    g.lineTo(fDir * 12.5, -6.8 - jawSpread + crouch);
+    g.moveTo(fDir * 7.5, -5.2 + crouch);
+    g.lineTo(fDir * 12.5, -5.2 + jawSpread + crouch);
+    g.stroke();
+    g.strokeStyle = boneHi;
+    g.lineWidth = 1.3;
+    g.stroke();
+    // Triple glowing arachnid eyes
+    g.fillStyle = winding ? '#ffffff' : '#fde047';
+    g.fillRect(fDir * 5.8 - 1, -8.2 + crouch, 1.8, 1.8);
+    g.fillRect(fDir * 7.6 - 1, -7.2 + crouch, 1.5, 1.5);
+
+  // =========================================================================
+  // 7. IMP — Hunched cackling ember-demon with ram horns, whip-tail & fireball
+  // =========================================================================
+  } else if (spr === 'imp') {
+    // Barbed demon whip-tail curving behind
+    const tailSway = Math.sin(t * 7 + seed) * 2.5;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.6;
+    g.beginPath();
+    g.moveTo(-fDir * 4.5, -8);
+    g.bezierCurveTo(-fDir * 13, -7, -fDir * 15, -18 + tailSway, -fDir * 9.5, -20 + tailSway);
+    g.stroke();
+    g.strokeStyle = bodyCol;
+    g.lineWidth = 1.8;
+    g.stroke();
+    // Arrowhead tail barb
+    g.beginPath();
+    g.moveTo(-fDir * 9.5, -20 + tailSway);
+    g.lineTo(-fDir * 6.5, -22.5 + tailSway);
+    g.lineTo(-fDir * 7.5, -17.5 + tailSway);
+    g.closePath();
+    fillStroke('#fb923c', 1.2);
+    // Digitigrade 2-bone IK clawed legs
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 3.4, -7.0, t * 13 + seed, moving, side, fDir, 2.8, 2.3, 3.6, 3.6, 0.5);
+      g.strokeStyle = ink;
+      g.lineWidth = 4.4;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = bodyCol;
+      g.lineWidth = 2.4;
+      g.stroke();
+    }
+    // Hunched muscular demon torso + ragged loincloth
+    g.beginPath();
+    g.moveTo(-7.5, -14.5 + b * 0.4);
+    g.lineTo(7.5, -14.5 + b * 0.4);
+    g.lineTo(5.5, -6.5);
+    g.lineTo(-5.5, -6.5);
+    g.closePath();
+    fillStroke(linGrad(-7, -15, 7, -6, bodyHi, bodyCol, bodyDeep), 1.9);
+    // Tattered leather sash
+    g.beginPath();
+    g.moveTo(-5.5, -8.2);
+    g.lineTo(5.5, -8.2);
+    g.lineTo(3.5, -2.5);
+    g.lineTo(-2.5, -4);
+    g.closePath();
+    fillStroke('#451a03', 1.3);
+    // Grim horned imp skull-head
+    g.beginPath();
+    g.arc(fDir * 1.2, -18.5 + b * 0.5, 5.4, 0, Math.PI * 2);
+    fillStroke(linGrad(-4, -23, 5, -14, bodyHi, bodyCol, bodyDeep), 1.9);
+    // Swept ribbed ram horns
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(fDir * 1.2 + side * 3.2, -21.5 + b * 0.5);
+      g.quadraticCurveTo(fDir * 1.2 + side * 11, -24 + b * 0.5, fDir * 1.2 + side * 8.5, -29.5 + b * 0.5);
+      g.quadraticCurveTo(fDir * 1.2 + side * 6.5, -24.5 + b * 0.5, fDir * 1.2 + side * 1.2, -22.8 + b * 0.5);
+      g.closePath();
+      fillStroke(linGrad(0, -29, 0, -21, boneHi, boneDk), 1.5);
+    }
+    // Fiery eyes + grin
+    g.fillStyle = '#fde047';
+    g.fillRect(fDir * 2.2 - 2.6, -19.5 + b * 0.5, 2.0, 1.8);
+    g.fillRect(fDir * 2.2 + 0.8, -19.5 + b * 0.5, 2.0, 1.8);
+    // Clawed hand hoisting live roaring fireball (lifted high overhead on windup!)
+    const fx = winding ? fDir * 3 : fDir * 9.5;
+    const fy = winding ? -29.5 : -13.5 + b;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.6;
+    g.beginPath();
+    g.moveTo(fDir * 5.5, -13);
+    g.lineTo(fx, fy);
+    g.stroke();
+    g.strokeStyle = bodyCol;
+    g.lineWidth = 1.8;
+    g.stroke();
+    radGlow(fx, fy, winding ? 11 : 7, 'rgba(255,237,130,0.85)', 'rgba(234,88,12,0)');
+    g.beginPath();
+    g.arc(fx, fy, winding ? 5.2 : 3.4, 0, Math.PI * 2);
+    fillStroke(winding ? '#ffffff' : '#fb923c', 1.4, '#9a3412');
+
+  // =========================================================================
+  // 8. SHARDLING — Asymmetric multi-faceted crystalline prism monolith crawler
+  // =========================================================================
+  } else if (spr === 'shardling') {
+    const lean = winding ? fDir * 3.5 : 0;
+    // Stone-shard tripod legs
+    g.beginPath();
+    g.moveTo(-8, -5);
+    g.lineTo(-10.5, 0.5 + st * 0.35);
+    g.lineTo(-4.5, -2.5);
+    g.closePath();
+    g.moveTo(8, -5);
+    g.lineTo(10.5, 0.5 - st * 0.35);
+    g.lineTo(4.5, -2.5);
+    g.closePath();
+    fillStroke(steelDk, 1.7);
+    // Cluster of 5 jagged crystal monolith spires
+    const spires = [
+      { bx: -8, tx: -12 + lean * 0.5, ty: -15, w: 3.8, c0: bodyHi, c1: bodyDeep },
+      { bx: 8, tx: 12.5 + lean * 0.5, ty: -14, w: 3.6, c0: bodyHi, c1: bodyDeep },
+      { bx: -4, tx: -5.5 + lean * 0.8, ty: -23, w: 4.5, c0: '#e0f2fe', c1: bodyCol },
+      { bx: 4.5, tx: 6.5 + lean * 0.8, ty: -21, w: 4.2, c0: bodyRim, c1: bodyDk },
+      { bx: 0, tx: lean, ty: -28.5, w: 5.5, c0: '#ffffff', c1: bodyCol },
+    ];
+    for (const sp of spires) {
+      g.beginPath();
+      g.moveTo(sp.bx - sp.w, -3.5);
+      g.lineTo(sp.tx, sp.ty);
+      g.lineTo(sp.bx + sp.w, -3.5);
+      g.closePath();
+      fillStroke(linGrad(sp.tx - 3, sp.ty, sp.bx + 4, -3, sp.c0, sp.c1, bodyDeep), 1.8);
+      // Specular internal refraction facet
+      g.fillStyle = 'rgba(255,255,255,0.42)';
+      g.beginPath();
+      g.moveTo(sp.tx, sp.ty + 1.5);
+      g.lineTo(sp.bx - sp.w * 0.55, -5.5);
+      g.lineTo(sp.bx + sp.w * 0.1, -6.5);
+      g.closePath();
+      g.fill();
+    }
+    // Glowing inner crystal eyes
+    g.fillStyle = winding ? '#fef08a' : '#38bdf8';
+    g.fillRect(fDir * 2.2 - 3.2, -13.5, 2.2, 2.4);
+    g.fillRect(fDir * 2.2 + 0.8, -13.5, 2.2, 2.4);
+
+  // =========================================================================
+  // 9. LEAPER — Predatory crouched beast-hound with dorsal spikes & razor claws
+  // =========================================================================
+  } else if (spr === 'leaper') {
+    const crouch = winding ? 3.5 : 0;
+    // Sweeping barbed predator tail
+    g.strokeStyle = ink;
+    g.lineWidth = 3.8;
+    g.beginPath();
+    g.moveTo(-fDir * 9, -10 + crouch);
+    g.quadraticCurveTo(-fDir * 16, -15 + crouch, -fDir * 14, -21 + Math.sin(t * 9 + seed) * 2);
+    g.stroke();
+    g.strokeStyle = bodyDk;
+    g.lineWidth = 2.0;
+    g.stroke();
+    // Muscular coiled haunches & forelegs
+    g.beginPath();
+    g.ellipse(-fDir * 6.5, -6 + crouch * 0.5 + st * 0.3, 4.8, 5.5, -fDir * 0.25, 0, Math.PI * 2);
+    fillStroke(linGrad(-10, -11, -3, 0, bodyCol, bodyDeep), 1.8);
+    g.beginPath();
+    g.rect(fDir * 3.5 - 2, -6.5 - st * 0.3, 4.0, 6.8);
+    fillStroke(bodyDk, 1.7);
+    // Sleek arched predatory spine & chest
+    g.beginPath();
+    g.moveTo(-fDir * 11, -9 + crouch);
+    g.quadraticCurveTo(0, -19 + crouch, fDir * 10, -13.5 + crouch);
+    g.quadraticCurveTo(fDir * 6, -5 + crouch, -fDir * 9, -5.5 + crouch);
+    g.closePath();
+    fillStroke(linGrad(-9, -18, 9, -5, bodyRim, bodyCol, bodyDeep), 2.0);
+    // Bone dorsal ridge spines
+    g.fillStyle = boneHi;
+    g.strokeStyle = ink;
+    g.lineWidth = 1.2;
+    for (let si = -1; si <= 1; si++) {
+      g.beginPath();
+      g.moveTo(si * 4 - 1.8, -14.5 + crouch);
+      g.lineTo(si * 4 - fDir * 2.5, -20.5 + crouch);
+      g.lineTo(si * 4 + 1.8, -14.0 + crouch);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+    // Snarling fanged wolf/panther snout + swept ears
+    const hx = fDir * 10.5;
+    const hy = -14.5 + crouch;
+    g.beginPath();
+    g.moveTo(hx - fDir * 4.5, hy - 4.5);
+    g.lineTo(hx + fDir * 6.5, hy - 1.5);
+    g.lineTo(hx + fDir * 5.0, hy + 3.2);
+    g.lineTo(hx - fDir * 4.5, hy + 3.0);
+    g.closePath();
+    fillStroke(linGrad(hx - 4, hy - 5, hx + 5, hy + 3, bodyHi, bodyCol, bodyDeep), 1.8);
+    // Swept pointed ears
+    g.beginPath();
+    g.moveTo(hx - fDir * 1, hy - 4);
+    g.lineTo(hx - fDir * 7, hy - 10.5);
+    g.lineTo(hx - fDir * 3.8, hy - 2.5);
+    g.closePath();
+    fillStroke(bodyDeep, 1.4);
+    // White fangs + glowing eye
+    g.fillStyle = '#ffffff';
+    g.fillRect(hx + fDir * 2.5, hy + 1.0, 1.8, 2.2);
+    g.fillStyle = winding ? '#ff5d6c' : '#fde047';
+    g.fillRect(hx + fDir * 0.5 - 1, hy - 2.4, 2.5, 2.0);
+    // Sweeping razor foreclaws (drawn back/raised on windup)
+    g.strokeStyle = ink;
+    g.lineWidth = 3.8;
+    g.beginPath();
+    g.moveTo(fDir * 6.5, -9 + crouch);
+    g.lineTo(fDir * (winding ? 18 : 14), winding ? -19 : -4);
+    g.moveTo(fDir * 5, -6.5 + crouch);
+    g.lineTo(fDir * (winding ? 16 : 12), winding ? -14 : -1.5);
+    g.stroke();
+    g.strokeStyle = winding ? '#ffffff' : steelHi;
     g.lineWidth = 1.9;
     g.stroke();
-    g.strokeStyle = winding ? '#ffe066' : '#e2e8f0';
-    g.lineWidth = winding ? 1.8 : 1.1;
+
+  // =========================================================================
+  // 10. STALKER — Elongated 6-legged carapace hunter with 2-bone IK limbs & scythe arms
+  // =========================================================================
+  } else if (spr === 'stalker') {
+    const crouch = winding ? -2.5 : 0;
+    // 6 tall arched 2-bone IK insectoid legs
+    for (let li = -1; li <= 1; li++) {
+      const lx = li * 4.5;
+      const ph = t * 14 + li * 2 + seed;
+      for (const side of [-1, 1] as const) {
+        const lift = moving ? Math.max(0, Math.sin(ph) * side) * 2.6 : 0;
+        const tx = lx + side * 12;
+        const ty = -0.5 - lift;
+        const ik = solveTwoBoneIK2D(lx, -8 + crouch, tx, ty, 7.6, 8.2, side === 1 ? -1 : 1);
+        g.strokeStyle = ink;
+        g.lineWidth = 3.4;
+        g.beginPath();
+        g.moveTo(lx, -8 + crouch);
+        g.lineTo(ik.jointX, ik.jointY);
+        g.lineTo(ik.endX, ik.endY);
+        g.stroke();
+        g.strokeStyle = bodyDk;
+        g.lineWidth = 1.5;
+        g.stroke();
+      }
+    }
+    // Segmented arched mantis carapace
     g.beginPath();
-    g.moveTo(x + fDir * (winding ? 2 : 6), dy - 13);
-    g.lineTo(bx + fDir * (winding ? 10 : 5), dy - 13);
+    g.ellipse(-fDir * 2, -9.5 + crouch, 10.5, 5.8, -fDir * 0.14, 0, Math.PI * 2);
+    fillStroke(linGrad(-10, -15, 10, -4, bodyRim, bodyCol, bodyDeep), 2.0);
+    // Armor rib plates
+    g.strokeStyle = ink;
+    g.lineWidth = 1.3;
+    for (let pi = -1; pi <= 1; pi++) {
+      g.beginPath();
+      g.moveTo(pi * 4.2 - 1, -14.5 + crouch);
+      g.lineTo(pi * 4.2 + 1, -4.5 + crouch);
+      g.stroke();
+    }
+    // Angular triangular mantis head
+    const hx = fDir * 9.5;
+    const hy = -13 + crouch;
+    g.beginPath();
+    g.moveTo(hx - fDir * 3, hy - 4.5);
+    g.lineTo(hx + fDir * 4.5, hy - 2.0);
+    g.lineTo(hx + fDir * 1.5, hy + 4.0);
+    g.lineTo(hx - fDir * 4, hy + 1.5);
+    g.closePath();
+    fillStroke(linGrad(hx - 3, hy - 4, hx + 4, hy + 4, bodyHi, bodyCol, bodyDeep), 1.8);
+    // Hunter eye cluster
+    g.fillStyle = winding ? '#ff5d6c' : '#fde047';
+    g.fillRect(hx + fDir * 1.0 - 1, hy - 2.0, 2.3, 2.0);
+    g.fillRect(hx - fDir * 1.2, hy - 0.2, 1.6, 1.6);
+    // Sweeping curved mantis-scythe forelimbs (reared high on windup!)
+    const sTipX = fDir * (winding ? 16.5 : 17.5);
+    const sTipY = winding ? -27.5 : -6.5;
+    g.beginPath();
+    g.moveTo(fDir * 6.5, -10.5 + crouch);
+    g.quadraticCurveTo(fDir * 15, winding ? -22 : -16, sTipX, sTipY);
+    g.quadraticCurveTo(fDir * 11, winding ? -19 : -12, fDir * 5.5, -8.0 + crouch);
+    g.closePath();
+    fillStroke(linGrad(fDir * 6, -24, sTipX, sTipY, winding ? '#fef08a' : steelHi, steelMid, steelDk), 1.8);
+
+  // =========================================================================
+  // 11. WEAVER — Bloated venom-abdomen brood-spider with 8 2-bone IK legs
+  // =========================================================================
+  } else if (spr === 'weaver') {
+    const crouch = winding ? -2.2 : 0;
+    // 8 tall jointed 2-bone IK spider legs
+    for (let li = 0; li < 4; li++) {
+      const lx = -5.5 + li * 3.6;
+      const ph = t * 15 + li * 1.6 + seed;
+      for (const side of [-1, 1] as const) {
+        const lift = moving ? Math.max(0, Math.sin(ph) * side) * 2.4 : 0;
+        const tx = lx + side * 14;
+        const ty = -0.5 - lift;
+        const ik = solveTwoBoneIK2D(lx, -8 + crouch, tx, ty, 8.8, 9.2, side === 1 ? -1 : 1);
+        g.strokeStyle = ink;
+        g.lineWidth = 3.0;
+        g.beginPath();
+        g.moveTo(lx, -8 + crouch);
+        g.lineTo(ik.jointX, ik.jointY);
+        g.lineTo(ik.endX, ik.endY);
+        g.stroke();
+        g.strokeStyle = '#3f3f46';
+        g.lineWidth = 1.3;
+        g.stroke();
+      }
+    }
+    // Massive bloated striped venom abdomen in rear
+    const ax = -fDir * 6.8;
+    const ay = -12.5 + crouch + b * 0.4;
+    g.beginPath();
+    g.ellipse(ax, ay, 8.8, 7.6, -fDir * 0.22, 0, Math.PI * 2);
+    fillStroke(linGrad(ax - 7, ay - 7, ax + 7, ay + 7, bodyHi, bodyDk, '#090d16'), 2.1);
+    // Glowing hourglass venom markings
+    g.fillStyle = winding ? '#fef08a' : '#a3e635';
+    g.beginPath();
+    g.moveTo(ax, ay - 4.2);
+    g.lineTo(ax + 3.0, ay - 1.2);
+    g.lineTo(ax, ay + 4.0);
+    g.lineTo(ax - 3.0, ay - 1.2);
+    g.closePath();
+    g.fill();
+    // Cephalothorax + 4 glowing spider eyes + dripping venom fangs
+    g.beginPath();
+    g.ellipse(fDir * 4.5, -8.5 + crouch, 6.2, 4.8, 0, 0, Math.PI * 2);
+    fillStroke(linGrad(0, -13, 9, -4, bodyCol, bodyDeep), 1.9);
+    g.fillStyle = '#a3e635';
+    g.fillRect(fDir * 7.2 - 1, -10.5 + crouch, 2.0, 2.0);
+    g.fillRect(fDir * 9.0 - 1, -9.2 + crouch, 1.7, 1.7);
+    g.fillRect(fDir * 5.2 - 1, -9.8 + crouch, 1.5, 1.5);
+    // Venom fangs
+    g.strokeStyle = '#bef264';
+    g.lineWidth = 1.9;
+    g.beginPath();
+    g.moveTo(fDir * 9.2, -7.2 + crouch);
+    g.lineTo(fDir * 11.2, -3.0 + crouch);
+    g.moveTo(fDir * 7.6, -6.6 + crouch);
+    g.lineTo(fDir * 9.2, -2.5 + crouch);
     g.stroke();
-  } else {
-    // 25. WALKER — Grounded crypt raider / shambler with multi-tone armor, belted tunic, rimmed buckler & crossguarded blade
-    g.fillStyle = '#090d16';
-    g.fillRect(x - 5.2, dy - 5.6 + stride * 0.4, 4.6, 5.6);
-    g.fillRect(x + 0.6, dy - 5.6 - stride * 0.4, 4.6, 5.6);
-    g.fillStyle = darkIron;
-    g.fillRect(x - 4.4, dy - 5 + stride * 0.4, 3.2, 4.6);
-    g.fillRect(x + 1.2, dy - 5 - stride * 0.4, 3.2, 4.6);
-    g.fillStyle = '#090d16';
+
+  // =========================================================================
+  // 12. GOLEM — Monolithic carved rune-basalt construct with boulder pauldrons
+  // =========================================================================
+  } else if (spr === 'golem') {
+    const wR = Math.max(13, rad * 0.95);
+    // Heavy chiseled basalt 2-bone IK pillar legs
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 5.8, -9.5, t * 8.5 + seed, moving, side, fDir, 2.6, 1.9, 4.9, 4.9, 0.5);
+      g.strokeStyle = ink;
+      g.lineWidth = 7.4;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = '#475569';
+      g.lineWidth = 4.6;
+      g.stroke();
+    }
+    // Tapered angular rune-monolith torso
     g.beginPath();
-    g.ellipse(x, dy - 11.5, rad * 0.94, rad * 0.8, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyDk;
+    g.moveTo(-wR - 2, -26 + b * 0.5);
+    g.lineTo(wR + 2, -26 + b * 0.5);
+    g.lineTo(wR * 0.72, -8);
+    g.lineTo(-wR * 0.72, -8);
+    g.closePath();
+    fillStroke(linGrad(-wR, -27, wR, -8, bodyHi, bodyCol, '#1e293b'), 2.2);
+    // Jagged asymmetric boulder pauldrons
     g.beginPath();
-    g.ellipse(x, dy - 11.5, rad * 0.8, rad * 0.66, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = bodyHi;
+    g.moveTo(-wR - 6, -24 + b * 0.5);
+    g.lineTo(-wR + 1, -33 + b * 0.5);
+    g.lineTo(-wR + 7, -25 + b * 0.5);
+    g.lineTo(-wR - 1, -17 + b * 0.5);
+    g.closePath();
+    fillStroke(linGrad(-wR - 5, -33, -wR + 5, -18, '#94a3b8', bodyCol, '#1e293b'), 2.0);
     g.beginPath();
-    g.ellipse(x - 1.5, dy - 12.6, rad * 0.50, rad * 0.40, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#78350f';
-    g.fillRect(x - rad * 0.65, dy - 9.2, rad * 1.3, 2.8);
-    g.fillStyle = '#fbbf24';
-    g.fillRect(x - 1.5, dy - 9.4, 3, 3.2);
-    // Outlined iron cap / skull head with brow rim + glowing eyes
-    g.fillStyle = '#090d16';
+    g.moveTo(wR + 6, -23 + b * 0.5);
+    g.lineTo(wR - 1, -31.5 + b * 0.5);
+    g.lineTo(wR - 6.5, -24 + b * 0.5);
+    g.lineTo(wR + 1, -17 + b * 0.5);
+    g.closePath();
+    fillStroke(linGrad(wR - 5, -31, wR + 5, -18, '#94a3b8', bodyDk, '#0f172a'), 2.0);
+    // Carved glowing arcane rune fissures across chest
+    g.strokeStyle = winding ? '#ffffff' : '#38bdf8';
+    g.lineWidth = winding ? 2.4 : 1.7;
     g.beginPath();
-    g.arc(x, dy - 19.5, 5.8, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#94a3b8';
+    g.moveTo(-6, -23 + b * 0.5);
+    g.lineTo(0, -17 + b * 0.5);
+    g.lineTo(-4, -11);
+    g.moveTo(5, -22 + b * 0.5);
+    g.lineTo(0, -17 + b * 0.5);
+    g.lineTo(4, -12);
+    g.stroke();
+    // Floating carved rune-headstone
     g.beginPath();
-    g.arc(x, dy - 19.5, 4.6, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#e2e8f0';
+    g.moveTo(-5.5, -27 + b * 0.5);
+    g.lineTo(-4.0, -35.5 + b * 0.5);
+    g.lineTo(4.0, -35.5 + b * 0.5);
+    g.lineTo(5.5, -27 + b * 0.5);
+    g.closePath();
+    fillStroke(linGrad(-5, -35, 5, -27, '#cbd5e1', '#475569', '#1e293b'), 1.9);
+    g.fillStyle = winding ? '#ffffff' : '#7fe0ff';
+    g.fillRect(fDir * 0.8 - 3.2, -32 + b * 0.5, 6.4, 2.2);
+    // Colossal cracked stone fists (hoisted high overhead for slam on windup!)
+    const fy = winding ? -38 : -8.5 + b * 0.4;
+    const fxOff = winding ? wR + 1 : wR + 4.5;
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(side * (fxOff - 4.5), fy - 5);
+      g.lineTo(side * (fxOff + 4.5), fy - 4);
+      g.lineTo(side * (fxOff + 5.5), fy + 4.5);
+      g.lineTo(side * (fxOff - 4.0), fy + 5.5);
+      g.closePath();
+      fillStroke(linGrad(side * fxOff - 4, fy - 5, side * fxOff + 5, fy + 5, '#cbd5e1', '#64748b', '#1e293b'), 2.0);
+    }
+
+  // =========================================================================
+  // 13. COLOSSUS — Riveted bronze-and-obsidian furnace giant with smokestacks
+  // =========================================================================
+  } else if (spr === 'colossus') {
+    const wR = Math.max(14, rad * 0.98);
+    // Twin back iron furnace smokestacks venting embers
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.rect(side * 8.5 - 3, -38 + b * 0.5, 6, 13);
+      fillStroke(linGrad(side * 8 - 3, -38, side * 8 + 3, -25, '#78716c', '#292524'), 1.8);
+      // Glowing ember puffs
+      const puffY = -40 - ((t * 14 + (side > 0 ? 5 : 0)) % 8);
+      radGlow(side * 8.5, puffY, 4.5, 'rgba(251,146,60,0.65)', 'rgba(251,146,60,0)');
+    }
+    // Armored 2-bone IK piston greaves
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 6.2, -10.5, t * 8 + seed, moving, side, fDir, 2.6, 1.9, 5.4, 5.4, 0.5);
+      g.strokeStyle = ink;
+      g.lineWidth = 8.0;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = '#78350f';
+      g.lineWidth = 5.0;
+      g.stroke();
+    }
+    // Broad riveted bronze boiler chassis
     g.beginPath();
-    g.arc(x - 0.8, dy - 20.5, 2.6, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#090d16';
-    g.fillRect(x + fDir * 1.0 - 2.6, dy - 20.5, 5.2, 2.2);
-    g.fillStyle = winding ? '#ffe066' : '#ff5d6c';
-    g.fillRect(x + fDir * 1.2 - 2, dy - 20.2, 1.8, 1.6);
-    g.fillRect(x + fDir * 1.2 + 0.6, dy - 20.2, 1.8, 1.6);
-    // Outlined round iron buckler with highlight rim
-    g.fillStyle = '#090d16';
+    g.moveTo(-wR - 3, -26.5 + b * 0.5);
+    g.lineTo(wR + 3, -26.5 + b * 0.5);
+    g.lineTo(wR * 0.85, -9);
+    g.lineTo(-wR * 0.85, -9);
+    g.closePath();
+    fillStroke(linGrad(-wR, -27, wR, -9, '#f59e0b', '#92400e', '#292524'), 2.2);
+    // Recessed blazing furnace belly grate
+    g.fillStyle = winding ? '#ffffff' : '#fb923c';
+    g.fillRect(-7, -21 + b * 0.5, 14, 9.5);
+    g.strokeStyle = ink;
+    g.lineWidth = 1.8;
+    g.strokeRect(-7, -21 + b * 0.5, 14, 9.5);
+    for (let gi = -4; gi <= 4; gi += 4) {
+      g.beginPath();
+      g.moveTo(gi, -21 + b * 0.5);
+      g.lineTo(gi, -11.5 + b * 0.5);
+      g.stroke();
+    }
+    // Domed iron diving/furnace helm with horizontal visor slit
     g.beginPath();
-    g.arc(x - fDir * 7.5, dy - 11.5, 5.0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#64748b';
+    g.arc(0, -29.5 + b * 0.5, 7.2, Math.PI, Math.PI * 2);
+    g.lineTo(7.2, -25.5 + b * 0.5);
+    g.lineTo(-7.2, -25.5 + b * 0.5);
+    g.closePath();
+    fillStroke(linGrad(-7, -36, 7, -25, '#fde68a', '#b45309', '#451a03'), 2.0);
+    g.fillStyle = winding ? '#ffffff' : '#fde047';
+    g.fillRect(-4.5, -30.5 + b * 0.5, 9.0, 2.2);
+    // Heated molten hammer-fists
+    const fy = winding ? -36 : -10;
+    for (const side of [-1, 1]) {
+      const fx = side * (wR + 4.5);
+      g.beginPath();
+      g.rect(fx - 5.2, fy - 5.2, 10.4, 10.4);
+      fillStroke(linGrad(fx - 5, fy - 5, fx + 5, fy + 5, winding ? '#fef08a' : '#f97316', '#9a3412', '#1c1917'), 2.0);
+    }
+
+  // =========================================================================
+  // 14. PLAGUEHULK — Asymmetric hunched bloated fungal-abomination
+  // =========================================================================
+  } else if (spr === 'plaguehulk') {
+    const wR = Math.max(13, rad * 0.96);
+    // Stumpy asymmetrical legs
     g.beginPath();
-    g.arc(x - fDir * 7.5, dy - 11.5, 3.8, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#cbd5e1';
-    g.fillRect(x - fDir * 7.5 - 1, dy - 12.5, 2, 2);
-    // Outlined notched blade with crossguard
-    const bTipX = x + fDir * (winding ? 11 : 15);
-    const bTipY = winding ? dy - 26 : dy - 7;
-    g.strokeStyle = '#090d16';
+    g.rect(-9.5, -8 + st * 0.35, 7.0, 8.5);
+    g.rect(2.5, -8 - st * 0.35, 6.2, 8.5);
+    fillStroke('#365314', 1.9);
+    // Hunched lopsided bloated torso
+    g.beginPath();
+    g.moveTo(-wR - 2, -13);
+    g.quadraticCurveTo(-wR - 4, -31 + b, -2, -31 + b);
+    g.quadraticCurveTo(wR + 4, -27 + b, wR, -12);
+    g.quadraticCurveTo(0, -5, -wR - 2, -13);
+    g.closePath();
+    fillStroke(linGrad(-wR, -31, wR, -7, bodyHi, bodyCol, '#1a2e05'), 2.2);
+    // Exposed pale rib-bones through torn hide
+    g.strokeStyle = boneHi;
+    g.lineWidth = 1.8;
+    for (let ri = 0; ri < 3; ri++) {
+      g.beginPath();
+      g.moveTo(-5, -19 + ri * 3.2);
+      g.quadraticCurveTo(0, -17.5 + ri * 3.2, 4.5, -19.5 + ri * 3.2);
+      g.stroke();
+    }
+    // Glowing translucent toxic spore-pustules along hunched back
+    const pPulse = 1 + Math.sin(t * 6 + seed) * 0.14;
+    const pustules = [
+      { px: -7.5, py: -25 + b, r: 4.8 * pPulse },
+      { px: -1.5, py: -29 + b, r: 3.8 * pPulse },
+      { px: 6.5, py: -23 + b, r: 4.2 * pPulse },
+    ];
+    for (const p of pustules) {
+      g.beginPath();
+      g.arc(p.px, p.py, p.r, 0, Math.PI * 2);
+      fillStroke(linGrad(p.px - p.r, p.py - p.r, p.px + p.r, p.py + p.r, '#ecfccb', '#a3e635', '#4d7c0f'), 1.5);
+    }
+    // Low-set sunken head with glowing acid eyes
+    g.beginPath();
+    g.arc(fDir * 4.5, -22.5 + b * 0.5, 5.2, 0, Math.PI * 2);
+    fillStroke(linGrad(0, -27, 9, -18, '#65a30d', '#365314'), 1.8);
+    g.fillStyle = winding ? '#ffffff' : '#d9f99d';
+    g.fillRect(fDir * 5.2 - 2.2, -23.5 + b * 0.5, 2.0, 2.0);
+    g.fillRect(fDir * 5.2 + 0.8, -23.5 + b * 0.5, 2.0, 2.0);
+    // Asymmetric oversized mutated club-arm (raised high on windup!)
+    const cx = fDir * (wR + 3.5);
+    const cy = winding ? -34 : -7.5;
+    g.beginPath();
+    g.ellipse(cx, cy, 6.8, 8.2, fDir * 0.25, 0, Math.PI * 2);
+    fillStroke(linGrad(cx - 6, cy - 7, cx + 6, cy + 7, '#a3e635', bodyCol, '#1a2e05'), 2.1);
+
+  // =========================================================================
+  // 15. BRUTE — Wide hunched horned berserker with fur mantle & twin-bearded axe
+  // =========================================================================
+  } else if (spr === 'brute') {
+    const wR = Math.max(12, rad * 0.94);
+    // Heavy 2-bone IK fur-trimmed boots
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 5.0, -8.0, t * 10 + seed, moving, side, fDir, 2.8, 2.1, 4.2, 4.2, 0.5);
+      g.strokeStyle = ink;
+      g.lineWidth = 6.2;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = '#5c2d0c';
+      g.lineWidth = 3.8;
+      g.stroke();
+    }
+    // Broad scarred torso + leather X-harness
+    g.beginPath();
+    g.moveTo(-wR - 1, -23 + b * 0.4);
+    g.lineTo(wR + 1, -23 + b * 0.4);
+    g.lineTo(wR * 0.72, -7);
+    g.lineTo(-wR * 0.72, -7);
+    g.closePath();
+    fillStroke(linGrad(-wR, -23, wR, -7, bodyHi, bodyCol, bodyDeep), 2.1);
+    // Crossed leather chest straps + iron buckle
+    g.strokeStyle = '#451a03';
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(-wR * 0.7, -21);
+    g.lineTo(wR * 0.65, -8.5);
+    g.moveTo(wR * 0.7, -21);
+    g.lineTo(-wR * 0.65, -8.5);
+    g.stroke();
+    // Shaggy wolf-fur shoulder mantle + spiked pauldrons
+    g.beginPath();
+    g.moveTo(-wR - 5, -18 + b * 0.4);
+    g.lineTo(-wR - 2, -26 + b * 0.4);
+    g.lineTo(0, -23 + b * 0.4);
+    g.lineTo(wR + 2, -26 + b * 0.4);
+    g.lineTo(wR + 5, -18 + b * 0.4);
+    g.lineTo(wR - 2, -16 + b * 0.4);
+    g.lineTo(-wR + 2, -16 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-wR, -26, wR, -16, '#78716c', '#44403c', '#1c1917'), 1.9);
+    // Horned iron berserker helm
+    g.beginPath();
+    g.arc(0, -26.5 + b * 0.4, 6.0, 0, Math.PI * 2);
+    fillStroke(linGrad(-5, -32, 5, -21, steelHi, steelMid, steelDk), 1.9);
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(side * 4.5, -28 + b * 0.4);
+      g.quadraticCurveTo(side * 12, -29 + b * 0.4, side * 11, -36 + b * 0.4);
+      g.quadraticCurveTo(side * 8.5, -31 + b * 0.4, side * 3, -30.5 + b * 0.4);
+      g.closePath();
+      fillStroke(boneHi, 1.5);
+    }
+    g.fillStyle = ink;
+    g.fillRect(fDir * 1.0 - 3.2, -27.2 + b * 0.4, 6.4, 2.4);
+    g.fillStyle = winding ? '#fef08a' : '#ff5d6c';
+    g.fillRect(fDir * 1.0 - 2.2, -26.8 + b * 0.4, 1.8, 1.6);
+    g.fillRect(fDir * 1.0 + 0.6, -26.8 + b * 0.4, 1.8, 1.6);
+    // Colossal twin-bearded greataxe (hoisted overhead on windup!)
+    const axBaseX = fDir * (wR * 0.65);
+    const axBaseY = -13;
+    const axTopX = winding ? fDir * 4 : fDir * (wR + 11);
+    const axTopY = winding ? -39 : -22;
+    g.strokeStyle = ink;
     g.lineWidth = 4.2;
     g.beginPath();
-    g.moveTo(x + fDir * 6, dy - 12);
-    g.lineTo(bTipX, bTipY);
+    g.moveTo(axBaseX, axBaseY);
+    g.lineTo(axTopX, axTopY);
     g.stroke();
-    g.strokeStyle = winding ? '#ffe066' : trimSteel;
-    g.lineWidth = 2.3;
+    g.strokeStyle = '#78350f';
+    g.lineWidth = 2.1;
     g.stroke();
-    g.fillStyle = '#fbbf24';
-    g.fillRect(x + fDir * 6 - 1.2, dy - 13.2, 2.4, 2.4);
+    // Double-crescent steel axe head
+    const aAng = Math.atan2(axTopY - axBaseY, axTopX - axBaseX);
+    g.save();
+    g.translate(axTopX, axTopY);
+    g.rotate(aAng);
+    g.beginPath();
+    g.moveTo(-4, -9.5);
+    g.quadraticCurveTo(4, -5, -4, 9.5);
+    g.lineTo(-8, 6);
+    g.quadraticCurveTo(-2, 0, -8, -6);
+    g.closePath();
+    fillStroke(linGrad(-8, -9, 3, 9, winding ? '#fef08a' : steelHi, steelMid, steelDk), 1.8);
+    g.restore();
+
+  // =========================================================================
+  // 16. BASTION — Impenetrable fortress-knight with towering cathedral greatshield
+  // =========================================================================
+  } else if (spr === 'bastion') {
+    const wR = Math.max(12, rad * 0.94);
+    // Heavy armored 2-bone IK sabatons & tassets
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 4.8, -8.0, t * 9.5 + seed, moving, side, fDir, 2.6, 1.9, 4.2, 4.2, 0.5);
+      g.strokeStyle = ink;
+      g.lineWidth = 6.0;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = steelDk;
+      g.lineWidth = 3.6;
+      g.stroke();
+    }
+    // Thick Gothic fortress cuirass
+    g.beginPath();
+    g.moveTo(-wR, -23.5 + b * 0.35);
+    g.lineTo(wR, -23.5 + b * 0.35);
+    g.lineTo(wR * 0.82, -7.5);
+    g.lineTo(-wR * 0.82, -7.5);
+    g.closePath();
+    fillStroke(linGrad(-wR, -24, wR, -7, steelHi, bodyCol, steelDk), 2.1);
+    // Heavy flat-top bucket greathelm with gilded cross-slit
+    g.beginPath();
+    g.rect(-6.2, -33.5 + b * 0.35, 12.4, 11.5);
+    fillStroke(linGrad(-6, -33, 6, -22, steelHi, steelMid, steelDk), 2.0);
+    g.strokeStyle = goldMid;
+    g.lineWidth = 2.0;
+    g.beginPath();
+    g.moveTo(fDir * 1.2, -32.5 + b * 0.35);
+    g.lineTo(fDir * 1.2, -23 + b * 0.35);
+    g.moveTo(-4.5, -28.5 + b * 0.35);
+    g.lineTo(4.5, -28.5 + b * 0.35);
+    g.stroke();
+    g.fillStyle = winding ? '#fef08a' : '#ff5d6c';
+    g.fillRect(fDir * 1.2 - 3.2, -29.2 + b * 0.35, 6.4, 1.5);
+    // Spiked flanged morningstar raised on weapon flank
+    const mx = -fDir * (wR + 3);
+    const my = winding ? -35 : -24;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.8;
+    g.beginPath();
+    g.moveTo(-fDir * (wR - 2), -14);
+    g.lineTo(mx, my);
+    g.stroke();
+    g.strokeStyle = '#78350f';
+    g.lineWidth = 1.9;
+    g.stroke();
+    g.beginPath();
+    g.arc(mx, my, 4.8, 0, Math.PI * 2);
+    fillStroke(winding ? '#fef08a' : steelHi, 1.7);
+    // TOWERING ARCHED CATHEDRAL GREATSHIELD dominating front flank
+    const shX = fDir * (wR * 0.55);
+    const shY = winding ? -27 : -25;
+    g.beginPath();
+    g.moveTo(shX - 7.5, shY + 3);
+    g.quadraticCurveTo(shX, shY - 4.5, shX + 7.5, shY + 3);
+    g.lineTo(shX + 6.8, shY + 21);
+    g.lineTo(shX, shY + 26.5);
+    g.lineTo(shX - 6.8, shY + 21);
+    g.closePath();
+    fillStroke(linGrad(shX - 7, shY, shX + 7, shY + 26, '#475569', '#1e293b', '#0f172a'), 2.2);
+    // Gilded cathedral cross emblem + gold trim on shield
+    g.strokeStyle = winding ? '#fef08a' : goldMid;
+    g.lineWidth = 1.8;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(shX, shY + 3);
+    g.lineTo(shX, shY + 22);
+    g.moveTo(shX - 4.5, shY + 10);
+    g.lineTo(shX + 4.5, shY + 10);
+    g.stroke();
+
+  // =========================================================================
+  // 17. SENTINEL — Tall regal halberdier-paladin with sweeping plume & poleaxe
+  // =========================================================================
+  } else if (spr === 'sentinel') {
+    const wR = Math.max(10.5, rad * 0.88);
+    // Flowing royal war-cape
+    g.beginPath();
+    g.moveTo(-wR * 0.8, -22);
+    g.lineTo(wR * 0.8, -22);
+    g.lineTo(wR + 3 - fDir * 3, -1);
+    g.lineTo(-wR - 3 - fDir * 3, -1);
+    g.closePath();
+    fillStroke(linGrad(-wR, -22, wR, -1, bodyHi, bodyCol, bodyDeep), 1.8);
+    // Fluted 2-bone IK greaves
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 4.2, -9.2, t * 11 + seed, moving, side, fDir, 3.0, 2.2, 4.4, 4.4, 0);
+      g.strokeStyle = ink;
+      g.lineWidth = 5.4;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = steelMid;
+      g.lineWidth = 3.0;
+      g.stroke();
+    }
+    // Sculpted Gothic fluted cuirass + layered pauldrons
+    g.beginPath();
+    g.moveTo(-wR, -23 + b * 0.4);
+    g.lineTo(wR, -23 + b * 0.4);
+    g.lineTo(wR * 0.68, -8);
+    g.lineTo(-wR * 0.68, -8);
+    g.closePath();
+    fillStroke(linGrad(-wR, -23, wR, -8, steelHi, steelMid, steelDk), 2.0);
+    // Gold sash & shoulder trim
+    g.fillStyle = goldMid;
+    g.fillRect(-wR * 0.72, -10.5, wR * 1.44, 2.4);
+    // Regal armet helm with sweeping crimson/gold crest plume
+    g.beginPath();
+    g.moveTo(-2, -32 + b * 0.4);
+    g.quadraticCurveTo(-fDir * 10, -40 + b * 0.4, -fDir * 14, -27 + Math.sin(t * 7) * 1.5);
+    g.quadraticCurveTo(-fDir * 7, -30 + b * 0.4, -1, -28 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-12, -38, 0, -27, '#f87171', '#b91c1c', '#450a0a'), 1.5);
+    g.beginPath();
+    g.arc(0, -27.5 + b * 0.4, 5.6, 0, Math.PI * 2);
+    fillStroke(linGrad(-5, -33, 5, -22, steelHi, steelMid, steelDk), 1.9);
+    g.fillStyle = ink;
+    g.fillRect(fDir * 1.0 - 2.6, -28.2 + b * 0.4, 5.4, 2.0);
+    g.fillStyle = winding ? '#fef08a' : '#7fe0ff';
+    g.fillRect(fDir * 1.0 - 1.8, -27.9 + b * 0.4, 3.8, 1.3);
+    // Towering Gothic Poleaxe Halberd (couches forward on windup!)
+    const hx0 = fDir * (wR - 1);
+    const hy0 = winding ? -16 : -2;
+    const hx1 = fDir * (winding ? wR + 18 : wR + 6);
+    const hy1 = winding ? -19 : -38;
+    g.strokeStyle = ink;
+    g.lineWidth = 4.0;
+    g.beginPath();
+    g.moveTo(hx0, hy0);
+    g.lineTo(hx1, hy1);
+    g.stroke();
+    g.strokeStyle = '#78350f';
+    g.lineWidth = 2.0;
+    g.stroke();
+    // Halberd axe blade + top spear spike
+    const hAng = Math.atan2(hy1 - hy0, hx1 - hx0);
+    g.save();
+    g.translate(hx1, hy1);
+    g.rotate(hAng);
+    g.beginPath();
+    g.moveTo(8, 0);
+    g.lineTo(-1, -2.5);
+    g.lineTo(-5, -8.5);
+    g.quadraticCurveTo(2, -4, -3, 0);
+    g.lineTo(-5, 4.5);
+    g.lineTo(-1, 2.5);
+    g.closePath();
+    fillStroke(linGrad(-5, -8, 8, 4, winding ? '#fef08a' : steelHi, steelMid, steelDk), 1.5);
+    g.restore();
+
+  // =========================================================================
+  // 18. REAPER — Tall hooded wraith-executioner with colossal crescent scythe
+  // =========================================================================
+  } else if (spr === 'reaper') {
+    const hover = Math.sin(t * 4.5 + seed) * 2.2;
+    // Shredded multi-tail floating necrotic shroud
+    g.beginPath();
+    g.moveTo(0, -35 + hover);
+    g.lineTo(11, -22 + hover);
+    g.lineTo(13, -1 + hover * 0.4);
+    g.lineTo(7, -6 + hover * 0.5);
+    g.lineTo(3, 1 + hover * 0.4);
+    g.lineTo(-1, -5 + hover * 0.5);
+    g.lineTo(-6, 0.5 + hover * 0.4);
+    g.lineTo(-12.5, -2 + hover * 0.4);
+    g.lineTo(-11, -22 + hover);
+    g.closePath();
+    fillStroke(linGrad(-11, -35, 11, 0, bodyDk, '#1e1b2e', '#07060d'), 2.1);
+    // Pale skeletal ribcage glint beneath torn chest cloth
+    g.strokeStyle = boneHi;
+    g.lineWidth = 1.5;
+    for (let ri = 0; ri < 3; ri++) {
+      g.beginPath();
+      g.moveTo(-4.2, -18.5 + ri * 3.2 + hover);
+      g.lineTo(4.2, -18.5 + ri * 3.2 + hover);
+      g.stroke();
+    }
+    // Deep void hood + twin burning crimson wraith eyes
+    g.beginPath();
+    g.moveTo(0, -35.5 + hover);
+    g.lineTo(6.8, -25.5 + hover);
+    g.lineTo(0, -21 + hover);
+    g.lineTo(-6.8, -25.5 + hover);
+    g.closePath();
+    fillStroke('#05050a', 1.8);
+    g.fillStyle = winding ? '#ffffff' : '#f43f5e';
+    g.fillRect(fDir * 1.2 - 2.6, -27.5 + hover, 2.0, 2.0);
+    g.fillRect(fDir * 1.2 + 0.8, -27.5 + hover, 2.0, 2.0);
+    // Colossal curved crescent war-scythe (sweeps high/wide on windup!)
+    const sx0 = -fDir * 4;
+    const sy0 = -5 + hover * 0.5;
+    const sx1 = fDir * (winding ? 13 : 11);
+    const sy1 = winding ? -39 + hover : -28 + hover;
+    g.strokeStyle = ink;
+    g.lineWidth = 4.0;
+    g.beginPath();
+    g.moveTo(sx0, sy0);
+    g.lineTo(sx1, sy1);
+    g.stroke();
+    g.strokeStyle = '#52525b';
+    g.lineWidth = 1.9;
+    g.stroke();
+    // Sweeping razor crescent blade
+    g.beginPath();
+    g.moveTo(sx1, sy1);
+    g.quadraticCurveTo(sx1 - fDir * 12, sy1 - 7, sx1 - fDir * 20, sy1 + 8);
+    g.quadraticCurveTo(sx1 - fDir * 10, sy1 - 1, sx1 - fDir * 2, sy1 + 3.5);
+    g.closePath();
+    fillStroke(linGrad(sx1 - fDir * 18, sy1 - 6, sx1, sy1 + 6, winding ? '#fef08a' : '#f8fafc', '#94a3b8', '#334155'), 1.8);
+
+  // =========================================================================
+  // 19. CRYOLANCER — Sleek glacial-armored knight with frost fins & ice-lance
+  // =========================================================================
+  } else if (spr === 'cryolancer') {
+    // Frost-plated 2-bone IK greaves
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 3.8, -7.5, t * 11 + seed, moving, side, fDir, 2.8, 2.1, 3.8, 3.8, 0.5);
+      g.strokeStyle = ink;
+      g.lineWidth = 4.8;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = '#1e3a5f';
+      g.lineWidth = 2.8;
+      g.stroke();
+    }
+    // Fur-edged winter surcoat + glacial plate cuirass
+    g.beginPath();
+    g.moveTo(-9.5, -20.5 + b * 0.4);
+    g.lineTo(9.5, -20.5 + b * 0.4);
+    g.lineTo(7.5, -5.5);
+    g.lineTo(0, -3.5);
+    g.lineTo(-7.5, -5.5);
+    g.closePath();
+    fillStroke(linGrad(-9, -20, 9, -4, '#bae6fd', bodyCol, '#0c4a6e'), 2.0);
+    // Swept jagged frost-crystal shoulder fins
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(side * 6, -19 + b * 0.4);
+      g.lineTo(side * 14.5, -25.5 + b * 0.4);
+      g.lineTo(side * 10.5, -14.5 + b * 0.4);
+      g.closePath();
+      fillStroke(linGrad(side * 6, -25, side * 14, -15, '#e0f2fe', '#38bdf8', '#0369a1'), 1.6);
+    }
+    // 3-spired translucent ice-crown helm
+    g.beginPath();
+    g.moveTo(-6, -21 + b * 0.4);
+    g.lineTo(-7, -29 + b * 0.4);
+    g.lineTo(-3, -25 + b * 0.4);
+    g.lineTo(0, -33.5 + b * 0.4);
+    g.lineTo(3, -25 + b * 0.4);
+    g.lineTo(7, -29 + b * 0.4);
+    g.lineTo(6, -21 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-6, -33, 6, -21, '#f0f9ff', '#7dd3fc', '#0284c7'), 1.8);
+    g.fillStyle = winding ? '#ffffff' : '#38bdf8';
+    g.fillRect(fDir * 0.8 - 2.4, -23.5 + b * 0.4, 1.8, 1.5);
+    g.fillRect(fDir * 0.8 + 0.6, -23.5 + b * 0.4, 1.8, 1.5);
+    // Long faceted crystalline glacier-lance leveled forward
+    const lx0 = -fDir * 7;
+    const lx1 = fDir * (winding ? 26 : 19);
+    const ly = -13.5 + b * 0.3;
+    g.beginPath();
+    g.moveTo(lx0, ly - 1.5);
+    g.lineTo(lx1, ly);
+    g.lineTo(lx0, ly + 2.8);
+    g.closePath();
+    fillStroke(linGrad(lx0, ly - 3, lx1, ly + 3, '#0284c7', '#7dd3fc', winding ? '#ffffff' : '#e0f2fe'), 1.8);
+
+  // =========================================================================
+  // 20. PYRO — Cinder-cultist with horned brazier crown & burning fire-staff
+  // =========================================================================
+  } else if (spr === 'pyro') {
+    const wR = Math.max(10.5, rad * 0.9);
+    // Layered scorched ash-robe with ember hem
+    g.beginPath();
+    g.moveTo(-7, -22 + b * 0.4);
+    g.lineTo(7, -22 + b * 0.4);
+    g.lineTo(wR + 2, -1);
+    g.lineTo(0, 1.5);
+    g.lineTo(-wR - 2, -1);
+    g.closePath();
+    fillStroke(linGrad(-wR, -22, wR, 1, bodyHi, bodyCol, '#431407'), 2.0);
+    // Glowing ember trim hem & volcanic mantle
+    g.strokeStyle = '#fb923c';
+    g.lineWidth = 2.0;
+    g.beginPath();
+    g.moveTo(-wR, -3);
+    g.lineTo(0, -0.5);
+    g.lineTo(wR, -3);
+    g.stroke();
+    // Scorched bronze shoulder mantle
+    g.beginPath();
+    g.moveTo(-10.5, -18 + b * 0.4);
+    g.lineTo(10.5, -18 + b * 0.4);
+    g.lineTo(6.5, -11.5 + b * 0.4);
+    g.lineTo(-6.5, -11.5 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-10, -18, 10, -12, '#ea580c', '#7c2d12'), 1.7);
+    // Iron brazier-crown head with LIVE roaring flame plume
+    g.beginPath();
+    g.arc(0, -24 + b * 0.4, 5.2, 0, Math.PI * 2);
+    fillStroke('#451a03', 1.8);
+    // Iron brazier horns
+    g.beginPath();
+    g.moveTo(-5.5, -26 + b * 0.4);
+    g.lineTo(-7.5, -31.5 + b * 0.4);
+    g.lineTo(-2.5, -28 + b * 0.4);
+    g.lineTo(2.5, -28 + b * 0.4);
+    g.lineTo(7.5, -31.5 + b * 0.4);
+    g.lineTo(5.5, -26 + b * 0.4);
+    g.closePath();
+    fillStroke(darkIron, 1.5);
+    // Animated flame tongues
+    const flH = (winding ? 13 : 9) + Math.sin(t * 16 + seed) * 2.2;
+    g.beginPath();
+    g.moveTo(-4.2, -27.5 + b * 0.4);
+    g.quadraticCurveTo(0, -28 - flH, 4.2, -27.5 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(0, -28 - flH, 0, -27, '#fef08a', '#f97316'), 1.3, '#9a3412');
+    g.fillStyle = '#fde047';
+    g.fillRect(fDir * 0.8 - 2.2, -24.8 + b * 0.4, 1.7, 1.6);
+    g.fillRect(fDir * 0.8 + 0.6, -24.8 + b * 0.4, 1.7, 1.6);
+    // Wrought-iron censer fire-staff
+    const sx = fDir * (wR + 2.5);
+    const sy = winding ? -36 : -26;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.8;
+    g.beginPath();
+    g.moveTo(sx, -1);
+    g.lineTo(sx, sy);
+    g.stroke();
+    g.strokeStyle = '#78350f';
+    g.lineWidth = 1.9;
+    g.stroke();
+    radGlow(sx, sy - 2, winding ? 11 : 7, 'rgba(254,240,138,0.85)', 'rgba(234,88,12,0)');
+    g.beginPath();
+    g.arc(sx, sy - 2, winding ? 4.8 : 3.2, 0, Math.PI * 2);
+    fillStroke(winding ? '#ffffff' : '#fb923c', 1.4);
+
+  // =========================================================================
+  // 21. NECRO — Tall dread-lich with jagged bone-collar mantle & skull staff
+  // =========================================================================
+  } else if (spr === 'necro') {
+    const wR = Math.max(10.5, rad * 0.9);
+    // Tattered grave-shroud robe
+    g.beginPath();
+    g.moveTo(-6.5, -22 + b * 0.4);
+    g.lineTo(6.5, -22 + b * 0.4);
+    g.lineTo(wR + 2.5, -1);
+    g.lineTo(4, -3.5);
+    g.lineTo(0, 1);
+    g.lineTo(-4, -3.5);
+    g.lineTo(-wR - 2.5, -1);
+    g.closePath();
+    fillStroke(linGrad(-wR, -22, wR, 0, bodyCol, bodyDeep, '#0b0e13'), 2.0);
+    // Jagged rib-bone collar rising behind skull
+    g.beginPath();
+    g.moveTo(-11, -18 + b * 0.4);
+    g.lineTo(-12.5, -28 + b * 0.4);
+    g.lineTo(-7, -23 + b * 0.4);
+    g.lineTo(0, -29.5 + b * 0.4);
+    g.lineTo(7, -23 + b * 0.4);
+    g.lineTo(12.5, -28 + b * 0.4);
+    g.lineTo(11, -18 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(0, -29, 0, -18, boneHi, boneDk), 1.6);
+    // Grim pale lich skull
+    g.beginPath();
+    g.arc(0, -24 + b * 0.4, 5.2, 0, Math.PI * 2);
+    fillStroke(linGrad(-4, -28, 4, -20, boneHi, boneDk), 1.8);
+    g.fillStyle = ink;
+    g.fillRect(-2.8, -24.8 + b * 0.4, 2.0, 2.0);
+    g.fillRect(0.8, -24.8 + b * 0.4, 2.0, 2.0);
+    g.fillStyle = winding ? '#ffffff' : '#84cc16';
+    g.fillRect(-2.3, -24.4 + b * 0.4, 1.1, 1.1);
+    g.fillRect(1.3, -24.4 + b * 0.4, 1.1, 1.1);
+    // Orbiting green soul-wisp
+    const wa = t * 3.8 + seed;
+    radGlow(Math.cos(wa) * 12, -16 + Math.sin(wa) * 5, 4.5, 'rgba(163,230,53,0.85)', 'rgba(163,230,53,0)');
+    // Crooked bone staff topped with glowing horned skull
+    const sx = fDir * (wR + 3);
+    const sy = winding ? -36 : -26;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.8;
+    g.beginPath();
+    g.moveTo(sx, -1);
+    g.lineTo(sx - fDir * 1.5, sy + 7);
+    g.lineTo(sx, sy);
+    g.stroke();
+    g.strokeStyle = boneDk;
+    g.lineWidth = 1.9;
+    g.stroke();
+    g.beginPath();
+    g.arc(sx, sy - 2, winding ? 4.8 : 3.6, 0, Math.PI * 2);
+    fillStroke(winding ? '#bef264' : boneHi, 1.5);
+
+  // =========================================================================
+  // 22. FROST — Regal rime-matron with floating icicle tiara & glacier-rod
+  // =========================================================================
+  } else if (spr === 'frost') {
+    const wR = Math.max(10.5, rad * 0.9);
+    // Sweeping layered frost-hem winter gown
+    g.beginPath();
+    g.moveTo(-6, -21.5 + b * 0.4);
+    g.lineTo(6, -21.5 + b * 0.4);
+    g.lineTo(wR + 3, -1);
+    g.lineTo(-wR - 3, -1);
+    g.closePath();
+    fillStroke(linGrad(-wR, -22, wR, 0, '#7dd3fc', bodyCol, '#0c4a6e'), 2.0);
+    // High fur-trimmed white winter collar
+    g.beginPath();
+    g.moveTo(-10.5, -19 + b * 0.4);
+    g.quadraticCurveTo(0, -27 + b * 0.4, 10.5, -19 + b * 0.4);
+    g.lineTo(7, -14 + b * 0.4);
+    g.lineTo(-7, -14 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(0, -25, 0, -14, '#f8fafc', '#cbd5e1'), 1.7);
+    // Shadowed regal visage + floating 5-point icicle tiara
+    g.beginPath();
+    g.arc(0, -24 + b * 0.4, 4.8, 0, Math.PI * 2);
+    fillStroke('#1e293b', 1.7);
+    g.fillStyle = winding ? '#ffffff' : '#7fe0ff';
+    g.fillRect(fDir * 0.8 - 2.2, -24.5 + b * 0.4, 1.6, 1.5);
+    g.fillRect(fDir * 0.8 + 0.6, -24.5 + b * 0.4, 1.6, 1.5);
+    // Floating ice tiara spikes
+    g.beginPath();
+    g.moveTo(-6.5, -28 + b * 0.4);
+    g.lineTo(-5.5, -34 + b * 0.4);
+    g.lineTo(-2.5, -29.5 + b * 0.4);
+    g.lineTo(0, -37 + b * 0.4);
+    g.lineTo(2.5, -29.5 + b * 0.4);
+    g.lineTo(5.5, -34 + b * 0.4);
+    g.lineTo(6.5, -28 + b * 0.4);
+    g.closePath();
+    fillStroke('#e0f2fe', 1.4, '#0284c7');
+    // Faceted glacier prism scepter
+    const sx = fDir * (wR + 3);
+    const sy = winding ? -36 : -26;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.6;
+    g.beginPath();
+    g.moveTo(sx, -1);
+    g.lineTo(sx, sy);
+    g.stroke();
+    g.strokeStyle = '#7dd3fc';
+    g.lineWidth = 1.8;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(sx, sy - 7);
+    g.lineTo(sx + 4.2, sy - 1);
+    g.lineTo(sx, sy + 3);
+    g.lineTo(sx - 4.2, sy - 1);
+    g.closePath();
+    fillStroke(winding ? '#ffffff' : '#bae6fd', 1.4);
+
+  // =========================================================================
+  // 23. ARCMAGE — Wide-brimmed astral-hatted spellweaver with astrolabe staff
+  // =========================================================================
+  } else if (spr === 'arcmage') {
+    const wR = Math.max(10.5, rad * 0.9);
+    // Orbiting arcane sigil halo behind shoulders
+    g.strokeStyle = winding ? '#fef08a' : '#e879f9';
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.arc(0, -21, 12.5, t * 2.5, t * 2.5 + Math.PI * 1.4);
+    g.stroke();
+    // Starry deep-indigo mage mantle & golden stole
+    g.beginPath();
+    g.moveTo(-7, -21 + b * 0.4);
+    g.lineTo(7, -21 + b * 0.4);
+    g.lineTo(wR + 2.5, -1);
+    g.lineTo(-wR - 2.5, -1);
+    g.closePath();
+    fillStroke(linGrad(-wR, -21, wR, 0, bodyHi, bodyCol, '#1e1b4b'), 2.0);
+    g.fillStyle = goldMid;
+    g.fillRect(-2.6, -19 + b * 0.4, 5.2, 16.5);
+    // Shadowed mage face
+    g.beginPath();
+    g.arc(0, -23.5 + b * 0.4, 4.6, 0, Math.PI * 2);
+    fillStroke('#0f0a1e', 1.7);
+    g.fillStyle = winding ? '#ffffff' : '#f0abfc';
+    g.fillRect(fDir * 0.8 - 2.0, -24.0 + b * 0.4, 1.6, 1.5);
+    g.fillRect(fDir * 0.8 + 0.6, -24.0 + b * 0.4, 1.6, 1.5);
+    // Iconic wide-brimmed crooked wizard hat
+    g.beginPath();
+    g.ellipse(0, -27.2 + b * 0.4, 11.2, 3.2, -fDir * 0.08, 0, Math.PI * 2);
+    fillStroke(linGrad(-11, -29, 11, -25, '#4338ca', '#1e1b4b'), 1.8);
+    g.beginPath();
+    g.moveTo(-6.2, -27.5 + b * 0.4);
+    g.quadraticCurveTo(-2, -37 + b * 0.4, fDir * 6.5, -39.5 + b * 0.4);
+    g.quadraticCurveTo(5, -32 + b * 0.4, 6.2, -27.5 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-6, -39, 6, -27, '#6366f1', '#312e81', '#1e1b4b'), 1.8);
+    // Hat band
+    g.fillStyle = '#e879f9';
+    g.fillRect(-5.2, -28.6 + b * 0.4, 10.4, 1.8);
+    // Tall astrolabe prism staff
+    const sx = fDir * (wR + 3);
+    const sy = winding ? -36 : -26;
+    g.strokeStyle = ink;
+    g.lineWidth = 3.6;
+    g.beginPath();
+    g.moveTo(sx, -1);
+    g.lineTo(sx, sy);
+    g.stroke();
+    g.strokeStyle = goldMid;
+    g.lineWidth = 1.8;
+    g.stroke();
+    g.strokeStyle = goldHi;
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.arc(sx, sy - 3, winding ? 6.0 : 4.5, 0, Math.PI * 2);
+    g.stroke();
+    radGlow(sx, sy - 3, winding ? 10 : 6, 'rgba(240,171,252,0.9)', 'rgba(192,38,211,0)');
+
+  // =========================================================================
+  // 24. SHOOTER — Agile hooded bone-ranger with quiver, cape & taut recurve bow
+  // =========================================================================
+  } else if (spr === 'shooter' || spr.includes('archer') || spr.includes('ranger') || e.type === 'shooter') {
+    // Striding 2-bone IK leather boots
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 3.4, -7.2, t * 12 + seed, moving, side, fDir, 2.8, 2.2, 3.6, 3.6, 0);
+      g.strokeStyle = ink;
+      g.lineWidth = 4.6;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = '#6b3b18';
+      g.lineWidth = 2.6;
+      g.stroke();
+    }
+    // Fletched arrow quiver strapped across back
+    g.beginPath();
+    g.rect(-fDir * 8.5 - 2.2, -23.5, 4.6, 12.5);
+    fillStroke('#78350f', 1.7);
+    g.fillStyle = '#fef08a';
+    g.fillRect(-fDir * 8.5 - 2.4, -26, 2.0, 2.8);
+    g.fillRect(-fDir * 8.5 + 0.2, -25.5, 2.0, 2.8);
+    // Wind-swept asymmetric scout cloak
+    g.beginPath();
+    g.moveTo(-fDir * 2, -20);
+    g.lineTo(-fDir * 12, -11);
+    g.lineTo(-fDir * 10, -2 + Math.sin(t * 7) * 1.2);
+    g.lineTo(fDir * 2, -6);
+    g.closePath();
+    fillStroke(linGrad(-10, -20, 4, -2, bodyHi, bodyDeep), 1.8);
+    // Fitted leather brigandine torso
+    g.beginPath();
+    g.moveTo(-7.2, -19 + b * 0.4);
+    g.lineTo(7.2, -19 + b * 0.4);
+    g.lineTo(5.6, -6.5);
+    g.lineTo(-5.6, -6.5);
+    g.closePath();
+    fillStroke(linGrad(-7, -19, 7, -6, bodyHi, bodyCol, bodyDeep), 1.9);
+    // Peaked ranger hood + scarf mask + sharp eyes
+    g.beginPath();
+    g.moveTo(-6, -19.5 + b * 0.4);
+    g.lineTo(-fDir * 4, -28.5 + b * 0.4);
+    g.lineTo(fDir * 6.5, -24 + b * 0.4);
+    g.lineTo(5.8, -19 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-6, -28, 6, -19, bodyHi, bodyCol, bodyDeep), 1.8);
+    g.fillStyle = '#090d16';
+    g.fillRect(fDir * 1.2 - 2.5, -23.5 + b * 0.4, 5.2, 2.8);
+    g.fillStyle = winding ? '#fef08a' : '#7fe0ff';
+    g.fillRect(fDir * 1.6 - 1.6, -22.8 + b * 0.4, 1.7, 1.5);
+    g.fillRect(fDir * 1.6 + 0.8, -22.8 + b * 0.4, 1.7, 1.5);
+    // Sculpted recurve warbow bent taut + nocked glowing arrow
+    const bx = fDir * 9.5;
+    const by = -14.5 + b * 0.3;
+    g.strokeStyle = ink;
+    g.lineWidth = 4.0;
+    g.beginPath();
+    g.arc(bx - fDir * 2.5, by, 10.5, fDir > 0 ? -1.15 : Math.PI - 1.15, fDir > 0 ? 1.15 : Math.PI + 1.15);
+    g.stroke();
+    g.strokeStyle = '#d97706';
+    g.lineWidth = 2.0;
+    g.stroke();
+    // Bowstring pulled back on windup
+    const pullX = fDir * (winding ? 1.5 : 5.5);
+    g.strokeStyle = '#e2e8f0';
+    g.lineWidth = 1.0;
+    g.beginPath();
+    g.moveTo(bx + fDir * 2.0, by - 9.5);
+    g.lineTo(pullX, by);
+    g.lineTo(bx + fDir * 2.0, by + 9.5);
+    g.stroke();
+    // Arrow shaft & glowing broadhead
+    g.strokeStyle = winding ? '#fef08a' : '#e2e8f0';
+    g.lineWidth = winding ? 2.1 : 1.3;
+    g.beginPath();
+    g.moveTo(pullX, by);
+    g.lineTo(bx + fDir * (winding ? 12.5 : 7.5), by);
+    g.stroke();
+
+  // =========================================================================
+  // 25. WALKER — Grounded dark-fantasy crypt raider / skeletal grave-knight
+  // =========================================================================
+  } else {
+    // Articulated 2-bone IK iron-shod boots
+    for (const side of [-1, 1] as const) {
+      const leg = computeBipedFootIK(side * 3.8, -7.2, t * 11 + seed, moving, side, fDir, 3.0, 2.3, 3.6, 3.6, 0);
+      g.strokeStyle = ink;
+      g.lineWidth = 4.8;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(leg.hipX, leg.hipY);
+      g.lineTo(leg.kneeX, leg.kneeY);
+      g.lineTo(leg.footX, leg.footY);
+      g.stroke();
+      g.strokeStyle = steelMid;
+      g.lineWidth = 2.6;
+      g.stroke();
+    }
+    // Torn grave-cloak hanging behind
+    g.beginPath();
+    g.moveTo(-7, -18.5);
+    g.lineTo(7, -18.5);
+    g.lineTo(9 - fDir * 2, -2);
+    g.lineTo(3, -5);
+    g.lineTo(-2, -1);
+    g.lineTo(-9 - fDir * 2, -3);
+    g.closePath();
+    fillStroke(bodyDeep, 1.7);
+    // Chainmail & notched breastplate torso + leather belt
+    g.beginPath();
+    g.moveTo(-8.2, -19.5 + b * 0.4);
+    g.lineTo(8.2, -19.5 + b * 0.4);
+    g.lineTo(6.6, -6.5);
+    g.lineTo(-6.6, -6.5);
+    g.closePath();
+    fillStroke(linGrad(-8, -19, 8, -6, bodyHi, bodyCol, bodyDeep), 2.0);
+    g.fillStyle = '#451a03';
+    g.fillRect(-6.8, -9.8, 13.6, 2.6);
+    g.fillStyle = goldMid;
+    g.fillRect(-1.8, -10.1, 3.6, 3.2);
+    // Jagged battered iron kettle-helm + shadowed skull brow
+    g.beginPath();
+    g.arc(0, -23.5 + b * 0.4, 5.4, 0, Math.PI * 2);
+    fillStroke(linGrad(-4, -28, 4, -19, boneHi, boneDk), 1.8);
+    // Iron kettle-cap rim
+    g.beginPath();
+    g.moveTo(-7.2, -24.5 + b * 0.4);
+    g.quadraticCurveTo(0, -32.5 + b * 0.4, 7.2, -24.5 + b * 0.4);
+    g.closePath();
+    fillStroke(linGrad(-7, -31, 7, -24, steelHi, steelMid, steelDk), 1.8);
+    g.fillStyle = ink;
+    g.fillRect(fDir * 1.0 - 2.6, -24.0 + b * 0.4, 5.4, 2.2);
+    g.fillStyle = winding ? '#fef08a' : '#ff5d6c';
+    g.fillRect(fDir * 1.2 - 1.9, -23.6 + b * 0.4, 1.7, 1.5);
+    g.fillRect(fDir * 1.2 + 0.6, -23.6 + b * 0.4, 1.7, 1.5);
+    // Riveted iron heater shield on off-hand
+    const shX = -fDir * 8.2;
+    g.beginPath();
+    g.moveTo(shX - 4.5, -18.5);
+    g.lineTo(shX + 4.5, -18.5);
+    g.lineTo(shX + 4.0, -10.5);
+    g.lineTo(shX, -6.5);
+    g.lineTo(shX - 4.0, -10.5);
+    g.closePath();
+    fillStroke(linGrad(shX - 4, -18, shX + 4, -7, steelMid, steelDk, '#0f172a'), 1.8);
+    g.fillStyle = steelHi;
+    g.beginPath();
+    g.arc(shX, -13.5, 1.7, 0, Math.PI * 2);
+    g.fill();
+    // Broad notched crossguarded warblade (hoisted high overhead on windup!)
+    const wx0 = fDir * 6.8;
+    const wy0 = -13.5;
+    const wx1 = fDir * (winding ? 10.5 : 17.5);
+    const wy1 = winding ? -32 : -8;
+    const wAng = Math.atan2(wy1 - wy0, wx1 - wx0);
+    g.save();
+    g.translate(wx0, wy0);
+    g.rotate(wAng);
+    const bLen = Math.hypot(wx1 - wx0, wy1 - wy0);
+    // Crossguard
+    g.fillStyle = goldMid;
+    g.strokeStyle = ink;
+    g.lineWidth = 1.4;
+    g.fillRect(-1.5, -4.5, 3.0, 9.0);
+    g.strokeRect(-1.5, -4.5, 3.0, 9.0);
+    // Broad tapered sword blade
+    g.beginPath();
+    g.moveTo(1.5, -2.4);
+    g.lineTo(bLen - 3, -1.8);
+    g.lineTo(bLen + 2.5, 0);
+    g.lineTo(bLen - 3, 1.8);
+    g.lineTo(1.5, 2.4);
+    g.closePath();
+    fillStroke(linGrad(0, -2.5, bLen, 2.5, winding ? '#fef08a' : steelHi, steelMid, steelDk), 1.6);
+    g.restore();
   }
 
+  // Subtle forged gold elite-tier crown glint on Rare (rarity >= 3) enemies
+  if (rarity >= 3) {
+    const crownY = spr === 'colossus' || spr === 'golem' || spr === 'flux_harbinger' ? -43 : -39;
+    g.fillStyle = goldHi;
+    g.strokeStyle = ink;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(-4.5, crownY + 3);
+    g.lineTo(-5.5, crownY - 1.5);
+    g.lineTo(-2.0, crownY + 0.5);
+    g.lineTo(0, crownY - 3.5);
+    g.lineTo(2.0, crownY + 0.5);
+    g.lineTo(5.5, crownY - 1.5);
+    g.lineTo(4.5, crownY + 3);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  }
+
+  g.restore();
   g.restore();
 }
 
@@ -5148,7 +7240,55 @@ export function drawIsoMinimap(
   const mx = screenW - mw - 8;
   const my = 46;
 
-  // For sprawling 15-30 room zones, keep a crisp player-centered radar window so rooms & L-corridors stay readable without revealing overall world bounds
+  // Throttle minimap rasterization to 5–8 Hz via offscreen canvas (single drawImage per frame at 60 Hz!)
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const minIntervalMs = 1000 / Math.max(4, activeRenderPerf.budget.minimapHz || 8);
+  const cacheKey = `${mw}x${mh}|${ww}x${wh}|r${hasRooms ? zoneOpts!.rooms!.length : 0}|${hudChrome?.panelFill || ''}|${hudChrome?.panelEdgeHi || ''}`;
+  const offCtx = ensureOffscreenCanvas(_minimapCache, mw + 2, mh + 2);
+  if (offCtx && _minimapCache.canvas) {
+    const needRedraw =
+      _minimapCache.lastKey !== cacheKey ||
+      nowMs - _minimapCache.lastRenderMs >= minIntervalMs;
+    if (needRedraw) {
+      _minimapCache.lastKey = cacheKey;
+      _minimapCache.lastRenderMs = nowMs;
+      offCtx.clearRect(0, 0, mw + 2, mh + 2);
+      renderIsoMinimapDirect(offCtx, 1, 1, mw, mh, ww, wh, solids, player, allies, foes, exits, chests, zoneOpts, hudChrome);
+    }
+    g.drawImage(_minimapCache.canvas, mx - 1, my - 1);
+    return;
+  }
+
+  renderIsoMinimapDirect(g, mx, my, mw, mh, ww, wh, solids, player, allies, foes, exits, chests, zoneOpts, hudChrome);
+}
+
+function renderIsoMinimapDirect(
+  g: CanvasRenderingContext2D,
+  mx: number,
+  my: number,
+  mw: number,
+  mh: number,
+  ww: number,
+  wh: number,
+  solids: IsoSolid[],
+  player: WorldPos | null,
+  allies: WorldPos[],
+  foes: any[],
+  exits: any[],
+  chests: any[],
+  zoneOpts?: {
+    rooms?: IsoZoneRoom[];
+    corridors?: IsoZoneCorridor[];
+  },
+  hudChrome?: {
+    panelFill?: string;
+    panelEdgeHi?: string;
+    panelEdgeLo?: string;
+    barAccent?: string;
+    motif?: string;
+  }
+): void {
+  const hasRooms = Boolean(zoneOpts?.rooms && zoneOpts.rooms.length > 0);
   let viewX0 = 0;
   let viewY0 = 0;
   let viewW = Math.max(1, ww);
@@ -5165,7 +7305,6 @@ export function drawIsoMinimap(
   const mapY = (wy: number) => my + 3 + (wy - viewY0) * sy;
 
   g.save();
-  // Framed themed inset chrome matching Harbor Brass / Cistern Glass / Ashen Iron / Thornmire / Relic Gold
   const cut = 3;
   const fillCol = hudChrome?.panelFill || 'rgba(11, 18, 30, 0.80)';
   const edgeHi = hudChrome?.panelEdgeHi || '#c89b4b';
@@ -5191,10 +7330,8 @@ export function drawIsoMinimap(
   g.lineWidth = 1;
   g.stroke();
   g.globalAlpha = 1;
-  // Inner recessed map well bevel
   g.strokeStyle = 'rgba(0, 0, 0, 0.55)';
   g.strokeRect(mx + 2.5, my + 2.5, mw - 5, mh - 5);
-  // Subtle theme corner accent rivets/ticks
   g.fillStyle = accent;
   g.globalAlpha = 0.72;
   g.fillRect(mx + 2, my + 2, 2, 2);
@@ -5203,29 +7340,30 @@ export function drawIsoMinimap(
   g.fillRect(mx + mw - 4, my + mh - 4, 2, 2);
   g.globalAlpha = 1;
 
-  // Clip interior contents cleanly to map well
   g.beginPath();
   g.rect(mx + 3, my + 3, mw - 6, mh - 6);
   g.clip();
 
-  const discoveredRooms = hasRooms && zoneOpts?.rooms ? zoneOpts.rooms.filter((r) => r.discovered) : [];
-
+  _minimapDiscoveredRooms.length = 0;
   if (hasRooms && zoneOpts?.rooms) {
     const rooms = zoneOpts.rooms;
     const corridors = zoneOpts.corridors || [];
-    // Draw corridors connected to any discovered room
-    for (let i = 0; i < corridors.length; i++) {
-      const c = corridors[i];
-      const rA = rooms.find((r) => r.id === c.fromRoomId);
-      const rB = rooms.find((r) => r.id === c.toRoomId);
-      if (!rA?.discovered && !rB?.discovered) continue;
-      g.fillStyle = 'rgba(148, 163, 184, 0.44)';
-      g.fillRect(mapX(c.x), mapY(c.y), Math.max(2, c.w * sx), Math.max(2, c.h * sy));
-    }
-    // Draw discovered rooms with subtle role color coding
+    _minimapRoomById.clear();
     for (let i = 0; i < rooms.length; i++) {
       const r = rooms[i];
-      if (!r.discovered) continue;
+      _minimapRoomById.set(r.id, r);
+      if (r.discovered) _minimapDiscoveredRooms.push(r);
+    }
+    g.fillStyle = 'rgba(148, 163, 184, 0.44)';
+    for (let i = 0; i < corridors.length; i++) {
+      const c = corridors[i];
+      const rA = _minimapRoomById.get(c.fromRoomId);
+      const rB = _minimapRoomById.get(c.toRoomId);
+      if (!rA?.discovered && !rB?.discovered) continue;
+      g.fillRect(mapX(c.x), mapY(c.y), Math.max(2, c.w * sx), Math.max(2, c.h * sy));
+    }
+    for (let i = 0; i < _minimapDiscoveredRooms.length; i++) {
+      const r = _minimapDiscoveredRooms[i];
       const inRoom =
         player &&
         player.x >= r.x &&
@@ -5248,7 +7386,6 @@ export function drawIsoMinimap(
       g.strokeRect(mapX(r.x), mapY(r.y), Math.max(4, r.w * sx), Math.max(4, r.h * sy));
     }
   } else {
-    // Solids / Pillars / Water
     for (let i = 0; i < solids.length; i++) {
       const s = solids[i];
       g.fillStyle = s.kind === 'water' || s.kind === 'chasm' || s.kind === 'basin' ? '#1d4f6e' : '#475569';
@@ -5256,14 +7393,12 @@ export function drawIsoMinimap(
     }
   }
 
-  // Exits — hidden on minimap in multi-room zones until player physically discovers them!
   for (let i = 0; i < exits.length; i++) {
     const ex = exits[i];
     if (hasRooms && zoneOpts?.rooms && zoneOpts.rooms.length > 1 && !ex.discovered) continue;
     g.fillStyle = ex.color || '#7fe0ff';
     g.fillRect(mapX(ex.x) - 2, mapY(ex.y) - 2, 4.5, 4.5);
   }
-  // Unopened chests — only show once discovered
   for (let i = 0; i < chests.length; i++) {
     const ch = chests[i];
     if (ch.opened) continue;
@@ -5271,26 +7406,37 @@ export function drawIsoMinimap(
     g.fillStyle = '#ffe066';
     g.fillRect(mapX(ch.x) - 1.5, mapY(ch.y) - 1.5, 3, 3);
   }
-  // Living enemies & bosses — only show inside discovered rooms or close proximity
+  const discLen = _minimapDiscoveredRooms.length;
   for (let i = 0; i < foes.length; i++) {
     const f = foes[i];
     if (f.dead) continue;
     if (hasRooms && zoneOpts?.rooms && zoneOpts.rooms.length > 1) {
-      const nearPlayer = player && Math.hypot(f.x - player.x, f.y - player.y) <= 280;
-      const inDiscRoom = discoveredRooms.some((r) => f.x >= r.x - 16 && f.x <= r.x + r.w + 16 && f.y >= r.y - 16 && f.y <= r.y + r.h + 16);
-      if (!nearPlayer && !inDiscRoom) continue;
+      let visible = false;
+      if (player) {
+        const dxp = f.x - player.x;
+        const dyp = f.y - player.y;
+        if (dxp * dxp + dyp * dyp <= 280 * 280) visible = true;
+      }
+      if (!visible) {
+        for (let rIdx = 0; rIdx < discLen; rIdx++) {
+          const r = _minimapDiscoveredRooms[rIdx];
+          if (f.x >= r.x - 16 && f.x <= r.x + r.w + 16 && f.y >= r.y - 16 && f.y <= r.y + r.h + 16) {
+            visible = true;
+            break;
+          }
+        }
+      }
+      if (!visible) continue;
     }
     g.fillStyle = f.type === 'boss' ? '#ff4d6d' : f.rarity >= 2 ? '#fbbf24' : '#f87171';
     const sz = f.type === 'boss' ? 4 : 2;
     g.fillRect(mapX(f.x) - sz / 2, mapY(f.y) - sz / 2, sz, sz);
   }
-  // Co-op Allies
   for (let i = 0; i < allies.length; i++) {
     const a = allies[i];
     g.fillStyle = '#38bdf8';
     g.fillRect(mapX(a.x) - 2, mapY(a.y) - 2, 4, 4);
   }
-  // Local Player
   if (player) {
     g.fillStyle = '#54d17a';
     g.fillRect(mapX(player.x) - 2, mapY(player.y) - 2, 4.5, 4.5);

@@ -8,6 +8,8 @@
  * Pinnacles, Astrolabes, Spire, Reliquary, Cistern Raid, and Live Co-op.
  */
 
+import type { IsoElevationZone, IsoStairZone } from './isoProjectionAndLighting';
+
 export interface WorldPos {
   x: number;
   y: number;
@@ -106,6 +108,8 @@ export interface IsoDryHarborLayout {
   solids: IsoSolid[];
   decals: IsoDecal[];
   props: IsoProp[];
+  elevations?: IsoElevationZone[];
+  stairs?: IsoStairZone[];
   nodes: Record<string, WorldPos>;
   waypoints: { id: string; label: string; x: number; y: number; col: string }[];
   districts: { name: string; x: number; y: number; col: string }[];
@@ -118,6 +122,8 @@ export interface IsoEndgameHubLayout {
   solids: IsoSolid[];
   decals: IsoDecal[];
   props: IsoProp[];
+  elevations?: IsoElevationZone[];
+  stairs?: IsoStairZone[];
   nodes: Record<string, WorldPos>;
   pinnaclePositions: WorldPos[];
 }
@@ -139,6 +145,8 @@ export interface IsoArenaLayout {
   solids: IsoSolid[];
   decals: IsoDecal[];
   props: IsoProp[];
+  elevations?: IsoElevationZone[];
+  stairs?: IsoStairZone[];
   exits: { x: number; y: number; edge: 'left' | 'right' | 'top' | 'bottom'; kind: 'main' | 'high' | 'low' }[];
   chestSpots: WorldPos[];
   enemySpots: WorldPos[];
@@ -215,124 +223,124 @@ export const ISO_BIOME_PALETTES: Record<string, IsoBiomePalette> = {
     shadowTint: 'rgba(2, 7, 11, 0.66)'
   },
   cistern_stage_1: {
-    // Outer Sluice & Brazier Wings: Rain-slick dark teal slate + warm amber firelight
+    // Stage I — Outer Sluice & Cryo-Brine Approach: DSC sub-zero slate + glacial cyan & signal-amber
     id: 'cistern_stage_1',
-    voidBg: '#040c10',
-    floorA: '#16282e',
-    floorB: '#112127',
-    floorTrim: '#355c69',
-    mortar: '#081318',
-    crack: '#0c1c22',
-    puddle: '#145369',
-    wallTop: '#5a7f8c',
-    wallFront: '#314c57',
-    wallSide: '#16272e',
-    wallHighlight: '#a5dce8',
+    voidBg: '#020810',
+    floorA: '#132634',
+    floorB: '#0f1f2b',
+    floorTrim: '#2d576e',
+    mortar: '#061018',
+    crack: '#0a1822',
+    puddle: '#124e6b',
+    wallTop: '#5e889c',
+    wallFront: '#2b4757',
+    wallSide: '#12222c',
+    wallHighlight: '#b8e8ff',
     accent: '#f59e0b',
     accentGlow: '#fde68a',
-    waterDeep: '#07222e',
-    waterShallow: '#145166',
-    shadowTint: 'rgba(2, 8, 12, 0.64)'
+    waterDeep: '#041826',
+    waterShallow: '#114d68',
+    shadowTint: 'rgba(2, 7, 14, 0.66)'
   },
   cistern_stage_2: {
-    // Floodgate Conduit & Warden Hall: Industrial rust-bronze ironwork + caustic brine turquoise
+    // Stage II — Floodgate Conduit & Warden Hall: Heavy oxidized iron-bronze foundry + caustic brine + furnace orange
     id: 'cistern_stage_2',
-    voidBg: '#07080a',
-    floorA: '#1e1d1c',
-    floorB: '#171615',
-    floorTrim: '#5c4632',
-    mortar: '#0d0c0b',
-    crack: '#141210',
-    puddle: '#174d4c',
-    wallTop: '#785a3e',
-    wallFront: '#473424',
-    wallSide: '#241a12',
-    wallHighlight: '#c79a6b',
+    voidBg: '#050608',
+    floorA: '#1d1a18',
+    floorB: '#151312',
+    floorTrim: '#63482d',
+    mortar: '#0a0908',
+    crack: '#14100d',
+    puddle: '#124a4a',
+    wallTop: '#85623e',
+    wallFront: '#473220',
+    wallSide: '#21160d',
+    wallHighlight: '#dfa96d',
     accent: '#2dd4bf',
     accentGlow: '#99f6e4',
-    waterDeep: '#072124',
-    waterShallow: '#144b4d',
-    shadowTint: 'rgba(5, 5, 7, 0.72)'
+    waterDeep: '#061d20',
+    waterShallow: '#144d4f',
+    shadowTint: 'rgba(4, 4, 6, 0.74)'
   },
   cistern_stage_3: {
-    // Whispering Gallery & Choir Wings: Pale sepulchral marble + candlelit violet-silver gloom
+    // Stage III — Whispering Gallery: Vow brutalist sepulchral obsidian-indigo + silver-amethyst reliefs
     id: 'cistern_stage_3',
-    voidBg: '#07060f',
-    floorA: '#212030',
-    floorB: '#1a1926',
-    floorTrim: '#4c476b',
-    mortar: '#0d0c17',
-    crack: '#141321',
-    puddle: '#292452',
-    wallTop: '#7a7599',
-    wallFront: '#46425e',
-    wallSide: '#221f33',
-    wallHighlight: '#cfc9eb',
+    voidBg: '#05040c',
+    floorA: '#1d1b2c',
+    floorB: '#161422',
+    floorTrim: '#524975',
+    mortar: '#090814',
+    crack: '#151226',
+    puddle: '#292054',
+    wallTop: '#7f78a6',
+    wallFront: '#433d5e',
+    wallSide: '#1e1b30',
+    wallHighlight: '#dcd4ff',
     accent: '#c084fc',
-    accentGlow: '#e9d5ff',
-    waterDeep: '#100c24',
-    waterShallow: '#27204f',
-    shadowTint: 'rgba(4, 3, 12, 0.70)'
+    accentGlow: '#f3e8ff',
+    waterDeep: '#0c081e',
+    waterShallow: '#271e52',
+    shadowTint: 'rgba(4, 3, 12, 0.72)'
   },
   cistern_stage_4: {
-    // Mirror Causeway & Twin Sanctum: High-contrast obsidian mirror glass + dual silver-cyan / magenta reflection
+    // Stage IV — Mirror Causeway & Twin Sanctum: Ultra-dark obsidian mirror-glass + dual glacial/magenta chiaroscuro
     id: 'cistern_stage_4',
-    voidBg: '#05040a',
-    floorA: '#121524',
-    floorB: '#0c0f1c',
-    floorTrim: '#3c4d7a',
-    mortar: '#070812',
-    crack: '#1d2542',
-    puddle: '#1e2c52',
-    wallTop: '#566996',
-    wallFront: '#2b3657',
-    wallSide: '#13192b',
-    wallHighlight: '#a8c4ff',
+    voidBg: '#030308',
+    floorA: '#0e1120',
+    floorB: '#090b16',
+    floorTrim: '#3d5185',
+    mortar: '#05060e',
+    crack: '#1d274a',
+    puddle: '#1b2b57',
+    wallTop: '#5b71a6',
+    wallFront: '#283457',
+    wallSide: '#101526',
+    wallHighlight: '#b8d0ff',
     accent: '#e879f9',
-    accentGlow: '#f5d0fe',
-    waterDeep: '#090e24',
-    waterShallow: '#1b2b59',
-    shadowTint: 'rgba(3, 3, 10, 0.74)'
+    accentGlow: '#fae8ff',
+    waterDeep: '#060a1c',
+    waterShallow: '#192a5c',
+    shadowTint: 'rgba(2, 2, 8, 0.78)'
   },
   cistern_stage_5: {
-    // Abyssal Aqueduct & Counterweights: Wind-swept verdigris limestone over deep indigo chasm
+    // Stage V — The Heart Approach: Sub-zero orbital-indigo abyss + weathered gilded limestone viaduct
     id: 'cistern_stage_5',
-    voidBg: '#030812',
-    floorA: '#1d2b2a',
-    floorB: '#172322',
-    floorTrim: '#466b64',
-    mortar: '#0b1414',
-    crack: '#111d1c',
-    puddle: '#163f4a',
-    wallTop: '#608c81',
-    wallFront: '#35544d',
-    wallSide: '#192b27',
-    wallHighlight: '#a9dbd0',
+    voidBg: '#020612',
+    floorA: '#1d282c',
+    floorB: '#162024',
+    floorTrim: '#5c6652',
+    mortar: '#091014',
+    crack: '#131d21',
+    puddle: '#143c4d',
+    wallTop: '#708f88',
+    wallFront: '#38524c',
+    wallSide: '#182826',
+    wallHighlight: '#c9efe6',
     accent: '#7fe0ff',
-    accentGlow: '#d1f7ff',
-    waterDeep: '#030c1c',
-    waterShallow: '#0c2340',
-    shadowTint: 'rgba(2, 6, 14, 0.74)'
+    accentGlow: '#fde68a',
+    waterDeep: '#020816',
+    waterShallow: '#0b203d',
+    shadowTint: 'rgba(2, 5, 14, 0.76)'
   },
   cistern_stage_6: {
-    // The Heart Cathedral & Echo Wings: Sunken gilded cathedral basalt + molten imperial gold
+    // Stage VI — The Heart Cathedral: Brutalist Vow obsidian-basalt + burning imperial pyramid gold
     id: 'cistern_stage_6',
-    voidBg: '#090609',
-    floorA: '#231b1c',
-    floorB: '#1b1416',
-    floorTrim: '#75572b',
-    mortar: '#100a0c',
-    crack: '#2e1f14',
-    puddle: '#382515',
-    wallTop: '#9c7838',
-    wallFront: '#59421d',
-    wallSide: '#2b1f0d',
-    wallHighlight: '#ffe08a',
+    voidBg: '#070408',
+    floorA: '#1d1519',
+    floorB: '#150f13',
+    floorTrim: '#87632d',
+    mortar: '#0b070a',
+    crack: '#2e1d12',
+    puddle: '#3b2412',
+    wallTop: '#ad843b',
+    wallFront: '#59401a',
+    wallSide: '#291c0b',
+    wallHighlight: '#ffe89e',
     accent: '#ffd166',
-    accentGlow: '#fff3c4',
-    waterDeep: '#1a0f08',
-    waterShallow: '#422910',
-    shadowTint: 'rgba(6, 3, 4, 0.72)'
+    accentGlow: '#fff7d6',
+    waterDeep: '#160b07',
+    waterShallow: '#42280e',
+    shadowTint: 'rgba(5, 2, 4, 0.76)'
   },
   whisperwood: {
     id: 'whisperwood',
@@ -682,15 +690,13 @@ export function resolveIsoPhysics(
     isPlayer?: boolean;
     spectral?: boolean;
     onSpiritWallBlock?: (sw: any) => void;
+    zoneRooms?: Array<{ id?: number; x: number; y: number; w: number; h: number }> | null;
+    zoneCorridors?: Array<{ x: number; y: number; w: number; h: number }> | null;
   }
-): { landed: boolean; hitWall: boolean } {
+): { landed: boolean; hitWall: boolean; wallNx: number; wallNy: number } {
   const pad = opts?.pad ?? 22;
   const r = Math.max(7, Number(o.r || (o.w ? o.w * 0.48 : 9)));
   o.r = r;
-
-  // Planar movement
-  o.x += (o.vx || 0) * dt;
-  o.y += (o.vy || 0) * dt;
 
   // Optional tactical hop height (z >= 0) — purely vertical off the ground plane, never affects y floor pos!
   let landed = false;
@@ -707,49 +713,144 @@ export function resolveIsoPhysics(
   }
   o.onGround = o.z <= 0.2;
 
-  let hitWall = false;
-  // Multi-iteration circle-vs-solid collision on floor plane
   const canHoverWater = Boolean(o.type === 'fly' || o.type === 'bat' || opts?.spectral);
-  for (let iter = 0; iter < 3; iter++) {
-    let any = false;
-    for (let i = 0; i < solids.length; i++) {
-      const b = solids[i];
-      if (canHoverWater && (b.kind === 'water' || b.kind === 'chasm' || b.kind === 'basin')) continue;
-      const res = pushCircleOutOfRect(o.x, o.y, r, b.x, b.y, b.w, b.h);
-      if (res.hit) {
-        o.x = res.x;
-        o.y = res.y;
-        // Slide velocity tangentially along the wall normal
-        const vn = (o.vx || 0) * res.nx + (o.vy || 0) * res.ny;
-        if (vn < 0) {
-          o.vx = (o.vx || 0) - vn * res.nx;
-          o.vy = (o.vy || 0) - vn * res.ny;
-        }
-        hitWall = true;
-        any = true;
+  const hasNavRects = Array.isArray(opts?.zoneRooms) && opts!.zoneRooms!.length > 0;
+  const navRooms = hasNavRects ? opts!.zoneRooms! : null;
+  const navCorridors = hasNavRects && Array.isArray(opts?.zoneCorridors) ? opts!.zoneCorridors! : null;
+
+  const isInsideNavUnion = (px: number, py: number, inset: number): boolean => {
+    if (!navRooms) return true;
+    for (let i = 0; i < navRooms.length; i++) {
+      const rc = navRooms[i];
+      const m = inset > 0 ? Math.min(inset, Math.max(1, Math.min(rc.w, rc.h) * 0.15)) : 0;
+      if (px >= rc.x + m && px <= rc.x + rc.w - m && py >= rc.y + m && py <= rc.y + rc.h - m) {
+        return true;
       }
     }
-    // Spirit Barrier Walls block mortal player until Soul Form [R] or unlocked
-    if (opts?.isPlayer && !opts?.spectral && Array.isArray(opts.spiritWalls)) {
-      for (let wi = 0; wi < opts.spiritWalls.length; wi++) {
-        const sw = opts.spiritWalls[wi];
-        if (sw.unlocked) continue;
-        const res = pushCircleOutOfRect(o.x, o.y, r, sw.x, sw.y, sw.w, sw.h);
+    if (navCorridors) {
+      for (let i = 0; i < navCorridors.length; i++) {
+        const rc = navCorridors[i];
+        const m = inset > 0 ? Math.min(inset, Math.max(1, Math.min(rc.w, rc.h) * 0.14)) : 0;
+        if (px >= rc.x + m && px <= rc.x + rc.w - m && py >= rc.y + m && py <= rc.y + rc.h - m) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const clampInsideNavUnion = (px: number, py: number, inset: number): { x: number; y: number; clamped: boolean } => {
+    // Check union membership with 0 inset so room/corridor doorway thresholds never create an invisible wall!
+    if (!navRooms || isInsideNavUnion(px, py, 0)) {
+      return { x: px, y: py, clamped: false };
+    }
+    let bestX = px;
+    let bestY = py;
+    let bestD2 = Infinity;
+    const tryRect = (rc: { x: number; y: number; w: number; h: number }, frac: number) => {
+      const m = Math.min(inset + 1, Math.max(1, Math.min(rc.w, rc.h) * frac));
+      const cx = Math.max(rc.x + m, Math.min(rc.x + rc.w - m, px));
+      const cy = Math.max(rc.y + m, Math.min(rc.y + rc.h - m, py));
+      const dx = cx - px;
+      const dy = cy - py;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestX = cx;
+        bestY = cy;
+      }
+    };
+    for (let i = 0; i < navRooms.length; i++) tryRect(navRooms[i], 0.25);
+    if (navCorridors) {
+      for (let i = 0; i < navCorridors.length; i++) tryRect(navCorridors[i], 0.2);
+    }
+    return { x: bestX, y: bestY, clamped: true };
+  };
+
+  // Sub-step high-speed movement so dashes/lunges can never tunnel through perimeter walls into the void
+  const totalStep = Math.hypot((o.vx || 0) * dt, (o.vy || 0) * dt);
+  const subSteps = totalStep > r * 1.25 ? Math.min(4, Math.ceil(totalStep / (r * 1.15))) : 1;
+  const subDt = dt / subSteps;
+
+  let hitWall = false;
+  let wallNx = 0;
+  let wallNy = 0;
+  const navInset = 2;
+
+  for (let s = 0; s < subSteps; s++) {
+    o.x += (o.vx || 0) * subDt;
+    o.y += (o.vy || 0) * subDt;
+
+    // Multi-iteration circle-vs-solid collision on floor plane
+    for (let iter = 0; iter < 3; iter++) {
+      let any = false;
+      for (let i = 0; i < solids.length; i++) {
+        const b = solids[i];
+        if (canHoverWater && (b.kind === 'water' || b.kind === 'chasm' || b.kind === 'basin')) continue;
+        const res = pushCircleOutOfRect(o.x, o.y, r, b.x, b.y, b.w, b.h);
         if (res.hit) {
           o.x = res.x;
           o.y = res.y;
+          // Slide velocity tangentially along the wall normal
           const vn = (o.vx || 0) * res.nx + (o.vy || 0) * res.ny;
           if (vn < 0) {
             o.vx = (o.vx || 0) - vn * res.nx;
             o.vy = (o.vy || 0) - vn * res.ny;
           }
           hitWall = true;
+          wallNx = res.nx;
+          wallNy = res.ny;
           any = true;
-          if (opts.onSpiritWallBlock) opts.onSpiritWallBlock(sw);
         }
       }
+      // Spirit Barrier Walls block mortal player until Soul Form or unlocked
+      if (opts?.isPlayer && !opts?.spectral && Array.isArray(opts.spiritWalls)) {
+        for (let wi = 0; wi < opts.spiritWalls.length; wi++) {
+          const sw = opts.spiritWalls[wi];
+          if (sw.unlocked) continue;
+          const res = pushCircleOutOfRect(o.x, o.y, r, sw.x, sw.y, sw.w, sw.h);
+          if (res.hit) {
+            o.x = res.x;
+            o.y = res.y;
+            const vn = (o.vx || 0) * res.nx + (o.vy || 0) * res.ny;
+            if (vn < 0) {
+              o.vx = (o.vx || 0) - vn * res.nx;
+              o.vy = (o.vy || 0) - vn * res.ny;
+            }
+            hitWall = true;
+            wallNx = res.nx;
+            wallNy = res.ny;
+            any = true;
+            if (opts.onSpiritWallBlock) opts.onSpiritWallBlock(sw);
+          }
+        }
+      }
+      if (!any) break;
     }
-    if (!any) break;
+
+    // Strict procedural floor containment: never allow walking/clipping outside rooms ∪ corridors
+    if (hasNavRects) {
+      const nc = clampInsideNavUnion(o.x, o.y, navInset);
+      if (nc.clamped) {
+        const dx = nc.x - o.x;
+        const dy = nc.y - o.y;
+        const d = Math.hypot(dx, dy);
+        o.x = nc.x;
+        o.y = nc.y;
+        if (d > 0.001) {
+          const nx = dx / d;
+          const ny = dy / d;
+          const vn = (o.vx || 0) * nx + (o.vy || 0) * ny;
+          if (vn < 0) {
+            o.vx = (o.vx || 0) - vn * nx;
+            o.vy = (o.vy || 0) - vn * ny;
+          }
+          wallNx = nx;
+          wallNy = ny;
+        }
+        hitWall = true;
+      }
+    }
   }
 
   // Bounded floor perimeter clamp
@@ -761,25 +862,44 @@ export function resolveIsoPhysics(
     o.x = minX;
     if (o.vx < 0) o.vx = 0;
     hitWall = true;
+    wallNx = 1;
+    wallNy = 0;
   } else if (o.x > maxX) {
     o.x = maxX;
     if (o.vx > 0) o.vx = 0;
     hitWall = true;
+    wallNx = -1;
+    wallNy = 0;
   }
   if (o.y < minY) {
     o.y = minY;
     if (o.vy < 0) o.vy = 0;
     hitWall = true;
+    wallNx = 0;
+    wallNy = 1;
   } else if (o.y > maxY) {
     o.y = maxY;
     if (o.vy > 0) o.vy = 0;
     hitWall = true;
+    wallNx = 0;
+    wallNy = -1;
   }
 
-  o.wallDir = 0;
-  o.wallSlide = false;
+  if (hitWall) {
+    o.wallNx = wallNx;
+    o.wallNy = wallNy;
+    o.wallTouchT = 0.22;
+    o.wallDir = Math.abs(wallNx) > 0.35 ? (wallNx > 0 ? -1 : 1) : 0;
+    o.wallSlide = !o.onGround && (o.z || 0) > 2;
+  } else {
+    o.wallTouchT = Math.max(0, (o.wallTouchT || 0) - dt);
+    if (o.wallTouchT <= 0) {
+      o.wallDir = 0;
+      o.wallSlide = false;
+    }
+  }
   o.standPlat = null;
-  return { landed, hitWall };
+  return { landed, hitWall, wallNx, wallNy };
 }
 
 /** Pushes any spawn point cleanly outside all floor solids and inside bounds. */
@@ -1016,7 +1136,18 @@ export function buildDryHarborIso(): IsoDryHarborLayout {
     { name: 'GATES & YARD', x: 838, y: 78, col: '#c084fc' }
   ];
 
-  return { ww, wh, spawn: nodes.spawn, solids, decals, props, nodes, waypoints, districts };
+  const elevations: IsoElevationZone[] = [
+    { id: 'plaza_dais', x: 382, y: 222, w: 176, h: 132, elev: 8, material: 'stone', rimColor: '#f2c14e' },
+    { id: 'craft_terrace', x: 304, y: 88, w: 332, h: 68, elev: 6, material: 'stone' }
+  ];
+  const stairs: IsoStairZone[] = [
+    { x: 356, y: 270, w: 26, h: 42, fromElev: 0, toElev: 8, dir: 'E', treads: 4 },
+    { x: 558, y: 270, w: 26, h: 42, fromElev: 0, toElev: 8, dir: 'W', treads: 4 },
+    { x: 448, y: 354, w: 46, h: 24, fromElev: 0, toElev: 8, dir: 'N', treads: 4 },
+    { x: 446, y: 156, w: 48, h: 24, fromElev: 0, toElev: 6, dir: 'N', treads: 4 }
+  ];
+
+  return { ww, wh, spawn: nodes.spawn, solids, decals, props, elevations, stairs, nodes, waypoints, districts };
 }
 
 /**
@@ -1074,7 +1205,17 @@ export function buildEndgameHubIso(): IsoEndgameHubLayout {
     { x: 766, y: 296, kind: 'crystal', color: '#38bdf8' }
   ];
 
-  return { ww, wh, spawn: nodes.spawn, solids, decals, props, nodes, pinnaclePositions };
+  const elevations: IsoElevationZone[] = [
+    { id: 'sanctum_dais', x: 326, y: 192, w: 208, h: 166, elev: 10, material: 'marble', rimColor: '#c084fc' }
+  ];
+  const stairs: IsoStairZone[] = [
+    { x: 298, y: 256, w: 28, h: 46, fromElev: 0, toElev: 10, dir: 'E', treads: 5 },
+    { x: 534, y: 256, w: 28, h: 46, fromElev: 0, toElev: 10, dir: 'W', treads: 5 },
+    { x: 404, y: 164, w: 52, h: 28, fromElev: 0, toElev: 10, dir: 'S', treads: 5 },
+    { x: 404, y: 358, w: 52, h: 28, fromElev: 0, toElev: 10, dir: 'N', treads: 5 }
+  ];
+
+  return { ww, wh, spawn: nodes.spawn, solids, decals, props, elevations, stairs, nodes, pinnaclePositions };
 }
 
 /**
@@ -1284,7 +1425,21 @@ export function buildIsoBiomeArena(
     nudgeClearOfIsoSolids(ww * 0.68, wh * 0.78, 16, solids, ww, wh, 54)
   ];
 
-  return { template, name, ww, wh, spawn, solids, decals, props, exits, chestSpots, enemySpots, spiritAlcove };
+  const elevations: IsoElevationZone[] = [];
+  const stairs: IsoStairZone[] = [];
+  if (template === 'pillared_courtyard' || template === 'sunken_amphitheater' || template === 'cathedral_nave') {
+    const dw = Math.round(ww * 0.28);
+    const dh = Math.round(wh * 0.30);
+    const dx = Math.round(cx - dw * 0.5);
+    const dy = Math.round(cy - dh * 0.5);
+    elevations.push({ id: 'arena_dais', x: dx, y: dy, w: dw, h: dh, elev: 7, material: 'stone' });
+    stairs.push(
+      { x: dx - 22, y: cy - 22, w: 22, h: 44, fromElev: 0, toElev: 7, dir: 'E', treads: 4 },
+      { x: dx + dw, y: cy - 22, w: 22, h: 44, fromElev: 0, toElev: 7, dir: 'W', treads: 4 }
+    );
+  }
+
+  return { template, name, ww, wh, spawn, solids, decals, props, elevations, stairs, exits, chestSpots, enemySpots, spiritAlcove };
 }
 
 /**
@@ -1327,6 +1482,13 @@ export function buildIsoBossArena(seedStr = 'boss'): IsoArenaLayout {
     { x: cx - 170, y: cy + 124, kind: 'brazier' },
     { x: cx + 170, y: cy + 124, kind: 'brazier' }
   ];
+  const elevations: IsoElevationZone[] = [
+    { id: 'boss_dais', x: cx - 128, y: cy - 88, w: 256, h: 176, elev: 8, material: 'marble', rimColor: '#f59e0b' }
+  ];
+  const stairs: IsoStairZone[] = [
+    { x: cx - 154, y: cy - 26, w: 26, h: 52, fromElev: 0, toElev: 8, dir: 'E', treads: 4 },
+    { x: cx + 128, y: cy - 26, w: 26, h: 52, fromElev: 0, toElev: 8, dir: 'W', treads: 4 }
+  ];
   return {
     template: 'boss_hall',
     name: 'Sanctum Arena',
@@ -1336,6 +1498,8 @@ export function buildIsoBossArena(seedStr = 'boss'): IsoArenaLayout {
     solids,
     decals,
     props,
+    elevations,
+    stairs,
     exits: [{ x: ww - 46, y: cy, edge: 'right', kind: 'main' }],
     chestSpots: [{ x: cx, y: cy + 72 }],
     enemySpots: [{ x: ww - 160, y: cy }]
@@ -1394,12 +1558,12 @@ export function clampToWalkableZoneNav(
       const m = Math.min(pad, Math.max(8, Math.min(prefRect.w, prefRect.h) * 0.35));
       rx = Math.max(prefRect.x + m, Math.min(prefRect.x + prefRect.w - m, rx));
       ry = Math.max(prefRect.y + m, Math.min(prefRect.y + prefRect.h - m, ry));
-    } else if (!isInsideAny(rx, ry, Math.min(pad, 14))) {
+    } else if (!isInsideAny(rx, ry, 0)) {
       let bestX = rx;
       let bestY = ry;
       let bestD2 = Infinity;
       rects.forEach((rc) => {
-        const m = Math.min(pad, Math.max(8, Math.min(rc.w, rc.h) * 0.35));
+        const m = Math.min(pad, Math.max(4, Math.min(rc.w, rc.h) * 0.25));
         const cx = Math.max(rc.x + m, Math.min(rc.x + rc.w - m, rx));
         const cy = Math.max(rc.y + m, Math.min(rc.y + rc.h - m, ry));
         const d2 = (cx - rx) * (cx - rx) + (cy - ry) * (cy - ry);
@@ -1533,31 +1697,31 @@ export function getCisternStageAnchors(stage: number): CisternStageAnchors {
       resonantDoor: { x: 1585, y: 610 },
       center: { x: 880, y: 610 },
       braziers: [
-        { x: 540, y: 350 },
-        { x: 880, y: 295 },
-        { x: 1220, y: 350 },
-        { x: 1220, y: 870 },
-        { x: 880, y: 925 },
-        { x: 540, y: 870 }
+        { x: 645, y: 462 },
+        { x: 880, y: 418 },
+        { x: 1115, y: 462 },
+        { x: 1115, y: 758 },
+        { x: 880, y: 802 },
+        { x: 645, y: 758 }
       ],
-      // 6 Rim Oracles spaced cleanly around the wide 1080x800 Floodgate Hall perimeter
+      // 6 Rim Oracles placed cleanly on the Floodgate Dais orbit ring (outside 135px boss tether, readable in playback view)
       depositories: [
-        { x: 540, y: 350 },  // NW Rim Oracle
-        { x: 880, y: 295 },  // N  Crown Rim Oracle
-        { x: 1220, y: 350 }, // NE Rim Oracle
-        { x: 1220, y: 870 }, // SE Rim Oracle
-        { x: 880, y: 925 },  // S  Sump Rim Oracle
-        { x: 540, y: 870 }   // SW Rim Oracle
+        { x: 645, y: 462 },  // NW Rim Oracle
+        { x: 880, y: 418 },  // N  Crown Rim Oracle
+        { x: 1115, y: 462 }, // NE Rim Oracle
+        { x: 1115, y: 758 }, // SE Rim Oracle
+        { x: 880, y: 802 },  // S  Sump Rim Oracle
+        { x: 645, y: 758 }   // SW Rim Oracle
       ],
       keeperWings: [
-        { x: 480, y: 420 },
-        { x: 1280, y: 420 },
-        { x: 880, y: 870 }
+        { x: 520, y: 430 },
+        { x: 1240, y: 430 },
+        { x: 880, y: 825 }
       ],
       pillarSpots: [
-        { x: 540, y: 350 },
-        { x: 1220, y: 350 },
-        { x: 880, y: 925 }
+        { x: 645, y: 462 },
+        { x: 1115, y: 462 },
+        { x: 880, y: 802 }
       ],
       stele: { x: 205, y: 610 },
       statues: [
@@ -1905,7 +2069,8 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
   const decals: IsoDecal[] = [];
   const props: IsoProp[] = [];
   const WALL_T = 22;
-  const CORR_SPAN = 96;
+  const CORR_SPAN = 116;
+  const CORR_PEN = WALL_T + 14;
 
   // Build connecting corridors / aqueduct bridges
   linkDefs.forEach((lk) => {
@@ -1917,8 +2082,11 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
       const rightR = rA.x < rB.x ? rB : rA;
       leftR.connections.push('E');
       rightR.connections.push('W');
-      const cx1 = leftR.x + leftR.w - 4;
-      const cx2 = rightR.x + 4;
+      const cx1 = leftR.x + leftR.w - CORR_PEN;
+      const cx2 = rightR.x + CORR_PEN;
+      const wallX1 = leftR.x + leftR.w;
+      const wallX2 = rightR.x;
+      const wallSpan = Math.max(0, wallX2 - wallX1);
       const overlapTop = Math.max(leftR.y + 24, rightR.y + 24);
       const overlapBot = Math.min(leftR.y + leftR.h - 24, rightR.y + rightR.h - 24);
       const midY = (overlapTop + overlapBot) * 0.5;
@@ -1942,23 +2110,28 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
         h: CORR_SPAN - 24,
         kind: lk.isBridge ? 'planks' : 'carpet',
         color: '#1b4757',
-        alpha: 0.45
+        alpha: 0.48
       });
-      solids.push(
-        { x: cx1, y: cy - WALL_T, w: cw, h: WALL_T, wallH: lk.isBridge ? 14 : 26, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: !lk.isBridge },
-        { x: cx1, y: cy + CORR_SPAN, w: cw, h: WALL_T, wallH: 14, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: false }
-      );
+      if (wallSpan > 0) {
+        solids.push(
+          { x: wallX1, y: cy - WALL_T, w: wallSpan, h: WALL_T, wallH: lk.isBridge ? 14 : 26, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: !lk.isBridge },
+          { x: wallX1, y: cy + CORR_SPAN, w: wallSpan, h: WALL_T, wallH: 14, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: false }
+        );
+      }
       props.push(
-        { x: cx1 + 10, y: cy + 8, kind: 'lantern', color: '#7fe0ff' },
-        { x: cx2 - 10, y: cy + 8, kind: 'lantern', color: '#7fe0ff' }
+        { x: wallX1 - 2, y: cy + 6, kind: 'lantern', color: '#7fe0ff' },
+        { x: wallX2 + 2, y: cy + 6, kind: 'lantern', color: '#7fe0ff' }
       );
     } else {
       const topR = rA.y < rB.y ? rA : rB;
       const botR = rA.y < rB.y ? rB : rA;
       topR.connections.push('S');
       botR.connections.push('N');
-      const cy1 = topR.y + topR.h - 4;
-      const cy2 = botR.y + 4;
+      const cy1 = topR.y + topR.h - CORR_PEN;
+      const cy2 = botR.y + CORR_PEN;
+      const wallY1 = topR.y + topR.h;
+      const wallY2 = botR.y;
+      const wallSpan = Math.max(0, wallY2 - wallY1);
       const overlapLeft = Math.max(topR.x + 24, botR.x + 24);
       const overlapRight = Math.min(topR.x + topR.w - 24, botR.x + botR.w - 24);
       const midX = (overlapLeft + overlapRight) * 0.5;
@@ -1982,20 +2155,22 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
         h: ch,
         kind: lk.isBridge ? 'planks' : 'carpet',
         color: '#1b4757',
-        alpha: 0.45
+        alpha: 0.48
       });
-      solids.push(
-        { x: cx - WALL_T, y: cy1, w: WALL_T, h: ch, wallH: lk.isBridge ? 14 : 24, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: !lk.isBridge },
-        { x: cx + CORR_SPAN, y: cy1, w: WALL_T, h: ch, wallH: lk.isBridge ? 14 : 24, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: !lk.isBridge }
-      );
+      if (wallSpan > 0) {
+        solids.push(
+          { x: cx - WALL_T, y: wallY1, w: WALL_T, h: wallSpan, wallH: lk.isBridge ? 14 : 24, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: !lk.isBridge },
+          { x: cx + CORR_SPAN, y: wallY1, w: WALL_T, h: wallSpan, wallH: lk.isBridge ? 14 : 24, kind: lk.isBridge ? 'fence' : 'wall', material: 'brine', occludes: false, blocksShots: !lk.isBridge }
+        );
+      }
       props.push(
-        { x: cx + 10, y: cy1 + 10, kind: 'lantern', color: '#7fe0ff' },
-        { x: cx + CORR_SPAN - 10, y: cy2 - 10, kind: 'lantern', color: '#7fe0ff' }
+        { x: cx + 8, y: wallY1 - 2, kind: 'lantern', color: '#7fe0ff' },
+        { x: cx + CORR_SPAN - 8, y: wallY2 + 2, kind: 'lantern', color: '#7fe0ff' }
       );
     }
   });
 
-  // Carve perimeter walls around each wing leaving exact doorway openings for corridors
+  // Carve perimeter walls around each wing leaving wide, sliver-free doorway openings for corridors
   const subtractHoles = (start: number, end: number, holes: [number, number][]): [number, number][] => {
     let segs: [number, number][] = [[start, end]];
     holes.sort((a, b) => a[0] - b[0]).forEach(([hs, he]) => {
@@ -2004,8 +2179,8 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
         if (he <= s || hs >= e) {
           next.push([s, e]);
         } else {
-          if (hs > s + 6) next.push([s, hs]);
-          if (he < e - 6) next.push([he, e]);
+          if (hs > s + 24) next.push([s, hs]);
+          if (he < e - 24) next.push([he, e]);
         }
       });
       segs = next;
@@ -2019,13 +2194,12 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
     const holesW: [number, number][] = [];
     const holesE: [number, number][] = [];
     corridors.forEach((c) => {
-      if (c.fromRoomId !== rm.id && c.toRoomId !== rm.id) return;
       if (c.dir === 'horizontal') {
-        if (Math.abs(c.x - (rm.x + rm.w - 4)) < 18) holesE.push([c.y - 2, c.y + c.h + 2]);
-        if (Math.abs(c.x + c.w - (rm.x + 4)) < 18) holesW.push([c.y - 2, c.y + c.h + 2]);
+        if (c.x <= rm.x + rm.w + WALL_T && c.x + c.w >= rm.x + rm.w - WALL_T) holesE.push([c.y - 12, c.y + c.h + 12]);
+        if (c.x <= rm.x + WALL_T && c.x + c.w >= rm.x - WALL_T) holesW.push([c.y - 12, c.y + c.h + 12]);
       } else {
-        if (Math.abs(c.y - (rm.y + rm.h - 4)) < 18) holesS.push([c.x - 2, c.x + c.w + 2]);
-        if (Math.abs(c.y + c.h - (rm.y + 4)) < 18) holesN.push([c.x - 2, c.x + c.w + 2]);
+        if (c.y <= rm.y + rm.h + WALL_T && c.y + c.h >= rm.y + rm.h - WALL_T) holesS.push([c.x - 12, c.x + c.w + 12]);
+        if (c.y <= rm.y + WALL_T && c.y + c.h >= rm.y - WALL_T) holesN.push([c.x - 12, c.x + c.w + 12]);
       }
     });
 
@@ -2056,8 +2230,22 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
       h: Math.max(30, rm.h - 48),
       kind: rm.role === 'landmark' ? 'mosaic' : 'rug',
       color: rm.role === 'landmark' ? '#38bdf8' : '#1b4757',
-      alpha: rm.role === 'landmark' ? 0.42 : 0.34
+      alpha: rm.role === 'landmark' ? 0.48 : 0.38
     });
+    if (rm.role === 'entrance' || rm.role === 'exit' || rm.role === 'combat' || rm.role === 'elite') {
+      decals.push({
+        x: rm.x + rm.w * 0.5 - 42,
+        y: rm.y + rm.h * 0.5 - 26,
+        w: 84,
+        h: 52,
+        kind: 'sigil',
+        color: rm.role === 'elite' ? '#c084fc' : rm.role === 'exit' ? '#fde047' : '#7fe0ff'
+      });
+      props.push(
+        { x: rm.x + 26, y: rm.y + 24, kind: 'brazier', color: rm.role === 'exit' ? '#fde68a' : '#7fe0ff' },
+        { x: rm.x + rm.w - 26, y: rm.y + 24, kind: 'brazier', color: rm.role === 'exit' ? '#fde68a' : '#7fe0ff' }
+      );
+    }
     decals.push({
       x: rm.x + 42,
       y: rm.y + rm.h - 54,
@@ -2065,6 +2253,14 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
       h: 20,
       kind: 'puddle',
       seed: rm.id * 17 + stage * 5
+    });
+    decals.push({
+      x: rm.x + rm.w - 92,
+      y: rm.y + 34,
+      w: 36,
+      h: 16,
+      kind: 'puddle',
+      seed: rm.id * 31 + stage * 9
     });
   });
 
@@ -2136,15 +2332,64 @@ export function buildIsoCisternArena(stage: number, _segmentId?: string): IsoAre
     }
   }
 
+  // Final guaranteed doorway-clearance pass: ZERO walls or pillars may ever clip into any corridor or threshold mouth!
+  const clearSolids = solids.filter((b) => {
+    for (let ci = 0; ci < corridors.length; ci++) {
+      const c = corridors[ci];
+      const padX = c.dir === 'horizontal' ? 14 : -4;
+      const padY = c.dir === 'vertical' ? 14 : -4;
+      const cx0 = c.x - padX;
+      const cy0 = c.y - padY;
+      const cx1 = c.x + c.w + padX;
+      const cy1 = c.y + c.h + padY;
+      const overlaps = b.x < cx1 && b.x + b.w > cx0 && b.y < cy1 && b.y + b.h > cy0;
+      if (overlaps) {
+        // Strip pillars near doorways or any wall sliver protruding inside a corridor mouth
+        if (b.kind === 'pillar') return false;
+        const innerOverlaps = b.x < c.x + c.w - 2 && b.x + b.w > c.x + 2 && b.y < c.y + c.h - 2 && b.y + b.h > c.y + 2;
+        if (innerOverlaps) return false;
+      }
+    }
+    return true;
+  });
+
+  const elevations: IsoElevationZone[] = [];
+  const stairs: IsoStairZone[] = [];
+  if (stage === 2) {
+    elevations.push({ id: 'floodgate_dais', x: mcx - 210, y: mcy - 140, w: 420, h: 280, elev: 9, material: 'brine', rimColor: '#fbbf24' });
+    stairs.push(
+      { x: mcx - 242, y: mcy - 34, w: 32, h: 68, fromElev: 0, toElev: 9, dir: 'E', treads: 5 },
+      { x: mcx + 210, y: mcy - 34, w: 32, h: 68, fromElev: 0, toElev: 9, dir: 'W', treads: 5 }
+    );
+  } else if (stage === 6) {
+    elevations.push({ id: 'heart_dais', x: mcx - 170, y: mcy - 130, w: 340, h: 260, elev: 9, material: 'brine', rimColor: '#7fe0ff' });
+    stairs.push(
+      { x: mcx - 198, y: mcy - 30, w: 28, h: 60, fromElev: 0, toElev: 9, dir: 'E', treads: 5 },
+      { x: mcx + 170, y: mcy - 30, w: 28, h: 60, fromElev: 0, toElev: 9, dir: 'W', treads: 5 }
+    );
+  } else if (stage !== 5 && mainRoom.w >= 340 && mainRoom.h >= 240) {
+    const dw = Math.round(mainRoom.w * 0.42);
+    const dh = Math.round(mainRoom.h * 0.44);
+    const dx = Math.round(mcx - dw * 0.5);
+    const dy = Math.round(mcy - dh * 0.5);
+    elevations.push({ id: `cistern_${stage}_dais`, x: dx, y: dy, w: dw, h: dh, elev: 7, material: 'brine', rimColor: '#38bdf8' });
+    stairs.push(
+      { x: dx - 24, y: mcy - 24, w: 24, h: 48, fromElev: 0, toElev: 7, dir: 'E', treads: 4 },
+      { x: dx + dw, y: mcy - 24, w: 24, h: 48, fromElev: 0, toElev: 7, dir: 'W', treads: 4 }
+    );
+  }
+
   return {
     template: 'zone_graph',
     name: stageName,
     ww,
     wh,
     spawn: anchors.spawn,
-    solids,
+    solids: clearSolids,
     decals,
     props,
+    elevations,
+    stairs,
     rooms,
     corridors,
     actThemeId: 'cistern_reliquary',

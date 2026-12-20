@@ -260,6 +260,10 @@ void main() {
     float lumaB = luma(rgbB);
     vec3 edgeFiltered = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
 
+    // Protect 1px dark-ink silhouettes while smoothing diagonal stair-steps smoothly
+    float diagWeight = smoothstep(0.0, 0.35, min(abs(dir.x), abs(dir.y)) / max(max(abs(dir.x), abs(dir.y)), 0.0001));
+    float outlineGuard = 1.0 - smoothstep(0.05, 0.16, lumaMin) * smoothstep(0.28, 0.55, lumaRange) * 0.36;
+
     // Extra diagonal + wide-span refinement pass for 16x / 32x tiers
     if (uQuality > 1.5) {
       vec3 rgbC = 0.5 * (
@@ -270,27 +274,31 @@ void main() {
       if (lumaC >= lumaMin && lumaC <= lumaMax) {
         edgeFiltered = mix(edgeFiltered, rgbC, 0.28);
       }
-      // Subtle subpixel low-pass to erase jagged stair-steps on thin lines
+      // Diagonal-biased subpixel refinement so orthogonal UI/ink stays needle-sharp
       vec3 subAvg = (rgbN + rgbS + rgbW + rgbE) * 0.16 + (rgbNW + rgbNE + rgbSW + rgbSE) * 0.09;
       float subLuma = luma(subAvg);
       float subFactor = clamp(abs(subLuma - lumaM) / max(lumaRange, 0.001), 0.0, 1.0);
-      subFactor = smoothstep(0.0, 1.0, subFactor);
-      edgeFiltered = mix(edgeFiltered, subAvg, subFactor * uSubpixel * 0.35);
+      subFactor = smoothstep(0.0, 1.0, subFactor) * (0.45 + 0.55 * diagWeight);
+      edgeFiltered = mix(edgeFiltered, subAvg, subFactor * uSubpixel * 0.32 * outlineGuard);
     } else {
       vec3 subAvg = (rgbN + rgbS + rgbW + rgbE) * 0.25;
       float subFactor = clamp(abs(luma(subAvg) - lumaM) / max(lumaRange, 0.001), 0.0, 1.0);
-      edgeFiltered = mix(edgeFiltered, subAvg, subFactor * uSubpixel * 0.22);
+      edgeFiltered = mix(edgeFiltered, subAvg, subFactor * uSubpixel * 0.20 * (0.5 + 0.5 * diagWeight) * outlineGuard);
     }
 
-    aaColor = mix(rgbM, edgeFiltered, uStrength);
+    aaColor = mix(rgbM, edgeFiltered, uStrength * outlineGuard);
   }
 
-  // Gentle Contrast-Adaptive Sharpening (restores crisp sprite silhouettes without re-introducing jaggies)
+  // Neighborhood-clamped Contrast-Adaptive Sharpening (restores crisp detail with zero halo ringing)
   if (uSharpen > 0.001) {
+    vec3 cMin = min(rgbM, min(min(rgbN, rgbS), min(rgbW, rgbE)));
+    vec3 cMax = max(rgbM, max(max(rgbN, rgbS), max(rgbW, rgbE)));
     vec3 blur = (rgbN + rgbS + rgbW + rgbE) * 0.25;
     vec3 detail = aaColor - blur;
     float edgeDamp = 1.0 - smoothstep(0.18, 0.55, lumaRange);
-    aaColor = clamp(aaColor + detail * (uSharpen * (0.45 + 0.55 * edgeDamp)), 0.0, 1.0);
+    float inkGuard = mix(0.45, 1.0, smoothstep(0.04, 0.14, lumaMin));
+    vec3 sharp = aaColor + detail * (uSharpen * (0.45 + 0.55 * edgeDamp) * inkGuard);
+    aaColor = clamp(sharp, cMin, cMax);
   }
 
   gl_FragColor = vec4(aaColor, 1.0);

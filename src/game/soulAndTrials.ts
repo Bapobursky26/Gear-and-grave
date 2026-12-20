@@ -397,7 +397,16 @@ export function soulRelicSVG(slot: SoulRelicSlot, rar = 2, px = 24): string {
    4. CAMPAIGN NPC RESCUES (NPCS START LOCKED OUT OF TOWN, FREED IN CAMPAIGN!)
    ============================================================================ */
 
-export type HubNpcId = 'blacksmith' | 'scribe' | 'apothecary' | 'cartographer' | 'classmaster' | 'spirit_broker';
+export type HubNpcId =
+  | 'blacksmith'
+  | 'scribe'
+  | 'shop'
+  | 'apothecary'
+  | 'vessa'
+  | 'cartographer'
+  | 'cale'
+  | 'classmaster'
+  | 'spirit_broker';
 
 export interface CampaignNpcDef {
   id: HubNpcId;
@@ -406,7 +415,7 @@ export interface CampaignNpcDef {
   color: string;
   accent: string;
   unlockRegion?: RegionId; // Region where player finds & frees them
-  requiresAscendancy1?: boolean; // Spirit Broker Maren appears after Trial 1!
+  requiresAscendancy1?: boolean; // Spirit Broker Maren also materializes after Trial 1!
   puzzleRequired?: boolean; // Requires hitting lever / spectral rune to break seal
   hubX: number;
   greeting: string;
@@ -425,7 +434,7 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     hubX: 118,
     greeting: 'Salt rusted my bellows, Gleaner—now my anvil sings again in Dry Harbor!',
     rescueLine: 'You shattered the Brine Cage! Ironjaw Torvald has returned to Dry Harbor.',
-    desc: 'Sells weapons (including Thief daggers, scimitars & crossbows), armor, Evasion/ES/Hybrid gear, and crafting orbs.'
+    desc: 'Sells weapons (including Thief daggers, scimitars & crossbows), armor, Evasion/ES/Hybrid gear, Catalyst Tempering, and crafting orbs.'
   },
   scribe: {
     id: 'scribe',
@@ -436,8 +445,20 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     unlockRegion: 'whisperwood',
     hubX: 190,
     greeting: 'Every active Skill in Dry Harbor is learned here—study well before diving back into the Rain.',
-    rescueLine: 'Scribe Lyra has opened the Skill & Support Archive in Dry Harbor!',
+    rescueLine: 'You unsealed the Prism Cell! Scribe Lyra has opened the Skill & Support Archive in Dry Harbor!',
     desc: 'EXCLUSIVE source for learning & upgrading Active Skills! Also sells Support Gems, Runes, and Linker Prisms.'
+  },
+  shop: {
+    id: 'shop',
+    name: 'Quartermaster Pell',
+    title: 'Harbor Provisioner & General Market',
+    color: '#f59e0b',
+    accent: '#fef3c7',
+    unlockRegion: 'whisperwood',
+    hubX: 232,
+    greeting: 'Coin spends dry under this awning, Gleaner! Bring me salvage from the Rain.',
+    rescueLine: 'You broke the Salt-Lock! Quartermaster Pell has reopened the Dry Harbor Market!',
+    desc: 'Buys salvage for gold, rotates fresh Harbor stock, and tracks Quartermaster contracts.'
   },
   apothecary: {
     id: 'apothecary',
@@ -452,6 +473,18 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     rescueLine: 'You freed Apothecary Vex from the Prism Vault! He has opened his Distillery in Dry Harbor.',
     desc: 'Brews all 10 specialized Flasks, sells Essences & Resistance Elixirs, and refills potions.'
   },
+  vessa: {
+    id: 'vessa',
+    name: 'Sister Vessa',
+    title: 'Dry Harbor Shelter Keeper',
+    color: '#7ad1a4',
+    accent: '#ffe066',
+    unlockRegion: 'moss_crypt',
+    hubX: 222,
+    greeting: 'The storm-lantern stays lit for every Gleaner who makes it back under the canvas.',
+    rescueLine: 'You guided Sister Vessa out of the Glass Shards! She now tends the Shelter in Dry Harbor.',
+    desc: 'Restores full Health & Flasks, tends Dry Harbor shelter lore, and remembers fallen Gleaners.'
+  },
   cartographer: {
     id: 'cartographer',
     name: 'Orin Star-Chart',
@@ -463,6 +496,18 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     greeting: 'Every crack in the sky-cistern leaves a star-line. Bring me Astrolabes!',
     rescueLine: 'You freed Orin from the Flooded Archive! Cartographer Orin now charts Astrolabes, Raids & Crest Hunts in Dry Harbor.',
     desc: 'Crafts Astrolabe Maps, tracks Raids & Crest Hunts, and exchanges Pinnacle Overflow Keys.'
+  },
+  cale: {
+    id: 'cale',
+    name: 'Cale Auron',
+    title: 'Rival Gleaner & Field Scout',
+    color: '#ff9a47',
+    accent: '#ffe066',
+    unlockRegion: 'sunken_aqueduct',
+    hubX: 242,
+    greeting: 'Took you long enough to cut that lock, Gleaner. Try to keep up with my boss tally.',
+    rescueLine: 'You sprung Cale Auron from the Ink-Sluice! He has returned to Dry Harbor with field briefings.',
+    desc: 'Provides Act boss briefings, field intel, and direct World Atlas charting.'
   },
   classmaster: {
     id: 'classmaster',
@@ -487,16 +532,19 @@ export const CAMPAIGN_NPCS: Record<HubNpcId, CampaignNpcDef> = {
     requiresAscendancy1: true,
     hubX: 462,
     greeting: 'Ah—your soul has stepped loose of its marrow. Let us attire your ghost properly.',
-    rescueLine: 'Having conquered Trial I, Maren the Spirit Broker has materialized in Dry Harbor!',
-    desc: 'Appears ONLY after clearing Trial I. Modifies your Spectral Form with Censers, Soul Cisterns, Paper Seals & Spirit Bells.'
+    rescueLine: 'Maren the Spirit Broker has materialized in Dry Harbor!',
+    desc: 'Joins Dry Harbor upon conquering Trial I or being rescued in Act V. Modifies your Spectral Form with Censers, Soul Cisterns, Paper Seals & Spirit Bells.'
   }
 };
 
 export const CAMPAIGN_NPC_ORDER: HubNpcId[] = [
   'blacksmith',
   'scribe',
+  'shop',
   'apothecary',
+  'vessa',
   'cartographer',
+  'cale',
   'classmaster',
   'spirit_broker'
 ];

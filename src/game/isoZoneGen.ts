@@ -671,14 +671,15 @@ export function buildIsoProceduralZone(
     const dx = bCx - aCx;
     const dy = bCy - aCy;
 
+    const CORR_PEN = WALL_T + 14;
     // Straight Horizontal Corridor if strong Y-overlap and separated horizontally
     if (overlapY1 - overlapY0 >= CORR_H + 8 && Math.abs(dx) >= (rA.w + rB.w) * 0.45) {
       const leftR = aCx < bCx ? rA : rB;
       const rightR = aCx < bCx ? rB : rA;
       recordConnection(leftR, 'E');
       recordConnection(rightR, 'W');
-      const cx1 = leftR.x + leftR.w - 10;
-      const cx2 = rightR.x + 10;
+      const cx1 = leftR.x + leftR.w - CORR_PEN;
+      const cx2 = rightR.x + CORR_PEN;
       const midY = (overlapY0 + overlapY1) * 0.5;
       const cy = Math.round(midY - CORR_H * 0.5);
       const cw = Math.max(24, cx2 - cx1);
@@ -702,8 +703,8 @@ export function buildIsoProceduralZone(
       const botR = aCy < bCy ? rB : rA;
       recordConnection(topR, 'S');
       recordConnection(botR, 'N');
-      const cy1 = topR.y + topR.h - 10;
-      const cy2 = botR.y + 10;
+      const cy1 = topR.y + topR.h - CORR_PEN;
+      const cy2 = botR.y + CORR_PEN;
       const midX = (overlapX0 + overlapX1) * 0.5;
       const cx = Math.round(midX - CORR_W * 0.5);
       const ch = Math.max(24, cy2 - cy1);
@@ -729,10 +730,10 @@ export function buildIsoProceduralZone(
       const goingDown = bCy >= aCy;
       const hY = Math.round(Math.max(rA.y + 24, Math.min(rA.y + rA.h - CORR_H - 24, aCy - CORR_H * 0.5)));
       const vX = Math.round(Math.max(rB.x + 24, Math.min(rB.x + rB.w - CORR_W - 24, bCx - CORR_W * 0.5)));
-      const hStartX = goingRight ? rA.x + rA.w - 10 : vX;
-      const hEndX = goingRight ? vX + CORR_W : rA.x + 10;
-      const vStartY = goingDown ? hY : rB.y + rB.h - 10;
-      const vEndY = goingDown ? rB.y + 10 : hY + CORR_H;
+      const hStartX = goingRight ? rA.x + rA.w - CORR_PEN : vX;
+      const hEndX = goingRight ? vX + CORR_W : rA.x + CORR_PEN;
+      const vStartY = goingDown ? hY : rB.y + rB.h - CORR_PEN;
+      const vEndY = goingDown ? rB.y + CORR_PEN : hY + CORR_H;
 
       recordConnection(rA, goingRight ? 'E' : 'W');
       recordConnection(rB, goingDown ? 'N' : 'S');
@@ -765,10 +766,10 @@ export function buildIsoProceduralZone(
       const goingDown = bCy >= aCy;
       const vX = Math.round(Math.max(rA.x + 24, Math.min(rA.x + rA.w - CORR_W - 24, aCx - CORR_W * 0.5)));
       const hY = Math.round(Math.max(rB.y + 24, Math.min(rB.y + rB.h - CORR_H - 24, bCy - CORR_H * 0.5)));
-      const vStartY = goingDown ? rA.y + rA.h - 10 : hY;
-      const vEndY = goingDown ? hY + CORR_H : rA.y + 10;
-      const hStartX = goingRight ? vX : rB.x + rB.w - 10;
-      const hEndX = goingRight ? rB.x + 10 : vX + CORR_W;
+      const vStartY = goingDown ? rA.y + rA.h - CORR_PEN : hY;
+      const vEndY = goingDown ? hY + CORR_H : rA.y + CORR_PEN;
+      const hStartX = goingRight ? vX : rB.x + rB.w - CORR_PEN;
+      const hEndX = goingRight ? rB.x + CORR_PEN : vX + CORR_W;
 
       recordConnection(rA, goingDown ? 'S' : 'N');
       recordConnection(rB, goingRight ? 'W' : 'E');
@@ -810,8 +811,8 @@ export function buildIsoProceduralZone(
           if (he <= s || hs >= e) {
             next.push([s, e]);
           } else {
-            if (hs > s + 6) next.push([s, hs]);
-            if (he < e - 6) next.push([he, e]);
+            if (hs > s + 24) next.push([s, hs]);
+            if (he < e - 24) next.push([he, e]);
           }
         });
         segs = next;
@@ -822,11 +823,11 @@ export function buildIsoProceduralZone(
   // Collect all walkable floor rectangles (rooms + corridors) so NO corridor guard-rail ever blocks an L-corner or doorway!
   const overlapsRectX = (rx: number, ry: number, rw: number, rh: number, y0: number, y1: number): [number, number] | null => {
     if (ry + rh < y0 || ry > y1) return null;
-    return [rx - 2, rx + rw + 2];
+    return [rx - 12, rx + rw + 12];
   };
   const overlapsRectY = (rx: number, ry: number, rw: number, rh: number, x0: number, x1: number): [number, number] | null => {
     if (rx + rw < x0 || rx > x1) return null;
-    return [ry - 2, ry + rh + 2];
+    return [ry - 12, ry + rh + 12];
   };
 
   // Emit corridor decals & corner-safe guard rails/walls
@@ -990,8 +991,10 @@ export function buildIsoProceduralZone(
       const ly = [cy - 98, cy + 98];
       lx.forEach((px) =>
         ly.forEach((py) => {
-          solids.push({ x: px - 15, y: py - 14, w: 30, h: 28, wallH: 32, kind: 'pillar', material: wallMat === 'metal' ? 'metal' : 'stone', occludes: true, blocksShots: true });
-          props.push({ x: px, y: py - 18, kind: 'brazier', color: theme.propAccent });
+          if (!pointNearCorridor(px, py, 72)) {
+            solids.push({ x: px - 15, y: py - 14, w: 30, h: 28, wallH: 32, kind: 'pillar', material: wallMat === 'metal' ? 'metal' : 'stone', occludes: true, blocksShots: true });
+            props.push({ x: px, y: py - 18, kind: 'brazier', color: theme.propAccent });
+          }
         })
       );
       if (theme.borderKind === 'canal_quay' || theme.borderKind === 'spillway_cliff') {
@@ -1011,10 +1014,14 @@ export function buildIsoProceduralZone(
       if (rIdx % 2 === 0 && rm.w >= 410 && rm.h >= 300) {
         const offX = Math.round(rm.w * 0.25);
         const offY = Math.round(rm.h * 0.22);
-        solids.push(
-          { x: cx - offX - 14, y: cy - offY - 12, w: 28, h: 24, wallH: 30, kind: 'pillar', material: 'stone', occludes: true, blocksShots: true },
-          { x: cx + offX - 14, y: cy + offY - 12, w: 28, h: 24, wallH: 30, kind: 'pillar', material: 'stone', occludes: true, blocksShots: true }
-        );
+        [
+          [cx - offX, cy - offY],
+          [cx + offX, cy + offY]
+        ].forEach(([px, py]) => {
+          if (!pointNearCorridor(px, py, 72)) {
+            solids.push({ x: px - 14, y: py - 12, w: 28, h: 24, wallH: 30, kind: 'pillar', material: 'stone', occludes: true, blocksShots: true });
+          }
+        });
       } else {
         decals.push({ x: cx - 78, y: cy - 50, w: 156, h: 100, kind: 'sigil', color: theme.propAccent });
       }
@@ -1149,15 +1156,50 @@ export function buildIsoProceduralZone(
   const landmarkRoom = rooms.find((r) => r.role === 'landmark');
   const zoneTitle = landmarkRoom ? `${landmarkRoom.name} · ${rooms.length} Chambers` : `${rooms.length}-Chamber Zone`;
 
+  // Final guaranteed doorway-clearance pass: ZERO walls or pillars may intrude into any corridor interior or doorway mouth!
+  const clearSolids = solids.filter((b) => {
+    for (let ci = 0; ci < corridors.length; ci++) {
+      const c = corridors[ci];
+      if (b.kind === 'pillar') {
+        if (b.x < c.x + c.w + 20 && b.x + b.w > c.x - 20 && b.y < c.y + c.h + 20 && b.y + b.h > c.y - 20) {
+          return false;
+        }
+      } else {
+        const innerOverlaps = b.x < c.x + c.w - 2 && b.x + b.w > c.x + 2 && b.y < c.y + c.h - 2 && b.y + b.h > c.y + 2;
+        if (innerOverlaps) return false;
+      }
+    }
+    return true;
+  });
+
+  const elevations: Array<{ id?: string; x: number; y: number; w: number; h: number; elev: number; material?: 'stone' | 'marble' | 'wood' | 'brine' }> = [];
+  const stairs: Array<{ x: number; y: number; w: number; h: number; fromElev: number; toElev: number; dir: 'N' | 'S' | 'E' | 'W'; treads?: number }> = [];
+  rooms.forEach((rm) => {
+    if ((rm.role === 'landmark' || rm.role === 'exit') && rm.w >= 260 && rm.h >= 210) {
+      const dw = Math.round(rm.w * 0.42);
+      const dh = Math.round(rm.h * 0.42);
+      const dx = Math.round(rm.x + (rm.w - dw) * 0.5);
+      const dy = Math.round(rm.y + (rm.h - dh) * 0.5);
+      const elev = rm.role === 'landmark' ? 8 : 6;
+      elevations.push({ id: `rm_${rm.id}_dais`, x: dx, y: dy, w: dw, h: dh, elev, material: 'stone' });
+      stairs.push(
+        { x: dx - 22, y: Math.round(rm.y + rm.h * 0.5 - 20), w: 22, h: 40, fromElev: 0, toElev: elev, dir: 'E', treads: 4 },
+        { x: dx + dw, y: Math.round(rm.y + rm.h * 0.5 - 20), w: 22, h: 40, fromElev: 0, toElev: elev, dir: 'W', treads: 4 }
+      );
+    }
+  });
+
   return {
     template: 'zone_graph',
     name: zoneTitle,
     ww,
     wh,
     spawn,
-    solids,
+    solids: clearSolids,
     decals,
     props,
+    elevations,
+    stairs,
     exits,
     chestSpots,
     enemySpots,

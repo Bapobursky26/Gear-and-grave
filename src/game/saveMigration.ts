@@ -16,6 +16,7 @@ import {
   isValidSemVer
 } from './version';
 import { ensureReliquaryState } from './raidAndTriumphs';
+import { ensureStoryFlags } from './storyBible';
 
 export interface SaveMigrationRecord {
   from: string;
@@ -107,7 +108,6 @@ export const SAVE_MIGRATIONS: SaveMigrationStep[] = [
     description: 'Initialize tiered crafting orbs (regal/sovereign), Scribe Lyra unlock, explored pathways & tutorial flag',
     apply: (sv: any) => {
       if (!sv.rescuedNpcs || typeof sv.rescuedNpcs !== 'object') sv.rescuedNpcs = {};
-      sv.rescuedNpcs.scribe = true;
       if (sv.seenBasicTutorial === undefined) {
         sv.seenBasicTutorial = Array.isArray(sv.chars) && sv.chars.length > 0;
       }
@@ -270,6 +270,7 @@ export function stampSaveMetadata(sv: any): any {
   sv.schemaVersion = SAVE_SCHEMA_VERSION;
   sv.appVersion = APP_VERSION;
   sv.savedAt = Date.now();
+  ensureStoryFlags(sv);
   return sv;
 }
 

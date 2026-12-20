@@ -1944,6 +1944,128 @@ export function executeBossMove(e: any, act: string, ctx: BossHostContext): bool
       return true;
     }
 
+    case 'warden_slam': {
+      const slamX = e.x;
+      const slamY = clamp(e.y, 60, WH - 50);
+      ctx.addShake(9.5, 0.4);
+      ctx.sfx('phase_drop');
+      ctx.burstParticles(slamX, slamY - 8, 28, '#38bdf8', 70, 220, { grav: 150, altCol: '#fde047', size: 3.2 });
+      arenaObjs.push({
+        kind: 'shockwave',
+        x: slamX,
+        y: slamY,
+        r: 26,
+        maxR: 520,
+        speed: 255,
+        thickness: 15,
+        jumpable: true,
+        hitPlayer: false,
+        dmg: e.dmg * 1.18,
+        elem: 'cold',
+        color: '#38bdf8'
+      });
+      delayedActions.push({
+        t: 0.42,
+        fn: () => {
+          if (e.dead) return;
+          ctx.sfx('stone_iris');
+          arenaObjs.push({
+            kind: 'shockwave',
+            x: e.x,
+            y: clamp(e.y, 60, WH - 50),
+            r: 26,
+            maxR: 520,
+            speed: 290,
+            thickness: 14,
+            jumpable: true,
+            hitPlayer: false,
+            dmg: e.dmg * 1.1,
+            elem: 'cold',
+            color: '#fbbf24'
+          });
+        }
+      });
+      return true;
+    }
+    case 'warden_cleave': {
+      ctx.sfx('warning');
+      arenaObjs.push({
+        kind: 'cleave_wedge',
+        x: e.x,
+        y: e.y,
+        angle: toP,
+        halfAngle: 0.98,
+        r: 215,
+        warnT: 0.62,
+        maxWarnT: 0.62,
+        detonated: false,
+        flashT: 0,
+        dmg: e.dmg * 1.42,
+        elem: ph >= 2 ? 'fire' : 'cold',
+        color: ph >= 2 ? '#fb923c' : '#fbbf24',
+        bossRef: e
+      });
+      return true;
+    }
+    case 'warden_flood_ring': {
+      const nBolts = ph >= 2 ? 14 : 10;
+      const offset = (ctx.S?.t || 0) * 0.7;
+      for (let i = 0; i < nBolts; i++) {
+        ctx.bolt(e, e.y - 12, offset + (i * Math.PI * 2) / nBolts, ph >= 2 ? 172 : 145, 0.85, 'cold', '#67e8f9');
+      }
+      for (let hi = 0; hi < 3; hi++) {
+        const ha = toP + (hi - 1) * 0.65;
+        const hd = 92 + hi * 38;
+        hazards.push({
+          x: clamp(P.x + Math.cos(ha) * hd * 0.45, 70, WW - 70),
+          y: isoY(P.y + Math.sin(ha) * hd * 0.35),
+          r: 34,
+          t: 0.95,
+          maxT: 0.95,
+          col: '#38bdf8',
+          dmg: e.dmg * 0.96,
+          elem: 'cold',
+          elemRatio: 0.88,
+          label: 'SURGE'
+        });
+      }
+      return true;
+    }
+    case 'warden_chain_quake': {
+      ctx.sfx('boss_roar');
+      arenaObjs.push({
+        kind: 'cleave_wedge',
+        x: e.x,
+        y: e.y,
+        angle: toP,
+        halfAngle: 1.22,
+        r: 255,
+        warnT: 0.68,
+        maxWarnT: 0.68,
+        detonated: false,
+        flashT: 0,
+        dmg: e.dmg * 1.55,
+        elem: 'fire',
+        color: '#fb923c',
+        bossRef: e
+      });
+      arenaObjs.push({
+        kind: 'shockwave',
+        x: e.x,
+        y: clamp(e.y, 60, WH - 50),
+        r: 30,
+        maxR: 560,
+        speed: 310,
+        thickness: 15,
+        jumpable: true,
+        hitPlayer: false,
+        dmg: e.dmg * 1.22,
+        elem: 'fire',
+        color: '#fb923c'
+      });
+      return true;
+    }
+
     default:
       return false;
   }

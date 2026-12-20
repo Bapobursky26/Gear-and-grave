@@ -759,11 +759,16 @@ export class AuthoritativePartyHub {
     if (!sender) return;
 
     if (msg.type === 'zone:seed_set') {
-      if (sender.playerId !== room.leaderId) return;
       const cz = sanitizeText(msg.zoneId, 64);
       const zv = Math.floor(clampNum(msg.seed, 1, 2_000_000_000, 1));
       if (!cz) return;
       room.zoneSeeds = room.zoneSeeds || {};
+      const alreadySet = typeof room.zoneSeeds[cz] === 'number' && room.zoneSeeds[cz] > 0;
+      if (alreadySet && sender.playerId !== room.leaderId) {
+        // Send canonical seed back to sender so everyone shares identical map layout
+        this.sendTo(peer, { type: 'zone:seed_sync', zoneSeeds: { [cz]: room.zoneSeeds[cz] } });
+        return;
+      }
       if (Object.keys(room.zoneSeeds).length > 160) {
         const firstK = Object.keys(room.zoneSeeds)[0];
         if (firstK) delete room.zoneSeeds[firstK];

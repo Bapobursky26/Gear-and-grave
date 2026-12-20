@@ -124,7 +124,7 @@ export const RELIQUARY_BOSSES: ReliquaryBossDef[] = [
     sizeW: 112,
     sizeH: 136,
     relicId: 'relic_floodgate_seal',
-    mechanicSummary: 'Shielded atop the Floodgate Dais — answer 3 escalating Rim Oracle hymns (3 → 4 → 5 chimes) in exact pitch & order to shatter his barrier for a 22s Damage Phase.',
+    mechanicSummary: 'Shielded atop the Floodgate Dais — answer the Rim Oracle hymn in exact pitch & order (3 chimes, escalating 4 → 5 on later cycles) to break his seal for a 22s Damage Phase.',
     wipeRule: 'Attuning an Oracle out of order snaps an Anchor Chain and heals Thalassar; breaking all 3 Anchor Chains collapses the Floodgate (Encounter Wipe).',
     lore: 'An ancient iron-clad sluice colossus fused to the cistern floodgates by salt, chains, and roaring turbines.',
   },

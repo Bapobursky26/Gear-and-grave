@@ -6,6 +6,7 @@ export type SynergyTag =
   | 'kill'
   | 'flask'
   | 'defense'
+  | 'mana'
   | 'cursed';
 
 export interface DraftBoonDef {
@@ -61,11 +62,11 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     name: 'Kinetic Snowball',
     minLvl: 1,
     maxRank: 5,
-    tags: ['momentum'],
+    tags: ['momentum', 'dodge'],
     color: '#54d17a',
     summary: (r) =>
-      `Moving, jumping, & wall-kicking builds Momentum (max ${5 + r}). Each stack grants +${2 + Math.ceil(r * 0.6)}% Skill Damage & +1.5% Move Speed.`,
-    statPerRank: { move: 4 }
+      `Sprinting, dodging, & vault-leaping builds Momentum (max ${5 + r}). While moving, gain +${12 + 5 * r}% Skill Damage & +${8 + 2 * r}% Move Speed.`,
+    statPerRank: { move: 5, dodgeCd: 5 }
   },
   {
     id: 'boon_frost_step',
@@ -114,13 +115,13 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
   {
     id: 'boon_wallrunner',
     name: 'Skybreaker Vault',
-    minLvl: 8,
+    minLvl: 4,
     maxRank: 5,
-    tags: ['momentum', 'crit'],
+    tags: ['momentum', 'dodge', 'crit'],
     color: '#a8f288',
     summary: (r) =>
-      `Wall-Jumping refreshes +${14 * r}% Air Damage & +${12 * r}% Crit Chance for 4s (1 stack max), blasting nearby foes on takeoff.`,
-    statPerRank: { airPct: 8, move: 4 }
+      `Jumping or Dodging triggers a Vault Surge: +${18 * r}% Skill & Aerial Damage, +${14 * r}% Crit Chance for 4.5s & blasts nearby foes on takeoff!`,
+    statPerRank: { dodgeCd: 8, move: 5, crit: 6 }
   },
   {
     id: 'boon_venom_bloom',
@@ -256,14 +257,14 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     id: 'curse_dread_vault',
     name: 'Abyssal Acrobats',
     corrupted: true,
-    minLvl: 26,
+    minLvl: 22,
     maxRank: 2,
-    tags: ['cursed', 'dodge', 'momentum'],
+    tags: ['cursed', 'dodge', 'momentum', 'mana'],
     color: '#9c6bff',
     summary: (r) =>
-      `Wall-Jumping & Dodging (8s CD) detonate Void Blasts (${110 * r}% dmg) & +${34 * r}% Air Damage.`,
-    penalty: 'CURSE: Grounded attacks deal -25% damage & -20% Armor.',
-    statPerRank: { airPct: 34, dodgeCd: 15, armorPct: -20 }
+      `Jumping & Dodging (5s CD) detonate Void Blasts (${135 * r}% dmg), restore +${18 * r} Mana & grant +${32 * r}% Skill Damage for 3.5s!`,
+    penalty: 'CURSE: Attacks while standing still deal -18% damage & -18% Armor per rank.',
+    statPerRank: { dodgeCd: 18, move: 10, armorPct: -18 }
   },
   {
     id: 'curse_blood_berserk',
@@ -671,6 +672,233 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     summary: (r) => `+${45 * r}% Chamber Gain Speed, +${42 * r}% Skill & Total Damage & +${28 * r}% Crit Damage.`,
     penalty: 'CURSE: -14% All Resistances & -15% Max Life per rank.',
     statPerRank: { chamberGainPct: 45, skillDmgPct: 42, dmgPct: 24, critDmg: 28, resAll: -14, maxLifePct: -15 }
+  },
+  // === 22 NEW EXPANSION DRAFTS (MANA, SKILL LEVELS, CAST-ON & ALL WEAPON ARCHETYPES) ===
+  {
+    id: 'boon_mana_wellspring',
+    name: 'Sapphire Wellspring',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['mana', 'elemental'],
+    color: '#3b82f6',
+    summary: (r) => `+${30 * r} Max Mana, +${12 * r}% Max Mana & +${3.5 * r} Mana Regen/sec.`,
+    statPerRank: { maxMana: 30, maxManaPct: 12, manaRegen: 3.5 }
+  },
+  {
+    id: 'boon_mana_siphon',
+    name: 'Siphoning Strikes',
+    minLvl: 1,
+    maxRank: 5,
+    tags: ['mana', 'kill'],
+    color: '#60a5fa',
+    summary: (r) => `+${0.9 * r}% Mana Leech on all attacks & skills, +${3 * r} Mana on Hit & +${8 * r} Mana on Kill.`,
+    statPerRank: { manaLeech: 0.9, manaOnHit: 3, manaOnKill: 8 }
+  },
+  {
+    id: 'boon_arcane_thrift',
+    name: 'Arcane Economy',
+    minLvl: 2,
+    maxRank: 5,
+    tags: ['mana', 'momentum'],
+    color: '#38bdf8',
+    summary: (r) => `-${10 * r}% Skill & Cast-On Mana Cost, +${15 * r}% Mana Regen Rate & +${5 * r}% Skill CDR.`,
+    statPerRank: { manaCostPct: 10, manaRegenPct: 15, cdr: 5 }
+  },
+  {
+    id: 'boon_archmage_spark',
+    name: 'Archmage Surge',
+    minLvl: 12,
+    maxRank: 4,
+    tags: ['mana', 'elemental'],
+    color: '#818cf8',
+    summary: (r) => `Adds +${5 * r}% of your Max Mana as bonus Active Skill power & +${25 * r} Max Mana.`,
+    statPerRank: { archmageManaPct: 5, maxMana: 25, skillDmgPct: 10 }
+  },
+  {
+    id: 'boon_mind_barrier',
+    name: 'Aether Ward of Mind',
+    minLvl: 10,
+    maxRank: 4,
+    tags: ['mana', 'defense'],
+    color: '#67e8f9',
+    summary: (r) => `${8 * r}% of hit damage taken from Mana before Life, +${24 * r} Max Mana & +${12 * r}% Mana Regen.`,
+    statPerRank: { mindOverMatterPct: 8, maxMana: 24, manaRegenPct: 12 }
+  },
+  {
+    id: 'boon_mana_catalyst',
+    name: 'Cast-On Capacitor',
+    minLvl: 14,
+    maxRank: 4,
+    tags: ['mana', 'crit', 'elemental'],
+    color: '#a855f7',
+    summary: (r) => `-${12 * r}% Cast-On Trigger Mana Cost, +${14 * r}% Trigger Energy Gain & +${2 * r} Mana on Hit.`,
+    statPerRank: { castOnManaCostPct: 12, triggerEnergyPct: 14, manaOnHit: 2 }
+  },
+  {
+    id: 'boon_gem_ascension',
+    name: 'Gemcutter’s Insight',
+    minLvl: 20,
+    maxRank: 3,
+    tags: ['mana', 'elemental', 'crit'],
+    color: '#fde047',
+    summary: (r) => `+${r} to ALL Active Skill Gem Levels (exponential scaling!) & +${10 * r}% Active Skill Damage.`,
+    statPerRank: { bonusAllSkillLvl: 1, skillDmgPct: 10 }
+  },
+  {
+    id: 'boon_flask_alembic',
+    name: 'Twin-Vial Alchemist',
+    minLvl: 3,
+    maxRank: 5,
+    tags: ['flask', 'mana'],
+    color: '#22d3ee',
+    summary: (r) => `Drinking ANY Flask also restores +${10 * r}% Max Mana & grants +${12 * r}% Flask Charge Gain.`,
+    statPerRank: { flaskFillPct: 12, flaskPct: 10, manaRegen: 1.5 }
+  },
+  {
+    id: 'boon_twohand_colossus',
+    name: 'Colossus Swing',
+    minLvl: 4,
+    maxRank: 5,
+    tags: ['crit', 'defense'],
+    color: '#fb923c',
+    summary: (r) => `+${16 * r}% Two-Handed Melee Damage, +${10 * r}% AoE Radius, +${6 * r}% 2H Attack Speed & +${2 * r} Mana on Hit.`,
+    statPerRank: { twoHandDmgPct: 16, aoePct: 10, twoHandSpdPct: 6, manaOnHit: 2 }
+  },
+  {
+    id: 'boon_duelist_tempo',
+    name: 'Blade-Dancer’s Cadence',
+    minLvl: 4,
+    maxRank: 5,
+    tags: ['momentum', 'crit'],
+    color: '#f472b6',
+    summary: (r) => `+${14 * r}% 1H Sword/Dagger/Scimitar Damage, +${8 * r}% Attack Speed & +${0.6 * r}% Mana Leech.`,
+    statPerRank: { oneHandSwordDmg: 14, meleeDmgPct: 8, haste: 8, manaLeech: 0.6 }
+  },
+  {
+    id: 'boon_crossbow_barrage',
+    name: 'Clockwork Magazine',
+    minLvl: 4,
+    maxRank: 5,
+    tags: ['momentum', 'crit'],
+    color: '#f59e0b',
+    summary: (r) => `+${18 * r}% Crossbow Reload Speed, +${14 * r}% Projectile Damage & +${1 * r} Bolt/Arrow Pierce.`,
+    statPerRank: { reloadSpeed: 18, projPct: 14, bonusPierce: 1 }
+  },
+  {
+    id: 'boon_bow_horizon',
+    name: 'Farshot Horizon',
+    minLvl: 5,
+    maxRank: 5,
+    tags: ['crit', 'elemental'],
+    color: '#34d399',
+    summary: (r) => `+${15 * r}% Bow Damage, +${12 * r}% Distant Damage, +${8 * r}% Bow Attack Speed & +${10 * r}% Bow Crit.`,
+    statPerRank: { bowDmgPct: 15, farPct: 12, bowSpdPct: 8, bowCrit: 10 }
+  },
+  {
+    id: 'boon_staff_archon',
+    name: 'Grand-Staff Conflux',
+    minLvl: 6,
+    maxRank: 5,
+    tags: ['mana', 'elemental'],
+    color: '#c084fc',
+    summary: (r) => `+${16 * r}% Magic Weapon & Spell Damage, +${12 * r}% AoE Radius, +${24 * r} Max Mana & +${2.5 * r} Mana Regen/s.`,
+    statPerRank: { magicWepDmgPct: 16, elem: 10, aoePct: 12, maxMana: 24, manaRegen: 2.5 }
+  },
+  {
+    id: 'boon_shield_retribution',
+    name: 'Retribution Bulwark',
+    minLvl: 4,
+    maxRank: 5,
+    tags: ['defense', 'crit'],
+    color: '#93c5fd',
+    summary: (r) => `+${20 * r}% Shield Armor, +${18 * r}% Parry Counter Damage, +${3 * r}% Shield Damage Reduction & +${4 * r} Mana on Hit.`,
+    statPerRank: { shieldArmorPct: 20, parryDmgPct: 18, shieldDmgReduce: 3, manaOnHit: 4 }
+  },
+  {
+    id: 'boon_ailment_mastery',
+    name: 'Virulent Amplification',
+    minLvl: 8,
+    maxRank: 5,
+    tags: ['elemental', 'kill'],
+    color: '#84cc16',
+    summary: (r) => `+${20 * r}% Ailment Effect (Burn, Poison, Shock, Chill), +${18 * r}% DoT Damage & +${8 * r}% Poison Chance.`,
+    statPerRank: { ailmentEffectPct: 20, dotPct: 18, burnPct: 14, poisonPct: 14, poisonChance: 8 }
+  },
+  {
+    id: 'boon_vault_shockwave',
+    name: 'Shockstep Vault',
+    minLvl: 6,
+    maxRank: 4,
+    tags: ['dodge', 'momentum', 'mana'],
+    color: '#7fe0ff',
+    summary: (r) => `Every Dodge or Jump restores +${6 * r} Mana, grants +${10 * r}% Dodge Recovery & +${6 * r}% Move Speed.`,
+    statPerRank: { dodgeCd: 10, move: 6, manaRegen: 1.5 }
+  },
+  {
+    id: 'boon_sceptre_dominion',
+    name: 'Bell-Toll Dominion',
+    minLvl: 8,
+    maxRank: 5,
+    tags: ['mana', 'elemental'],
+    color: '#a78bfa',
+    summary: (r) => `+${20 * r}% Minion Damage vs Marked, +${12 * r}% Aura Effect, +${15 * r} Max Essence & -${8 * r}% Skill Mana Cost.`,
+    statPerRank: { minionMarkedDmgPct: 20, auraEffPct: 12, essenceFlat: 15, manaCostPct: 8 }
+  },
+  {
+    id: 'boon_gunblade_salvo',
+    name: 'Aether-Shell Loader',
+    minLvl: 8,
+    maxRank: 4,
+    tags: ['mana', 'momentum', 'crit'],
+    color: '#fbbf24',
+    summary: (r) => `+${20 * r}% Chamber Gain Speed, +${14 * r}% Gunblade & Skill Damage & +${3 * r} Mana on Hit.`,
+    statPerRank: { chamberGainPct: 20, skillDmgPct: 14, manaOnHit: 3 }
+  },
+  {
+    id: 'boon_arcane_momentum',
+    name: 'Spell-Tempo Flow',
+    minLvl: 10,
+    maxRank: 4,
+    tags: ['mana', 'momentum'],
+    color: '#60a5fa',
+    summary: (r) => `+${10 * r}% Skill & Cast Speed, +${8 * r}% Skill CDR & +${15 * r}% Mana Regen Rate.`,
+    statPerRank: { haste: 10, cdr: 8, manaRegenPct: 15 }
+  },
+  {
+    id: 'curse_mana_burn_pact',
+    name: 'Cursed Archmage Pact',
+    corrupted: true,
+    minLvl: 24,
+    maxRank: 2,
+    tags: ['cursed', 'mana', 'elemental'],
+    color: '#3b82f6',
+    summary: (r) => `+${16 * r}% of Max Mana added as Skill Power, +${120 * r} Max Mana & +${r} to All Skill Levels!`,
+    penalty: 'CURSE: +35% Skill Mana Cost & -18% Max Life per rank.',
+    statPerRank: { archmageManaPct: 16, maxMana: 120, bonusAllSkillLvl: 1, manaCostPct: -35, maxLifePct: -18 }
+  },
+  {
+    id: 'curse_blood_mana_vow',
+    name: 'Cursed Crimson Font',
+    corrupted: true,
+    minLvl: 26,
+    maxRank: 2,
+    tags: ['cursed', 'mana', 'defense'],
+    color: '#f43f5e',
+    summary: (r) => `-${30 * r}% Skill Mana Cost, +${4 * r}% Mana Leech, +${4 * r}% Life Leech & +${35 * r}% Skill Damage!`,
+    penalty: 'CURSE: -30% Passive Mana Regen & -20% Armor per rank.',
+    statPerRank: { manaCostPct: 30, manaLeech: 4, leech: 4, skillDmgPct: 35, manaRegenPct: -30, armorPct: -20 }
+  },
+  {
+    id: 'curse_forbidden_tome',
+    name: 'Cursed Forbidden Grimoire',
+    corrupted: true,
+    minLvl: 34,
+    maxRank: 2,
+    tags: ['cursed', 'mana', 'crit'],
+    color: '#e879f9',
+    summary: (r) => `+${2 * r} to ALL Active Skill Levels (huge exponential power!) & +${25 * r}% Cast-On Trigger Damage!`,
+    penalty: 'CURSE: +40% Skill Mana Cost & -14% All Resistances per rank.',
+    statPerRank: { bonusAllSkillLvl: 2, triggerDmgPct: 25, manaCostPct: -40, resAll: -14 }
   }
 ];
 

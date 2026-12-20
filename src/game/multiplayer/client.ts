@@ -603,6 +603,7 @@ export class MultiplayerClient {
     this.lastEnemyZone = '';
     this.lastEnemyMeta = null;
     this.lastSentEnemies.clear();
+    this.remoteMinionRender.clear();
     this.pendingUrgentEnemyFlush = false;
   }
 

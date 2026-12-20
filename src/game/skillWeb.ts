@@ -4065,6 +4065,351 @@ function buildWeb(): SkillWebData {
     link(idM, br.keystone.id);
   });
 
+  // === EARLY-ACCESS INNER MANA WELLS (1-2 HOPS FROM EVERY CLASS START!) ===
+  const innerManaWells: {
+    prefix: string;
+    deg: number;
+    anchor: string;
+    attr: AttrKind;
+    l1: [string, string, Record<string, number>];
+    l2: [string, string, Record<string, number>];
+    major: [string, string, Record<string, number>];
+  }[] = [
+    {
+      prefix: 'mw_war',
+      deg: 162,
+      anchor: 'start_melee',
+      attr: 'str',
+      l1: ['Blood-Iron Reserve', '+28 Max Mana & +0.7% Mana Leech on all attacks & skills.', { maxMana: 28, manaLeech: 0.7 }],
+      l2: ['Siphoning Swing', '+3 Mana on Hit & -6% Skill Mana Cost.', { manaOnHit: 3, manaCostPct: 6 }],
+      major: ['MAJOR: Iron Wellspring', '+48 Max Mana, +1.4% Mana Leech, +4 Mana on Hit & -10% Skill Mana Cost.', { maxMana: 48, manaLeech: 1.4, manaOnHit: 4, manaCostPct: 10 }]
+    },
+    {
+      prefix: 'mw_ran',
+      deg: 18,
+      anchor: 'start_ranger',
+      attr: 'dex',
+      l1: ['Swift Quiver-Well', '+28 Max Mana & +2.5 Mana Regen/sec.', { maxMana: 28, manaRegen: 2.5 }],
+      l2: ['Piercing Siphon', '+3 Mana on Hit & +0.7% Mana Leech.', { manaOnHit: 3, manaLeech: 0.7 }],
+      major: ['MAJOR: Wind-Drinker Reserve', '+45 Max Mana, +1.3% Mana Leech, +6 Mana on Kill & -10% Skill Mana Cost.', { maxMana: 45, manaLeech: 1.3, manaOnKill: 6, manaCostPct: 10 }]
+    },
+    {
+      prefix: 'mw_mag',
+      deg: 258,
+      anchor: 'start_mage',
+      attr: 'int',
+      l1: ['Deep Sapphire Font', '+45 Max Mana & +14% Max Mana.', { maxMana: 45, maxManaPct: 14 }],
+      l2: ['Clear Mind', '+4.5 Mana Regen/sec & +18% Mana Regen Rate.', { manaRegen: 4.5, manaRegenPct: 18 }],
+      major: ['MAJOR: Sovereign Mana-Well', '+75 Max Mana, +20% Max Mana, +28% Mana Regen Rate & -12% Skill Mana Cost.', { maxMana: 75, maxManaPct: 20, manaRegenPct: 28, manaCostPct: 12 }]
+    },
+    {
+      prefix: 'mw_thi',
+      deg: 342,
+      anchor: 'start_thief',
+      attr: 'dex',
+      l1: ['Cutpurse Siphon', '+0.9% Mana Leech & +3 Mana on Hit.', { manaLeech: 0.9, manaOnHit: 3 }],
+      l2: ['Thrift of Shadows', '-8% Skill Mana Cost & +10% Dodge Recovery.', { manaCostPct: 8, dodgeCd: 10 }],
+      major: ['MAJOR: Night-Thief Chalice', '+1.6% Mana Leech, +5 Mana on Hit, +10 Mana on Kill & -12% Skill Mana Cost.', { manaLeech: 1.6, manaOnHit: 5, manaOnKill: 10, manaCostPct: 12 }]
+    },
+    {
+      prefix: 'mw_gb',
+      deg: 72,
+      anchor: 'start_gunblade',
+      attr: 'hybrid',
+      l1: ['Aether Capacitor', '+32 Max Mana & +12% Chamber Gain Speed.', { maxMana: 32, chamberGainPct: 12 }],
+      l2: ['Siphoning Primer', '+3 Mana on Hit & -7% Skill Mana Cost.', { manaOnHit: 3, manaCostPct: 7 }],
+      major: ['MAJOR: Aether-Core Magazine', '+55 Max Mana, +1.2% Mana Leech, +4 Mana on Hit & +18% Chamber Gain Speed.', { maxMana: 55, manaLeech: 1.2, manaOnHit: 4, chamberGainPct: 18 }]
+    },
+    {
+      prefix: 'mw_sum',
+      deg: 226,
+      anchor: 'start_summoner',
+      attr: 'int',
+      l1: ['Choir Wellspring', '+38 Max Mana & +15% Mana Regen Rate.', { maxMana: 38, manaRegenPct: 15 }],
+      l2: ['Soul Economy', '-8% Skill Mana Cost & +10 Max Essence.', { manaCostPct: 8, essenceFlat: 10 }],
+      major: ['MAJOR: Cistern Conduit', '+65 Max Mana, +24% Mana Regen Rate, +14 Max Essence & -12% Skill Mana Cost.', { maxMana: 65, manaRegenPct: 24, essenceFlat: 14, manaCostPct: 12 }]
+    }
+  ];
+
+  innerManaWells.forEach((mw) => {
+    const id1 = `${mw.prefix}_1`;
+    const id2 = `${mw.prefix}_2`;
+    const idM = `${mw.prefix}_m`;
+    const p1 = polar(mw.deg - 4.5, 255);
+    const p2 = polar(mw.deg + 4.5, 255);
+    const pM = polar(mw.deg, 345);
+    add({ id: id1, name: mw.l1[0], kind: 'lesser', attr: mw.attr, x: p1.x, y: p1.y, desc: mw.l1[1], effects: mw.l1[2] });
+    add({ id: id2, name: mw.l2[0], kind: 'lesser', attr: mw.attr, x: p2.x, y: p2.y, desc: mw.l2[1], effects: mw.l2[2] });
+    add({ id: idM, name: mw.major[0], kind: 'major', attr: mw.attr, x: pM.x, y: pM.y, desc: mw.major[1], effects: mw.major[2] });
+    link(mw.anchor, id1);
+    link(mw.anchor, id2);
+    link(id1, idM);
+    link(id2, idM);
+  });
+
+  // === 15 EXPANSION OUTER CONSTELLATIONS & 8 BUILD-DEFINING KEYSTONES (MANA, SKILL LEVELS & ALL SYSTEMS) ===
+  const grandExpansionBranches: {
+    prefix: string;
+    deg: number;
+    rBase: number;
+    anchor: string;
+    attr: AttrKind;
+    l1: [string, string, Record<string, number>];
+    l2: [string, string, Record<string, number>];
+    l3: [string, string, Record<string, number>];
+    major: [string, string, Record<string, number>];
+    keystone?: { id: string; name: string; desc: string; effects: Record<string, number> };
+  }[] = [
+    {
+      prefix: 'gx_mom',
+      deg: 266,
+      rBase: 3240,
+      anchor: 'fr_primal_m',
+      attr: 'int',
+      l1: ['Aether Reservoir', '+55 Max Mana & +16% Max Mana.', { maxMana: 55, maxManaPct: 16 }],
+      l2: ['Lucid Clarity', '+6 Mana Regen/sec & +20% Mana Regen Rate.', { manaRegen: 6, manaRegenPct: 20 }],
+      l3: ['Ward of Lucidity', '-10% Skill Mana Cost & +14% Max ES.', { manaCostPct: 10, esPct: 14 }],
+      major: ['MAJOR: Bastion of Mind', '+90 Max Mana, +24% Mana Regen Rate & 10% of Hit Damage taken from Mana before Life.', { maxMana: 90, manaRegenPct: 24, mindOverMatterPct: 10 }],
+      keystone: {
+        id: 'ks_mind_over_matter',
+        name: 'KEYSTONE: Mind Over Matter',
+        desc: '30% of hit damage is taken from Mana before Life, +28% Max Mana & +28% Mana Regen Rate, but -10% Max Life.',
+        effects: { mindOverMatterPct: 30, maxManaPct: 28, manaRegenPct: 28, maxLifePct: -10 }
+      }
+    },
+    {
+      prefix: 'gx_archmage',
+      deg: 254,
+      rBase: 3240,
+      anchor: 'fr_spellblade_m',
+      attr: 'int',
+      l1: ['Sapphire Overflow', '+65 Max Mana & +18% Max Mana.', { maxMana: 65, maxManaPct: 18 }],
+      l2: ['Mana-Forged Runes', '+18% Active Skill Damage & +5% of Max Mana as Skill Power.', { skillDmgPct: 18, archmageManaPct: 5 }],
+      l3: ['Tidal Font', '+6 Mana Regen/sec & +15% Elemental Damage.', { manaRegen: 6, elem: 15 }],
+      major: ['MAJOR: Arcane Floodgate', '+110 Max Mana, +24% Active Skill Damage & +8% of Max Mana as Skill Power.', { maxMana: 110, skillDmgPct: 24, archmageManaPct: 8 }],
+      keystone: {
+        id: 'ks_archmage_crucible',
+        name: "KEYSTONE: Archmage's Crucible",
+        desc: 'Adds +15% of Max Mana as bonus Active Skill damage, +140 Max Mana & +32% Skill Damage, but Skills cost +30% more Mana!',
+        effects: { archmageManaPct: 15, maxMana: 140, skillDmgPct: 32, manaCostPct: -30 }
+      }
+    },
+    {
+      prefix: 'gx_caston',
+      deg: 282,
+      rBase: 3240,
+      anchor: 'exp_trigger_1_m',
+      attr: 'int',
+      l1: ['Trigger Capacitor', '-14% Cast-On Trigger Mana Cost & +16% Trigger Energy Gain.', { castOnManaCostPct: 14, triggerEnergyPct: 16 }],
+      l2: ['Feedback Conduit', '+4 Mana on Hit & +16% Trigger Damage.', { manaOnHit: 4, triggerDmgPct: 16 }],
+      l3: ['Harmonic Loop', '-8% Skill Mana Cost & +18% Mana Regen Rate.', { manaCostPct: 8, manaRegenPct: 18 }],
+      major: ['MAJOR: Perpetual Dynamo', '-22% Cast-On Mana Cost, +25% Trigger Energy Gain, +22% Trigger Damage & +5 Mana on Hit.', { castOnManaCostPct: 22, triggerEnergyPct: 25, triggerDmgPct: 22, manaOnHit: 5 }],
+      keystone: {
+        id: 'ks_trigger_circuit',
+        name: 'KEYSTONE: Trigger-Circuit Mastery',
+        desc: '-36% Cast-On Trigger Mana Cost, +32% Trigger Energy Gain, +30% Trigger Damage & +25% Mana Regen, but -14% Armor.',
+        effects: { castOnManaCostPct: 36, triggerEnergyPct: 32, triggerDmgPct: 30, manaRegenPct: 25, armorPct: -14 }
+      }
+    },
+    {
+      prefix: 'gx_gemlore',
+      deg: 300,
+      rBase: 3240,
+      anchor: 'fr_ailment_m',
+      attr: 'hybrid',
+      l1: ['Faceted Mastery', '+16% Active Skill Damage & +8% Skill CDR.', { skillDmgPct: 16, cdr: 8 }],
+      l2: ['Runic Economy', '-12% Skill Mana Cost & +35 Max Mana.', { manaCostPct: 12, maxMana: 35 }],
+      l3: ['Amplified Matrix', '+16% AoE Radius & +18% Elemental Damage.', { aoePct: 16, elem: 18 }],
+      major: ['MAJOR: Grand Gemcutter', '+30% Active Skill Damage, +12% Skill CDR & -14% Skill Mana Cost.', { skillDmgPct: 30, cdr: 12, manaCostPct: 14 }],
+      keystone: {
+        id: 'ks_sovereign_gemlore',
+        name: 'KEYSTONE: Sovereign Gem-Lore',
+        desc: 'Grants +1 to ALL Active Skill Gem Levels (exponential scaling!), +28% Skill Damage & -14% Skill Mana Cost, but -10% Max Life.',
+        effects: { bonusAllSkillLvl: 1, skillDmgPct: 28, manaCostPct: 14, maxLifePct: -10 }
+      }
+    },
+    {
+      prefix: 'gx_bloodmana',
+      deg: 100,
+      rBase: 3240,
+      anchor: 'exp_leech_1_m',
+      attr: 'hybrid',
+      l1: ['Siphoning Edge', '+1.4% Mana Leech & +1.0% Life Leech.', { manaLeech: 1.4, leech: 1.0 }],
+      l2: ['Crimson Draft', '+5 Mana on Hit & +10 Mana on Kill.', { manaOnHit: 5, manaOnKill: 10 }],
+      l3: ['Thirsting Steel', '-10% Skill Mana Cost & +14% Melee/Proj Damage.', { manaCostPct: 10, meleeDmgPct: 14, projPct: 14 }],
+      major: ['MAJOR: Endless Siphon', '+2.4% Mana Leech, +1.8% Life Leech, +6 Mana on Hit & -12% Skill Mana Cost.', { manaLeech: 2.4, leech: 1.8, manaOnHit: 6, manaCostPct: 12 }],
+      keystone: {
+        id: 'ks_sanguine_conduit',
+        name: 'KEYSTONE: Sanguine Conduit',
+        desc: '+4.0% Mana Leech, +2.5% Life Leech, +8 Mana on Hit & -18% Skill Mana Cost, but -40% Passive Mana Regen.',
+        effects: { manaLeech: 4.0, leech: 2.5, manaOnHit: 8, manaCostPct: 18, manaRegenPct: -40 }
+      }
+    },
+    {
+      prefix: 'gx_twohand',
+      deg: 164,
+      rBase: 3240,
+      anchor: 'fr_tectonic_m',
+      attr: 'str',
+      l1: ['Titan Haft', '+20% Two-Handed Melee Damage & +10% 2H Reach.', { twoHandDmgPct: 20, twoHandReachPct: 10 }],
+      l2: ['Crushing Momentum', '+12% 2H Attack Speed & +16% AoE Radius.', { twoHandSpdPct: 12, aoePct: 16 }],
+      l3: ['Juggernaut Siphon', '+1.2% Mana Leech & +4 Mana on Hit.', { manaLeech: 1.2, manaOnHit: 4 }],
+      major: ['MAJOR: Worldbreaker Technique', '+42% Two-Handed Melee Damage, +16% 2H Speed, +26% AoE & +1.5% Mana Leech.', { twoHandDmgPct: 42, twoHandSpdPct: 16, aoePct: 26, manaLeech: 1.5 }]
+    },
+    {
+      prefix: 'gx_onehand',
+      deg: 112,
+      rBase: 3240,
+      anchor: 'fr_dual_m',
+      attr: 'hybrid',
+      l1: ['Fencing Tempo', '+18% 1H Blade Damage & +10% Attack Speed.', { oneHandSwordDmg: 18, oneHandSwordSpd: 10 }],
+      l2: ['Crescent Flourish', '+22% Crit Damage & +16% Melee Damage.', { critDmg: 22, meleeDmgPct: 16 }],
+      l3: ['Duelist Thrift', '-10% Skill Mana Cost & +5 Mana on Hit.', { manaCostPct: 10, manaOnHit: 5 }],
+      major: ['MAJOR: Tempest Blademaster', '+36% 1H Blade Damage, +18% Attack Speed, +28% Crit Damage & +6 Mana on Hit.', { oneHandSwordDmg: 36, haste: 18, critDmg: 28, manaOnHit: 6 }]
+    },
+    {
+      prefix: 'gx_xbow',
+      deg: 14,
+      rBase: 3240,
+      anchor: 'exp_xbow_1_m',
+      attr: 'dex',
+      l1: ['Ratchet Winch', '+24% Crossbow Reload Speed & +16% Projectile Damage.', { reloadSpeed: 24, projPct: 16 }],
+      l2: ['Heavy Quarrels', '+1 Arrow/Bolt Pierce & +22% Crit Damage.', { bonusPierce: 1, critDmg: 22 }],
+      l3: ['Repeater Siphon', '+4 Mana on Hit & -10% Skill Mana Cost.', { manaOnHit: 4, manaCostPct: 10 }],
+      major: ['MAJOR: Siege Arbalest', '+38% Crossbow Reload Speed, +30% Projectile Damage, +2 Pierce & +5 Mana on Hit.', { reloadSpeed: 38, projPct: 30, bonusPierce: 2, manaOnHit: 5 }],
+      keystone: {
+        id: 'ks_clockwork_repeater',
+        name: 'KEYSTONE: Clockwork Repeater',
+        desc: '+52% Crossbow Reload Speed, +36% Projectile Damage, +2 Pierce & +6 Mana on Hit, but -8% Move Speed.',
+        effects: { reloadSpeed: 52, projPct: 36, bonusPierce: 2, manaOnHit: 6, move: -8 }
+      }
+    },
+    {
+      prefix: 'gx_bow',
+      deg: 40,
+      rBase: 3240,
+      anchor: 'fr_ballistics_m',
+      attr: 'dex',
+      l1: ['Longdraw Tension', '+20% Bow Damage & +14% Bow Attack Speed.', { bowDmgPct: 20, bowSpdPct: 14 }],
+      l2: ['Horizon Sight', '+24% Distant Damage & +20% Bow Crit Chance.', { farPct: 24, bowCrit: 20 }],
+      l3: ['Quiver Siphon', '+1.2% Mana Leech & +10 Mana on Kill.', { manaLeech: 1.2, manaOnKill: 10 }],
+      major: ['MAJOR: Horizon Sovereign', '+38% Bow Damage, +34% Distant Damage, +32% Bow Crit & +1.6% Mana Leech.', { bowDmgPct: 38, farPct: 34, bowCrit: 32, manaLeech: 1.6 }]
+    },
+    {
+      prefix: 'gx_dagger',
+      deg: 342,
+      rBase: 3240,
+      anchor: 'fr_shadow_m',
+      attr: 'dex',
+      l1: ['Venomous Stiletto', '+26% Poison Damage & +16% Poison Chance.', { poisonPct: 26, poisonChance: 16 }],
+      l2: ['Silent Execution', '+24% Crit Damage & +20% Ailment Effect.', { critDmg: 24, ailmentEffectPct: 20 }],
+      l3: ['Shadow Well', '+12 Mana on Kill & +18% Evasion Rating.', { manaOnKill: 12, evasionPct: 18 }],
+      major: ['MAJOR: Nightshade Sovereign', '+48% Poison Damage, +26% Poison Chance, +44% Crit Damage & +16 Mana on Kill.', { poisonPct: 48, poisonChance: 26, critDmg: 44, manaOnKill: 16 }]
+    },
+    {
+      prefix: 'gx_shield',
+      deg: 136,
+      rBase: 3240,
+      anchor: 'fr_bastion_m',
+      attr: 'str',
+      l1: ['Spiked Rim', '+24% Shield Armor & +24% Parry Counter Damage.', { shieldArmorPct: 24, parryDmgPct: 24 }],
+      l2: ['Steadfast Plate', '+5% Shield Damage Reduction & +16% Max Life.', { shieldDmgReduce: 5, maxLifePct: 16 }],
+      l3: ['Bulwark Channel', '+5 Mana on Hit & -10% Skill Mana Cost.', { manaOnHit: 5, manaCostPct: 10 }],
+      major: ['MAJOR: Aegis Breaker', '+46% Shield Armor, +8% Shield Damage Reduction, +48% Parry Counter Damage & +6 Mana on Hit.', { shieldArmorPct: 46, shieldDmgReduce: 8, parryDmgPct: 48, manaOnHit: 6 }]
+    },
+    {
+      prefix: 'gx_staff',
+      deg: 242,
+      rBase: 3240,
+      anchor: 'exp_cold_1_m',
+      attr: 'int',
+      l1: ['Prismatic Spire', '+22% Magic Weapon Damage & +10% Elem Pen.', { magicWepDmgPct: 22, elemPen: 10 }],
+      l2: ['Elemental Flux', '+24% Ailment Effect & +18% Elemental Damage.', { ailmentEffectPct: 24, elem: 18 }],
+      l3: ['Astral Focus', '+55 Max Mana & +20% Mana Regen Rate.', { maxMana: 55, manaRegenPct: 20 }],
+      major: ['MAJOR: Grand Archon Staff', '+42% Magic Weapon Damage, +18% Elem Pen, +36% Ailment Effect & +22% Max Mana.', { magicWepDmgPct: 42, elemPen: 18, ailmentEffectPct: 36, maxManaPct: 22 }]
+    },
+    {
+      prefix: 'gx_sceptre',
+      deg: 226,
+      rBase: 3240,
+      anchor: 'exp_minion_1_m',
+      attr: 'int',
+      l1: ['Bell-Ringer Pact', '+24% Minion Damage vs Marked & +14% Minion Speed.', { minionMarkedDmgPct: 24, minionSpdPct: 14 }],
+      l2: ['Choir Economy', '-12% Skill Mana Cost & +18 Max Essence.', { manaCostPct: 12, essenceFlat: 18 }],
+      l3: ['Harmonic Standard', '+16% Aura Effect & +18% Minion Damage.', { auraEffPct: 16, minionDmgPct: 18 }],
+      major: ['MAJOR: Shepherd of the Cistern', '+45% Minion Dmg vs Marked, +26% Minion Speed, +24% Aura Effect & -16% Skill Mana Cost.', { minionMarkedDmgPct: 45, minionSpdPct: 26, auraEffPct: 24, manaCostPct: 16 }]
+    },
+    {
+      prefix: 'gx_vault',
+      deg: 356,
+      rBase: 3240,
+      anchor: 'exp_wind_1_m',
+      attr: 'dex',
+      l1: ['Slipstream Stride', '+18% Dodge Recovery & +10% Move Speed.', { dodgeCd: 18, move: 10 }],
+      l2: ['Skybreaker Momentum', '+24% Aerial/Vault Damage & +16% Active Skill Damage.', { airPct: 24, skillDmgPct: 16 }],
+      l3: ['Wind-Channeled Breath', '+20% Mana Regen Rate & -10% Skill Mana Cost.', { manaRegenPct: 20, manaCostPct: 10 }],
+      major: ['MAJOR: Gale Acrobatics', '+28% Dodge Recovery, +14% Move Speed, +36% Aerial Damage & +24% Mana Regen.', { dodgeCd: 28, move: 14, airPct: 36, manaRegenPct: 24 }],
+      keystone: {
+        id: 'ks_skybreaker_stride',
+        name: 'KEYSTONE: Skybreaker Stride',
+        desc: '+34% Dodge Recovery, +18% Move Speed, +50% Vault/Aerial Damage, +26% Skill Damage & +24% Mana Regen, but -15% Armor.',
+        effects: { dodgeCd: 34, move: 18, airPct: 50, skillDmgPct: 26, manaRegenPct: 24, armorPct: -15 }
+      }
+    },
+    {
+      prefix: 'gx_gunblade_mana',
+      deg: 50,
+      rBase: 3240,
+      anchor: 'cl_gb_aether_cartridge_m',
+      attr: 'hybrid',
+      l1: ['Aether-Shell Primer', '+22% Chamber Gain Speed & +4 Mana on Hit.', { chamberGainPct: 22, manaOnHit: 4 }],
+      l2: ['Twin-Form Cadence', '+18% Melee Damage, +18% Projectile Damage & -10% Skill Mana Cost.', { meleeDmgPct: 18, projPct: 18, manaCostPct: 10 }],
+      l3: ['Siphoning Cylinder', '+1.5% Mana Leech & +22% Crit Damage.', { manaLeech: 1.5, critDmg: 22 }],
+      major: ['MAJOR: Aether-Shell Ordinance', '+34% Chamber Gain, +26% Melee & Proj Damage, +2.0% Mana Leech & +5 Mana on Hit.', { chamberGainPct: 34, meleeDmgPct: 26, projPct: 26, manaLeech: 2.0, manaOnHit: 5 }],
+      keystone: {
+        id: 'ks_aether_shell_sovereign',
+        name: 'KEYSTONE: Aether-Shell Sovereign',
+        desc: '+45% Chamber Gain Speed, +30% Melee & Projectile Damage, +2.4% Mana Leech & +6 Mana on Hit, but -8% All Elemental Res.',
+        effects: { chamberGainPct: 45, meleeDmgPct: 30, projPct: 30, manaLeech: 2.4, manaOnHit: 6, resAll: -8 }
+      }
+    }
+  ];
+
+  grandExpansionBranches.forEach((br) => {
+    const id1 = `${br.prefix}_1`;
+    const id2 = `${br.prefix}_2`;
+    const id3 = `${br.prefix}_3`;
+    const idM = `${br.prefix}_m`;
+    const p1 = polar(br.deg - 4.2, br.rBase);
+    const p2 = polar(br.deg, br.rBase + 25);
+    const p3 = polar(br.deg + 4.2, br.rBase);
+    const pM = polar(br.deg, br.rBase + 150);
+    add({ id: id1, name: br.l1[0], kind: 'lesser', attr: br.attr, x: p1.x, y: p1.y, desc: br.l1[1], effects: br.l1[2] });
+    add({ id: id2, name: br.l2[0], kind: 'lesser', attr: br.attr, x: p2.x, y: p2.y, desc: br.l2[1], effects: br.l2[2] });
+    add({ id: id3, name: br.l3[0], kind: 'lesser', attr: br.attr, x: p3.x, y: p3.y, desc: br.l3[1], effects: br.l3[2] });
+    add({ id: idM, name: br.major[0], kind: 'major', attr: br.attr, x: pM.x, y: pM.y, desc: br.major[1], effects: br.major[2] });
+    link(br.anchor, id1);
+    link(br.anchor, id2);
+    link(br.anchor, id3);
+    link(id1, idM);
+    link(id2, idM);
+    link(id3, idM);
+    if (br.keystone) {
+      const pK = polar(br.deg, br.rBase + 295);
+      add({
+        id: br.keystone.id,
+        name: br.keystone.name,
+        kind: 'keystone',
+        attr: br.attr,
+        x: pK.x,
+        y: pK.y,
+        desc: br.keystone.desc,
+        effects: br.keystone.effects
+      });
+      link(idM, br.keystone.id);
+    }
+  });
+
   // Expand the entire web generously outward by 1.44x so every class sector and constellation has crisp, uncluttered breathing room
   const EXPAND_SCALE = 1.44;
   for (let i = 0; i < nodes.length; i++) {

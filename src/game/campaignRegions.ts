@@ -33,6 +33,30 @@ export interface ZonePoi {
   desc: string;
 }
 
+export type ActZoneKind =
+  | 'entry'
+  | 'story'
+  | 'reliquary'
+  | 'cursed_altar'
+  | 'gauntlet'
+  | 'vanguard'
+  | 'trial'
+  | 'boss';
+
+export interface ActZoneNode {
+  id: string;
+  name: string;
+  kind: ActZoneKind;
+  mapX: number;
+  mapY: number;
+  depthOffset: number;
+  edges: string[];
+  stageIdx: number;
+  trialTier?: number;
+  lore: string;
+  desc: string;
+}
+
 export interface RegionDef {
   id: RegionId;
   name: string;
@@ -45,7 +69,7 @@ export interface RegionDef {
   midBossName: string;
   midBossTitle: string;
   midBossSpr: string;
-  stageNames: [string, string, string, string, string];
+  stageNames: [string, string, string, string, string, string];
   mapX: number;
   mapY: number;
   elemThreat: 'phys' | 'fire' | 'cold' | 'light' | 'void' | 'chaos';
@@ -53,6 +77,7 @@ export interface RegionDef {
   palette: RegionPalette;
   nextRoutes: RegionId[];
   pois: ZonePoi[];
+  zoneNodes: ActZoneNode[];
 }
 
 export interface RoomPlatform {
@@ -114,7 +139,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Salt-Bound Harvester',
     midBossTitle: 'Act I Vanguard · Brine Gatekeeper',
     midBossSpr: 'brute',
-    stageNames: ['Salt-Rim Outskirts', 'Petrified Terraces', 'Brine-Gate Vanguard', 'Chalk Root Warren', 'The Curer’s Approach'],
+    stageNames: [
+      'Salt-Rim Outskirts',
+      'Petrified Terraces',
+      'Brine Reliquary Wing',
+      'Brine-Gate Vanguard',
+      'Chalk Root Warren',
+      'The Curer’s Approach'
+    ],
     mapX: 110,
     mapY: 130,
     elemThreat: 'phys',
@@ -136,6 +168,80 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'ww_gate', name: 'Salt-Rim Outpost', kind: 'entry', mapX: 120, mapY: 185, depthOffset: 0, desc: 'Standard Gleaner descent through petrified orchard terraces.' },
       { id: 'ww_shrine', name: 'Cured Draft Altar', kind: 'cursed_altar', mapX: 485, mapY: 175, depthOffset: 1, desc: 'Begin with a Roguelite Draft Boon or Corrupted Decree offer.' },
       { id: 'ww_vault', name: 'Brine Reliquary', kind: 'reliquary', mapX: 500, mapY: 270, depthOffset: 1, desc: 'Preserved Salt-Forged vaults guarded by Magic and Rare packs.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'ww_z1',
+        name: 'Salt-Rim Outskirts',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 190,
+        depthOffset: 0,
+        edges: ['ww_z2', 'ww_z3'],
+        stageIdx: 1,
+        lore: 'The orchard fence posts still stand straight as soldiers, crystallized white from three centuries of Salt Rain.',
+        desc: 'Entry ridge overlooking the chalk-locked timberline.'
+      },
+      {
+        id: 'ww_z2',
+        name: 'Petrified Terraces',
+        kind: 'story',
+        mapX: 235,
+        mapY: 120,
+        depthOffset: 0,
+        edges: ['ww_z3', 'ww_z4'],
+        stageIdx: 2,
+        lore: 'Stone apples hang unbroken in the frost-white branches; every step snaps dried brine crust.',
+        desc: 'Stepped orchard clearings along the main trail.'
+      },
+      {
+        id: 'ww_z3',
+        name: 'Brine Reliquary Wing',
+        kind: 'reliquary',
+        mapX: 280,
+        mapY: 275,
+        depthOffset: 1,
+        edges: ['ww_z4', 'ww_z5'],
+        stageIdx: 3,
+        lore: 'Old harvesters hid untouched iron tools inside salted cellars when the first bells rang.',
+        desc: 'Optional cellar wing rich with Magic packs & preserved Salt-Forged chests.'
+      },
+      {
+        id: 'ww_z4',
+        name: 'Brine-Gate Vanguard',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 165,
+        depthOffset: 1,
+        edges: ['ww_z5'],
+        stageIdx: 4,
+        lore: 'The Harvester patrols the orchard’s iron lock, its scythes crusted with bone-white sediment.',
+        desc: 'Mid-Act Vanguard Gate guarded by the Salt-Bound Harvester.'
+      },
+      {
+        id: 'ww_z5',
+        name: 'Chalk Root Warren',
+        kind: 'cursed_altar',
+        mapX: 560,
+        mapY: 235,
+        depthOffset: 2,
+        edges: ['ww_z6'],
+        stageIdx: 5,
+        lore: 'Hollow taproots twist toward Dry Harbor like frozen lightning beneath the soil.',
+        desc: 'Subterranean root-vaults with Draft Altar shrines leading to The Curer.'
+      },
+      {
+        id: 'ww_z6',
+        name: 'The Curer’s Approach',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 165,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'The Curer awaits among silent salt statues, still tending trees that died before anyone alive was born.',
+        desc: 'Act I Sanctuary Lair · Defeat The Curer to unseal Act II.'
+      }
     ]
   },
   moss_crypt: {
@@ -150,7 +256,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Refracted Sentinel',
     midBossTitle: 'Act II Vanguard · Prism Warden',
     midBossSpr: 'valkyrie',
-    stageNames: ['Prism Causeway', 'Splinter Arcade', 'Refractory Crossing', 'Razor Mirror Halls', 'Lensmaker’s Observatory'],
+    stageNames: [
+      'Prism Causeway',
+      'Splinter Arcade',
+      'Mirror Gauntlet Wing',
+      'Refractory Crossing',
+      'Razor Mirror Halls',
+      'Lensmaker’s Observatory'
+    ],
     mapX: 255,
     mapY: 255,
     elemThreat: 'light',
@@ -172,6 +285,80 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'mc_gate', name: 'Prism Causeway', kind: 'entry', mapX: 125, mapY: 175, depthOffset: 0, desc: 'Shard-streets patrolled by refracted sentinels and glass constructs.' },
       { id: 'mc_gauntlet', name: 'Mirror Gauntlet', kind: 'gauntlet', mapX: 505, mapY: 185, depthOffset: 1, desc: 'High-density Shatterfield ambush with elevated Rare & Shard drops.' },
       { id: 'mc_reliquary', name: 'Lensmaker’s Cache', kind: 'reliquary', mapX: 515, mapY: 275, depthOffset: 1, desc: 'Extra hidden chests and Glass-Edged critical gear.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'mc_z1',
+        name: 'Prism Causeway',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 195,
+        depthOffset: 0,
+        edges: ['mc_z2', 'mc_z3'],
+        stageIdx: 1,
+        lore: 'Glass Rain fell hard enough to fuse cobble into mirror-road; footsteps chime like thin goblets.',
+        desc: 'Outer shard-road into the refracted city.'
+      },
+      {
+        id: 'mc_z2',
+        name: 'Splinter Arcade',
+        kind: 'story',
+        mapX: 235,
+        mapY: 265,
+        depthOffset: 0,
+        edges: ['mc_z3', 'mc_z4'],
+        stageIdx: 2,
+        lore: 'Merchant colonnades hold silhouettes of citizens caught mid-stride inside clear amber-glass pillars.',
+        desc: 'Covered prismatic market arches.'
+      },
+      {
+        id: 'mc_z3',
+        name: 'Mirror Gauntlet Wing',
+        kind: 'gauntlet',
+        mapX: 280,
+        mapY: 112,
+        depthOffset: 1,
+        edges: ['mc_z4', 'mc_z5'],
+        stageIdx: 3,
+        lore: 'Seven angled mirrors magnify every stray bolt into a lattice of cutting rays.',
+        desc: 'Optional high-density Mirror Ambush packed with Rare glass constructs.'
+      },
+      {
+        id: 'mc_z4',
+        name: 'Refractory Crossing',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 205,
+        depthOffset: 1,
+        edges: ['mc_z5'],
+        stageIdx: 4,
+        lore: 'The Refracted Sentinel guards the bridge between lower market and lensmaker spires.',
+        desc: 'Mid-Act Vanguard Crossing guarded by the Refracted Sentinel.'
+      },
+      {
+        id: 'mc_z5',
+        name: 'Razor Mirror Halls',
+        kind: 'reliquary',
+        mapX: 560,
+        mapY: 130,
+        depthOffset: 2,
+        edges: ['mc_z6'],
+        stageIdx: 5,
+        lore: 'Optical grinders still hum softly, cutting crystal disks tuned toward something far overhead.',
+        desc: 'Optical workshop galleries leading to the Observatory.'
+      },
+      {
+        id: 'mc_z6',
+        name: 'Lensmaker’s Observatory',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 195,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'The Lensmaker polishes a telescope aimed straight through the storm clouds—not at stars, but hinges.',
+        desc: 'Act II Observatory · Shatter The Lensmaker to reach The Black Archive.'
+      }
     ]
   },
   sunken_aqueduct: {
@@ -186,7 +373,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Ledger Automaton',
     midBossTitle: 'Act III Vanguard · Ink-Bound Keeper',
     midBossSpr: 'arcmage',
-    stageNames: ['Drowned Stacks', 'Sunken Scriptorium', 'Wright Vault Checkpoint', 'Flooded Folio Nave', 'Scrivener’s Cloister'],
+    stageNames: [
+      'Drowned Stacks',
+      'Sunken Scriptorium',
+      'Wright Ledger Shrine',
+      'Wright Vault Checkpoint',
+      'Flooded Folio Nave',
+      'Scrivener’s Cloister'
+    ],
     mapX: 400,
     mapY: 165,
     elemThreat: 'cold',
@@ -208,6 +402,81 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'sa_gate', name: 'Drowned Stacks', kind: 'entry', mapX: 120, mapY: 185, depthOffset: 0, desc: 'Submerged reading halls haunted by Ink-Bound script beasts.' },
       { id: 'sa_altar', name: 'Wright Ledger Shrine', kind: 'cursed_altar', mapX: 505, mapY: 175, depthOffset: 1, desc: 'Immediate Draft Decree selection and boosted Ink-Bound drops.' },
       { id: 'sa_trial1', name: 'Rite I: Iron Rift (Lv 25)', kind: 'trial', mapX: 510, mapY: 275, depthOffset: 1, trialTier: 1, desc: 'Ascendancy Rite I portal. Clear at Lv 25+ to unlock your Subclass.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'sa_z1',
+        name: 'Drowned Stacks',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 185,
+        depthOffset: 0,
+        edges: ['sa_z2', 'sa_z3'],
+        stageIdx: 1,
+        lore: 'Knee-deep black ink mirrors chandeliers overhead; syllables drift upward whenever steel strikes water.',
+        desc: 'Outer submerged book-stacks of The Black Archive.'
+      },
+      {
+        id: 'sa_z2',
+        name: 'Sunken Scriptorium',
+        kind: 'story',
+        mapX: 235,
+        mapY: 115,
+        depthOffset: 0,
+        edges: ['sa_z3', 'sa_z4'],
+        stageIdx: 2,
+        lore: 'Brass plaques still legible beneath the ink name the Seven Rains as Drainage Cycles rather than weather.',
+        desc: 'Copyist halls where Wright blueprints remain chained to lecterns.'
+      },
+      {
+        id: 'sa_z3',
+        name: 'Wright Ledger Shrine',
+        kind: 'cursed_altar',
+        mapX: 280,
+        mapY: 270,
+        depthOffset: 1,
+        edges: ['sa_z4', 'sa_z5'],
+        stageIdx: 3,
+        lore: 'A dry stone dais surrounded by whistling siphon tubes holds inked decrees waiting to be signed.',
+        desc: 'Optional Decree Wing with Draft Altar & elevated Ink-Bound gear.'
+      },
+      {
+        id: 'sa_z4',
+        name: 'Wright Vault Checkpoint',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 175,
+        depthOffset: 1,
+        edges: ['sa_z5'],
+        stageIdx: 4,
+        lore: 'Its bronze nibs click like shears as the Ledger Automaton audits every intruding soul.',
+        desc: 'Mid-Act Vanguard Lockhouse guarded by the Ledger Automaton.'
+      },
+      {
+        id: 'sa_z5',
+        name: 'Flooded Folio Nave',
+        kind: 'trial',
+        mapX: 560,
+        mapY: 250,
+        depthOffset: 2,
+        trialTier: 1,
+        edges: ['sa_z6'],
+        stageIdx: 5,
+        lore: 'Torn index chains sink into an iron manhole stamped with the First Rite of Ascendancy.',
+        desc: 'Grand drowned nave hosting the First Ascendancy Rite rift (Lv 25).'
+      },
+      {
+        id: 'sa_z6',
+        name: 'Scrivener’s Cloister',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 175,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'The Scrivener writes without inkwell or pause—recording every drop that falls from the Cistern.',
+        desc: 'Act III Inner Cloister · Fell The Scrivener to enter The Tallow Deep.'
+      }
     ]
   },
   thornmire: {
@@ -222,7 +491,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Tallow Inquisitor',
     midBossTitle: 'Act IV Vanguard · Waxen Executioner',
     midBossSpr: 'pyro',
-    stageNames: ['Candle-Spire Overlook', 'Melting Cisterns', 'Inquisitor’s Kiln', 'Amber Catacombs', 'Wick-King’s Brazier'],
+    stageNames: [
+      'Candle-Spire Overlook',
+      'Melting Cisterns',
+      'Wick-Bearer Ambush',
+      'Inquisitor’s Kiln',
+      'Amber Catacombs',
+      'Wick-King’s Brazier'
+    ],
     mapX: 545,
     mapY: 100,
     elemThreat: 'fire',
@@ -244,6 +520,80 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'tm_gate', name: 'Candle-Spire Overlook', kind: 'entry', mapX: 120, mapY: 170, depthOffset: 0, desc: 'Lv 25+ Ascendancy I Surge zone awash in burning Wax-Sealed Residue.' },
       { id: 'tm_trial1', name: 'Rite I: Iron Rift (Lv 25)', kind: 'trial', mapX: 505, mapY: 165, depthOffset: 0, trialTier: 1, desc: 'Challenge the First Rite of Iron directly from the Tallow Deep.' },
       { id: 'tm_gauntlet', name: 'Wick-Bearer Ambush', kind: 'gauntlet', mapX: 515, mapY: 268, depthOffset: 2, desc: 'Elite candle-vault ambush packed with Cursed & Rare enemies.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'tm_z1',
+        name: 'Candle-Spire Overlook',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 185,
+        depthOffset: 0,
+        edges: ['tm_z2', 'tm_z3'],
+        stageIdx: 1,
+        lore: 'Roofs melted like dripping cathedral tapers hold glowing embers that never cool in the wind.',
+        desc: 'Upper waxen terraces overlooking the burning spires.'
+      },
+      {
+        id: 'tm_z2',
+        name: 'Melting Cisterns',
+        kind: 'story',
+        mapX: 235,
+        mapY: 118,
+        depthOffset: 0,
+        edges: ['tm_z3', 'tm_z4'],
+        stageIdx: 2,
+        lore: 'Wright inspection seals melted into the masonry reveal the overflow vents were chiseled open deliberately.',
+        desc: 'Warm amber basins fed by overhead tallow cataracts.'
+      },
+      {
+        id: 'tm_z3',
+        name: 'Wick-Bearer Ambush',
+        kind: 'gauntlet',
+        mapX: 280,
+        mapY: 270,
+        depthOffset: 2,
+        edges: ['tm_z4', 'tm_z5'],
+        stageIdx: 3,
+        lore: 'Fanatics drape molten wicks across iron cages to ignite anyone seeking shelter.',
+        desc: 'Optional Elite Crucible packed with burning packs & bonus drops.'
+      },
+      {
+        id: 'tm_z4',
+        name: 'Inquisitor’s Kiln',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 180,
+        depthOffset: 1,
+        edges: ['tm_z5'],
+        stageIdx: 4,
+        lore: 'The Tallow Inquisitor brands unsealed intruders before the Wick-King’s heat.',
+        desc: 'Mid-Act Vanguard Furnace guarded by the Tallow Inquisitor.'
+      },
+      {
+        id: 'tm_z5',
+        name: 'Amber Catacombs',
+        kind: 'reliquary',
+        mapX: 560,
+        mapY: 120,
+        depthOffset: 2,
+        edges: ['tm_z6'],
+        stageIdx: 5,
+        lore: 'Hardened honey-gold tombs preserve relic blades mid-swing inside luminous wax.',
+        desc: 'Sealed amber vaults beneath the great brazier.'
+      },
+      {
+        id: 'tm_z6',
+        name: 'Wick-King’s Brazier',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 190,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'A crown of braided wicks burns atop a throne of fused beeswax and brass valves.',
+        desc: 'Act IV Hearth · Snuff The Wick-King to ascend to The Iron Orchard.'
+      }
     ]
   },
   obsidian_vault: {
@@ -258,7 +608,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Sluice-Iron Colossus',
     midBossTitle: 'Act V Vanguard · Valve Juggernaut',
     midBossSpr: 'colossus',
-    stageNames: ['Corroded Sluice Lift', 'Rusted Conduit Bay', 'Pressure Valve Gate', 'Sky-Gear Foundry', 'Tap-Keeper’s Manifold'],
+    stageNames: [
+      'Corroded Sluice Lift',
+      'Rusted Conduit Bay',
+      'Tap-Valve Crucible',
+      'Pressure Valve Gate',
+      'Sky-Gear Foundry',
+      'Tap-Keeper’s Manifold'
+    ],
     mapX: 605,
     mapY: 270,
     elemThreat: 'fire',
@@ -280,6 +637,81 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'ov_gate', name: 'Corroded Sluice Lift', kind: 'entry', mapX: 120, mapY: 185, depthOffset: 0, desc: 'Lv 50+ vaults of rusted sky-machinery and feral Wright constructs.' },
       { id: 'ov_trial2', name: 'Rite II: Ash Rift (Lv 50)', kind: 'trial', mapX: 505, mapY: 175, depthOffset: 0, trialTier: 2, desc: 'Ascendancy Rite II portal. Earn your 2nd Ascendancy Point.' },
       { id: 'ov_altar', name: 'Tap-Valve Crucible', kind: 'cursed_altar', mapX: 515, mapY: 275, depthOffset: 2, desc: 'Immediate Draft Boon + Rust-Tempered resistance armor drops.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'ov_z1',
+        name: 'Corroded Sluice Lift',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 205,
+        depthOffset: 0,
+        edges: ['ov_z2', 'ov_z3'],
+        stageIdx: 1,
+        lore: 'Copper pistons the thickness of oaks groan skyward, trailing red rain-rust into the basin.',
+        desc: 'Entry hoistway into the fallen sky-engines.'
+      },
+      {
+        id: 'ov_z2',
+        name: 'Rusted Conduit Bay',
+        kind: 'story',
+        mapX: 235,
+        mapY: 135,
+        depthOffset: 0,
+        edges: ['ov_z3', 'ov_z4'],
+        stageIdx: 2,
+        lore: 'Stamped serial numbers on fallen aqueduct ribs match the rivets beneath Dry Harbor.',
+        desc: 'Catwalks running beside ruptured sky-pipes.'
+      },
+      {
+        id: 'ov_z3',
+        name: 'Tap-Valve Crucible',
+        kind: 'cursed_altar',
+        mapX: 280,
+        mapY: 280,
+        depthOffset: 2,
+        edges: ['ov_z4', 'ov_z5'],
+        stageIdx: 3,
+        lore: 'Overpressured vents hiss Rust-Tempered sparks across sacrificial valve wheels.',
+        desc: 'Optional Crucible Wing with Draft Altar & Rust-Tempered drops.'
+      },
+      {
+        id: 'ov_z4',
+        name: 'Pressure Valve Gate',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 195,
+        depthOffset: 1,
+        edges: ['ov_z5'],
+        stageIdx: 4,
+        lore: 'The Sluice-Iron Colossus welds itself into the main bulkhead to choke off intruders.',
+        desc: 'Mid-Act Vanguard Bulkhead guarded by the Sluice-Iron Colossus.'
+      },
+      {
+        id: 'ov_z5',
+        name: 'Sky-Gear Foundry',
+        kind: 'trial',
+        mapX: 560,
+        mapY: 255,
+        depthOffset: 2,
+        trialTier: 2,
+        edges: ['ov_z6'],
+        stageIdx: 5,
+        lore: 'Massive toothed flywheels still turn inside Ash Rift steam beneath Rite II.',
+        desc: 'Central gear-hall hosting the Second Ascendancy Rite (Lv 50).'
+      },
+      {
+        id: 'ov_z6',
+        name: 'Tap-Keeper’s Manifold',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 185,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'The Tap-Keeper clutches a wheel big as a rose window, refusing to surrender the rain-cocks.',
+        desc: 'Act V Core · Defeat The Tap-Keeper to enter The Quiet.'
+      }
     ]
   },
   elder_sanctum: {
@@ -294,7 +726,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Cantor of the Hush',
     midBossTitle: 'Act VI Vanguard · Soundless Herald',
     midBossSpr: 'reaper',
-    stageNames: ['Soundless Nave', 'Whisperless Cloister', 'Cantor’s Belfry', 'Hollow Acoustics', 'Choir Sanctum'],
+    stageNames: [
+      'Soundless Nave',
+      'Whisperless Cloister',
+      'Choir Reliquary Wing',
+      'Cantor’s Belfry',
+      'Hollow Acoustics',
+      'Choir Sanctum'
+    ],
     mapX: 760,
     mapY: 155,
     elemThreat: 'void',
@@ -316,6 +755,81 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'es_gate', name: 'Soundless Nave', kind: 'entry', mapX: 120, mapY: 185, depthOffset: 0, desc: 'Lv 75+ Ascendancy III Surge zone. Audio dims to silence inside The Quiet.' },
       { id: 'es_trial3', name: 'Rite III: Thorns Rift (Lv 75)', kind: 'trial', mapX: 505, mapY: 175, depthOffset: 0, trialTier: 3, desc: 'Ascendancy Rite III portal. Earn your 3rd Ascendancy Point.' },
       { id: 'es_reliquary', name: 'Choir Reliquary', kind: 'reliquary', mapX: 515, mapY: 275, depthOffset: 1, desc: 'High-ilvl Hush-Forged Chaos Resistance vaults & shrines.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'es_z1',
+        name: 'Soundless Nave',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 190,
+        depthOffset: 0,
+        edges: ['es_z2', 'es_z3'],
+        stageIdx: 1,
+        lore: 'Not even sword-clashes ring here—Hush Rain drinks vibration straight out of the stone.',
+        desc: 'Entry vestibule draped in silver dampeners.'
+      },
+      {
+        id: 'es_z2',
+        name: 'Whisperless Cloister',
+        kind: 'story',
+        mapX: 235,
+        mapY: 118,
+        depthOffset: 0,
+        edges: ['es_z3', 'es_z4'],
+        stageIdx: 2,
+        lore: 'Through the silence, a voice not carried by air speaks directly inside bone: the Keeper warns you back.',
+        desc: 'Still arcades haunted by soundless shades.'
+      },
+      {
+        id: 'es_z3',
+        name: 'Choir Reliquary Wing',
+        kind: 'reliquary',
+        mapX: 280,
+        mapY: 272,
+        depthOffset: 1,
+        edges: ['es_z4', 'es_z5'],
+        stageIdx: 3,
+        lore: 'Wrapped tuning forks of dark silver lie sealed beside Hush-Forged vestments.',
+        desc: 'Optional Vault rich with Chaos Resistance & Hush-Forged chests.'
+      },
+      {
+        id: 'es_z4',
+        name: 'Cantor’s Belfry',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 185,
+        depthOffset: 1,
+        edges: ['es_z5'],
+        stageIdx: 4,
+        lore: 'Bells swing violently overhead yet produce no toll—only shockwaves of bent silence.',
+        desc: 'Mid-Act Vanguard Tower guarded by the Cantor of the Hush.'
+      },
+      {
+        id: 'es_z5',
+        name: 'Hollow Acoustics',
+        kind: 'trial',
+        mapX: 560,
+        mapY: 255,
+        depthOffset: 2,
+        trialTier: 3,
+        edges: ['es_z6'],
+        stageIdx: 5,
+        lore: 'An inverted dome amplifies every heartbeat into the Third Rite of Thorns.',
+        desc: 'Resonant chamber hosting the Third Ascendancy Rite (Lv 75).'
+      },
+      {
+        id: 'es_z6',
+        name: 'Choir Sanctum',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 175,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'Sixty masked singers sway in perfect time, conducting the quiet before the Flood.',
+        desc: 'Act VI Apse · Still The Mute Choir to reach The Floor.'
+      }
     ]
   },
   ashen_citadel: {
@@ -330,7 +844,14 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     midBossName: 'Spillway Arbitrator',
     midBossTitle: 'Act VII Vanguard · Last Wright Guard',
     midBossSpr: 'knight',
-    stageNames: ['Spillway Approach', 'Dissolving Causeway', 'Arbitrator’s Lock', 'Cistern Foundation', 'The Keeper’s Throne'],
+    stageNames: [
+      'Spillway Approach',
+      'Dissolving Causeway',
+      'Cistern Drain Gauntlet',
+      'Arbitrator’s Lock',
+      'Cistern Foundation',
+      'The Keeper’s Throne'
+    ],
     mapX: 855,
     mapY: 255,
     elemThreat: 'chaos',
@@ -352,6 +873,81 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'ac_gate', name: 'Spillway Approach', kind: 'entry', mapX: 120, mapY: 185, depthOffset: 0, desc: 'Lv 85–100 Apex Surge zone beneath the breaking Cistern Floor.' },
       { id: 'ac_trial4', name: 'Rite IV: Eternity Rift (Lv 85)', kind: 'trial', mapX: 300, mapY: 270, depthOffset: 0, trialTier: 4, desc: 'Final Ascendancy Rite IV portal. Unlock your 4th Ascendancy Point.' },
       { id: 'ac_gauntlet', name: 'Cistern Drain', kind: 'cursed_altar', mapX: 730, mapY: 245, depthOffset: 2, desc: 'Depth 21+ apex gauntlet where Clear-Washed relics drop.' }
+    ],
+    zoneNodes: [
+      {
+        id: 'ac_z1',
+        name: 'Spillway Approach',
+        kind: 'entry',
+        mapX: 96,
+        mapY: 205,
+        depthOffset: 0,
+        edges: ['ac_z2', 'ac_z3'],
+        stageIdx: 1,
+        lore: 'Crystal-pure water courses down pale marble stairs, washing centuries of colored Residue back to bare stone.',
+        desc: 'Outer spillway ascending toward the Cistern Floor.'
+      },
+      {
+        id: 'ac_z2',
+        name: 'Dissolving Causeway',
+        kind: 'story',
+        mapX: 235,
+        mapY: 125,
+        depthOffset: 0,
+        edges: ['ac_z3', 'ac_z4'],
+        stageIdx: 2,
+        lore: 'Half-dissolved statues mark where the Keeper’s loyal Wrights held the line against Clear Rain.',
+        desc: 'Glass-clear aqueducts spanning the lower abyss.'
+      },
+      {
+        id: 'ac_z3',
+        name: 'Cistern Drain Gauntlet',
+        kind: 'cursed_altar',
+        mapX: 280,
+        mapY: 278,
+        depthOffset: 2,
+        edges: ['ac_z4', 'ac_z5'],
+        stageIdx: 3,
+        lore: 'Whirlpools of Clear-Washed torrent sharpen blades brave enough to endure the current.',
+        desc: 'Optional Depth 21+ Apex Gauntlet with Draft Altar & Clear-Washed drops.'
+      },
+      {
+        id: 'ac_z4',
+        name: 'Arbitrator’s Lock',
+        kind: 'vanguard',
+        mapX: 430,
+        mapY: 195,
+        depthOffset: 1,
+        edges: ['ac_z5'],
+        stageIdx: 4,
+        lore: 'The last armored Wright stands sentinel over the upper lock-pin, blade gleaming in clear water.',
+        desc: 'Mid-Act Vanguard Lockhouse guarded by the Spillway Arbitrator.'
+      },
+      {
+        id: 'ac_z5',
+        name: 'Cistern Foundation',
+        kind: 'trial',
+        mapX: 560,
+        mapY: 135,
+        depthOffset: 2,
+        trialTier: 4,
+        edges: ['ac_z6'],
+        stageIdx: 5,
+        lore: 'Beneath the Keeper’s Dais, the Fourth Rite of Eternity burns beneath translucent floods.',
+        desc: 'Bedrock vault hosting the Fourth Ascendancy Rite (Lv 85).'
+      },
+      {
+        id: 'ac_z6',
+        name: 'The Keeper’s Throne',
+        kind: 'boss',
+        mapX: 685,
+        mapY: 205,
+        depthOffset: 2,
+        edges: [],
+        stageIdx: 6,
+        lore: 'One final strike breaks the Cistern Floor—deciding whether the Overflow drowns or cleanses Dry Harbor.',
+        desc: 'Act VII Summit · Defeat The Keeper to trigger the Overflow Endgame.'
+      }
     ]
   }
 };
@@ -365,6 +961,16 @@ export const REGION_ORDER: RegionId[] = [
   'elder_sanctum',
   'ashen_citadel'
 ];
+
+export function getActZoneNode(regionId: RegionId | string, zoneId?: string): ActZoneNode | null {
+  const reg = REGIONS[regionId as RegionId];
+  if (!reg || !Array.isArray(reg.zoneNodes) || !reg.zoneNodes.length) return null;
+  if (zoneId) {
+    const found = reg.zoneNodes.find((z) => z.id === zoneId);
+    if (found) return found;
+  }
+  return reg.zoneNodes[0] || null;
+}
 
 export function regionForDepth(depth: number, preferred?: RegionId): RegionDef {
   if (preferred && REGIONS[preferred]) return REGIONS[preferred];

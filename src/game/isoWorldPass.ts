@@ -27,6 +27,8 @@ import {
   drawIsoProp,
   drawIsoPlayer,
   drawIsoNpc,
+  drawIsoVowShrine,
+  drawIsoCaptiveNpc,
   drawIsoEnemy,
   drawIsoTelegraphCircle,
   drawIsoRisingFlood,
@@ -46,8 +48,28 @@ import {
   drawCisternOracle,
   drawCisternMonumentArchitecture,
   drawCisternMonumentBoss,
-  drawCisternMonumentEnemy
+  drawCisternMonumentEnemy,
+  drawCachedGlow,
+  drawCisternForegroundAtmosphere
 } from './cisternMonumentRenderer';
+import { activeRenderPerf } from './perfBudgets';
+import {
+  snapCameraToRenderGrid,
+  getTerrainElevationAt,
+  computeIsoLod,
+  resetIsoLights,
+  pushIsoLight,
+  applyIsoDynamicLightingAndGI,
+  type IsoElevationZone,
+  type IsoStairZone
+} from './isoProjectionAndLighting';
+
+// Reusable per-frame scratch containers (zero per-frame array allocations)
+const _occludePoints: WorldPos[] = [];
+const _drawables: IsoDrawable[] = [];
+const _visHazards: any[] = [];
+const _windingFoes: any[] = [];
+const _visDrops: { d: any; near: boolean; midNear: boolean; wantsLabel: boolean; prio: number }[] = [];
 
 export interface IsoWorldPassContext {
   g: CanvasRenderingContext2D;
@@ -94,9 +116,13 @@ export interface IsoWorldPassContext {
   getCisternStageLayout: (stage: number, segmentId?: string) => any;
   drawActiveAuraVfx: (x: number, y: number, auras: string[], t: number) => void;
   drawCisternAndReliquaryWorld: (g: CanvasRenderingContext2D) => void;
+  renderScale?: number;
+  elevations?: IsoElevationZone[] | null;
+  stairs?: IsoStairZone[] | null;
   drawCisternSymbolGlyph?: (g: CanvasRenderingContext2D, sym: any, x: number, y: number, sz: number, glow: number, dim: boolean) => void;
   isNpcQuestReady?: (npcId: string) => boolean;
   isQuestSystemUnlocked?: (sys: string) => boolean;
+  userCameraZoom?: number;
 }
 
 export interface IsoWorldPassResult {
@@ -149,12 +175,17 @@ function drawIsoPortalGate(
 
   if (!locked) {
     const pulse = 0.65 + Math.sin(t * 4.5 + rx * 0.05) * 0.25;
-    const vg = g.createRadialGradient(rx, ry - archH * 0.48, 2, rx, ry - archH * 0.48, archH * 0.56);
-    vg.addColorStop(0, '#ffffff');
-    vg.addColorStop(0.32, col);
-    vg.addColorStop(1, 'rgba(8, 12, 24, 0.08)');
-    g.globalAlpha = pulse;
-    g.fillStyle = vg;
+    if (activeRenderPerf.tryUseGlowLight()) {
+      const vg = g.createRadialGradient(rx, ry - archH * 0.48, 2, rx, ry - archH * 0.48, archH * 0.56);
+      vg.addColorStop(0, '#ffffff');
+      vg.addColorStop(0.32, col);
+      vg.addColorStop(1, 'rgba(8, 12, 24, 0.08)');
+      g.globalAlpha = pulse;
+      g.fillStyle = vg;
+    } else {
+      g.globalAlpha = pulse * 0.62;
+      g.fillStyle = col;
+    }
     g.beginPath();
     g.ellipse(rx, ry - archH * 0.48, archW * 0.46, archH * 0.46, 0, 0, Math.PI * 2);
     g.fill();
@@ -350,13 +381,17 @@ function drawIsoShrine(
   g.lineTo(rx + 11, ry - 41);
   g.stroke();
 
-  // Radial crystal bloom
+  // Radial crystal bloom (budgeted glow light with flat halo fallback)
   const cy = ry - 31 + bob;
-  const glow = g.createRadialGradient(rx, cy, 2, rx, cy, 22);
-  glow.addColorStop(0, 'rgba(240, 171, 252, 0.72)');
-  glow.addColorStop(0.55, 'rgba(168, 85, 247, 0.28)');
-  glow.addColorStop(1, 'rgba(168, 85, 247, 0)');
-  g.fillStyle = glow;
+  if (activeRenderPerf.tryUseGlowLight()) {
+    const glow = g.createRadialGradient(rx, cy, 2, rx, cy, 22);
+    glow.addColorStop(0, 'rgba(240, 171, 252, 0.72)');
+    glow.addColorStop(0.55, 'rgba(168, 85, 247, 0.28)');
+    glow.addColorStop(1, 'rgba(168, 85, 247, 0)');
+    g.fillStyle = glow;
+  } else {
+    g.fillStyle = 'rgba(168, 85, 247, 0.24)';
+  }
   g.beginPath();
   g.arc(rx, cy, 22, 0, Math.PI * 2);
   g.fill();
@@ -402,7 +437,8 @@ function drawIsoDrop(
   midNear: boolean,
   useKey: string,
   RAR: any[],
-  textFn: (s: string, x: number, y: number, col?: string, align?: CanvasTextAlign) => void
+  textFn: (s: string, x: number, y: number, col?: string, align?: CanvasTextAlign) => void,
+  allowLabel = true
 ): void {
   const rx = Math.round(d.x);
   const ry = Math.round(d.y);
@@ -443,15 +479,51 @@ function drawIsoDrop(
     d.kind === 'jewel' ||
     d.kind === 'astrolabe';
   if (showBeam) {
-    const beamH = isExotic ? 72 : isSet || d.item?.rar >= 4 ? 54 : d.item?.rar >= 3 ? 42 : 30;
-    const beamW = isExotic ? 12 : d.item?.rar >= 3 ? 7 : 5;
-    const bg = g.createLinearGradient(rx, ry, rx, ry - beamH);
-    bg.addColorStop(0, col);
-    bg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.globalAlpha = isExotic ? 0.58 + Math.sin(t * 8) * 0.16 : 0.34;
-    g.fillStyle = bg;
-    g.fillRect(rx - beamW / 2, ry - beamH, beamW, beamH);
-    g.globalAlpha = 0.78;
+    const spawnAge = typeof d.spawnAt === 'number' ? Math.max(0, t - d.spawnAt) : 99;
+    const isFresh = spawnAge < 0.85;
+    const flareFrac = isFresh ? Math.pow(1 - spawnAge / 0.85, 1.4) : 0;
+    const beamH = (isExotic ? 92 : isSet || d.item?.rar >= 4 ? 70 : d.item?.rar >= 3 ? 52 : 38) + flareFrac * 34;
+    const beamW = (isExotic ? 13 : isSet || d.item?.rar >= 4 ? 9 : d.item?.rar >= 3 ? 7 : 5) + flareFrac * 6;
+    if (isExotic || activeRenderPerf.tryUseGlowLight()) {
+      const bg = g.createLinearGradient(rx, ry, rx, ry - beamH);
+      bg.addColorStop(0, col);
+      bg.addColorStop(0.65, col);
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalAlpha = (isExotic ? 0.62 + Math.sin(t * 8) * 0.16 : isSet || d.item?.rar >= 4 ? 0.44 : 0.34) + flareFrac * 0.35;
+      g.fillStyle = bg;
+      g.fillRect(rx - beamW / 2, ry - beamH, beamW, beamH);
+      // Inner hot-white core needle for crisp figure-ground pop
+      g.globalAlpha = (isExotic ? 0.55 : d.item?.rar >= 4 || isSet ? 0.38 : 0.22) + flareFrac * 0.4;
+      g.fillStyle = '#ffffff';
+      g.fillRect(rx - 1, ry - beamH * 0.78, 2, beamH * 0.78);
+    } else {
+      // Fake translucent light beam when real glow budget is saturated
+      g.globalAlpha = 0.24 + flareFrac * 0.24;
+      g.fillStyle = col;
+      g.fillRect(rx - beamW / 2, ry - beamH * 0.82, beamW, beamH * 0.82);
+      g.globalAlpha = 0.12;
+      g.fillRect(rx - beamW * 0.35, ry - beamH, beamW * 0.7, beamH * 0.25);
+    }
+    // Rising beam shimmer motes for Rare/Unique/Set/Exotic
+    if (isExotic || isSet || (d.item && d.item.rar >= 4)) {
+      g.fillStyle = '#ffffff';
+      for (let mi = 0; mi < (isExotic ? 3 : 2); mi++) {
+        const mp = ((t * 1.15 + mi * 0.41 + rx * 0.03) % 1);
+        g.globalAlpha = (1 - mp) * 0.7;
+        g.fillRect(rx + Math.sin(t * 4 + mi * 2) * 2.5 - 1, ry - mp * beamH * 0.85, 2, 2.5);
+      }
+    }
+    // Initial drop flare ring
+    if (isFresh) {
+      const fRad = 8 + (1 - flareFrac) * (isExotic ? 34 : 24);
+      g.globalAlpha = flareFrac * 0.85;
+      g.strokeStyle = isExotic ? '#ffd166' : '#ffffff';
+      g.lineWidth = isExotic ? 2.2 : 1.6;
+      g.beginPath();
+      g.ellipse(rx, ry, fRad, fRad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.globalAlpha = 0.82;
     g.strokeStyle = isExotic ? '#ffd166' : col;
     g.lineWidth = isExotic ? 1.5 : 1.15;
     g.beginPath();
@@ -498,15 +570,21 @@ function drawIsoDrop(
     g.ellipse(rx, cy + 4, 5.5, 2.5, 0, 0, Math.PI * 2);
     g.fill();
     g.stroke();
-    const og = g.createRadialGradient(rx - 2, cy - 2, 1, rx, cy, 6.2);
-    og.addColorStop(0, '#ffffff');
-    og.addColorStop(0.35, col);
-    og.addColorStop(1, '#1e293b');
-    g.fillStyle = og;
+    if (activeRenderPerf.tryUseGlowLight()) {
+      const og = g.createRadialGradient(rx - 2, cy - 2, 1, rx, cy, 6.2);
+      og.addColorStop(0, '#ffffff');
+      og.addColorStop(0.35, col);
+      og.addColorStop(1, '#1e293b');
+      g.fillStyle = og;
+    } else {
+      g.fillStyle = col;
+    }
     g.beginPath();
     g.arc(rx, cy, 5.8, 0, Math.PI * 2);
     g.fill();
     g.stroke();
+    g.fillStyle = '#ffffff';
+    g.fillRect(rx - 2.2, cy - 2.6, 1.8, 1.8);
     g.strokeStyle = '#fef3c7';
     g.lineWidth = 0.9;
     g.beginPath();
@@ -820,6 +898,7 @@ function drawIsoDrop(
   }
   g.restore();
 
+  if (!allowLabel) return;
   const ilvlTag = d.item?.ilvl && (d.item.rar >= 2 || isExotic || isSet) ? ` iLv${d.item.ilvl}` : '';
   if (near) {
     const nm =
@@ -884,6 +963,23 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     isQuestSystemUnlocked
   } = ctx;
 
+  const elevZones: IsoElevationZone[] | undefined =
+    S.mode === 'hub'
+      ? HUB_ISO?.elevations
+      : S.mode === 'endgame_hub'
+        ? ENDGAME_HUB_ISO?.elevations
+        : ctx.elevations || S.zoneElevations || undefined;
+  const stairZones: IsoStairZone[] | undefined =
+    S.mode === 'hub'
+      ? HUB_ISO?.stairs
+      : S.mode === 'endgame_hub'
+        ? ENDGAME_HUB_ISO?.stairs
+        : ctx.stairs || S.zoneStairs || undefined;
+  const hasElev = Boolean((elevZones && elevZones.length) || (stairZones && stairZones.length));
+  const elevAt = (x: number, y: number): number =>
+    hasElev ? getTerrainElevationAt(x, y, elevZones, stairZones) : 0;
+  const perfPreset = activeRenderPerf.preset;
+
   // 1. Determine locked 3/4 biome palette (each Cistern wing has its own distinct architectural palette!)
   const biomeKey =
     S.mode === 'hub'
@@ -898,9 +994,35 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       ? getCisternStageIsoPalette(S.cisternRaid.stage)
       : getIsoBiomePalette(biomeKey);
 
-  // Fill outer canvas with biome void background
-  g.fillStyle = isoPal.voidBg;
+  // Fill outer canvas with biome void background (shifts with active Vow inside Dry Harbor!)
+  let voidBgColor = isoPal.voidBg;
+  if (S.mode === 'hub' && meta?.vow) {
+    if (meta.vow === 'seal') voidBgColor = '#241f1c';
+    else if (meta.vow === 'fall') voidBgColor = '#162528';
+    else if (meta.vow === 'redirect') voidBgColor = '#141c2e';
+  }
+  g.fillStyle = voidBgColor;
   g.fillRect(0, 0, W, H);
+
+  // Subtle Vow horizon wash along upper sky inside Dry Harbor
+  if (S.mode === 'hub' && (meta?.vow || meta?.hushForecast)) {
+    const skyGrad = g.createLinearGradient(0, 0, 0, H * 0.45);
+    if (meta?.hushForecast) {
+      skyGrad.addColorStop(0, 'rgba(157,180,217,0.16)');
+      skyGrad.addColorStop(1, 'rgba(157,180,217,0)');
+    } else if (meta?.vow === 'seal') {
+      skyGrad.addColorStop(0, 'rgba(242,193,78,0.18)');
+      skyGrad.addColorStop(1, 'rgba(56,46,38,0)');
+    } else if (meta?.vow === 'fall') {
+      skyGrad.addColorStop(0, 'rgba(99,226,198,0.18)');
+      skyGrad.addColorStop(1, 'rgba(36,60,60,0)');
+    } else if (meta?.vow === 'redirect') {
+      skyGrad.addColorStop(0, 'rgba(127,224,255,0.2)');
+      skyGrad.addColorStop(1, 'rgba(33,49,82,0)');
+    }
+    g.fillStyle = skyGrad;
+    g.fillRect(0, 0, W, H * 0.45);
+  }
 
   // 2. Compute true 2D isometric camera (X & Y centered on focus target)
   const shakeOx = shakeT > 0 ? Math.round(rnd(-shakeMag, shakeMag)) : 0;
@@ -933,14 +1055,15 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
 
   const isCisternWorld = Boolean(S.mode === 'run' && S.cisternRaid);
   const cisternLayout = isCisternWorld ? getCisternStageLayout(S.cisternRaid.stage, S.cisternRaid.segmentId) : null;
-  let targetZoom = isCisternWorld && cisternLayout?.cameraZoom ? Math.max(0.68, cisternLayout.cameraZoom) : 1;
+  const userZoomMult = clamp(typeof ctx.userCameraZoom === 'number' && Number.isFinite(ctx.userCameraZoom) ? ctx.userCameraZoom : 1, 0.62, 1.15);
+  let targetZoom = (isCisternWorld && cisternLayout?.cameraZoom ? Math.max(0.68, cisternLayout.cameraZoom) : 1) * userZoomMult;
 
   // Subtle combat zoom-in during active non-vista run encounters so combat reads larger & punchier
   const hasLiveCombatFoes =
     S.mode === 'run' &&
     foes.some((f) => !f.dead && f.type !== 'dummy' && (!f.raidWaitingPull || S.cisternRaid?.pullState === 'active'));
   if (hasLiveCombatFoes && !S.cisternRaid?.vista && !S.cisternRaid?.entryCutscene && !S.cinematic) {
-    targetZoom = Math.min(1.06, targetZoom * 1.05);
+    targetZoom = Math.min(1.06 * userZoomMult, targetZoom * 1.05);
   }
 
   const dtCam = clamp(lastFrameDt || 0.016, 0.001, 0.05);
@@ -950,6 +1073,13 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   const ec = isCisternWorld ? S.cisternRaid?.entryCutscene : null;
   const activeVista = isCisternWorld ? S.cisternRaid?.vista : null;
   const isBossStare = Boolean(isCisternWorld && S.cisternRaid?.pullState === 'countdown' && P);
+  const isWardenPlaybackCam = Boolean(
+    isCisternWorld &&
+      S.cisternRaid?.stage === 2 &&
+      S.cisternRaid?.pullState === 'active' &&
+      S.cisternRaid?.wardenRitual?.phase === 'playback' &&
+      P
+  );
   if (ec && P) {
     const p = clamp(ec.t / Math.max(0.1, ec.maxT || 1.95), 0, 1);
     const ease = p * p * (3 - 2 * p);
@@ -966,20 +1096,49 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     targetZoom = clamp(targetZoom + (activeVista.zoomDelta || -0.14) * weight, 0.56, 1.0);
     camVistaGraceT = 1.4;
   } else if (isBossStare && P) {
-    const stareBoss = foes.find((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
-    if (stareBoss) {
-      const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.1, 0, 1);
-      const ease = sp * sp * (3 - 2 * sp);
-      const w = sp < 0.28 ? ease / 0.28 : sp > 0.86 ? (1 - sp) / 0.14 : 1;
-      focusX = P.x + (stareBoss.x - P.x) * 0.58 * clamp(w, 0, 1);
-      focusY = P.y + (stareBoss.y - P.y) * 0.42 * clamp(w, 0, 1);
-      targetZoom = clamp(targetZoom * (1 + 0.08 * clamp(w, 0, 1)), 0.68, 0.94);
+    const stareBosses = foes.filter((f) => (f.type === 'boss' || !!f.reliquaryBossId) && !f.dead);
+    if (stareBosses.length > 0) {
+      let sumX = 0;
+      let sumY = 0;
+      for (const b of stareBosses) {
+        sumX += b.x;
+        sumY += b.y;
+      }
+      const bossAimX = sumX / stareBosses.length;
+      const bossAimY = sumY / stareBosses.length - 28;
+      const pullMax = S.cisternRaid.pullCountdownMax || 3.0;
+      const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / pullMax, 0, 1);
+      const easeInOut = (u: number) => {
+        const c = clamp(u, 0, 1);
+        return c * c * (3 - 2 * c);
+      };
+      const panWeight = sp < 0.28 ? easeInOut(sp / 0.28) : sp > 0.82 ? easeInOut((1 - sp) / 0.18) : 1;
+      focusX = P.x + (bossAimX - P.x) * 0.90 * panWeight;
+      focusY = P.y + (bossAimY - P.y) * 0.86 * panWeight;
+
+      const bossKind = stareBosses[0].reliquaryBossId;
+      const apexT = bossKind === 'reliquary_twins' ? 0.62 : bossKind === 'reliquary_heart' ? 0.68 : 0.75;
+      const impactRecoil = sp > apexT && sp < apexT + 0.18 ? Math.sin(((sp - apexT) / 0.18) * Math.PI) * 0.06 : 0;
+      targetZoom = clamp(targetZoom + 0.16 * panWeight - impactRecoil, 0.66, 0.96);
       camVistaGraceT = 1.1;
     }
+  } else if (isWardenPlaybackCam && P) {
+    const wr = S.cisternRaid.wardenRitual;
+    const activeIdx = typeof wr?.playbackActiveIdx === 'number' ? wr.playbackActiveIdx : -1;
+    const singingDep = activeIdx >= 0 ? (S.cisternRaid.depositories || [])[activeIdx] : null;
+    const daisX = 880;
+    const daisY = 610;
+    const aimX = singingDep ? daisX * 0.65 + singingDep.x * 0.35 : daisX;
+    const aimY = singingDep ? daisY * 0.65 + singingDep.y * 0.35 : daisY;
+    focusX = P.x * 0.28 + aimX * 0.72;
+    focusY = P.y * 0.28 + aimY * 0.72;
+    targetZoom = clamp(0.58 * userZoomMult, 0.45, 0.9);
+    camVistaGraceT = 0.45;
   }
+  targetZoom = clamp(targetZoom, 0.46, 1.25);
 
   const camKey = `${S.mode}|${S.room || 0}|${S.cisternRaid?.stage || 0}|${S.cisternRaid?.segmentId || ''}|${WW}x${WH}`;
-  const isCinematicCam = Boolean(ec || activeVista || isBossStare || camVistaGraceT > 0);
+  const isCinematicCam = Boolean(ec || activeVista || isBossStare || isWardenPlaybackCam || camVistaGraceT > 0);
   const zoomAlpha = 1 - Math.exp(-(isCinematicCam ? 4.8 : 7.5) * dtCam);
   const posAlpha = 1 - Math.exp(-(isCinematicCam ? 4.6 : 12.5) * dtCam);
   if (camKey !== lastCamKey || !Number.isFinite(smoothCamX) || !Number.isFinite(smoothCamY)) {
@@ -1007,14 +1166,16 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   const camZoom = smoothZoom;
   const viewW = W / camZoom;
   const viewH = H / camZoom;
-  const cam = smoothCamX + shakeOx;
-  const camY = smoothCamY + shakeOy;
+  const totalRenderScale = (ctx.renderScale || 2) * camZoom;
+  const snappedCam = snapCameraToRenderGrid(smoothCamX + shakeOx, smoothCamY + shakeOy, totalRenderScale);
+  const cam = snappedCam.camX;
+  const camY = snappedCam.camY;
 
   // Apply world transform (caller has already called g.save() and opened try {)
   if (Math.abs(camZoom - 1) > 0.001) g.scale(camZoom, camZoom);
   g.translate(-cam, -camY);
 
-  // 3. Textured 3/4 Isometric Arena Floor & Decals (supports multi-room procedural zones + outdoor skies!)
+  // 3. Textured 3/4 Isometric Arena Floor & Decals (2:1 dimetric vertex-lit slabs, elevations, stairs, outdoor skies)
   drawIsoArenaFloor(
     g,
     WW,
@@ -1026,9 +1187,13 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     camY,
     viewW,
     viewH,
-    S.mode === 'run' && Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0
-      ? { rooms: S.zoneRooms, corridors: S.zoneCorridors, actThemeId: S.actThemeId || S.region }
-      : undefined
+    {
+      rooms: S.mode === 'run' && Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0 ? S.zoneRooms : undefined,
+      corridors: S.mode === 'run' && Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0 ? S.zoneCorridors : undefined,
+      actThemeId: S.mode === 'run' ? S.actThemeId || S.region : undefined,
+      elevations: elevZones,
+      stairs: stairZones
+    }
   );
 
   // 3b. Monumental Per-Stage Cistern Architecture, Depth Parallax & Spatial Landmarks (All 6 Wings!)
@@ -1052,9 +1217,17 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     });
   }
 
-  // Poison / Blight ground clouds (squashed 3/4 ellipses)
-  poisonClouds.forEach((pc) => {
+  const cullM = activeRenderPerf.budget.cullMarginPx;
+  const viewL = cam - cullM;
+  const viewR = cam + viewW + cullM;
+  const viewT = camY - cullM - 40;
+  const viewB = camY + viewH + cullM + 40;
+
+  // Poison / Blight ground clouds (squashed 3/4 ellipses, frustum-culled)
+  for (let i = 0; i < poisonClouds.length; i++) {
+    const pc = poisonClouds[i];
     const r = pc.r || 28;
+    if (pc.x + r < viewL || pc.x - r > viewR || pc.y + r < viewT || pc.y - r > viewB) continue;
     g.save();
     g.fillStyle = pc.col || 'rgba(110, 224, 90, 0.24)';
     g.globalAlpha = clamp((pc.t || 1) * 0.45, 0.12, 0.48);
@@ -1065,22 +1238,30 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     g.lineWidth = 1;
     g.stroke();
     g.restore();
-  });
+  }
 
-  // Ground telegraph hazards (true 3/4 ellipses)
-  hazards.forEach((hz) => {
+  // Ground telegraph hazards (true 3/4 ellipses, frustum-culled + cached for enemy nameplate checks)
+  _visHazards.length = 0;
+  for (let i = 0; i < hazards.length; i++) {
+    const hz = hazards[i];
     const r = hz.r || Math.max(16, (hz.w || 34) * 0.5);
+    if (hz.x + r < viewL || hz.x - r > viewR || hz.y + r < viewT || hz.y - r > viewB) continue;
+    _visHazards.push(hz);
     const prog = hz.maxT ? clamp(1 - (hz.t || 0) / Math.max(0.05, hz.maxT), 0, 1) : 0.65;
     drawIsoTelegraphCircle(g, hz.x, hz.y, r, hz.col || '#ff5d6c', prog, hz.label);
-  });
+  }
 
   // Regional & Trial Environmental Floor Hazards (S.env rendered natively on the 3/4 isometric floor plane!)
   if (S.mode === 'run' && Array.isArray(S.env) && S.env.length) {
     const tEnv = S.t || 0;
-    S.env.forEach((ev: any) => {
+    for (let i = 0; i < S.env.length; i++) {
+      const ev = S.env[i];
+      const ew = ev.w || 40;
+      const eh = ev.h || 24;
+      if (ev.x + ew < viewL || ev.x > viewR || ev.y + eh < viewT || ev.y > viewB) continue;
       g.save();
-      const cx = ev.x + (ev.w || 40) * 0.5;
-      const cy = ev.y + (ev.h || 24) * 0.5;
+      const cx = ev.x + ew * 0.5;
+      const cy = ev.y + eh * 0.5;
       if (ev.kind === 'lava_pool') {
         const rx = Math.max(22, (ev.w || 120) * 0.5);
         const ry = Math.max(14, (ev.h || 70) * 0.5);
@@ -1180,7 +1361,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         }
       }
       g.restore();
-    });
+    }
   }
 
   // Rising Flood Perimeter (Drowning Cistern Astrolabe / Cistern Stage 1 & 2 tide surge)
@@ -1289,34 +1470,62 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   }
 
   // 5. Collect Occlusion Points (player, allies, bosses fade walls/pillars behind them)
-  const occludePoints: WorldPos[] = [];
+  _occludePoints.length = 0;
+  const occludePoints = _occludePoints;
   if (P) occludePoints.push({ x: P.x, y: P.y });
   const curZone = currentZoneId();
   if (mpClient.inRoom) {
-    Object.values(mpClient.remotePlayers).forEach((rp: any) => {
-      if (rp.zoneId === curZone) occludePoints.push({ x: rp.x, y: rp.y });
-    });
+    const remotes = mpClient.remotePlayers;
+    for (const pid in remotes) {
+      const rp: any = remotes[pid];
+      if (rp && rp.zoneId === curZone) occludePoints.push({ x: rp.x, y: rp.y });
+    }
   }
-  foes.forEach((f) => {
+  for (let i = 0; i < foes.length; i++) {
+    const f = foes[i];
     if (f.type === 'boss' || f.pinnacleBossId || f.reliquaryBossId) {
       occludePoints.push({ x: f.x, y: f.y });
     }
-  });
+  }
 
-  // 6. Build Strict Y-Sorted Drawables Queue
-  const drawables: IsoDrawable[] = [];
+  // 6. Build Strict Y-Sorted Drawables Queue (reused scratch array) & Dynamic Light Pool
+  resetIsoLights();
+  _drawables.length = 0;
+  const drawables = _drawables;
   const tNow = S.t || 0;
   const useKey = label('use');
+  const camCx = cam + viewW * 0.5;
+  const camCy = camY + viewH * 0.5;
   let big: any = null;
+
+  if (P) {
+    const pElev = elevAt(P.x, P.y);
+    const clsGlow =
+      P.spectral
+        ? '#9bf2ea'
+        : hero?.cls === 'mage'
+          ? '#7fe0ff'
+          : hero?.cls === 'rogue'
+            ? '#c084fc'
+            : hero?.cls === 'warden'
+              ? '#38bdf8'
+              : '#ffd166';
+    pushIsoLight(P.x, P.y - 12 - pElev, P.spectral ? 115 : 96, clsGlow, P.downed ? 0.14 : 0.24);
+  }
 
   // 6a. SOLIDS (recessed water/chasm/basin sort beneath everything; tall walls/pillars Y-sort at base y + h)
   for (let i = 0; i < SOLIDS.length; i++) {
     const s = SOLIDS[i];
     if (s.x + s.w < cam - 60 || s.x > cam + viewW + 60 || s.y + s.h < camY - 80 || s.y > camY + viewH + 80) continue;
     const isRecessed = s.kind === 'water' || s.kind === 'chasm' || s.kind === 'basin';
+    const scx = s.x + s.w * 0.5;
+    const scy = s.y + s.h * 0.5;
+    const lod = computeIsoLod(camZoom, scx, scy, camCx, camCy, viewW, viewH, perfPreset);
+    const sElev = !isRecessed && s.kind !== 'gate_lock' && s.w < 180 && s.h < 180 ? elevAt(scx, scy) : 0;
     drawables.push({
       sortY: isRecessed ? -500 + s.y : s.y + s.h,
-      draw: (ctx2d) => drawIsoSolid(ctx2d, s, isoPal, tNow, occludePoints)
+      elevY: sElev,
+      draw: (ctx2d) => drawIsoSolid(ctx2d, s, isoPal, tNow, occludePoints, lod)
     });
   }
 
@@ -1324,9 +1533,18 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   for (let i = 0; i < ISO_PROPS.length; i++) {
     const pr = ISO_PROPS[i];
     if (pr.x < cam - 70 || pr.x > cam + viewW + 70 || pr.y < camY - 90 || pr.y > camY + viewH + 70) continue;
+    const pElev = elevAt(pr.x, pr.y);
+    const lod = computeIsoLod(camZoom, pr.x, pr.y, camCx, camCy, viewW, viewH, perfPreset);
+    if (pr.kind === 'brazier' || pr.kind === 'lantern' || pr.kind === 'crystal' || pr.kind === 'fountain') {
+      const lCol =
+        pr.color ||
+        (pr.kind === 'crystal' ? '#c084fc' : pr.kind === 'fountain' ? '#38bdf8' : '#fb923c');
+      pushIsoLight(pr.x, pr.y - 12 - pElev, pr.kind === 'fountain' ? 92 : 74, lCol, pr.kind === 'fountain' ? 0.2 : 0.26);
+    }
     drawables.push({
       sortY: pr.y,
-      draw: (ctx2d) => drawIsoProp(ctx2d, pr, isoPal, tNow)
+      elevY: pElev,
+      draw: (ctx2d) => drawIsoProp(ctx2d, pr, isoPal, tNow, lod)
     });
   }
 
@@ -1341,6 +1559,8 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     });
 
     const rescued = meta?.rescued || {};
+    const isSandbox = Boolean(meta?.sandbox);
+    const isNpcVisible = (id: string) => isSandbox || Boolean(rescued[id]);
     const n = HUB_ISO.nodes;
     const npcList: {
       key: string;
@@ -1348,36 +1568,42 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       role: string;
       color: string;
       questNpcId?: string;
-      visible?: boolean;
+      visible: boolean;
+      lightColor?: string;
+      lightRadius?: number;
     }[] = [
-      { key: 'shop', name: 'ORIN MERCHANT', role: 'merchant', color: '#f59e0b', questNpcId: 'orin' },
-      { key: 'blacksmith', name: 'TORVALD IRONJAW', role: 'blacksmith', color: '#fb923c', questNpcId: 'ironjaw' },
-      { key: 'scribe', name: 'SCRIBE LYRA', role: 'scribe', color: '#c084fc', questNpcId: 'lyra' },
-      { key: 'apothecary', name: 'APOTHECARY', role: 'alchemist', color: '#4ade80', visible: Boolean(rescued.apothecary) },
-      { key: 'cartographer', name: 'CARTOGRAPHER', role: 'scribe', color: '#38bdf8', visible: Boolean(rescued.cartographer) },
-      { key: 'classmaster', name: 'CLASS MASTER', role: 'warden', color: '#ffe066', visible: Boolean(rescued.classmaster) },
-      { key: 'vessa', name: 'VESSA · SPECS', role: 'scribe', color: '#a78bfa' },
-      { key: 'spirit_broker', name: 'SPIRIT BROKER', role: 'mystic', color: '#9bf2ea' },
-      { key: 'vow', name: 'VOW SHRINE', role: 'mystic', color: '#f472b6' },
-      { key: 'cale', name: 'CALE · QUESTS', role: 'warden', color: '#ffe066', questNpcId: 'cale' }
+      { key: 'shop', name: 'QUARTERMASTER PELL', role: 'shop', color: '#f59e0b', questNpcId: 'orin', visible: isNpcVisible('shop'), lightColor: '#f59e0b', lightRadius: 56 },
+      { key: 'blacksmith', name: 'TORVALD IRONJAW', role: 'blacksmith', color: '#fb923c', questNpcId: 'ironjaw', visible: isNpcVisible('blacksmith'), lightColor: '#ff7a3d', lightRadius: 72 },
+      { key: 'scribe', name: 'SCRIBE LYRA', role: 'scribe', color: '#7fe0ff', questNpcId: 'lyra', visible: isNpcVisible('scribe'), lightColor: '#7fe0ff', lightRadius: 64 },
+      { key: 'apothecary', name: 'APOTHECARY VEX', role: 'apothecary', color: '#4ade80', visible: isNpcVisible('apothecary'), lightColor: '#4ade80', lightRadius: 62 },
+      { key: 'cartographer', name: 'ORIN STAR-CHART', role: 'cartographer', color: '#60a5fa', visible: isNpcVisible('cartographer'), lightColor: '#38bdf8', lightRadius: 64 },
+      { key: 'classmaster', name: 'WARDEN KAELEN', role: 'classmaster', color: '#f2c14e', visible: isNpcVisible('classmaster'), lightColor: '#f2c14e', lightRadius: 58 },
+      { key: 'vessa', name: 'SISTER VESSA', role: 'vessa', color: '#7ad1a4', visible: isNpcVisible('vessa'), lightColor: '#ffe066', lightRadius: 70 },
+      { key: 'spirit_broker', name: 'MAREN · SPIRIT BROKER', role: 'spirit_broker', color: '#9bf2ea', visible: isNpcVisible('spirit_broker'), lightColor: '#9bf2ea', lightRadius: 68 },
+      { key: 'cale', name: 'CALE AURON', role: 'cale', color: '#ff9a47', questNpcId: 'cale', visible: isNpcVisible('cale'), lightColor: '#ff9a47', lightRadius: 52 }
     ];
 
     npcList.forEach((npc) => {
-      if (npc.visible === false) return;
+      if (!npc.visible) return;
       const pos = n[npc.key];
-      if (!pos) return;
+      if (!pos || pos.x < viewL || pos.x > viewR || pos.y < viewT || pos.y > viewB) return;
       const ready = npc.questNpcId && isNpcQuestReady ? isNpcQuestReady(npc.questNpcId) : false;
       const dP = P ? Math.hypot(P.x - pos.x, P.y - pos.y) : 999;
-      const near = dP < 50;
-      const showName = ready || dP < 142;
+      const near = dP < 52;
+      const showName = ready || dP < 148;
+      const nElev = elevAt(pos.x, pos.y);
+      if (npc.lightColor && npc.lightRadius) {
+        pushIsoLight(pos.x, pos.y - 16 - nElev, npc.lightRadius, npc.lightColor, 0.2);
+      }
       drawables.push({
         sortY: pos.y,
+        elevY: nElev,
         draw: (ctx2d) => {
           drawIsoNpc(ctx2d, pos.x, pos.y, npc.color, npc.role, tNow);
-          if (showName) text(npc.name, pos.x, pos.y - 30, npc.color, 'center');
+          if (showName) text(npc.name, pos.x, pos.y - 36, npc.color, 'center');
           if (ready) {
             const bob = Math.sin(tNow * 6) * 2;
-            text('! QUEST READY', pos.x, pos.y - 40 + bob, '#ffe066', 'center');
+            text('! QUEST READY', pos.x, pos.y - 46 + bob, '#ffe066', 'center');
           } else if (near) {
             text(`[${useKey}] TALK`, pos.x, pos.y + 13, '#ffffff', 'center');
           }
@@ -1385,33 +1611,202 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       });
     });
 
+    // Cistern Vow Shrine Monument (Architectural Stele — tinted by active Vow)
+    const activeVowId: string | null = meta?.vow || null;
+    const vowColor = activeVowId === 'seal' ? '#f2c14e' : activeVowId === 'fall' ? '#63e2c6' : activeVowId === 'redirect' ? '#7fe0ff' : '#f472b6';
+    if (n.vow && n.vow.x >= viewL && n.vow.x <= viewR && n.vow.y >= viewT && n.vow.y <= viewB) {
+      const vp = n.vow;
+      const vowUnlocked = Boolean(meta?.overflowUnlocked || isSandbox);
+      const dP = P ? Math.hypot(P.x - vp.x, P.y - vp.y) : 999;
+      const near = dP < 52;
+      const vElev = elevAt(vp.x, vp.y);
+      if (vowUnlocked) {
+        pushIsoLight(vp.x, vp.y - 20 - vElev, 86, vowColor, 0.28);
+      }
+      drawables.push({
+        sortY: vp.y,
+        elevY: vElev,
+        draw: (ctx2d) => {
+          drawIsoVowShrine(ctx2d, vp.x, vp.y, tNow, vowUnlocked, vowColor);
+          if (dP < 138) {
+            const vl = activeVowId === 'seal' ? 'VOW · SEAL' : activeVowId === 'fall' ? 'VOW · LET IT FALL' : activeVowId === 'redirect' ? 'VOW · RETURN' : 'VOW SHRINE';
+            text(vl, vp.x, vp.y - 42, vowUnlocked ? vowColor : '#94a3b8', 'center');
+          }
+          if (near) text(`[${useKey}] INSPECT`, vp.x, vp.y + 13, '#ffffff', 'center');
+        }
+      });
+    }
+
+    // Story Bible: Act-Driven & Vow Harbor Environmental Props
+    const storyActNum = Number(meta?.storyAct || 1);
+    const hasHearth = Boolean(meta?.hasHearth || storyActNum >= 4);
+    const hushHub = Boolean(meta?.hushForecast);
+    // Warm Dry Harbor Hearth (Act IV+ or "The Cooling" quest reward)
+    if (hasHearth && n.vessa) {
+      const hx = n.vessa.x + 38, hy = n.vessa.y + 8;
+      if (hx >= viewL && hx <= viewR && hy >= viewT && hy <= viewB) {
+        pushIsoLight(hx, hy - 12, 82, '#ff9a47', 0.26 + Math.sin(tNow * 5) * 0.04);
+        drawables.push({
+          sortY: hy,
+          draw: (ctx2d) => {
+            drawIsoShadow(ctx2d, hx, hy, 12, 0, 0.45);
+            ctx2d.fillStyle = '#2d2320';
+            ctx2d.fillRect(Math.round(hx - 10), Math.round(hy - 10), 20, 10);
+            ctx2d.fillStyle = '#473732';
+            ctx2d.fillRect(Math.round(hx - 11), Math.round(hy - 12), 22, 3);
+            const fl = Math.sin(tNow * 9) * 2;
+            ctx2d.fillStyle = '#ff7a3d';
+            ctx2d.beginPath();
+            ctx2d.moveTo(hx - 5, hy - 11);
+            ctx2d.lineTo(hx, hy - 22 + fl);
+            ctx2d.lineTo(hx + 5, hy - 11);
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.fillStyle = '#ffe066';
+            ctx2d.beginPath();
+            ctx2d.moveTo(hx - 2.5, hy - 11);
+            ctx2d.lineTo(hx, hy - 17 + fl * 0.6);
+            ctx2d.lineTo(hx + 2.5, hy - 11);
+            ctx2d.closePath();
+            ctx2d.fill();
+          }
+        });
+      }
+    }
+    // Act II+ Torvald Glass-Edged Prism Stand
+    if (storyActNum >= 2 && n.blacksmith) {
+      const gx = n.blacksmith.x + 34, gy = n.blacksmith.y - 4;
+      if (gx >= viewL && gx <= viewR && gy >= viewT && gy <= viewB) {
+        pushIsoLight(gx, gy - 14, 52, '#7fe0ff', 0.2);
+        drawables.push({
+          sortY: gy,
+          draw: (ctx2d) => {
+            drawIsoShadow(ctx2d, gx, gy, 8, 0, 0.4);
+            ctx2d.fillStyle = '#242c3c';
+            ctx2d.fillRect(Math.round(gx - 5), Math.round(gy - 10), 10, 10);
+            const bob = Math.sin(tNow * 2.5) * 1.6;
+            ctx2d.fillStyle = 'rgba(189,239,255,0.8)';
+            ctx2d.beginPath();
+            ctx2d.moveTo(gx, gy - 25 + bob);
+            ctx2d.lineTo(gx + 6, gy - 14 + bob);
+            ctx2d.lineTo(gx, gy - 10 + bob);
+            ctx2d.lineTo(gx - 6, gy - 14 + bob);
+            ctx2d.closePath();
+            ctx2d.fill();
+          }
+        });
+      }
+    }
+    // Act III+ Pell Open Wright Ledger Stack beside her stall
+    if (storyActNum >= 3 && n.shop) {
+      const lx = n.shop.x - 32, ly = n.shop.y + 8;
+      if (lx >= viewL && lx <= viewR && ly >= viewT && ly <= viewB) {
+        drawables.push({
+          sortY: ly,
+          draw: (ctx2d) => {
+            drawIsoShadow(ctx2d, lx, ly, 9, 0, 0.4);
+            ctx2d.fillStyle = '#473429';
+            ctx2d.fillRect(Math.round(lx - 8), Math.round(ly - 8), 16, 8);
+            ctx2d.fillStyle = '#e2d7c3';
+            ctx2d.fillRect(Math.round(lx - 6), Math.round(ly - 11), 12, 4);
+            ctx2d.fillStyle = '#a389f4';
+            ctx2d.fillRect(Math.round(lx - 4), Math.round(ly - 10), 8, 1);
+          }
+        });
+      }
+    }
+    // Vow visual motif markers around plaza floor (Seal rivets / Fall blooms / Return prisms)
+    if (activeVowId && n.forecast) {
+      const mx = n.forecast.x, my = n.forecast.y + 34;
+      if (mx >= viewL && mx <= viewR && my >= viewT && my <= viewB) {
+        drawables.push({
+          sortY: my - 40,
+          draw: (ctx2d) => {
+            ctx2d.save();
+            ctx2d.globalAlpha = 0.72;
+            if (activeVowId === 'seal') {
+              // Brass clamp plate bolted to harbor boards
+              ctx2d.fillStyle = '#6b4f26';
+              ctx2d.fillRect(Math.round(mx - 16), Math.round(my - 4), 32, 8);
+              ctx2d.fillStyle = '#f2c14e';
+              ctx2d.fillRect(Math.round(mx - 13), Math.round(my - 1), 3, 3);
+              ctx2d.fillRect(Math.round(mx + 10), Math.round(my - 1), 3, 3);
+            } else if (activeVowId === 'fall') {
+              // Luminous moss & Rain-bloom petals creeping over decking
+              ctx2d.fillStyle = '#1f5e54';
+              ctx2d.beginPath();
+              ctx2d.ellipse(mx, my, 18, 9, 0, 0, Math.PI * 2);
+              ctx2d.fill();
+              ctx2d.fillStyle = '#63e2c6';
+              for (let i = -2; i <= 2; i++) {
+                ctx2d.beginPath();
+                ctx2d.arc(mx + i * 7, my + Math.sin(i * 1.9 + tNow * 2) * 2.5, 2.2, 0, Math.PI * 2);
+                ctx2d.fill();
+              }
+            } else {
+              // Inverted blue sluice prism sigil chalked on plaza stone
+              ctx2d.strokeStyle = '#7fe0ff';
+              ctx2d.lineWidth = 1.4;
+              ctx2d.beginPath();
+              ctx2d.moveTo(mx - 14, my - 5);
+              ctx2d.lineTo(mx + 14, my - 5);
+              ctx2d.lineTo(mx, my + 10);
+              ctx2d.closePath();
+              ctx2d.stroke();
+            }
+            ctx2d.restore();
+          }
+        });
+      }
+    }
+
     // Interactive Harbor Fixtures (quiet stall/fixture silhouettes when far; crisp label on approach!)
     const fixtures: { key: string; label: string; color: string }[] = [
       { key: 'stash', label: 'SHARED STASH', color: '#ffe066' },
       { key: 'spite', label: 'SPITE ALTAR', color: '#ff5d6c' },
       { key: 'mirror', label: 'VANITY MIRROR', color: '#7fe0ff' },
-      { key: 'forecast', label: 'FORECAST BOARD', color: '#a7f3d0' },
+      { key: 'forecast', label: 'FORECAST & QUESTS', color: '#a7f3d0' },
       { key: 'party', label: 'CO-OP CAMPFIRE', color: '#38bdf8' },
       { key: 'leave', label: 'HERO SELECT', color: '#cbd5e1' },
-      { key: 'pipe', label: 'SPITE PIPE', color: '#94a3b8' },
+      { key: 'pipe', label: hushHub ? 'RAIN PIPE (SILENT)' : 'RAIN PIPE', color: '#9be0ff' },
       { key: 'sandbox', label: 'SANDBOX TERMINAL', color: '#f472b6' }
     ];
 
     fixtures.forEach((fx) => {
       const pos = n[fx.key];
-      if (!pos) return;
+      if (!pos || pos.x < viewL || pos.x > viewR || pos.y < viewT || pos.y > viewB) return;
       const dP = P ? Math.hypot(P.x - pos.x, P.y - pos.y) : 999;
       const near = dP < 48;
       const showName = dP < 130;
+      const fxElev = elevAt(pos.x, pos.y);
+      if (fx.key === 'party' || fx.key === 'spite' || fx.key === 'mirror' || fx.key === 'pipe') {
+        pushIsoLight(pos.x, pos.y - 8 - fxElev, fx.key === 'pipe' ? 54 : 64, fx.color, fx.key === 'pipe' ? 0.16 : 0.22);
+      }
       drawables.push({
         sortY: pos.y,
+        elevY: fxElev,
         draw: (ctx2d) => {
           drawIsoShadow(ctx2d, pos.x, pos.y, 11, 0, 0.45);
           ctx2d.save();
-          ctx2d.fillStyle = '#253147';
-          ctx2d.fillRect(Math.round(pos.x - 10), Math.round(pos.y - 14), 20, 14);
-          ctx2d.fillStyle = fx.color;
-          ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 16), 16, 4);
+          if (fx.key === 'pipe') {
+            // Bespoke brass rainwater drainage pipe with acoustic echo rings
+            ctx2d.fillStyle = '#314154';
+            ctx2d.fillRect(Math.round(pos.x - 6), Math.round(pos.y - 34), 12, 34);
+            ctx2d.fillStyle = '#b48a59';
+            ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 26), 16, 4);
+            ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 12), 16, 4);
+            const rp = (tNow * 0.9) % 1;
+            ctx2d.strokeStyle = hushHub ? 'rgba(157,180,217,0.3)' : `rgba(127,224,255,${(1 - rp) * 0.55})`;
+            ctx2d.lineWidth = 1.2;
+            ctx2d.beginPath();
+            ctx2d.ellipse(pos.x, pos.y - 20, 8 + rp * 18, (8 + rp * 18) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+            ctx2d.stroke();
+          } else {
+            ctx2d.fillStyle = '#253147';
+            ctx2d.fillRect(Math.round(pos.x - 10), Math.round(pos.y - 14), 20, 14);
+            ctx2d.fillStyle = fx.color;
+            ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 16), 16, 4);
+          }
           if (near) {
             ctx2d.strokeStyle = fx.color;
             ctx2d.lineWidth = 1.4;
@@ -1420,7 +1815,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
             ctx2d.stroke();
           }
           ctx2d.restore();
-          if (showName) text(fx.label, pos.x, pos.y - 22, fx.color, 'center');
+          if (showName) text(fx.label, pos.x, pos.y - (fx.key === 'pipe' ? 40 : 22), fx.color, 'center');
           if (near) text(`[${useKey}]`, pos.x, pos.y + 12, '#ffffff', 'center');
         }
       });
@@ -1429,8 +1824,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     // Main Dungeon Descent Portal & Astrolabe Sanctum Portal
     if (n.portal) {
       const near = P && Math.hypot(P.x - n.portal.x, P.y - n.portal.y) < 56;
+      const pElev = elevAt(n.portal.x, n.portal.y);
+      pushIsoLight(n.portal.x, n.portal.y - 14 - pElev, 95, '#38bdf8', 0.3);
       drawables.push({
         sortY: n.portal.y,
+        elevY: pElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -1448,8 +1846,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     }
     if (n.endgame) {
       const near = P && Math.hypot(P.x - n.endgame.x, P.y - n.endgame.y) < 56;
+      const eElev = elevAt(n.endgame.x, n.endgame.y);
+      pushIsoLight(n.endgame.x, n.endgame.y - 14 - eElev, 95, '#c084fc', 0.3);
       drawables.push({
         sortY: n.endgame.y,
+        elevY: eElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -1475,8 +1876,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (en.mapDevice) {
       const mp = en.mapDevice;
       const near = P && Math.hypot(P.x - mp.x, P.y - mp.y) < 62;
+      const mpElev = elevAt(mp.x, mp.y);
+      pushIsoLight(mp.x, mp.y - 16 - mpElev, 128, '#c084fc', 0.34);
       drawables.push({
         sortY: mp.y,
+        elevY: mpElev,
         draw: (ctx2d) => {
           drawIsoShadow(ctx2d, mp.x, mp.y, 34, 0, 0.5);
           ctx2d.save();
@@ -1510,8 +1914,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (en.activePortal && S.sanctumActivePortal) {
       const ap = en.activePortal;
       const near = P && Math.hypot(P.x - ap.x, P.y - ap.y) < 56;
+      const apElev = elevAt(ap.x, ap.y);
+      pushIsoLight(ap.x, ap.y - 14 - apElev, 95, '#7fe0ff', 0.3);
       drawables.push({
         sortY: ap.y,
+        elevY: apElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -1532,8 +1939,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (en.returnPortal) {
       const rp = en.returnPortal;
       const near = P && Math.hypot(P.x - rp.x, P.y - rp.y) < 52;
+      const rpElev = elevAt(rp.x, rp.y);
+      pushIsoLight(rp.x, rp.y - 14 - rpElev, 80, '#38bdf8', 0.24);
       drawables.push({
         sortY: rp.y,
+        elevY: rpElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -1554,8 +1964,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (en.spireGate) {
       const sg = en.spireGate;
       const near = P && Math.hypot(P.x - sg.x, P.y - sg.y) < 56;
+      const sgElev = elevAt(sg.x, sg.y);
+      pushIsoLight(sg.x, sg.y - 14 - sgElev, 88, '#f472b6', 0.26);
       drawables.push({
         sortY: sg.y,
+        elevY: sgElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -1576,8 +1989,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const rg = en.reliquaryGate;
       const near = P && Math.hypot(P.x - rg.x, P.y - rg.y) < 58;
       const raidReady = isNpcQuestReady ? isNpcQuestReady('reliquary') : false;
+      const rgElev = elevAt(rg.x, rg.y);
+      pushIsoLight(rg.x, rg.y - 14 - rgElev, 96, '#38bdf8', 0.3);
       drawables.push({
         sortY: rg.y,
+        elevY: rgElev,
         draw: (ctx2d) => {
           drawIsoPortalGate(
             ctx2d,
@@ -1596,19 +2012,24 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       });
     }
 
-    // Broker Vaelis, Shared Stash, Triumphs Lectern
+    // Broker Vaelis (hidden until unlocked via quest or Sandbox)
     if (en.merchant) {
       const mpos = en.merchant;
-      const unlocked = isQuestSystemUnlocked ? isQuestSystemUnlocked('vaelis') : true;
-      const near = P && Math.hypot(P.x - mpos.x, P.y - mpos.y) < 48;
-      drawables.push({
-        sortY: mpos.y,
-        draw: (ctx2d) => {
-          drawIsoNpc(ctx2d, mpos.x, mpos.y, unlocked ? '#fbbf24' : '#64748b', 'merchant', tNow);
-          text(unlocked ? 'BROKER VAELIS' : 'VAELIS (LOCKED)', mpos.x, mpos.y - 30, unlocked ? '#fbbf24' : '#94a3b8', 'center');
-          if (near) text(`[${useKey}]`, mpos.x, mpos.y + 13, '#ffffff', 'center');
-        }
-      });
+      const unlocked = Boolean(meta?.sandbox) || (isQuestSystemUnlocked ? isQuestSystemUnlocked('npc_vaelis') : false);
+      if (unlocked) {
+        const near = P && Math.hypot(P.x - mpos.x, P.y - mpos.y) < 52;
+        const mElev = elevAt(mpos.x, mpos.y);
+        pushIsoLight(mpos.x, mpos.y - 16 - mElev, 72, '#fbbf24', 0.24);
+        drawables.push({
+          sortY: mpos.y,
+          elevY: mElev,
+          draw: (ctx2d) => {
+            drawIsoNpc(ctx2d, mpos.x, mpos.y, '#fbbf24', 'vaelis', tNow);
+            text('BROKER VAELIS', mpos.x, mpos.y - 36, '#fbbf24', 'center');
+            if (near) text(`[${useKey}] TALK`, mpos.x, mpos.y + 13, '#ffffff', 'center');
+          }
+        });
+      }
     }
 
     if (en.stash) {
@@ -1616,6 +2037,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const near = P && Math.hypot(P.x - sp.x, P.y - sp.y) < 48;
       drawables.push({
         sortY: sp.y,
+        elevY: elevAt(sp.x, sp.y),
         draw: (ctx2d) => {
           drawIsoShadow(ctx2d, sp.x, sp.y, 11, 0, 0.45);
           box(sp.x - 10, sp.y - 14, 20, 14, '#3b2f1e');
@@ -1631,6 +2053,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const near = P && Math.hypot(P.x - tp.x, P.y - tp.y) < 48;
       drawables.push({
         sortY: tp.y,
+        elevY: elevAt(tp.x, tp.y),
         draw: (ctx2d) => {
           drawIsoShadow(ctx2d, tp.x, tp.y, 10, 0, 0.45);
           box(tp.x - 7, tp.y - 16, 14, 16, '#312e81');
@@ -1651,13 +2074,18 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     }
 
     // 5 Pinnacle Boss Thrones along northern gallery
-    const pinnaclesUnlocked = isQuestSystemUnlocked ? isQuestSystemUnlocked('pinnacles') : true;
+    const pinnaclesUnlocked = isQuestSystemUnlocked ? isQuestSystemUnlocked('pinnacle_gates') : true;
     (ENDGAME_HUB_ISO.pinnaclePositions || []).forEach((pp, idx) => {
       const pb = PINNACLE_BOSSES[idx];
       if (!pb) return;
       const near = P && Math.hypot(P.x - pp.x, P.y - pp.y) < 52;
+      const ppElev = elevAt(pp.x, pp.y);
+      if (pinnaclesUnlocked) {
+        pushIsoLight(pp.x, pp.y - 12 - ppElev, 68, pb.color || '#ff6b6b', 0.22);
+      }
       drawables.push({
         sortY: pp.y,
+        elevY: ppElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -1677,24 +2105,33 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
 
   // 6e. RUN INTERACTABLES (Chests, Secrets, Exits, Boss Exit, Trial Altar, Side Doors, Rescue NPC, Spirit Walls/Puzzles)
   if (S.mode === 'run') {
-    // Chests
-    (S.chests || []).forEach((c: any) => {
+    // Chests (frustum-culled)
+    const chestsArr = S.chests || [];
+    for (let i = 0; i < chestsArr.length; i++) {
+      const c = chestsArr[i];
+      if (c.x < viewL || c.x > viewR || c.y < viewT || c.y > viewB) continue;
       const near = P && Math.hypot(P.x - c.x, P.y - c.y) < 44;
       drawables.push({
         sortY: c.y,
+        elevY: elevAt(c.x, c.y),
         draw: (ctx2d) => drawIsoChest(ctx2d, c, tNow, near, useKey, text)
       });
-    });
+    }
 
-    // Secrets / Boon shrines
-    (S.secrets || []).forEach((sec: any) => {
-      if (sec.opened) return;
+    // Secrets / Boon shrines (frustum-culled)
+    const secretsArr = S.secrets || [];
+    for (let i = 0; i < secretsArr.length; i++) {
+      const sec = secretsArr[i];
+      if (sec.opened || sec.x < viewL || sec.x > viewR || sec.y < viewT || sec.y > viewB) continue;
       const near = P && Math.hypot(P.x - sec.x, P.y - sec.y) < 46;
+      const secElev = elevAt(sec.x, sec.y);
+      pushIsoLight(sec.x, sec.y - 12 - secElev, 66, '#7fe0ff', 0.22);
       drawables.push({
         sortY: sec.y,
+        elevY: secElev,
         draw: (ctx2d) => drawIsoShrine(ctx2d, sec, tNow, near, useKey, text)
       });
-    });
+    }
 
     // Cistern Stage I — West Entry Threshold Stone Iris + Courtyard Darkness Veil + Center Sluice Resonator + Floating Sluice Oracles
     if (S.cisternRaid && S.cisternRaid.stage === 1 && Array.isArray(S.cisternRaid.braziers)) {
@@ -1726,46 +2163,58 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           const ix = 76;
           const iy = 480;
           ctx2d.save();
-          // Cold doorway light spilling eastward as the stone iris parts
+          // Cold Deep-Stone doorway light spilling eastward as the cryo-iris parts
           if (irisOpen > 0.05) {
-            const beam = ctx2d.createLinearGradient(ix, iy, ix + 190 * irisOpen, iy);
-            beam.addColorStop(0, `rgba(127, 224, 255, ${(0.34 * irisOpen).toFixed(3)})`);
+            const beam = ctx2d.createLinearGradient(ix, iy, ix + 220 * irisOpen, iy);
+            beam.addColorStop(0, `rgba(127, 224, 255, ${(0.38 * irisOpen).toFixed(3)})`);
             beam.addColorStop(1, 'rgba(56, 189, 248, 0)');
             ctx2d.fillStyle = beam;
             ctx2d.beginPath();
-            ctx2d.moveTo(ix, iy - 34);
-            ctx2d.lineTo(ix + 190 * irisOpen, iy - 56);
-            ctx2d.lineTo(ix + 190 * irisOpen, iy + 56);
-            ctx2d.lineTo(ix, iy + 20);
+            ctx2d.moveTo(ix, iy - 38);
+            ctx2d.lineTo(ix + 220 * irisOpen, iy - 64);
+            ctx2d.lineTo(ix + 220 * irisOpen, iy + 64);
+            ctx2d.lineTo(ix, iy + 24);
             ctx2d.closePath();
             ctx2d.fill();
           }
-          // Stone piers & carved bronze arch lintel
-          ctx2d.fillStyle = '#0c1c26';
-          ctx2d.fillRect(ix - 20, iy - 58, 11, 58);
-          ctx2d.fillRect(ix + 9, iy - 58, 11, 58);
-          ctx2d.fillStyle = '#1d394a';
-          ctx2d.fillRect(ix - 24, iy - 66, 48, 12);
-          ctx2d.strokeStyle = '#c9934c';
+          // Brutalist DSC/Vow angled obsidian buttresses + gilded airlock lintel
+          ctx2d.fillStyle = '#09151e';
+          ctx2d.fillRect(ix - 22, iy - 64, 12, 64);
+          ctx2d.fillRect(ix + 10, iy - 64, 12, 64);
+          ctx2d.fillStyle = '#183344';
+          ctx2d.beginPath();
+          ctx2d.moveTo(ix - 30, iy - 60);
+          ctx2d.lineTo(ix - 18, iy - 76);
+          ctx2d.lineTo(ix + 18, iy - 76);
+          ctx2d.lineTo(ix + 30, iy - 60);
+          ctx2d.closePath();
+          ctx2d.fill();
+          ctx2d.strokeStyle = '#d4a84f';
           ctx2d.lineWidth = 1.6;
-          ctx2d.strokeRect(ix - 24, iy - 66, 48, 12);
-          // Sliding dual stone-and-bronze iris leaves
+          ctx2d.stroke();
+          // Signal-amber & cold-cyan airlock beacons
+          ctx2d.fillStyle = irisOpen > 0.6 ? '#7fe0ff' : '#f59e0b';
+          ctx2d.fillRect(ix - 4, iy - 72, 8, 5);
+          // Sliding dual cryo-bulkhead iris leaves
           const leafSlide = Math.round(irisOpen * 12);
           const leafW = Math.max(0, 12 - leafSlide);
           if (leafW > 0) {
-            ctx2d.fillStyle = '#182b36';
-            ctx2d.fillRect(ix - 10, iy - 54, leafW, 54);
-            ctx2d.fillRect(ix + 10 - leafW, iy - 54, leafW, 54);
-            ctx2d.strokeStyle = '#9a7b4f';
-            ctx2d.strokeRect(ix - 10, iy - 54, leafW, 54);
-            ctx2d.strokeRect(ix + 10 - leafW, iy - 54, leafW, 54);
+            ctx2d.fillStyle = '#142632';
+            ctx2d.fillRect(ix - 10, iy - 58, leafW, 58);
+            ctx2d.fillRect(ix + 10 - leafW, iy - 58, leafW, 58);
+            ctx2d.strokeStyle = '#c9934c';
+            ctx2d.strokeRect(ix - 10, iy - 58, leafW, 58);
+            ctx2d.strokeRect(ix + 10 - leafW, iy - 58, leafW, 58);
           }
           ctx2d.restore();
         }
       });
 
+      const resElev = elevAt(anchors1.center.x, anchors1.center.y);
+      pushIsoLight(anchors1.center.x, anchors1.center.y - 24 - resElev, targetB ? 120 : 75, targetB ? '#7fe0ff' : '#38bdf8', targetB ? 0.34 : 0.16);
       drawables.push({
         sortY: anchors1.center.y,
+        elevY: resElev,
         draw: (ctx2d) => {
           const rx = Math.round(anchors1.center.x);
           const ry = Math.round(anchors1.center.y);
@@ -1799,8 +2248,17 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         const isHintNext = showHints && !b.lit && b.orderIdx === cr.brazierNextIdx;
         const isHostile = (b.wrongFlashT || 0) > 0;
         const near = P && !P.downed && Math.hypot(P.x - b.x, P.y - b.y) < 68;
+        const bElev = elevAt(b.x, b.y);
+        pushIsoLight(
+          b.x,
+          b.y - 38 - bElev,
+          b.lit || isFlashing || isHostile ? 135 : 75,
+          isHostile ? '#ff4d79' : b.lit || isFlashing ? '#7fe0ff' : '#38bdf8',
+          b.lit || isFlashing || isHostile ? 0.34 : 0.16
+        );
         drawables.push({
           sortY: b.y,
+          elevY: bElev,
           draw: (ctx2d) => {
             const bx = Math.round(b.x);
             const by = Math.round(b.y);
@@ -1848,7 +2306,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         cr2.pullState === 'waiting'
           ? 0
           : cr2.pullState === 'countdown'
-            ? clamp(1 - (cr2.pullCountdown || 0) / 2.1, 0, 1)
+            ? clamp(1 - (cr2.pullCountdown || 0) / (cr2.pullCountdownMax || 3.0), 0, 1)
             : 1;
       drawables.push({
         sortY: 612,
@@ -1856,22 +2314,30 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           const sx = 306;
           const sy = 610;
           ctx2d.save();
-          ctx2d.fillStyle = '#0e1d27';
-          ctx2d.fillRect(sx - 20, sy - 58, 10, 58);
-          ctx2d.fillRect(sx + 10, sy - 58, 10, 58);
+          ctx2d.fillStyle = '#0a1822';
+          ctx2d.fillRect(sx - 22, sy - 64, 11, 64);
+          ctx2d.fillRect(sx + 11, sy - 64, 11, 64);
           ctx2d.fillStyle = '#1b3544';
-          ctx2d.fillRect(sx - 24, sy - 66, 48, 12);
-          ctx2d.strokeStyle = sealFrac > 0.1 ? '#f59e0b' : '#64748b';
-          ctx2d.lineWidth = 1.6;
-          ctx2d.strokeRect(sx - 24, sy - 66, 48, 12);
+          ctx2d.beginPath();
+          ctx2d.moveTo(sx - 28, sy - 60);
+          ctx2d.lineTo(sx - 16, sy - 74);
+          ctx2d.lineTo(sx + 16, sy - 74);
+          ctx2d.lineTo(sx + 28, sy - 60);
+          ctx2d.closePath();
+          ctx2d.fill();
+          ctx2d.strokeStyle = sealFrac > 0.1 ? '#fb923c' : '#94a3b8';
+          ctx2d.lineWidth = 1.8;
+          ctx2d.stroke();
+          ctx2d.fillStyle = sealFrac > 0.1 ? '#fb923c' : '#38bdf8';
+          ctx2d.fillRect(sx - 4, sy - 70, 8, 5);
           const leafW = Math.round(sealFrac * 12);
           if (leafW > 0) {
-            ctx2d.fillStyle = '#1a2c38';
-            ctx2d.fillRect(sx - 10, sy - 54, leafW, 54);
-            ctx2d.fillRect(sx + 10 - leafW, sy - 54, leafW, 54);
+            ctx2d.fillStyle = '#182a36';
+            ctx2d.fillRect(sx - 11, sy - 58, leafW, 58);
+            ctx2d.fillRect(sx + 11 - leafW, sy - 58, leafW, 58);
             ctx2d.strokeStyle = '#d4a150';
-            ctx2d.strokeRect(sx - 10, sy - 54, leafW, 54);
-            ctx2d.strokeRect(sx + 10 - leafW, sy - 54, leafW, 54);
+            ctx2d.strokeRect(sx - 11, sy - 58, leafW, 58);
+            ctx2d.strokeRect(sx + 11 - leafW, sy - 58, leafW, 58);
           }
           ctx2d.restore();
         }
@@ -1892,23 +2358,39 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
             const sx = Math.round(stelePos.x);
             const sy = Math.round(stelePos.y);
             const glowing = (cr.steleFlashedT || 0) > 0;
-            drawIsoShadow(ctx2d, sx, sy + 2, 22, 0, 0.56);
+            const levCap = Math.sin(tNow * 2.8) * 3;
+            drawIsoShadow(ctx2d, sx, sy + 2, 24, 0, 0.58);
             ctx2d.save();
-            // Stepped basalt plinth
-            ctx2d.fillStyle = '#0f172a';
+            // Stepped obsidian & bronze Witness plinth
+            ctx2d.fillStyle = '#0b0a18';
             ctx2d.beginPath();
-            ctx2d.ellipse(sx, sy + 1, 22, 22 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+            ctx2d.ellipse(sx, sy + 1, 24, 24 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
             ctx2d.fill();
-            ctx2d.fillStyle = '#8a6936';
+            ctx2d.fillStyle = '#b48a46';
             ctx2d.fillRect(sx - 20, sy - 8, 40, 8);
-            // Tall inscribed obelisk shaft
-            ctx2d.fillStyle = '#131d2b';
-            ctx2d.fillRect(sx - 16, sy - 66, 32, 58);
-            ctx2d.fillStyle = '#1e293b';
-            ctx2d.fillRect(sx - 14, sy - 64, 10, 54);
-            ctx2d.strokeStyle = glowing ? '#f0abfc' : '#a78bfa';
+            // Tapered Vow Obsidian Pyramid-Obelisk shaft
+            ctx2d.fillStyle = '#110c24';
+            ctx2d.beginPath();
+            ctx2d.moveTo(sx - 17, sy - 8);
+            ctx2d.lineTo(sx - 11, sy - 66);
+            ctx2d.lineTo(sx + 11, sy - 66);
+            ctx2d.lineTo(sx + 17, sy - 8);
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.strokeStyle = glowing ? '#f0abfc' : '#d4a84f';
             ctx2d.lineWidth = glowing ? 2.2 : 1.6;
-            ctx2d.strokeRect(sx - 16, sy - 66, 32, 58);
+            ctx2d.stroke();
+            // Hovering fractured obsidian capstone prism
+            ctx2d.fillStyle = '#1b1138';
+            ctx2d.beginPath();
+            ctx2d.moveTo(sx, sy - 88 + levCap);
+            ctx2d.lineTo(sx + 11, sy - 70 + levCap);
+            ctx2d.lineTo(sx, sy - 65 + levCap);
+            ctx2d.lineTo(sx - 11, sy - 70 + levCap);
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.strokeStyle = glowing ? '#fef08a' : '#c084fc';
+            ctx2d.stroke();
             ctx2d.restore();
             if ((glowing || showHints) && drawCisternSymbolGlyph && Array.isArray(cr.savedEchoSeq) && cr.savedEchoSeq.length === 3) {
               cr.savedEchoSeq.forEach((sid: any, idx: number) => {
@@ -2053,65 +2535,82 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const exCol = ex.color || (ex.kind === 'boss' ? '#ff6b6b' : '#38bdf8');
       drawables.push({
         sortY: ex.y,
+        elevY: elevAt(ex.x, ex.y),
         draw: (ctx2d) => {
           if (isCisternGate) {
             const gx = Math.round(ex.x);
             const gy = Math.round(ex.y);
-            drawIsoShadow(ctx2d, gx, gy + 2, 26, 0, 0.55);
+            drawIsoShadow(ctx2d, gx, gy + 2, 30, 0, 0.58);
             ctx2d.save();
-            // Monolithic stone sluice piers & grand carved lintel arch
-            ctx2d.fillStyle = '#0e202b';
-            ctx2d.fillRect(gx - 24, gy - 58, 10, 58);
-            ctx2d.fillRect(gx + 14, gy - 58, 10, 58);
-            ctx2d.fillStyle = '#264454';
-            ctx2d.fillRect(gx - 23, gy - 56, 4, 54);
-            ctx2d.fillRect(gx + 15, gy - 56, 4, 54);
-            // Crown arch & bronze sluice keystone
-            ctx2d.fillStyle = '#1b3544';
-            ctx2d.fillRect(gx - 28, gy - 66, 56, 12);
-            ctx2d.fillStyle = locked ? '#64748b' : '#38bdf8';
-            ctx2d.fillRect(gx - 5, gy - 64, 10, 8);
+            // Monumental Vow/DSC Obsidian-and-Bronze Cathedral Airlock Bulkhead!
+            ctx2d.fillStyle = '#0b1924';
+            ctx2d.fillRect(gx - 26, gy - 64, 12, 64);
+            ctx2d.fillRect(gx + 14, gy - 64, 12, 64);
+            ctx2d.fillStyle = '#254354';
+            ctx2d.fillRect(gx - 24, gy - 62, 4, 60);
+            ctx2d.fillRect(gx + 16, gy - 62, 4, 60);
+            // Angled Witness Pyramid-Crowned Lintel Arch
+            ctx2d.fillStyle = '#142a38';
+            ctx2d.beginPath();
+            ctx2d.moveTo(gx - 34, gy - 58);
+            ctx2d.lineTo(gx - 20, gy - 76);
+            ctx2d.lineTo(gx + 20, gy - 76);
+            ctx2d.lineTo(gx + 34, gy - 58);
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.strokeStyle = locked ? '#64748b' : '#d4a84f';
+            ctx2d.lineWidth = 1.8;
+            ctx2d.stroke();
+            // Diamond Resonance Lock Seal
+            ctx2d.fillStyle = locked ? '#64748b' : '#7fe0ff';
+            ctx2d.beginPath();
+            ctx2d.moveTo(gx, gy - 73);
+            ctx2d.lineTo(gx + 6, gy - 66);
+            ctx2d.lineTo(gx, gy - 59);
+            ctx2d.lineTo(gx - 6, gy - 66);
+            ctx2d.closePath();
+            ctx2d.fill();
             if (locked) {
-              // Lowered heavy iron portcullis bars blocking passage
-              ctx2d.fillStyle = 'rgba(7, 16, 24, 0.84)';
-              ctx2d.fillRect(gx - 14, gy - 54, 28, 54);
+              // Lowered armored bulkhead portcullis bars blocking passage
+              ctx2d.fillStyle = 'rgba(6, 12, 20, 0.88)';
+              ctx2d.fillRect(gx - 14, gy - 58, 28, 58);
               ctx2d.strokeStyle = '#64748b';
               ctx2d.lineWidth = 2.4;
               for (let bx = gx - 10; bx <= gx + 10; bx += 5) {
                 ctx2d.beginPath();
-                ctx2d.moveTo(bx, gy - 54);
+                ctx2d.moveTo(bx, gy - 58);
                 ctx2d.lineTo(bx, gy);
                 ctx2d.stroke();
               }
               ctx2d.beginPath();
-              ctx2d.moveTo(gx - 14, gy - 36);
-              ctx2d.lineTo(gx + 14, gy - 36);
-              ctx2d.moveTo(gx - 14, gy - 18);
-              ctx2d.lineTo(gx + 14, gy - 18);
+              ctx2d.moveTo(gx - 14, gy - 38);
+              ctx2d.lineTo(gx + 14, gy - 38);
+              ctx2d.moveTo(gx - 14, gy - 19);
+              ctx2d.lineTo(gx + 14, gy - 19);
               ctx2d.stroke();
             } else {
-              // Raised portcullis & glowing open cyan aqueduct passage!
-              const pulse = 0.68 + Math.sin(tNow * 5) * 0.22;
-              const pg = ctx2d.createLinearGradient(gx, gy - 54, gx, gy);
-              pg.addColorStop(0, '#e0f2fe');
-              pg.addColorStop(0.5, '#38bdf8');
+              // Raised bulkhead & blazing Upended volumetric passage!
+              const pulse = 0.7 + Math.sin(tNow * 5) * 0.22;
+              const pg = ctx2d.createLinearGradient(gx, gy - 58, gx, gy);
+              pg.addColorStop(0, '#fef08a');
+              pg.addColorStop(0.45, '#7fe0ff');
               pg.addColorStop(1, 'rgba(14, 116, 144, 0.35)');
               ctx2d.globalAlpha = pulse;
               ctx2d.fillStyle = pg;
-              ctx2d.fillRect(gx - 14, gy - 54, 28, 54);
+              ctx2d.fillRect(gx - 14, gy - 58, 28, 58);
               ctx2d.globalAlpha = 1;
               // Raised teeth peeking under lintel
-              ctx2d.strokeStyle = '#94a3b8';
+              ctx2d.strokeStyle = '#cbd5e1';
               ctx2d.lineWidth = 2;
               for (let bx = gx - 10; bx <= gx + 10; bx += 5) {
                 ctx2d.beginPath();
-                ctx2d.moveTo(bx, gy - 54);
-                ctx2d.lineTo(bx, gy - 46);
+                ctx2d.moveTo(bx, gy - 58);
+                ctx2d.lineTo(bx, gy - 49);
                 ctx2d.stroke();
               }
             }
             ctx2d.restore();
-            text(locked ? 'EAST SLUICE GATE [SEALED]' : 'EAST SLUICE GATE', gx, gy - 72, locked ? '#94a3b8' : '#7fe0ff', 'center');
+            text(locked ? 'EAST SLUICE GATE [SEALED]' : 'EAST SLUICE GATE', gx, gy - 82, locked ? '#94a3b8' : '#7fe0ff', 'center');
             if (near) {
               const lockHint = S.cisternRaid?.stage === 1 ? 'LIGHT ALL 3 BRAZIERS' : 'CLEAR STAGE OBJECTIVE';
               text(locked ? lockHint : `[${useKey}] ADVANCE STAGE`, gx, gy + 14, locked ? '#fbbf24' : '#ffffff', 'center');
@@ -2141,8 +2640,11 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (S.bossExit) {
       const bx = S.bossExit;
       const near = P && Math.hypot(P.x - bx.x, P.y - bx.y) < 58;
+      const bxElev = elevAt(bx.x, bx.y);
+      pushIsoLight(bx.x, bx.y - 16 - bxElev, 95, '#ffe066', 0.3);
       drawables.push({
         sortY: bx.y,
+        elevY: bxElev,
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -2165,6 +2667,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const near = P && Math.hypot(P.x - alt.x, P.y - alt.y) < 52;
       drawables.push({
         sortY: alt.y,
+        elevY: elevAt(alt.x, alt.y),
         draw: (ctx2d) => {
           drawIsoShadow(ctx2d, alt.x, alt.y, 16, 0, 0.5);
           box(alt.x - 12, alt.y - 18, 24, 18, '#334155');
@@ -2181,6 +2684,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const near = P && Math.hypot(P.x - sd.x, P.y - sd.y) < 52;
       drawables.push({
         sortY: sd.y,
+        elevY: elevAt(sd.x, sd.y),
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -2201,6 +2705,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const near = P && Math.hypot(P.x - sr.x, P.y - sr.y) < 52;
       drawables.push({
         sortY: sr.y,
+        elevY: elevAt(sr.x, sr.y),
         draw: (ctx2d) =>
           drawIsoPortalGate(
             ctx2d,
@@ -2221,6 +2726,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         const near = P && Math.hypot(P.x - fix.x, P.y - fix.y) < 48;
         drawables.push({
           sortY: fix.y,
+          elevY: elevAt(fix.x, fix.y),
           draw: (ctx2d) => {
             drawIsoShadow(ctx2d, fix.x, fix.y, 12, 0, 0.45);
             box(fix.x - 9, fix.y - 18, 18, 18, fix.used ? '#334155' : '#4c1d95');
@@ -2232,16 +2738,27 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       });
     }
 
-    // Captive Artisan Rescue NPC
+    // Captive Artisan Rescue NPC (Rendered inside 3/4 Brine-Forged Iron Cage!)
     if (S.rescueNpc && !S.rescueNpc.rescued) {
       const rn = S.rescueNpc;
-      const near = P && Math.hypot(P.x - rn.x, P.y - rn.y) < 52;
+      const npcDef = rn.npc || rn;
+      const npcId = npcDef.id || 'blacksmith';
+      const npcName = npcDef.name || 'Artisan';
+      const npcCol = npcDef.color || '#ffe066';
+      const near = P && Math.hypot(P.x - rn.x, P.y - rn.y) < 54;
+      const rnElev = elevAt(rn.x, rn.y);
+      pushIsoLight(rn.x, rn.y - 16 - rnElev, 86, rn.needsSpirit ? '#9bf2ea' : npcCol, 0.28);
       drawables.push({
         sortY: rn.y,
+        elevY: rnElev,
         draw: (ctx2d) => {
-          drawIsoNpc(ctx2d, rn.x, rn.y, '#ffe066', rn.id || 'merchant', tNow);
-          text(`CAPTIVE ${String(rn.name || 'ARTISAN').toUpperCase()}`, rn.x, rn.y - 30, '#ffe066', 'center');
-          if (near) text(`[${useKey}] RESCUE`, rn.x, rn.y + 13, '#ffffff', 'center');
+          drawIsoCaptiveNpc(ctx2d, rn.x, rn.y, npcId, npcCol, tNow, Boolean(rn.needsSpirit));
+          const bob = Math.sin(tNow * 4.5) * 1.5;
+          text(`CAPTIVE ${String(npcName).toUpperCase()}`, rn.x, rn.y - 46 + bob, rn.needsSpirit ? '#9bf2ea' : npcCol, 'center');
+          if (near) {
+            const prompt = rn.needsSpirit && !P?.spectral ? '[R] SPIRIT FORM TO BREAK CHAINS' : `[${useKey}] RESCUE`;
+            text(prompt, rn.x, rn.y + 16, '#ffffff', 'center');
+          }
         }
       });
     }
@@ -2265,7 +2782,8 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           ctx2d.strokeRect(Math.round(wx), Math.round(wy - 22), Math.round(ww), Math.round(wh + 22));
           ctx2d.restore();
           if (P && Math.hypot(P.x - (wx + ww * 0.5), P.y - (wy + wh * 0.5)) < 82) {
-            text(P.spectral ? 'PHASE THROUGH' : 'SPIRIT WALL [R]', wx + ww * 0.5, wy - 28, '#9bf2ea', 'center');
+            const soulKey = useKey === 'Use' ? 'Soul' : useKey === 'E' ? 'R' : 'LB';
+            text(P.spectral ? 'PHASE THROUGH' : `SPIRIT WALL [${soulKey}]`, wx + ww * 0.5, wy - 28, '#9bf2ea', 'center');
           }
         }
       });
@@ -2289,35 +2807,93 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           ctx2d.fill();
           ctx2d.restore();
           if (near && !sp.solved) {
-            text(P?.spectral ? `ATTUNE [${useKey}]` : 'SOUL FORM [R]', sp.x, sp.y - 28, '#9bf2ea', 'center');
+            const soulKey = useKey === 'Use' ? 'Soul' : useKey === 'E' ? 'R' : 'LB';
+            text(P?.spectral ? `ATTUNE [${useKey}]` : `SOUL FORM [${soulKey}]`, sp.x, sp.y - 28, '#9bf2ea', 'center');
           }
         }
       });
     });
   }
 
-  // 6f. Ground Loot Drops (Y-sorted with Exotic pillars & iLvl visibility)
-  drops.forEach((d) => {
-    const dist = P ? Math.hypot(P.x - d.x, P.y - d.y) : 999;
-    const near = dist < 44;
-    const midNear = dist < 135;
+  // 6f. Ground Loot Drops (frustum-culled, prioritized label cap + "+N items nearby" aggregation)
+  _visDrops.length = 0;
+  const maxLootLabels = activeRenderPerf.budget.maxGroundLootLabels;
+  let labeledCandidates = 0;
+  for (let i = 0; i < drops.length; i++) {
+    const d = drops[i];
+    if (d.x < viewL || d.x > viewR || d.y < viewT || d.y > viewB) continue;
+    const dx = P ? P.x - d.x : 999;
+    const dy = P ? P.y - d.y : 999;
+    const distSq = dx * dx + dy * dy;
+    const near = distSq < 44 * 44;
+    const midNear = distSq < 135 * 135;
+    const isExotic = Boolean(d.item && (d.item.rar === 5 || d.item.exotic || d.item.base === 'yamato'));
+    const isSet = Boolean(d.kind === 'set' || d.item?.setId);
+    const highRar = isExotic || isSet || (d.item && d.item.rar >= 3);
+    const wantsLabel = near || (midNear && highRar);
+    if (wantsLabel) labeledCandidates++;
+    const prio =
+      (near ? 2000 : 0) +
+      (isExotic ? 1200 : isSet ? 1000 : d.item?.rar >= 4 ? 850 : d.item?.rar >= 3 ? 600 : 0) +
+      (d.kind === 'gem' || d.kind === 'key' || d.kind === 'astrolabe' || d.kind === 'brand' ? 400 : 0) -
+      distSq * 0.002;
+    _visDrops.push({ d, near, midNear, wantsLabel, prio });
+  }
+  if (labeledCandidates > maxLootLabels) {
+    _visDrops.sort((a, b) => b.prio - a.prio);
+  }
+  let labelsUsed = 0;
+  let hiddenLabeledCount = 0;
+  let hiddenSumX = 0;
+  let hiddenSumY = 0;
+  for (let i = 0; i < _visDrops.length; i++) {
+    const entry = _visDrops[i];
+    let allowLabel = false;
+    if (entry.wantsLabel) {
+      if (labelsUsed < maxLootLabels) {
+        allowLabel = true;
+        labelsUsed++;
+      } else {
+        hiddenLabeledCount++;
+        hiddenSumX += entry.d.x;
+        hiddenSumY += entry.d.y;
+      }
+    }
+    const dropRef = entry.d;
+    const isNear = entry.near;
+    const isMidNear = entry.midNear;
     drawables.push({
-      sortY: d.y,
-      draw: (ctx2d) => drawIsoDrop(ctx2d, d, tNow, near, midNear, useKey, RAR, text)
+      sortY: dropRef.y,
+      elevY: elevAt(dropRef.x, dropRef.y),
+      draw: (ctx2d) => drawIsoDrop(ctx2d, dropRef, tNow, isNear, isMidNear, useKey, RAR, text, allowLabel)
     });
-  });
+  }
+  if (hiddenLabeledCount > 0) {
+    const aggX = Math.round(hiddenSumX / hiddenLabeledCount);
+    const aggY = Math.round(hiddenSumY / hiddenLabeledCount);
+    const aggLabel = `+${hiddenLabeledCount} more item${hiddenLabeledCount > 1 ? 's' : ''} nearby`;
+    drawables.push({
+      sortY: aggY + 120,
+      draw: () => {
+        text(aggLabel, aggX, aggY - 28, '#cbd5e1', 'center');
+      }
+    });
+  }
 
-  // 6g. Local Minions & Turrets / Clones (Y-sorted — zero duplicate draw!)
-  minions.forEach((m) => {
+  // 6g. Local Minions & Turrets / Clones (frustum-culled, Y-sorted — zero duplicate draw!)
+  for (let i = 0; i < minions.length; i++) {
+    const m = minions[i];
+    if (m.x < viewL || m.x > viewR || m.y < viewT || m.y > viewB) continue;
     const bp = MINION_BLUEPRINTS[m.archId as MinionArchetypeId];
     drawables.push({
       sortY: m.y,
+      elevY: elevAt(m.x, m.y),
       draw: (ctx2d) => {
         drawIsoShadow(ctx2d, m.x, m.y, 8, 0, 0.42);
         drawMinion(ctx2d, { ...m, id: m.archId, color: bp?.color, glow: bp?.glow }, tNow + (m.seed || 0));
       }
     });
-  });
+  }
 
   if (P) {
     if (Array.isArray(P.stormPylons)) {
@@ -2371,11 +2947,37 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     }
   }
 
-  // 6h. Enemies, Raid-Exclusive Cistern Foes, Bosses & Training Dummies (strictly Y-sorted!)
-  foes.forEach((e) => {
-    if (e.type === 'boss') big = e;
+  // 6h. Enemies, Raid-Exclusive Cistern Foes, Bosses & Training Dummies (frustum-culled & strictly Y-sorted!)
+  _windingFoes.length = 0;
+  for (let i = 0; i < foes.length; i++) {
+    const f = foes[i];
+    if (f.type === 'boss') big = f;
+    if (!f.dead && f.wind > 0 && f.x >= viewL && f.x <= viewR && f.y >= viewT && f.y <= viewB) {
+      _windingFoes.push(f);
+    }
+  }
+  for (let i = 0; i < foes.length; i++) {
+    const e = foes[i];
+    const pad = e.type === 'boss' ? 120 : 28;
+    if (e.x + pad < viewL || e.x - pad > viewR || e.y + pad < viewT || e.y - pad > viewB) continue;
+    const eElev = elevAt(e.x, e.y);
+    if (!e.dead && e.born <= 0) {
+      if (e.type === 'boss') {
+        const isP2 = (e.phase || 1) >= 2;
+        pushIsoLight(
+          e.x,
+          e.y - 44 - eElev,
+          175,
+          e.reliquaryBossId ? (isP2 ? '#fb923c' : '#7fe0ff') : e.projColor || e.color || '#fb923c',
+          0.34
+        );
+      } else if ((e.rarity || 0) >= 2) {
+        pushIsoLight(e.x, e.y - 18 - eElev, 68, e.projColor || e.color || '#ff8c42', 0.22);
+      }
+    }
     drawables.push({
       sortY: e.y,
+      elevY: eElev,
       draw: (ctx2d) => {
         if (e.born > 0) {
           drawIsoTelegraphCircle(ctx2d, e.x, e.y, 12, '#ff6b6b', 1 - clamp(e.born / 0.5, 0, 1));
@@ -2462,7 +3064,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
 
           // Cistern Boss Entry Stare Aura
           if (S.cisternRaid && S.cisternRaid.pullState === 'countdown' && e.reliquaryBossId) {
-            const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / 2.0, 0, 1);
+            const sp = clamp(1 - (S.cisternRaid.pullCountdown || 0) / (S.cisternRaid.pullCountdownMax || 3.0), 0, 1);
             const glareCol =
               e.reliquaryBossId === 'reliquary_twins'
                 ? '#e879f9'
@@ -2541,34 +3143,73 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         if ((e.deadeyeMarkT || 0) > 0) box(e.x - 5, e.y - eh - 17, 3, 3, '#38bdf8');
         if ((e.deathMarkT || 0) > 0) box(e.x + 7, e.y - eh - 17, 3, 3, '#e056fd');
 
-        // Health bar, affix pips & Spirit Shield
+        // Health bar, affix pips & Spirit Shield (zero per-frame array allocations or O(N^2) scans)
         if (e.type !== 'dummy' && e.type !== 'boss') {
-          const pips: string[] = [];
-          (e.affixes || []).forEach((a: string) =>
-            pips.push(
-              a === 'blazing' || a === 'volatile'
-                ? '#ff7a3d'
-                : a === 'frostbound'
-                  ? '#7fe0ff'
-                  : a === 'stormforged' || a === 'swift'
-                    ? '#ffe066'
-                    : '#c98aff'
-            )
-          );
-          (e.mods || []).forEach((m: string) => pips.push(ENEMY_MODIFIERS[m]?.corrupted ? '#ff4d79' : '#c98aff'));
-          if (pips.length > 0) {
-            const totalW = pips.length * 4 - 1;
-            const sx = e.x - totalW / 2;
-            pips.slice(0, 6).forEach((pc, pi) => box(sx + pi * 4, e.y - eh - 15, 3, 3, pc));
+          const affLen = e.affixes ? e.affixes.length : 0;
+          const modLen = e.mods ? e.mods.length : 0;
+          const totalPips = Math.min(6, affLen + modLen);
+          if (totalPips > 0) {
+            const totalW = totalPips * 4 - 1;
+            const sx = e.x - totalW * 0.5;
+            let pi = 0;
+            if (e.affixes) {
+              for (let ai = 0; ai < affLen && pi < 6; ai++) {
+                const a = e.affixes[ai];
+                const pc =
+                  a === 'blazing' || a === 'volatile'
+                    ? '#ff7a3d'
+                    : a === 'frostbound'
+                      ? '#7fe0ff'
+                      : a === 'stormforged' || a === 'swift'
+                        ? '#ffe066'
+                        : '#c98aff';
+                box(sx + pi * 4, e.y - eh - 15, 3, 3, pc);
+                pi++;
+              }
+            }
+            if (e.mods) {
+              for (let mi = 0; mi < modLen && pi < 6; mi++) {
+                const pc = ENEMY_MODIFIERS[e.mods[mi]]?.corrupted ? '#ff4d79' : '#c98aff';
+                box(sx + pi * 4, e.y - eh - 15, 3, 3, pc);
+                pi++;
+              }
+            }
           }
           // Clamp & hide non-boss nameplates whenever an active telegraph or wind-up is overlapping nearby
-          const telegraphNear =
-            e.wind > 0 ||
-            hazards.some((hz) => Math.hypot(hz.x - e.x, hz.y - e.y) < (hz.r || 36) + 28) ||
-            foes.some((other) => other !== e && !other.dead && other.wind > 0 && Math.hypot(other.x - e.x, other.y - e.y) < 56);
-          if (!telegraphNear && (rar === 3 || hasCursed) && P && Math.hypot(P.x - e.x, P.y - e.y) < 165) {
-            const labelY = Math.max(camY + 18, e.y - eh - 19);
-            text(e.name, e.x, labelY, hasCursed ? '#ff7096' : rCol, 'center');
+          if ((rar === 3 || hasCursed) && P) {
+            const pdx = P.x - e.x;
+            const pdy = P.y - e.y;
+            if (pdx * pdx + pdy * pdy < 165 * 165) {
+              let telegraphNear = e.wind > 0;
+              if (!telegraphNear) {
+                for (let hi = 0; hi < _visHazards.length; hi++) {
+                  const hz = _visHazards[hi];
+                  const hr = (hz.r || 36) + 28;
+                  const hdx = hz.x - e.x;
+                  const hdy = hz.y - e.y;
+                  if (hdx * hdx + hdy * hdy < hr * hr) {
+                    telegraphNear = true;
+                    break;
+                  }
+                }
+              }
+              if (!telegraphNear) {
+                for (let wi = 0; wi < _windingFoes.length; wi++) {
+                  const other = _windingFoes[wi];
+                  if (other === e) continue;
+                  const wdx = other.x - e.x;
+                  const wdy = other.y - e.y;
+                  if (wdx * wdx + wdy * wdy < 56 * 56) {
+                    telegraphNear = true;
+                    break;
+                  }
+                }
+              }
+              if (!telegraphNear) {
+                const labelY = Math.max(camY + 18, e.y - eh - 19);
+                text(e.name, e.x, labelY, hasCursed ? '#ff7096' : rCol, 'center');
+              }
+            }
           }
           if (e.spiritShield) {
             ctx2d.save();
@@ -2609,17 +3250,19 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         }
       }
     });
-  });
+  }
 
-  // 6i. Remote Co-op Players & Synced Minions (Y-sorted 3/4 Heroes!)
+  // 6i. Remote Co-op Players & Synced Minions (frustum-culled Y-sorted 3/4 Heroes!)
   if (mpClient.inRoom) {
     Object.values(mpClient.remotePlayers).forEach((rp: any) => {
       if (rp.zoneId !== curZone) return;
       const pCol = rp.partyColor || '#38bdf8';
       if (Array.isArray(rp.minions) && rp.minions.length) {
-        rp.minions.forEach((rm: any) => {
-          const bp = MINION_BLUEPRINTS[rm.archId as MinionArchetypeId];
+        for (let mi = 0; mi < rp.minions.length; mi++) {
+          const rm = rp.minions[mi];
           const mPos = mpClient.sampleRemoteMinion(rp.playerId, rm, lastFrameDt);
+          if (mPos.x < viewL || mPos.x > viewR || mPos.y < viewT || mPos.y > viewB) continue;
+          const bp = MINION_BLUEPRINTS[rm.archId as MinionArchetypeId];
           drawables.push({
             sortY: mPos.y,
             draw: (ctx2d) => {
@@ -2627,7 +3270,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
               drawMinion(ctx2d, { ...rm, x: mPos.x, y: mPos.y, id: rm.archId, color: bp?.color, glow: bp?.glow, ownerColor: pCol }, tNow + (rm.seed || 0));
             }
           });
-        });
+        }
       }
       const sm = mpClient.sampleRemotePlayer(rp.playerId, lastFrameDt);
       let rx = sm ? sm.x : rp.x;
@@ -2665,8 +3308,12 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         swingAngle: rAim,
         aimAngle: rAim
       };
+      if (rx < viewL - 40 || rx > viewR + 40 || ry < viewT - 40 || ry > viewB + 40) return;
+      const rElev = elevAt(rx, ry);
+      pushIsoLight(rx, ry - 12 - rElev, 78, pCol, 0.18);
       drawables.push({
         sortY: ry,
+        elevY: rElev,
         draw: (ctx2d) => {
           if (!rp.downed && Array.isArray(rp.activeAuras) && rp.activeAuras.length) {
             drawActiveAuraVfx(rx, ry, rp.activeAuras, tNow);
@@ -2756,16 +3403,24 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           }
         );
         if (Math.hypot(P.x - bx, P.y - by) > 36) {
-          text('BODY [R]', bx, by - 32, '#9bf2ea', 'center');
+          const soulKey = useKey === 'Use' ? 'Soul' : useKey === 'E' ? 'R' : 'LB';
+          text(`BODY [${soulKey}]`, bx, by - 32, '#9bf2ea', 'center');
         }
       }
     });
   }
 
-  // 6k. Local Player (3/4 Isometric Hero + Recall Arcane Pillar)
+  // 6k. Local Player (3/4 Isometric Hero + Recall Arcane Pillar + Stair Foot IK)
   if (P) {
+    const pElev = elevAt(P.x, P.y);
+    let pSlopeDy = 0;
+    if (hasElev) {
+      const fDir = (P.face || 1) >= 0 ? 1 : -1;
+      pSlopeDy = clamp(elevAt(P.x - fDir * 8, P.y) - elevAt(P.x + fDir * 8, P.y), -10, 10);
+    }
     drawables.push({
       sortY: P.y,
+      elevY: pElev,
       draw: (ctx2d) => {
         if (recallActive && menuHidden) {
           const prog = clamp(recallChannelT / RECALL_DURATION, 0, 1);
@@ -2786,128 +3441,352 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           ctx2d.stroke();
           ctx2d.restore();
         }
-        drawIsoPlayer(ctx2d, P, hero?.cls || 'warrior', tNow, {
-          weaponBase: ST?.weapon,
-          isYamato: hasU('yamato'),
-          gear: hero?.gear,
-          race: hero?.race || 'human',
-          cloakColor: hero?.appearance?.cloakColor,
-          skinColor: hero?.appearance?.skin || hero?.appearance?.skinColor,
-          hairColor: hero?.appearance?.hairColor,
-          eyeColor: hero?.appearance?.eyeColor,
-          trimColor: hero?.appearance?.trimColor,
-          hairStyle: hero?.appearance?.hairStyle,
-          detail: hero?.appearance?.detail,
-          backStyle: hero?.appearance?.backStyle,
-          auraStyle: hero?.appearance?.auraStyle,
-          hideHelm: Boolean(hero?.appearance?.hideHelm)
-        });
+        const prevSlope = P.slopeDy;
+        P.slopeDy = pSlopeDy;
+        try {
+          drawIsoPlayer(ctx2d, P, hero?.cls || 'warrior', tNow, {
+            weaponBase: ST?.weapon,
+            isYamato: hasU('yamato'),
+            gear: hero?.gear,
+            race: hero?.race || 'human',
+            cloakColor: hero?.appearance?.cloakColor,
+            skinColor: hero?.appearance?.skin || hero?.appearance?.skinColor,
+            hairColor: hero?.appearance?.hairColor,
+            eyeColor: hero?.appearance?.eyeColor,
+            trimColor: hero?.appearance?.trimColor,
+            hairStyle: hero?.appearance?.hairStyle,
+            detail: hero?.appearance?.detail,
+            backStyle: hero?.appearance?.backStyle,
+            auraStyle: hero?.appearance?.auraStyle,
+            hideHelm: Boolean(hero?.appearance?.hideHelm)
+          });
+        } finally {
+          P.slopeDy = prevSlope;
+        }
       }
     });
   }
 
-  // 7. Strict Isometric Painter's Algorithm Depth Sort
+  // 7. Strict Isometric Painter's Algorithm Depth Sort & Elevation Lifting
   drawables.sort((a, b) => a.sortY - b.sortY);
   for (let i = 0; i < drawables.length; i++) {
-    drawables[i].draw(g);
+    const dr = drawables[i];
+    const ey = dr.elevY || 0;
+    if (ey > 0.2) {
+      g.save();
+      g.translate(0, -ey);
+      dr.draw(g);
+      g.restore();
+    } else {
+      dr.draw(g);
+    }
   }
+  // Release scratch references immediately so closures cannot retain dead entities
+  _drawables.length = 0;
+  _occludePoints.length = 0;
+  _visHazards.length = 0;
+  _windingFoes.length = 0;
+  _visDrops.length = 0;
 
-  // 8. Post-Sort World Burst FX (Distinct Per-Enemy Death Dissolves, Level-Up Pillars, Co-op Revive Beacons, Isometric Rain)
-  deathAnims.forEach((da) => {
+  // 8. Post-Sort World Burst FX (frustum-culled Material-Identity Death Bursts for Raid & Whole-Game Families)
+  const arcBounceHeight = (p: number, amp: number): number => {
+    if (p < 0.65) return Math.sin((p / 0.65) * Math.PI) * amp;
+    return Math.sin(((p - 0.65) / 0.35) * Math.PI) * amp * 0.32;
+  };
+  for (let di = 0; di < deathAnims.length; di++) {
+    const da = deathAnims[di];
+    if (da.x < viewL - 40 || da.x > viewR + 40 || da.y < viewT - 40 || da.y > viewB + 40) continue;
     const prog = 1 - clamp(da.t / Math.max(0.01, da.maxT), 0, 1);
     const style = da.style || 'ash_crumble';
+    const scale = da.boss ? 2.1 : 1.0;
+    const spreadEasing = 1 - Math.pow(1 - prog, 1.8);
     g.save();
-    g.globalAlpha = (1 - prog) * 0.88;
-    const rad = (da.boss ? 28 : 12) + prog * (da.boss ? 44 : 20);
+    g.globalAlpha = Math.pow(1 - prog, 0.8) * 0.96;
+    const rad = (13 + prog * 26) * scale;
+
     if (style === 'glass_crack') {
-      // Looking-Glass Husk: faceted silver/crimson mirror shards exploding radially
-      g.strokeStyle = '#e2e8f0';
-      g.lineWidth = Math.max(1, (1 - prog) * 2.4);
+      // Looking-Glass Husk & Mirror Twins: exploding faceted silver/magenta tumbling mirror shards + bounce shadow
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = Math.max(1, (1 - prog) * 2.8);
       g.beginPath();
       g.ellipse(da.x, da.y, rad, rad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
       g.stroke();
-      for (let k = 0; k < 6; k++) {
-        const ang = (k * Math.PI) / 3 + 0.35;
-        const dist = prog * 24;
+      const cnt = da.boss ? 12 : 8;
+      for (let k = 0; k < cnt; k++) {
+        const ang = (k * Math.PI * 2) / cnt + 0.25;
+        const dist = spreadEasing * 34 * scale;
         const sx = da.x + Math.cos(ang) * dist;
-        const sy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y - prog * 6;
-        g.fillStyle = k % 2 === 0 ? '#f8fafc' : '#fb7185';
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const lift = arcBounceHeight(prog, (15 + (k % 3) * 4) * scale);
+        drawIsoShadow(g, sx, gy, 2.8 * scale, 0.4, 0.28 * (1 - prog));
+        g.save();
+        g.translate(sx, gy - lift);
+        g.rotate(k * 1.1 + prog * 7.5);
+        g.fillStyle = k % 2 === 0 ? '#f8fafc' : '#f0abfc';
+        g.strokeStyle = '#38bdf8';
+        g.lineWidth = 0.8;
         g.beginPath();
-        g.moveTo(sx, sy - 5);
-        g.lineTo(sx + 3.5, sy);
-        g.lineTo(sx, sy + 4);
-        g.lineTo(sx - 3.5, sy);
+        g.moveTo(0, -6 * scale);
+        g.lineTo(3.8 * scale, 0);
+        g.lineTo(0, 5 * scale);
+        g.lineTo(-3.2 * scale, 0);
         g.closePath();
         g.fill();
+        g.stroke();
+        g.restore();
       }
     } else if (style === 'brine_pop') {
-      // Brine Cantor / Riptide Larva: turquoise seafoam burst + rising splash beads
-      g.fillStyle = 'rgba(56, 189, 248, 0.24)';
+      // Brine Cantor / Riptide Larva: pressurized turquoise brine plume + foam droplets arching upward with bounce
+      g.fillStyle = 'rgba(56, 189, 248, 0.28)';
       g.beginPath();
-      g.ellipse(da.x, da.y, rad * 1.1, rad * 1.1 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.ellipse(da.x, da.y, rad * 1.15, rad * 1.15 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
       g.fill();
-      g.strokeStyle = '#7fe0ff';
-      g.lineWidth = 2 * (1 - prog);
+      g.strokeStyle = '#bae6fd';
+      g.lineWidth = 2.4 * (1 - prog);
       g.stroke();
-      for (let k = 0; k < 6; k++) {
-        const ang = (k * Math.PI) / 3 + prog * 0.9;
-        const dist = prog * 20;
+      for (let k = 0; k < 9; k++) {
+        const ang = (k * Math.PI * 2) / 9 + prog * 0.65;
+        const dist = spreadEasing * 27 * scale;
+        const gx = da.x + Math.cos(ang) * dist;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const lift = arcBounceHeight(prog, (13 + (k % 3) * 5) * scale);
         g.fillStyle = k % 2 === 0 ? '#2dd4bf' : '#e0f2fe';
         g.beginPath();
-        g.arc(da.x + Math.cos(ang) * dist, da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y - Math.sin(prog * Math.PI) * 10, 2.6 * (1 - prog * 0.5), 0, Math.PI * 2);
+        g.arc(gx, gy - lift, (3.2 - prog * 1.5) * scale, 0, Math.PI * 2);
         g.fill();
       }
     } else if (style === 'salt_shatter') {
-      // Salt-Veined Sentinel: heavy crystalline salt/limestone blocks fracturing outward
+      // Salt-Veined Sentinel: heavy crystalline white-cyan salt prisms & mineral dust burst
+      g.fillStyle = `rgba(224, 242, 254, ${(0.24 * (1 - prog)).toFixed(3)})`;
+      g.beginPath();
+      g.ellipse(da.x, da.y, rad * 1.05, rad * 1.05 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.fill();
       g.strokeStyle = '#e0f2fe';
+      g.lineWidth = 2.6 * (1 - prog);
+      g.stroke();
+      for (let k = 0; k < 7; k++) {
+        const ang = (k * Math.PI * 2) / 7;
+        const dist = spreadEasing * 28 * scale;
+        const sx = da.x + Math.cos(ang) * dist;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const sy = gy - arcBounceHeight(prog, (12 + (k % 2) * 4) * scale);
+        drawIsoShadow(g, sx, gy, 2.5 * scale, 0.3, 0.26 * (1 - prog));
+        g.fillStyle = k % 2 === 0 ? '#f8fafc' : '#67e8f9';
+        g.strokeStyle = '#1e3a5f';
+        g.lineWidth = 0.9;
+        g.beginPath();
+        g.moveTo(sx, sy - 4.5);
+        g.lineTo(sx + 4, sy - 1);
+        g.lineTo(sx + 2.5, sy + 4);
+        g.lineTo(sx - 3.5, sy + 3);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
+    } else if (style === 'bronze_sink') {
+      // Anchor Dredger / Thalassar: pressurized steam column + dark brine vortex + bouncing bronze plates
+      g.strokeStyle = '#fbbf24';
+      g.lineWidth = 3.0 * (1 - prog);
+      g.beginPath();
+      g.ellipse(da.x, da.y, rad * 1.25, rad * 1.25 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = `rgba(186, 230, 253, ${(0.26 * (1 - prog)).toFixed(3)})`;
+      g.beginPath();
+      g.arc(da.x, da.y - prog * 22 * scale, (10 + prog * 14) * scale, 0, Math.PI * 2);
+      g.fill();
+      for (let k = 0; k < 7; k++) {
+        const ang = (k * Math.PI * 2) / 7 + prog * 1.8;
+        const dist = spreadEasing * 31 * scale;
+        const sx = da.x + Math.cos(ang) * dist;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const sy = gy - arcBounceHeight(prog, 14 * scale);
+        drawIsoShadow(g, sx, gy, 2.8 * scale, 0.3, 0.3 * (1 - prog));
+        box(sx - 2.5, sy - 2, 5.5, 4.2, k % 2 === 0 ? '#d4a359' : '#fb923c');
+      }
+    } else if (style === 'bell_ring') {
+      // Echo Bell-Drone / Heart: triple harmonic golden-violet shockwaves + gilded shards
+      [1.2, 0.78, 0.44].forEach((mult, idx) => {
+        g.strokeStyle = idx === 0 ? '#fde047' : idx === 1 ? '#c084fc' : '#7fe0ff';
+        g.lineWidth = (2.6 - idx * 0.5) * (1 - prog);
+        g.beginPath();
+        g.ellipse(da.x, da.y - 8, rad * mult, rad * mult * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+        g.stroke();
+      });
+    } else if (style === 'bone_shatter') {
+      // Undead / Necro / Reaper / Raider: spinning ivory bone splinters bouncing across floor
+      g.strokeStyle = '#e2e8f0';
+      g.lineWidth = 1.8 * (1 - prog);
+      g.beginPath();
+      g.ellipse(da.x, da.y, rad * 0.9, rad * 0.9 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+      for (let k = 0; k < 6; k++) {
+        const ang = (k * Math.PI) / 3 + 0.4;
+        const dist = spreadEasing * 26 * scale;
+        const bx = da.x + Math.cos(ang) * dist;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const by = gy - arcBounceHeight(prog, (13 + (k % 2) * 3) * scale);
+        drawIsoShadow(g, bx, gy, 2.5 * scale, 0.3, 0.25 * (1 - prog));
+        g.save();
+        g.translate(bx, by);
+        g.rotate(k + prog * 9);
+        g.fillStyle = '#f1f5f9';
+        g.fillRect(-4.5, -1.4, 9, 2.8);
+        g.restore();
+      }
+    } else if (style === 'ember_burst') {
+      // Pyro / Imp / Colossus: blazing slag ring + rising incandescent cinders
+      g.fillStyle = `rgba(251, 146, 60, ${(0.30 * (1 - prog)).toFixed(3)})`;
+      g.beginPath();
+      g.ellipse(da.x, da.y, rad, rad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#fde047';
+      g.lineWidth = 2.4 * (1 - prog);
+      g.stroke();
+      for (let k = 0; k < 8; k++) {
+        const ang = (k * Math.PI) / 4 + prog;
+        const dist = spreadEasing * 24 * scale;
+        g.fillStyle = k % 2 === 0 ? '#fef08a' : '#f97316';
+        g.beginPath();
+        g.arc(da.x + Math.cos(ang) * dist, da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y - prog * 24, 2.8 * (1 - prog * 0.45), 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (style === 'ichor_splatter') {
+      // Mite / Weaver / Plaguehulk: corrosive lime-emerald ichor droplets & toxic cloud
+      g.fillStyle = `rgba(132, 204, 22, ${(0.28 * (1 - prog)).toFixed(3)})`;
+      g.beginPath();
+      g.ellipse(da.x, da.y, rad * 1.1, rad * 1.1 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.fill();
+      for (let k = 0; k < 7; k++) {
+        const ang = (k * Math.PI * 2) / 7;
+        const dist = spreadEasing * 23 * scale;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const lift = arcBounceHeight(prog, 9 * scale);
+        g.fillStyle = k % 2 === 0 ? '#bef264' : '#4d7c0f';
+        g.beginPath();
+        g.arc(da.x + Math.cos(ang) * dist, gy - lift, 3.1 * (1 - prog * 0.4), 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (style === 'crystal_shatter') {
+      // Shardling / Cryolancer / Frost: exploding glacial cyan ice-crystal spikes
+      g.strokeStyle = '#bae6fd';
+      g.lineWidth = 2.2 * (1 - prog);
+      g.beginPath();
+      g.ellipse(da.x, da.y, rad, rad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+      for (let k = 0; k < 7; k++) {
+        const ang = (k * Math.PI * 2) / 7;
+        const dist = spreadEasing * 27 * scale;
+        const cx2 = da.x + Math.cos(ang) * dist;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const cy2 = gy - arcBounceHeight(prog, 13 * scale);
+        drawIsoShadow(g, cx2, gy, 2.4 * scale, 0.3, 0.25 * (1 - prog));
+        g.fillStyle = k % 2 === 0 ? '#e0f2fe' : '#38bdf8';
+        g.beginPath();
+        g.moveTo(cx2, cy2 - 5);
+        g.lineTo(cx2 + 3, cy2 + 2);
+        g.lineTo(cx2 - 3, cy2 + 2);
+        g.closePath();
+        g.fill();
+      }
+    } else if (style === 'void_rift') {
+      // Wisp / Storm / Arcmage / Flux Harbinger: imploding-then-snapping magenta-violet arcane rings
+      g.strokeStyle = '#e879f9';
+      g.lineWidth = 2.6 * (1 - prog);
+      g.beginPath();
+      g.ellipse(da.x, da.y - 8, rad * 1.1, rad * 1.1 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeStyle = '#7fe0ff';
+      g.lineWidth = 1.6 * (1 - prog);
+      g.beginPath();
+      g.arc(da.x, da.y - 8, (1 - prog) * 18 * scale + 2, 0, Math.PI * 2);
+      g.stroke();
+    } else if (style === 'steel_shrapnel') {
+      // Brute / Bastion / Sentinel / Golem: heavy iron armor plates & sparks clattering outward
+      g.strokeStyle = '#94a3b8';
       g.lineWidth = 2.4 * (1 - prog);
       g.beginPath();
       g.ellipse(da.x, da.y, rad, rad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
       g.stroke();
-      for (let k = 0; k < 5; k++) {
-        const ang = (k * Math.PI * 2) / 5;
-        const dist = prog * 22;
-        box(da.x + Math.cos(ang) * dist - 3, da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y - 2, 5, 5, k % 2 === 0 ? '#cbd5e1' : '#7fe0ff');
+      for (let k = 0; k < 6; k++) {
+        const ang = (k * Math.PI) / 3 + prog * 1.1;
+        const dist = spreadEasing * 26 * scale;
+        const sx = da.x + Math.cos(ang) * dist;
+        const gy = da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y;
+        const sy = gy - arcBounceHeight(prog, 11 * scale);
+        drawIsoShadow(g, sx, gy, 2.8 * scale, 0.3, 0.28 * (1 - prog));
+        box(sx - 3, sy - 2.2, 6, 4.6, k % 2 === 0 ? '#cbd5e1' : '#f59e0b');
       }
-    } else if (style === 'bronze_sink') {
-      // Anchor Dredger: dark water whirlpool + brass rivets scattering
-      g.strokeStyle = '#fbbf24';
-      g.lineWidth = 2.6 * (1 - prog);
-      g.beginPath();
-      g.ellipse(da.x, da.y, rad * 1.25, rad * 1.25 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-      g.stroke();
-      for (let k = 0; k < 5; k++) {
-        const ang = (k * Math.PI * 2) / 5 + prog * 1.8;
-        const dist = prog * 26;
-        box(da.x + Math.cos(ang) * dist - 2, da.y + Math.sin(ang) * dist * ISO_ELLIPSE_Y - 2, 4, 4, k % 2 === 0 ? '#b48a46' : '#38bdf8');
-      }
-    } else if (style === 'bell_ring') {
-      // Echo Bell-Drone: double concentric acoustic shockwaves
-      g.strokeStyle = '#c084fc';
-      g.lineWidth = 2.2 * (1 - prog);
-      g.beginPath();
-      g.ellipse(da.x, da.y - 8, rad * 1.15, rad * 1.15 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.strokeStyle = '#7fe0ff';
-      g.lineWidth = 1.4 * (1 - prog);
-      g.beginPath();
-      g.ellipse(da.x, da.y - 8, rad * 0.68, rad * 0.68 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-      g.stroke();
     } else {
-      // Ash/ember crumble (Campaign units & bosses)
+      // Ash/ember crumble fallback
       g.strokeStyle = da.accent;
       g.lineWidth = Math.max(1, (1 - prog) * (da.boss ? 4 : 2.2));
       g.beginPath();
       g.ellipse(da.x, da.y, rad, rad * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
       g.stroke();
-      for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + prog * 1.4;
-        const dDist = prog * (da.boss ? 28 : 14);
-        box(da.x + Math.cos(ang) * dDist - 2, da.y + Math.sin(ang) * dDist * ISO_ELLIPSE_Y - 2, 4, 4, k % 2 === 0 ? da.col : da.accent);
+      for (let k = 0; k < 5; k++) {
+        const ang = (k * Math.PI * 2) / 5 + prog * 1.2;
+        const dDist = spreadEasing * (da.boss ? 30 : 18);
+        const sx = da.x + Math.cos(ang) * dDist;
+        const gy = da.y + Math.sin(ang) * dDist * ISO_ELLIPSE_Y;
+        const sy = gy - arcBounceHeight(prog, 8 * scale);
+        box(sx - 2, sy - 2, 4, 4, k % 2 === 0 ? da.col : da.accent);
       }
     }
     g.restore();
-  });
+  }
+
+  // 7b. Unified Dynamic Lighting & Global Illumination Bounce Pass (all zones, zero alloc)
+  applyIsoDynamicLightingAndGI(
+    g,
+    cam,
+    camY,
+    viewW,
+    viewH,
+    isoPal,
+    tNow,
+    activeRenderPerf.budget.maxGlowLights,
+    perfPreset === 'high'
+  );
+
+  // Post-Entity Cistern Reliquary Focal Boss/Oracle Blooms & Chiaroscuro Vignette
+  if (S.mode === 'run' && S.cisternRaid) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const drawBloom = (lx: number, ly: number, rad: number, innerCol: string, alpha: number) => {
+      if (lx + rad < cam || lx - rad > cam + viewW || ly + rad < camY || ly - rad > camY + viewH) return;
+      if (activeRenderPerf.tryUseGlowLight()) {
+        drawCachedGlow(g, lx, ly, rad, innerCol, 'rgba(0,0,0,0)', alpha);
+      } else {
+        g.globalAlpha = alpha * 0.42;
+        g.fillStyle = innerCol;
+        g.beginPath();
+        g.arc(lx, ly, rad * 0.62, 0, Math.PI * 2);
+        g.fill();
+      }
+    };
+    if (big && !big.dead) {
+      const isP2 = (big.phase || 1) >= 2;
+      drawBloom(big.x, big.y - 52, 200, isP2 ? 'rgba(251, 146, 60, 0.34)' : 'rgba(127, 224, 255, 0.28)', 0.34);
+    }
+
+    // Subtle museum-grade chiaroscuro framing vignette in Cistern
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    const vg = g.createRadialGradient(
+      cam + viewW * 0.5,
+      camY + viewH * 0.48,
+      Math.min(viewW, viewH) * 0.32,
+      cam + viewW * 0.5,
+      camY + viewH * 0.5,
+      Math.max(viewW, viewH) * 0.72
+    );
+    vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vg.addColorStop(0.7, 'rgba(3, 8, 16, 0.10)');
+    vg.addColorStop(1, 'rgba(2, 6, 12, 0.36)');
+    g.fillStyle = vg;
+    g.fillRect(cam - 24, camY - 24, viewW + 48, viewH + 48);
+    g.restore();
+  }
 
   // Co-op Downed Ally Clamped Edge Revive Beacon (shows clear directional floor/edge marker whenever a teammate is downed!)
   if (mpClient.inRoom && P) {
@@ -3036,6 +3915,10 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       g.stroke();
     }
     g.restore();
+  }
+
+  if (S.mode === 'run' && S.cisternRaid) {
+    drawCisternForegroundAtmosphere(g, S.cisternRaid, tNow, cam, camY, viewW, viewH);
   }
 
   return { cam, camY, camZoom, big };

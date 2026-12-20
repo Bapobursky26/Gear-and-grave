@@ -621,6 +621,8 @@ export interface AstrolabeItem {
   affixes: string[];
   uniqueId?: string;
   lockedAffix?: string;
+  quality?: number; // 0..20% (Cartographer's Chisel)
+  corrupted?: boolean;
 }
 
 export interface ComputedAstrolabeStats {
@@ -782,15 +784,16 @@ export function computeAstrolabeStats(a: AstrolabeItem | null | undefined): Comp
     if (def.playerCdrPenalty) out.playerCdrPenalty += def.playerCdrPenalty;
   });
 
-  // Gentle bonus for stacking 4+ affixes (kept balanced!)
+  // Gentle bonus for stacking 4+ affixes + Astrolabe Quality (Chisels)
   const modCnt = (a.affixes || []).length;
   const affixBonusMult = modCnt >= 4 ? 1 + (modCnt - 3) * 0.08 : 1;
+  const qual = Math.max(0, Math.min(20, Math.floor(a.quality || 0)));
 
   // Apply Map Tier scaling: T1 nerfs base & affix payouts, T5 equals classic maps, T10 hits best balanced cap!
-  out.xpPct = Math.round(ts.baseXpPct + rawXp * affixBonusMult * (0.72 + ts.tier * 0.05));
-  out.goldPct = Math.round(ts.baseGoldPct + rawGold * affixBonusMult * ts.lootQuantMult);
-  out.rarityPct = Math.round(ts.baseRarityPct + rawRar * affixBonusMult * ts.lootRarityMult);
-  out.quantPct = Math.round(ts.baseQuantPct + rawQty * affixBonusMult * ts.lootQuantMult);
+  out.xpPct = Math.round(ts.baseXpPct + rawXp * affixBonusMult * (0.72 + ts.tier * 0.05) + qual * 0.8);
+  out.goldPct = Math.round(ts.baseGoldPct + rawGold * affixBonusMult * ts.lootQuantMult + qual * 0.8);
+  out.rarityPct = Math.round(ts.baseRarityPct + rawRar * affixBonusMult * ts.lootRarityMult + qual * 1.2);
+  out.quantPct = Math.round(ts.baseQuantPct + rawQty * affixBonusMult * ts.lootQuantMult + qual * 1.0);
 
   // Prestige level inherent scaling: subtle challenge + reward bump per prestige tier
   if (a.prestigeLvl > 0) {
@@ -803,8 +806,8 @@ export function computeAstrolabeStats(a: AstrolabeItem | null | undefined): Comp
   }
 
   // Cap Rarity & Quantity so loot stays at classic-map richness (never super-crazy!)
-  const tierRarCap = 40 + ts.tier * 14; // T1 max +54%, T5 max +110%, T10 max +180%
-  const tierQtyCap = 15 + ts.tier * 10; // T1 max +25%, T5 max +65%, T10 max +115%
+  const tierRarCap = 40 + ts.tier * 14 + qual; // Quality lifts cap slightly
+  const tierQtyCap = 15 + ts.tier * 10 + qual;
   out.rarityPct = Math.max(-35, Math.min(tierRarCap, Math.round(out.rarityPct)));
   out.quantPct = Math.max(-35, Math.min(tierQtyCap, Math.round(out.quantPct)));
   out.xpPct = Math.max(0, Math.round(out.xpPct));
@@ -813,7 +816,7 @@ export function computeAstrolabeStats(a: AstrolabeItem | null | undefined): Comp
   out.enemyHpMult = (1 + hpPct / 100) * ts.hpMult;
   out.enemyDmgMult = (1 + dmgPct / 100) * ts.dmgMult;
   out.enemySpdMult = (1 + spdPct / 100) * ts.spdMult;
-  out.packSizeMult = 1 + packPct / 100;
+  out.packSizeMult = 1 + (packPct + Math.floor(qual * 0.5)) / 100;
   out.rareChanceMult = (1 + rarePct / 100) * (0.75 + ts.tier * 0.055);
   out.trapMult = out.trapMult * ts.trapMult;
   out.extraEnemyMods += ts.extraEnemyMods;
@@ -930,6 +933,7 @@ export function astrolabeSVG(a: AstrolabeItem, px = 26): string {
 
 export type FlaskKind =
   | 'life'
+  | 'mana'
   | 'quicksilver'
   | 'granite'
   | 'diamond'
@@ -948,6 +952,7 @@ export interface FlaskTypeDef {
   minLvl: number;
   dur: number; // buff duration in seconds (0 for pure instant life)
   healBase: number; // % of standard life flask heal (1 = full life flask, 0 = utility)
+  manaBase?: number; // % of Max Mana restored instantly + rapid recovery (1 = 55% Max Mana)
   maxFill: number;
   cost: number;
   desc: string;
@@ -969,6 +974,20 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     cost: 25,
     desc: 'Instantly restores a large burst of Life.',
     buffs: {}
+  },
+  mana: {
+    id: 'mana',
+    name: 'Sapphire Mana Flask',
+    color: '#3b82f6',
+    liquid: '#2563eb',
+    minLvl: 1,
+    dur: 4.5,
+    healBase: 0,
+    manaBase: 1.0,
+    maxFill: 100,
+    cost: 25,
+    desc: 'Restores 55% Max Mana & grants +35% Mana Regen and -15% Skill Mana Cost for 4.5s.',
+    buffs: { manaRegenPct: 35, manaCostPct: 15 }
   },
   quicksilver: {
     id: 'quicksilver',
@@ -1070,10 +1089,11 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     minLvl: 20,
     dur: 5.5,
     healBase: 0.45,
+    manaBase: 0.3,
     maxFill: 100,
     cost: 35,
-    desc: 'Heals 45% of a Life Flask & grants +5% Life Leech + +20% Physical & Skill Damage for 5.5s.',
-    buffs: { leech: 5, physDmgPct: 20, skillDmgPct: 20 }
+    desc: 'Heals Life, restores Mana & grants +5% Life Leech, +2% Mana Leech & +20% Skill Damage for 5.5s.',
+    buffs: { leech: 5, manaLeech: 2, physDmgPct: 20, skillDmgPct: 20 }
   },
   aether: {
     id: 'aether',
@@ -1083,10 +1103,11 @@ export const FLASK_TYPES: Record<FlaskKind, FlaskTypeDef> = {
     minLvl: 28,
     dur: 5.0,
     healBase: 0.2,
+    manaBase: 0.65,
     maxFill: 100,
     cost: 40,
-    desc: 'Instantly shaves 35% off active Skill Cooldowns & grants +32% Active Skill Damage for 5s.',
-    buffs: { skillDmgPct: 32, elem: 22 },
+    desc: 'Restores 35% Max Mana, shaves 35% off Skill Cooldowns & grants +32% Active Skill Damage for 5s.',
+    buffs: { skillDmgPct: 32, elem: 22, manaCostPct: 18 },
     cdRefreshPct: 0.35
   }
 };
@@ -1233,7 +1254,7 @@ export const CRAFT_CURRENCIES: Record<CraftCurrencyId, CraftCurrencyDef> = {
     short: 'Corrupt',
     color: '#ff3b5c',
     rarityNote: 'Rare',
-    desc: 'Unpredictably mutates an item (including Uniques) to push it past limits or brick it. Permanently locks the item!'
+    desc: 'Unpredictably mutates an item (including Uniques): can add Corrupted Implicits, add a rune socket (up to 5), remove a rune socket (returning socketed rune), or OVERCAP any weapon affix past its cap — or brick it. Permanently locks the item!'
   }
 };
 
@@ -1257,7 +1278,9 @@ export const CORRUPT_IMPLICITS: CorruptImplicitDef[] = [
   { id: 'ci_pierce', label: '+2 Arrow Pierce & +28% Projectile Damage', effects: { bonusPierce: 2, projPct: 28 } },
   { id: 'ci_armor', label: '+45 Armor & +30% Increased Armor', effects: { armor: 45, armorPct: 30 } },
   { id: 'ci_dot', label: '+45% Poison & Burn Damage', effects: { poisonPct: 45, burnPct: 45 } },
-  { id: 'ci_flask', label: '+45% Flask Healing & +45% Flask Fill Gained', effects: { flaskPct: 45, flaskFillPct: 45 } }
+  { id: 'ci_flask', label: '+45% Flask Healing & +45% Flask Fill Gained', effects: { flaskPct: 45, flaskFillPct: 45 } },
+  { id: 'ci_mana_siphon', label: '+22% Max Mana, +2.5% Mana Leech & -12% Skill Mana Cost', effects: { maxManaPct: 22, manaLeech: 2.5, manaCostPct: 12 } },
+  { id: 'ci_skill_lvl', label: '+1 to All Active Skill Gem Levels', effects: { bonusAllSkillLvl: 1 } }
 ];
 
 /* ============================================================================
@@ -1544,10 +1567,11 @@ export const DEFAULT_LOOT_FILTER: LootFilterConfig = { ...LOOT_FILTER_PRESETS.le
 
 export function craftAstrolabe(
   ast: AstrolabeItem,
-  kind: 'awake' | 'aug' | 'reforge' | 'annul',
+  kind: 'awake' | 'aug' | 'reforge' | 'annul' | 'chisel' | 'corrupt',
   targetAffixId?: string
 ): { ok: boolean; msg: string } {
   if (!ast) return { ok: false, msg: 'No Astrolabe selected.' };
+  if (ast.corrupted) return { ok: false, msg: 'Corrupted Astrolabes are permanently sealed.' };
   if (ast.rar === 4 || ast.uniqueId) return { ok: false, msg: 'Unique Astrolabes cannot be modified.' };
   ast.affixes = ast.affixes || [];
   const allPres = ASTROLABE_AFFIXES.filter((a) => a.kind === 'pre');
@@ -1573,6 +1597,48 @@ export function craftAstrolabe(
     ast.affixes.push(pickPool[rInt(0, pickPool.length - 1)].id);
     return true;
   };
+  if (kind === 'chisel') {
+    const curQ = Math.max(0, Math.min(20, Math.floor(ast.quality || 0)));
+    if (curQ >= 20) return { ok: false, msg: 'Astrolabe is already at +20% Quality.' };
+    ast.quality = Math.min(20, curQ + 5);
+    return { ok: true, msg: `Chiseled ${ast.name} to +${ast.quality}% Quality!` };
+  }
+  if (kind === 'corrupt') {
+    ast.corrupted = true;
+    const roll = Math.random();
+    if (roll < 0.25) {
+      // Overcharged 7-8 mod + Tier +1!
+      ast.rar = 3;
+      ast.tier = Math.min(MAX_MAP_TIER, ast.tier + 1);
+      ast.areaLvl = Math.min(100, ast.areaLvl + 2);
+      const target = rInt(7, 8);
+      while (ast.affixes.length < target && addRandomAffix()) {
+        /* fill */
+      }
+      rebuildName();
+      return { ok: true, msg: `VAAL CORRUPTION! ${ast.name} surged to Tier ${ast.tier} with ${ast.affixes.length} mods!` };
+    }
+    if (roll < 0.5) {
+      // Mutate into a Unique Astrolabe
+      const uDef = UNIQUE_ASTROLABES[rInt(0, UNIQUE_ASTROLABES.length - 1)];
+      ast.rar = 4;
+      ast.uniqueId = uDef.id;
+      ast.name = uDef.name;
+      ast.region = uDef.region;
+      ast.affixes = [];
+      return { ok: true, msg: `VAAL CORRUPTION! Transfigured into Unique ${uDef.name}!` };
+    }
+    if (roll < 0.75) {
+      // High-mod Chaos reroll
+      ast.rar = 3;
+      ast.affixes = [];
+      const target = rInt(5, 6);
+      for (let i = 0; i < target; i++) addRandomAffix();
+      rebuildName();
+      return { ok: true, msg: `VAAL CORRUPTION! Reforged into ${ast.affixes.length}-mod Rare!` };
+    }
+    return { ok: true, msg: `VAAL CORRUPTION! ${ast.name} sealed (no mod change).` };
+  }
   if (kind === 'awake') {
     if (ast.rar !== 0) return { ok: false, msg: 'Only Normal Astrolabes can be awakened.' };
     ast.rar = 2;

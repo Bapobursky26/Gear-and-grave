@@ -8,7 +8,7 @@
  * High-value rewards & permanent account/hero unlocks only — zero filler chores.
  */
 
-export type QuestCategory = 'unlock' | 'raid_story' | 'act' | 'vendor' | 'bounty' | 'discovery' | 'raid' | 'weekly';
+export type QuestCategory = 'story' | 'unlock' | 'raid_story' | 'act' | 'vendor' | 'bounty' | 'discovery' | 'raid' | 'weekly';
 
 export type QuestVendorId = 'ironjaw' | 'lyra' | 'orin' | 'reliquary' | 'journal';
 
@@ -30,6 +30,8 @@ export interface QuestObjectiveDef {
     | 'flux_weaver_kill'
     | 'depth_clear'
     | 'act_clear'
+    | 'zone_clear'
+    | 'miniboss_kill'
     | 'forge_craft'
     | 'soul_sever'
     | 'soul_cache'
@@ -42,6 +44,8 @@ export interface QuestObjectiveDef {
   target: number;
   minDepth?: number;
   minAct?: number;
+  region?: string;
+  zoneId?: string;
 }
 
 export interface QuestRewardBundle {
@@ -77,6 +81,7 @@ export interface QuestDef {
   storyParagraphs?: string[];
   chapterNum?: number;
   chapterTotal?: number;
+  actNum?: number;
   prereqQuestId?: string;
   hiddenUntilDiscovered?: boolean;
   repeatableWeekly?: boolean;
@@ -99,9 +104,12 @@ export interface QuestEventPayload {
   amount?: number;
   depth?: number;
   act?: number;
+  region?: string;
+  zoneId?: string;
 }
 
 export const QUEST_CATEGORY_META: Record<QuestCategory, { label: string; color: string }> = {
+  story: { label: 'Act Chronicles', color: '#38bdf8' },
   unlock: { label: 'System Unlock', color: '#ffd166' },
   raid_story: { label: 'Cistern Saga', color: '#c084fc' },
   act: { label: 'Campaign Acts', color: '#f59e0b' },
@@ -110,6 +118,16 @@ export const QUEST_CATEGORY_META: Record<QuestCategory, { label: string; color: 
   discovery: { label: 'Mythic Discoveries', color: '#ff5cd6' },
   raid: { label: 'Cistern Raid', color: '#a78bfa' },
   weekly: { label: 'Weekly Board', color: '#54d17a' }
+};
+
+export const ACT_STORY_QUEST_IDS_BY_ACT: Record<number, [string, string, string]> = {
+  1: ['story_act1_1', 'story_act1_2', 'story_act1_3'],
+  2: ['story_act2_1', 'story_act2_2', 'story_act2_3'],
+  3: ['story_act3_1', 'story_act3_2', 'story_act3_3'],
+  4: ['story_act4_1', 'story_act4_2', 'story_act4_3'],
+  5: ['story_act5_1', 'story_act5_2', 'story_act5_3'],
+  6: ['story_act6_1', 'story_act6_2', 'story_act6_3'],
+  7: ['story_act7_1', 'story_act7_2', 'story_act7_3']
 };
 
 export const CISTERN_SAGA_IDS = [
@@ -122,6 +140,570 @@ export const CISTERN_SAGA_IDS = [
 ] as const;
 
 export const QUEST_DEFS: QuestDef[] = [
+  // ===========================================================================
+  // 0. ACT CHRONICLES — 21-CHAPTER SEQUENTIAL CAMPAIGN STORYLINE (3 PER ACT)
+  // ===========================================================================
+  {
+    id: 'story_act1_1',
+    title: 'Act I.1 · The Chalk Tide',
+    category: 'story',
+    vendor: 'orin',
+    vendorName: 'Quartermaster Orin',
+    color: '#cbd6df',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 1,
+    summary: 'Step into The Cured Orchard (Act I), clear a Salt-Rain pathway, and cull 18 petrified beasts.',
+    lore: '"The first rain turned wood into plaster and lungs into salt. Nobody remembers who rang the warning bell—only that it stopped mid-swing."',
+    storyParagraphs: [
+      'Quartermaster Orin sets a salt-white branch on his counter. When his fingernail taps it, it rings like porcelain. "Every apple, every fencepost, every hound in the west orchard froze the night the Salt Rain began," he says.',
+      '"Sweep the Salt-Rim Outskirts and Petrified Terraces—if the roads stay choked, Dry Harbor starves before the next squall."'
+    ],
+    objectives: [
+      { id: 's1_1_z', label: 'Clear 1 Zone in The Cured Orchard (Act I)', event: 'zone_clear', target: 1, region: 'whisperwood' },
+      { id: 's1_1_k', label: 'Defeat 18 Salt-Rain Foes', event: 'enemy_kill', target: 18 }
+    ],
+    reward: {
+      label: 'Advances Act I Chronicle → Ch. 2 · 2 Sprout Orbs · +150 Shards',
+      craftOrbs: { awake: 2 },
+      shards: 150
+    }
+  },
+  {
+    id: 'story_act1_2',
+    title: 'Act I.2 · Harvester at the Brine-Gate',
+    category: 'story',
+    vendor: 'orin',
+    vendorName: 'Quartermaster Orin',
+    color: '#cbd6df',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 1,
+    prereqQuestId: 'story_act1_1',
+    summary: 'Fight to the Brine-Gate Vanguard (Stage 4 of Act I) and fell the Salt-Bound Harvester.',
+    lore: '"They still wear brass harvest-tags stamped with the Wrights’ cistern mark. Even dead, they guard the outer locks."',
+    storyParagraphs: [
+      'Scouts pulled half-preserved tool satchels from the orchard walls. Every scythe carries an inspection date five hundred years older than Dry Harbor itself.',
+      'Push deeper through two more Act I pathways and defeat the Salt-Bound Harvester guarding the Brine-Gate Vanguard.'
+    ],
+    objectives: [
+      { id: 's1_2_mb', label: 'Defeat Salt-Bound Harvester (Act I Vanguard)', event: 'miniboss_kill', target: 1, region: 'whisperwood' },
+      { id: 's1_2_z', label: 'Clear 2 Zones in Act I', event: 'zone_clear', target: 2, region: 'whisperwood' }
+    ],
+    reward: {
+      label: 'Advances Act I Chronicle → Ch. 3 · 2 Verdant Augments · +200 Shards',
+      craftOrbs: { aug: 2 },
+      shards: 200
+    }
+  },
+  {
+    id: 'story_act1_3',
+    title: 'Act I.3 · The Curer’s Orchards',
+    category: 'story',
+    vendor: 'orin',
+    vendorName: 'Quartermaster Orin',
+    color: '#e8eef5',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 1,
+    prereqQuestId: 'story_act1_2',
+    summary: 'Break through Chalk Root Warren and defeat The Curer to unseal the Shatterfields road.',
+    lore: '"He does not harvest fruit. He harvests memory—packing it in salt so nothing changes down below."',
+    storyParagraphs: [
+      'Behind the Brine-Gate lies a silent amphitheater of salt-white trunks. The Curer stands motionless at its heart until warm blood crosses the threshold.',
+      'Defeat The Curer at the end of Act I to open the causeway into The Shatterfields.'
+    ],
+    objectives: [
+      { id: 's1_3_boss', label: 'Defeat The Curer (Act I Boss)', event: 'act_clear', target: 1, minAct: 1 }
+    ],
+    reward: {
+      label: 'Act I Complete · +1 Bonus Skill Point · 2 Regal Orbs · +30 Spite',
+      bonusSkillPts: 1,
+      craftOrbs: { regal: 2 },
+      spite: 30
+    }
+  },
+  {
+    id: 'story_act2_1',
+    title: 'Act II.1 · Refraction Streets',
+    category: 'story',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#7fe0ff',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 2,
+    summary: 'Enter The Shatterfields (Act II), clear a prismatic pathway, and shatter 24 Glass-Rain constructs.',
+    lore: '"When the second rain struck, midnight turned bright as noon—every falling drop hardened into a lens mid-air."',
+    storyParagraphs: [
+      'Scribe Lyra holds a splinter taken from the Prism Causeway. Inside its crystal edge, tiny sky-gears rotate in reflection even inside a dark tent.',
+      '"Clear the outer Prism Causeway and Splinter Arcade so we can map where those lenses are aimed."'
+    ],
+    objectives: [
+      { id: 's2_1_z', label: 'Clear 1 Zone in The Shatterfields (Act II)', event: 'zone_clear', target: 1, region: 'moss_crypt' },
+      { id: 's2_1_k', label: 'Slay 24 Glass-Rain Constructs', event: 'enemy_kill', target: 24 }
+    ],
+    reward: {
+      label: 'Advances Act II Chronicle → Ch. 2 · 2 Cobalt Augments · +250 Shards',
+      craftOrbs: { augGreater: 2 },
+      shards: 250
+    }
+  },
+  {
+    id: 'story_act2_2',
+    title: 'Act II.2 · Mirrors of the Refractory',
+    category: 'story',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#7fe0ff',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 2,
+    prereqQuestId: 'story_act2_1',
+    summary: 'Break the Refracted Sentinel at Refractory Crossing and clear 2 more Act II zones.',
+    lore: '"These prisms weren’t scattered by stormwind. Someone calibrated an array to focus starlight straight through the clouds."',
+    storyParagraphs: [
+      'Every cracked colonnade in the Splinter Arcade points north at the same 26.5-degree inclination. Whoever built this array wanted to burn a sightline straight into the Wrights’ sky-works.',
+      'Slay the Refracted Sentinel guarding Refractory Crossing and map two Shatterfield zones.'
+    ],
+    objectives: [
+      { id: 's2_2_mb', label: 'Defeat Refracted Sentinel (Act II Vanguard)', event: 'miniboss_kill', target: 1, region: 'moss_crypt' },
+      { id: 's2_2_z', label: 'Clear 2 Zones in Act II', event: 'zone_clear', target: 2, region: 'moss_crypt' }
+    ],
+    reward: {
+      label: 'Advances Act II Chronicle → Ch. 3 · 2 Regal Orbs · +300 Shards',
+      craftOrbs: { regal: 2 },
+      shards: 300
+    }
+  },
+  {
+    id: 'story_act2_3',
+    title: 'Act II.3 · Shatter the Lensmaker',
+    category: 'story',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#9de3ff',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 2,
+    prereqQuestId: 'story_act2_2',
+    summary: 'Climb through Razor Mirror Halls and shatter The Lensmaker in the Observatory.',
+    lore: '"He ground glass until his own eyes turned to quartz, hoping to glimpse the face turning the crank above."',
+    storyParagraphs: [
+      'At the top of Razor Mirror Halls, light bends into blades. The Lensmaker still adjusts brass quadrants around a telescope pointed not at heavens, but at iron plating suspended behind the storm.',
+      'Defeat The Lensmaker to crack open the flooded stairways of The Black Archive.'
+    ],
+    objectives: [
+      { id: 's2_3_boss', label: 'Defeat The Lensmaker (Act II Boss)', event: 'act_clear', target: 1, minAct: 2 }
+    ],
+    reward: {
+      label: 'Act II Complete · +1 Bonus Skill Point · 2 Exalted Augments · +40 Spite',
+      bonusSkillPts: 1,
+      craftOrbs: { augExalted: 2 },
+      spite: 40
+    }
+  },
+  {
+    id: 'story_act3_1',
+    title: 'Act III.1 · Margins Beneath the Mud',
+    category: 'story',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#a389f4',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 3,
+    summary: 'Descend into The Black Archive (Act III), clear 1 flooded stack, and slay 28 living-script horrors.',
+    lore: '"Ink Rain drowned forty thousand shelves. What crawled back out learned to wear the grammar of its own ink."',
+    storyParagraphs: [
+      'Knee-deep ink stains your boots violet-black as soon as you cross into the Drowned Stacks. Chains of brass index plates rattle under the surface.',
+      'Clear an Archive zone and scatter 28 Ink-Bound creatures to recover unstained Wright blueprints.'
+    ],
+    objectives: [
+      { id: 's3_1_z', label: 'Clear 1 Zone in The Black Archive (Act III)', event: 'zone_clear', target: 1, region: 'sunken_aqueduct' },
+      { id: 's3_1_k', label: 'Slay 28 Ink-Bound Horrors', event: 'enemy_kill', target: 28 }
+    ],
+    reward: {
+      label: 'Advances Act III Chronicle → Ch. 2 · 2 Sovereign Orbs · +350 Shards',
+      craftOrbs: { sovereign: 2 },
+      shards: 350
+    }
+  },
+  {
+    id: 'story_act3_2',
+    title: 'Act III.2 · The Wrights’ Ledger',
+    category: 'story',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#a389f4',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 3,
+    prereqQuestId: 'story_act3_1',
+    summary: 'Destroy the Ledger Automaton at Wright Vault Checkpoint and clear 2 Archive wings.',
+    lore: '"Built under contract: one world-roof cistern, seven drainage valves, zero surface exits."',
+    storyParagraphs: [
+      'Lyra translates the stamped bronze plates you salvaged: the Wrights did not perish in a natural flood—they engineered the sky as a pressurized basin to bury something underneath it.',
+      'Shatter the Ledger Automaton guarding the Wright Vault Checkpoint and explore two Archive pathways.'
+    ],
+    objectives: [
+      { id: 's3_2_mb', label: 'Defeat Ledger Automaton (Act III Vanguard)', event: 'miniboss_kill', target: 1, region: 'sunken_aqueduct' },
+      { id: 's3_2_z', label: 'Clear 2 Zones in Act III', event: 'zone_clear', target: 2, region: 'sunken_aqueduct' }
+    ],
+    reward: {
+      label: 'Advances Act III Chronicle → Ch. 3 · 2 Exalted Augments · +400 Shards',
+      craftOrbs: { augExalted: 2 },
+      shards: 400
+    }
+  },
+  {
+    id: 'story_act3_3',
+    title: 'Act III.3 · Unbind the Scrivener',
+    category: 'story',
+    vendor: 'lyra',
+    vendorName: 'Scribe Lyra',
+    color: '#63e2c6',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 3,
+    prereqQuestId: 'story_act3_2',
+    summary: 'Silence The Scrivener inside Scrivener’s Cloister to unlock The Tallow Deep.',
+    lore: '"He tore out the final page of the Cistern charter—only ember and wax still carry its impression."',
+    storyParagraphs: [
+      'Inside the flooded cloister, The Scrivener’s quills hover like iron daggers, scratching out every witness name that enters the Archive.',
+      'Defeat The Scrivener to unseal the smoldering descent toward The Tallow Deep.'
+    ],
+    objectives: [
+      { id: 's3_3_boss', label: 'Defeat The Scrivener (Act III Boss)', event: 'act_clear', target: 1, minAct: 3 }
+    ],
+    reward: {
+      label: 'Act III Complete · +1 Bonus Skill Point · 1 Legendary Gem · +50 Spite',
+      bonusSkillPts: 1,
+      legendaryGem: true,
+      spite: 50
+    }
+  },
+  {
+    id: 'story_act4_1',
+    title: 'Act IV.1 · Amber Seals',
+    category: 'story',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#ffb84d',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 4,
+    summary: 'Enter The Tallow Deep (Act IV), clear a waxen zone, and defeat 32 Tallow-sworn.',
+    lore: '"Wax Rain fell warm as blood, sealing whole districts into one slow-burning candle."',
+    storyParagraphs: [
+      'Torvald Ironjaw taps his tongs against a lump of hardened amber-wax: inside sits a chisel still wedged into a Wright valve hinge.',
+      '"Someone pried those overhead drainage cracks open from inside. Clear the Candle-Spire Overlook and burn through thirty-two Wax-sworn."'
+    ],
+    objectives: [
+      { id: 's4_1_z', label: 'Clear 1 Zone in The Tallow Deep (Act IV)', event: 'zone_clear', target: 1, region: 'thornmire' },
+      { id: 's4_1_k', label: 'Defeat 32 Tallow-Sworn Foes', event: 'enemy_kill', target: 32 }
+    ],
+    reward: {
+      label: 'Advances Act IV Chronicle → Ch. 2 · 2 Exalted Augments · +450 Shards',
+      craftOrbs: { augExalted: 2 },
+      shards: 450
+    }
+  },
+  {
+    id: 'story_act4_2',
+    title: 'Act IV.2 · Kiln of the Inquisitor',
+    category: 'story',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#ffb84d',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 4,
+    prereqQuestId: 'story_act4_1',
+    summary: 'Overcome the Tallow Inquisitor at Inquisitor’s Kiln and clear 2 Act IV wings.',
+    lore: '"They melted every deserter’s armor down to wax-slag—until the kilns began breathing on their own."',
+    storyParagraphs: [
+      'Below the Melting Cisterns, molten tallow cascades along ancient Wright fire-channels. The Tallow Inquisitor tends the furnace that keeps the fourth seal from cooling.',
+      'Defeat the Tallow Inquisitor and clear two Tallow Deep wings.'
+    ],
+    objectives: [
+      { id: 's4_2_mb', label: 'Defeat Tallow Inquisitor (Act IV Vanguard)', event: 'miniboss_kill', target: 1, region: 'thornmire' },
+      { id: 's4_2_z', label: 'Clear 2 Zones in Act IV', event: 'zone_clear', target: 2, region: 'thornmire' }
+    ],
+    reward: {
+      label: 'Advances Act IV Chronicle → Ch. 3 · 2 Annul Orbs · +500 Shards',
+      craftOrbs: { annul: 2 },
+      shards: 500
+    }
+  },
+  {
+    id: 'story_act4_3',
+    title: 'Act IV.3 · Snuff the Wick-King',
+    category: 'story',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#ffd26a',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 4,
+    prereqQuestId: 'story_act4_2',
+    summary: 'Extinguish The Wick-King at Wick-King’s Brazier to breach The Iron Orchard.',
+    lore: '"His crown burned for a hundred winters. Beneath the ash, only rusted sky-iron remains."',
+    storyParagraphs: [
+      'The Wick-King sits atop a mountain of braided fat and scorched brass valves, feeding ember storms up toward Dry Harbor’s border.',
+      'Extinguish The Wick-King to reveal the corroded sluice shafts of Act V.'
+    ],
+    objectives: [
+      { id: 's4_3_boss', label: 'Defeat The Wick-King (Act IV Boss)', event: 'act_clear', target: 1, minAct: 4 }
+    ],
+    reward: {
+      label: 'Act IV Complete · +1 Bonus Skill Point · 1 Lock Orb · 60 Brand Flux',
+      bonusSkillPts: 1,
+      craftOrbs: { lock: 1 },
+      brandFlux: 60
+    }
+  },
+  {
+    id: 'story_act5_1',
+    title: 'Act V.1 · Pipes in the Clouds',
+    category: 'story',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#d97852',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 5,
+    summary: 'Ascend into The Iron Orchard (Act V), clear a sluice wing, and scrap 36 corroded constructs.',
+    lore: '"Red rust rained until copper roofs turned to blood-mud. Above the mist, giant pistons kept pumping."',
+    storyParagraphs: [
+      'Even Torvald’s hammer looks humble beside the severed pistons buried in The Iron Orchard. The sky above the Seven Rains is not air—it is riveted plate.',
+      'Clear a corroded sluice zone and dismantle 36 feral Wright machines.'
+    ],
+    objectives: [
+      { id: 's5_1_z', label: 'Clear 1 Zone in The Iron Orchard (Act V)', event: 'zone_clear', target: 1, region: 'obsidian_vault' },
+      { id: 's5_1_k', label: 'Defeat 36 Corroded Orchard Foes', event: 'enemy_kill', target: 36 }
+    ],
+    reward: {
+      label: 'Advances Act V Chronicle → Ch. 2 · 3 Exalted Augments · +550 Shards',
+      craftOrbs: { augExalted: 3 },
+      shards: 550
+    }
+  },
+  {
+    id: 'story_act5_2',
+    title: 'Act V.2 · Manifold of the Sluice',
+    category: 'story',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#d97852',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 5,
+    prereqQuestId: 'story_act5_1',
+    summary: 'Crush the Sluice-Iron Colossus at Pressure Valve Gate and clear 2 Iron Orchard zones.',
+    lore: '"Its wardens went feral centuries after the last surface relief shift never arrived."',
+    storyParagraphs: [
+      'Every pipe in the Rusted Conduit Bay carries pressure gauges still flickering near burst thresholds. The Sluice-Iron Colossus blocks anyone reaching the master valve.',
+      'Destroy the Colossus and secure two Iron Orchard sectors.'
+    ],
+    objectives: [
+      { id: 's5_2_mb', label: 'Defeat Sluice-Iron Colossus (Act V Vanguard)', event: 'miniboss_kill', target: 1, region: 'obsidian_vault' },
+      { id: 's5_2_z', label: 'Clear 2 Zones in Act V', event: 'zone_clear', target: 2, region: 'obsidian_vault' }
+    ],
+    reward: {
+      label: 'Advances Act V Chronicle → Ch. 3 · 1 Mythic Augment · +650 Shards',
+      craftOrbs: { augMythic: 1 },
+      shards: 650
+    }
+  },
+  {
+    id: 'story_act5_3',
+    title: 'Act V.3 · Wrench the Tap-Keeper',
+    category: 'story',
+    vendor: 'ironjaw',
+    vendorName: 'Torvald Ironjaw',
+    color: '#ff8a5c',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 5,
+    prereqQuestId: 'story_act5_2',
+    summary: 'Shatter The Tap-Keeper in the Manifold to unseal The Quiet.',
+    lore: '"When the great rust wheel finally stops, all sound vanishes—as if the world catches its breath."',
+    storyParagraphs: [
+      'Behind the Sky-Gear Foundry turns the central brass manifold controlling five of the Seven Rains. The Tap-Keeper guards it with boiling steam and iron chains.',
+      'Defeat The Tap-Keeper to cross the threshold where sound itself ends.'
+    ],
+    objectives: [
+      { id: 's5_3_boss', label: 'Defeat The Tap-Keeper (Act V Boss)', event: 'act_clear', target: 1, minAct: 5 }
+    ],
+    reward: {
+      label: 'Act V Complete · +1 Bonus Skill Point · 1 Reliquary Seal Key · 80 Brand Flux',
+      bonusSkillPts: 1,
+      reliquaryKeys: 1,
+      brandFlux: 80
+    }
+  },
+  {
+    id: 'story_act6_1',
+    title: 'Act VI.1 · Where Sound Drowns',
+    category: 'story',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#9db4d9',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 6,
+    summary: 'Step into The Quiet (Act VI), clear a soundless nave, and slay 40 silent Choirlings.',
+    lore: '"Hush Rain erased bells, footsteps, and battle cries alike. Only thought carries across the silver floor."',
+    storyParagraphs: [
+      'No bowstring twangs in The Quiet. Sparks fly off steel in total silence while frost-blue dust settles like held breath.',
+      'Clear a wing of The Quiet and scatter forty Mute Choirlings before their silence closes over your own heartbeat.'
+    ],
+    objectives: [
+      { id: 's6_1_z', label: 'Clear 1 Zone in The Quiet (Act VI)', event: 'zone_clear', target: 1, region: 'elder_sanctum' },
+      { id: 's6_1_k', label: 'Slay 40 Silent Choirlings', event: 'enemy_kill', target: 40 }
+    ],
+    reward: {
+      label: 'Advances Act VI Chronicle → Ch. 2 · 2 Mythic Augments · +750 Shards',
+      craftOrbs: { augMythic: 2 },
+      shards: 750
+    }
+  },
+  {
+    id: 'story_act6_2',
+    title: 'Act VI.2 · The Soundless Belfry',
+    category: 'story',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#9db4d9',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 6,
+    prereqQuestId: 'story_act6_1',
+    summary: 'Fell the Cantor of the Hush at Cantor’s Belfry and clear 2 wings in The Quiet.',
+    lore: '"For the first time since Dry Harbor was founded, a voice spoke straight into bone without tongue or air: TURN BACK."',
+    storyParagraphs: [
+      'Beneath the Whisperless Cloister, the Keeper above finally addresses you directly—not as an enemy, but as an engineer begging you not to unbolt a dam holding back an ocean of pure solvent.',
+      'Silence the Cantor of the Hush at Cantor’s Belfry and clear two Act VI wings.'
+    ],
+    objectives: [
+      { id: 's6_2_mb', label: 'Defeat Cantor of the Hush (Act VI Vanguard)', event: 'miniboss_kill', target: 1, region: 'elder_sanctum' },
+      { id: 's6_2_z', label: 'Clear 2 Zones in Act VI', event: 'zone_clear', target: 2, region: 'elder_sanctum' }
+    ],
+    reward: {
+      label: 'Advances Act VI Chronicle → Ch. 3 · 2 Lock Orbs · +850 Shards',
+      craftOrbs: { lock: 2 },
+      shards: 850
+    }
+  },
+  {
+    id: 'story_act6_3',
+    title: 'Act VI.3 · Still the Mute Choir',
+    category: 'story',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#cfdcf2',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 6,
+    prereqQuestId: 'story_act6_2',
+    summary: 'Defeat The Mute Choir inside Choir Sanctum to step onto The Floor.',
+    lore: '"When the Choir kneels, the last door opens—onto water so pure it eats human flesh back into salt."',
+    storyParagraphs: [
+      'Sixty Choir cantors lock silver staves together inside the Choir Sanctum, holding the threshold against anyone climbing toward the Clear Rain.',
+      'Still The Mute Choir and take the final stairs onto The Floor.'
+    ],
+    objectives: [
+      { id: 's6_3_boss', label: 'Defeat The Mute Choir (Act VI Boss)', event: 'act_clear', target: 1, minAct: 6 }
+    ],
+    reward: {
+      label: 'Act VI Complete · +1 Bonus Skill Point · 1 Tier-1 Astrolabe · 100 Brand Flux',
+      bonusSkillPts: 1,
+      astrolabeTier: 1,
+      brandFlux: 100
+    }
+  },
+  {
+    id: 'story_act7_1',
+    title: 'Act VII.1 · Acid of Pure Water',
+    category: 'story',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#a6e3ff',
+    chapterNum: 1,
+    chapterTotal: 3,
+    actNum: 7,
+    summary: 'Step onto The Floor (Act VII), clear a Spillway wing, and defeat 45 Clear-Rain Sentinels.',
+    lore: '"After six stained rains, the seventh is spotless—and anything shaped from Residue dissolves the instant it touches."',
+    storyParagraphs: [
+      'The marble causeways of The Floor shimmer blue-white under pure Clear Rain. Every monster here gleams like cut ice.',
+      'Clear a spillway pathway and defeat 45 sentinels guarding the Cistern’s final foundation.'
+    ],
+    objectives: [
+      { id: 's7_1_z', label: 'Clear 1 Zone on The Floor (Act VII)', event: 'zone_clear', target: 1, region: 'ashen_citadel' },
+      { id: 's7_1_k', label: 'Defeat 45 Clear-Rain Sentinels', event: 'enemy_kill', target: 45 }
+    ],
+    reward: {
+      label: 'Advances Act VII Chronicle → Ch. 2 · 3 Mythic Augments · +1000 Shards',
+      craftOrbs: { augMythic: 3 },
+      shards: 1000
+    }
+  },
+  {
+    id: 'story_act7_2',
+    title: 'Act VII.2 · Lock of the Last Wright',
+    category: 'story',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#a6e3ff',
+    chapterNum: 2,
+    chapterTotal: 3,
+    actNum: 7,
+    prereqQuestId: 'story_act7_1',
+    summary: 'Defeat the Spillway Arbitrator at Arbitrator’s Lock and clear 2 Act VII pathways.',
+    lore: '"Not a monster—an ancient mason who outlived six centuries to stop the Cistern Floor from buckling."',
+    storyParagraphs: [
+      'At Arbitrator’s Lock, an armored Wright knight stands unbroken in waist-deep torrent, guarding the penultimate shear-pin holding the upper basin closed.',
+      'Break the Spillway Arbitrator and clear two Act VII zones.'
+    ],
+    objectives: [
+      { id: 's7_2_mb', label: 'Defeat Spillway Arbitrator (Act VII Vanguard)', event: 'miniboss_kill', target: 1, region: 'ashen_citadel' },
+      { id: 's7_2_z', label: 'Clear 2 Zones in Act VII', event: 'zone_clear', target: 2, region: 'ashen_citadel' }
+    ],
+    reward: {
+      label: 'Advances Act VII Chronicle → Ch. 3 · 1 Reliquary Seal Key · 120 Brand Flux',
+      reliquaryKeys: 1,
+      brandFlux: 120
+    }
+  },
+  {
+    id: 'story_act7_3',
+    title: 'Act VII.3 · Break the Cistern Floor',
+    category: 'story',
+    vendor: 'reliquary',
+    vendorName: 'Reliquary Keeper',
+    color: '#e6f7ff',
+    chapterNum: 3,
+    chapterTotal: 3,
+    actNum: 7,
+    prereqQuestId: 'story_act7_2',
+    summary: 'Confront and defeat The Keeper atop The Keeper’s Throne to unleash the Overflow.',
+    lore: '"When the last Wright falls, the seven-rain sky cracks wide—opening the true Endgame Depths and the Cistern below Dry Harbor."',
+    storyParagraphs: [
+      'Beneath a sky of vaulted glass and rushing clear water stands The Keeper, final steward of the ancient bargain that bought Dry Harbor centuries of borrowed time.',
+      'Defeat The Keeper to shatter the seventh seal, ignite the Overflow Endgame, and claim the Sovereign’s reward.'
+    ],
+    objectives: [
+      { id: 's7_3_boss', label: 'Defeat The Keeper (Act VII Finale)', event: 'act_clear', target: 1, minAct: 7 }
+    ],
+    reward: {
+      label: 'Campaign Finale Complete · +2 Bonus Skill Points · 1 Legendary Gem · 2 Reliquary Seal Keys',
+      bonusSkillPts: 2,
+      legendaryGem: true,
+      reliquaryKeys: 2
+    }
+  },
+
   // ===========================================================================
   // 1. CORE SYSTEM-UNLOCKING QUESTS (NPCs, Gems, Pinnacle Gates, Prestige, Loom)
   // ===========================================================================
@@ -188,7 +770,7 @@ export const QUEST_DEFS: QuestDef[] = [
     lore: '"Vaelor, Nyxara, Malakor, Vexarion, Aurelius—five thrones sealed behind dead starlight, waiting for a challenger who can cut through the Veil."',
     storyParagraphs: [
       'Beneath the Astrolabe Sanctum stand five towering stone thresholds—cold, silent, and sealed against mortal touch. The Reliquary Keeper traces the burnt sigil on each arch: "These five sovereigns did not fall when the Rains began. They locked themselves in their vaults and waited."',
-      'Conquer Act VII, clear chambers at Depth 18 or deeper, and sever three enemies or veils in Soul Form [R] to wake the Five Throne Altars and claim your first Pinnacle Boss Key.'
+      'Conquer Act VII, clear chambers at Depth 18 or deeper, and sever three enemies or veils in Soul Form to wake the Five Throne Altars and claim your first Pinnacle Boss Key.'
     ],
     objectives: [
       { id: 'act7_p', label: 'Clear Act VII Boss', event: 'act_clear', target: 1, minAct: 7 },
@@ -876,6 +1458,34 @@ export function ensureQuestState(hero: any): HeroQuestState {
     }
   }
   const bestAct = hero.bestAct || hero.act || 1;
+  // Retroactive Act Story progress so veteran characters who already passed an Act aren't gated
+  const clearedActsMap = hero.clearedActs || {};
+  const regionByAct: Record<number, string> = {
+    1: 'whisperwood',
+    2: 'moss_crypt',
+    3: 'sunken_aqueduct',
+    4: 'thornmire',
+    5: 'obsidian_vault',
+    6: 'elder_sanctum',
+    7: 'ashen_citadel'
+  };
+  for (let a = 1; a <= 7; a++) {
+    const regId = regionByAct[a];
+    if (bestAct > a || clearedActsMap[regId] || hero.campaignCleared) {
+      const [q1, q2, q3] = ACT_STORY_QUEST_IDS_BY_ACT[a] || [];
+      if (q1) {
+        qs.progress[q1] = { [`s${a}_1_z`]: 1, [`s${a}_1_k`]: 50 };
+        if (!qs.claimed[q1]) qs.claimed[q1] = Date.now();
+      }
+      if (q2) {
+        qs.progress[q2] = { [`s${a}_2_mb`]: 1, [`s${a}_2_z`]: 2 };
+        if (!qs.claimed[q2]) qs.claimed[q2] = Date.now();
+      }
+      if (q3) {
+        qs.progress[q3] = { [`s${a}_3_boss`]: 1 };
+      }
+    }
+  }
   if (bestAct >= 2) {
     qs.progress['act_whisperwood_breach'] = { act1: 1 };
   }
@@ -893,6 +1503,18 @@ export function ensureQuestState(hero: any): HeroQuestState {
     qs.progress['unlock_pinnacle_gates'] = { ...(qs.progress['unlock_pinnacle_gates'] || {}), act7_p: 1 };
   }
 
+  // Guarantee any claimed OR fully-completed quest with a system unlock always reflects unlocked in qs.unlocks
+  for (let qi = 0; qi < QUEST_DEFS.length; qi++) {
+    const qd = QUEST_DEFS[qi];
+    if (!qd.reward.systemUnlock) continue;
+    const allObjsDone =
+      qd.objectives.length > 0 &&
+      qd.objectives.every((obj) => (qs.progress[qd.id]?.[obj.id] || 0) >= obj.target);
+    if (qs.claimed[qd.id] || allObjsDone) {
+      qs.unlocks[qd.reward.systemUnlock] = true;
+    }
+  }
+
   // Retroactive system unlocks ONLY for heroes who already used/cleared those systems before v2.8.0
   const hasEquippedGem = hero.legendaryGems && Object.values(hero.legendaryGems).some(Boolean);
   if (hasEquippedGem || (hero.gemBag?.length || 0) > 0 || (hero.gemPower || 0) > 0) {
@@ -901,7 +1523,9 @@ export function ensureQuestState(hero: any): HeroQuestState {
   if ((hero.maxMapTierCleared || 0) >= 1 || (hero.endgameShop?.length || 0) > 0) {
     qs.unlocks.npc_vaelis = true;
   }
-  const hasBeatPinnacle = hero.pinnacleTiers && Object.values(hero.pinnacleTiers).some((t: any) => Number(t) > 1);
+  const hasBeatPinnacle =
+    (hero.pinnacleTiers && Object.values(hero.pinnacleTiers).some((t: any) => Number(t) > 1)) ||
+    (hero.pinnacleKills && Object.values(hero.pinnacleKills).some((k: any) => Number(k) > 0));
   if (hasBeatPinnacle) {
     qs.unlocks.pinnacle_gates = true;
   }
@@ -987,6 +1611,28 @@ export function getCisternSagaProgress(hero: any): {
   };
 }
 
+export function getCurrentStoryQuest(hero: any): {
+  current: QuestDef | null;
+  completed: number;
+  total: number;
+  actNum: number;
+} {
+  const qs = ensureQuestState(hero);
+  const allStoryIds: string[] = [];
+  for (let a = 1; a <= 7; a++) {
+    allStoryIds.push(...(ACT_STORY_QUEST_IDS_BY_ACT[a] || []));
+  }
+  const defs = allStoryIds.map((id) => QUEST_DEFS.find((q) => q.id === id)).filter(Boolean) as QuestDef[];
+  const completed = defs.filter((q) => !!qs.claimed[q.id]).length;
+  const current = defs.find((q) => !qs.claimed[q.id] && isQuestUnlockedByPrereq(hero, q)) || defs.find((q) => !qs.claimed[q.id]) || null;
+  return {
+    current,
+    completed,
+    total: defs.length,
+    actNum: current?.actNum || Math.min(7, hero?.act || 1)
+  };
+}
+
 export function advanceQuestEvent(hero: any, ev: QuestEventPayload): QuestDef[] {
   if (!hero) return [];
   const qs = ensureQuestState(hero);
@@ -1001,6 +1647,9 @@ export function advanceQuestEvent(hero: any, ev: QuestEventPayload): QuestDef[] 
       if (obj.event !== ev.type) continue;
       if (obj.minDepth != null && (ev.depth || 0) < obj.minDepth) continue;
       if (obj.minAct != null && (ev.act || 0) < obj.minAct) continue;
+      if (obj.region && ev.region && obj.region !== ev.region) continue;
+      if (obj.region && !ev.region) continue;
+      if (obj.zoneId && ev.zoneId !== obj.zoneId) continue;
       if (!qs.progress[q.id]) qs.progress[q.id] = {};
       const cur = qs.progress[q.id][obj.id] || 0;
       if (cur < obj.target) {
@@ -1009,6 +1658,9 @@ export function advanceQuestEvent(hero: any, ev: QuestEventPayload): QuestDef[] 
       }
     }
     if (touched && !wasReady && isQuestReadyToClaim(hero, q)) {
+      if (q.reward.systemUnlock) {
+        qs.unlocks[q.reward.systemUnlock] = true;
+      }
       newlyReady.push(q);
     }
   }

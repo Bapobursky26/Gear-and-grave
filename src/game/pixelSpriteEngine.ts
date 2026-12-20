@@ -493,6 +493,36 @@ export class PixelCanvas {
     }
   }
 
+  /**
+   * Bakes directional top-left key illumination + cool bottom-right GI rim light
+   * into pre-rendered sprite canvases while preserving dark 1px ink outlines.
+   */
+  bakeDirectionalLighting(rimColor = '#b8dcff', keyStrength = 0.18, bounceStrength = 0.14) {
+    const rim = parseColor(rimColor);
+    const w = this.w;
+    const h = this.h;
+    const wSpan = Math.max(1, w - 1);
+    const hSpan = Math.max(1, h - 1);
+    for (let y = 0; y < h; y++) {
+      const ny = y / hSpan;
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        if (this.data[idx + 3] <= 28) continue;
+        const r = this.data[idx];
+        const g = this.data[idx + 1];
+        const b = this.data[idx + 2];
+        // Skip deepest ink outline pixels so silhouettes stay razor-crisp
+        if (r + g + b < 78) continue;
+        const nx = x / wSpan;
+        const keyWeight = Math.max(0, 1 - (nx * 0.55 + ny * 0.65)) * keyStrength;
+        const bounceWeight = Math.max(0, nx * 0.45 + ny * 0.55 - 0.35) * bounceStrength;
+        this.data[idx] = Math.min(255, Math.round(r * (1 - bounceWeight) + (255 - r) * keyWeight + rim.r * bounceWeight));
+        this.data[idx + 1] = Math.min(255, Math.round(g * (1 - bounceWeight) + (252 - g) * keyWeight + rim.g * bounceWeight));
+        this.data[idx + 2] = Math.min(255, Math.round(b * (1 - bounceWeight) + (240 - b) * keyWeight + rim.b * bounceWeight));
+      }
+    }
+  }
+
   /** Converts pixel grid into an offscreen HTMLCanvasElement */
   toCanvas(): HTMLCanvasElement {
     const cv = document.createElement('canvas');
@@ -592,8 +622,8 @@ export function blitSprite(
   rotRad = 0
 ) {
   if (!sprite || sprite.width <= 0 || sprite.height <= 0) return;
-  const dw = sprite.width * scale;
-  const dh = sprite.height * scale;
+  const dw = Math.round(sprite.width * scale * 2) / 2;
+  const dh = Math.round(sprite.height * scale * 2) / 2;
   const prevSmooth = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = false;
   if (!flipX && rotRad === 0) {
@@ -610,7 +640,9 @@ export function blitSprite(
       g.translate(Math.round(x * 2) / 2, Math.round(y * 2) / 2);
       if (rotRad !== 0) g.rotate(rotRad);
       if (flipX) g.scale(-1, 1);
-      g.drawImage(sprite, -dw * anchorX, -dh * anchorY, dw, dh);
+      const ox = Math.round(-dw * anchorX * 2) / 2;
+      const oy = Math.round(-dh * anchorY * 2) / 2;
+      g.drawImage(sprite, ox, oy, dw, dh);
     } finally {
       g.restore();
       g.imageSmoothingEnabled = prevSmooth;

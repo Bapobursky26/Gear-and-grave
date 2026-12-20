@@ -9,7 +9,7 @@
  *   4. In-game release notes & changelog
  */
 
-export const APP_VERSION = '3.9.0';
+export const APP_VERSION = '3.11.0';
 export const SAVE_SCHEMA_VERSION = '1.8.0';
 export const COOP_PROTOCOL_VERSION = '2.3.0';
 
@@ -198,6 +198,59 @@ export interface ReleaseNoteEntry {
 }
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '3.11.0',
+    date: '2026-12-20',
+    title: 'Story Bible Narrative Integration, Bespoke HUD & Skill Icons, Attribute Requirements, Local Elemental Runes, Raid Boss Cutscenes & App Icon Suite',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Full Gear and Grave Story Bible Narrative Integration: Integrated all 7 Acts (Salt through Clear Rain), 7 Cast NPCs with per-Act (1–8) and per-Vow dialogue tables, 14 Side Quests on Pell\'s 3-slot Chalkboard, 7 Act-specific Side Areas, cross-act collectibles (Wright ledger pages, Cale\'s chalk marks, and Dry Harbor pipe knocks), Story & Lore Journal tab, Rite/Pinnacle/Heart lore, animated atmospheric Dry Harbor transformations (Vow sky tints, hearth, prism stand, ledger stack, rain pipes), and skippable bottom-left Ominous Line queue, Act Intro/Outro title cards, and Boss Intro beats.',
+        'Bespoke App Icon Suite & Web Manifest: Generated a bespoke antique-brass gear and carved darkstone headstone icon with luminous cyan cistern raindrop and warm amber lantern ember, wired across Google recents & search favicons (16/32/48px + multi-size ICO), Android adaptive/maskable launcher icons (192/512px), Apple Home Screen touch icons (120/152/167/180px), Safari pinned-tab SVG, Windows tile config, and 1200×630 OpenGraph/Twitter social share card.',
+        'Raid Boss Design & Seamless Entrance Cutscenes: Reworked isometric raid bosses with 3–5× scale contrast, asymmetrical multi-part segmented animations, grounded contact shadows, glowing telegraphed weak points, phase-threshold visual transformations, environmental foreshadowing, smooth pan-and-zoom entrance cutscenes, power-flex animations, audio swell/silence drops, and seamless return to combat.',
+        'Bespoke HUD, Unique Skill Icons & Expanded Character Customization: Rebuilt the HUD beyond basic two-tone framing with custom art, created bespoke 24×24 pixel-art icons for every active skill (scaled cleanly onto the skill bar), upgraded the Character Customization screen, enhanced player sprites, and added more visible armor art variations across gear slots.',
+        'Gear Attribute Requirements (STR/DEX/INT & Hybrids): Added attribute requirements to equip items, including dual/hybrid attribute requirements on hybrid gear.',
+        'Desktop & Controller Hover Tooltips with Slide-Out Quick Compare: Added instant stat hover menus on non-mobile platforms plus a hold-to-compare quick button that slides currently equipped gear out beside the hover tooltip for side-by-side comparison.',
+        '10 New Elemental Damage Runes (Local & Uncapped): Added flat and % local elemental runes for Fire, Cold, Lightning, Void, and Chaos (Cinder Core, Pyrebrand, Frostshard, Permafrost, Sparkcore, Stormcoil, Nullshard, Umbra, Riftmote, and Maelstrom), each granting weapon elemental damage or armor defenses/resistances with uncapped duplicate stacking.',
+        '8 New Elemental-Build Uniques: Added Cinderheart Sunblade (Fire), Glacier-Crown Spire (Cold), Storm-Arc Baton (Lightning), Void-Mirror Kris (Void), Rift-Tide Longbow (Chaos), Triune Prism Codex, Conduit of Five Flames, and Astral Spectrum Torc.',
+        'Camera Zoom-Out Setting: Added an adjustable camera zoom-out option in Settings to reduce screen clutter and improve enemy readability during chaotic encounters.'
+      ],
+      changed: [
+        'Decluttered Navigation & Inventory Bag: Streamlined bag buttons, tabs, and HUD controls so inventory management stays clean and fast across desktop and mobile.',
+        'Corrupt Orb Rune Socket Mutations & Elemental Viability: Orbs of Corruption can now add a rune socket (up to 5) or remove a rune socket (returning any socketed rune); duplicate runes now always stack effects; elemental weapon affixes and % elemental damage scaling were buffed (with an infusion floor) to compete directly with physical builds.',
+        'Act VI Hush Atmospheric Silence: Dry Harbor bells, ambience, and Keeper whispers respect Hush Rain as silent text-only beats.',
+        'Zero-Fallback Bespoke Sprites: Replaced remaining fallback sprites game-wide so every item, rune, skill, NPC, enemy, and boss displays its own bespoke art.'
+      ],
+      fixed: [
+        'Fixed mobile HUD layout bugs across combat, the Character Customization screen, and secondary menus.',
+        'Fixed duplicate rune effects not stacking and ensured removed rune sockets via Corruption safely return socketed runes.',
+        'Fixed Story Bible lore and save-state formatting edge cases (account-local story flags ensure co-op is never gated by narrative progress or Vow choice).'
+      ]
+    }
+  },
+  {
+    version: '3.10.0',
+    date: '2026-12-16',
+    title: 'Bespoke Hub NPC Art Overhaul, Rescue-Gated Dry Harbor, 42-Zone Campaign & Canvas World Atlas',
+    saveSchema: '1.8.0',
+    coopProtocol: '2.3.0',
+    changes: {
+      added: [
+        'Bespoke 3/4 Isometric Hub NPC Art Overhaul: Rebuilt every Dry Harbor and Astrolabe Sanctum NPC from scratch with grounded contact shadows, crisp silhouettes, multi-material lighting, ambient point lights, and signature animated props (Torvald\'s anvil & glowing forge hammer, Lyra\'s floating sapphire prism & illuminated codex, Pell\'s balance scale & strongbox, Vex\'s bubbling emerald back-tank & mismatched brass goggles, Orin\'s rotating twin-ring brass astrolabe halo, Kaelen\'s sweeping crimson mantle & planted runed greatsword, Sister Vessa\'s swaying storm-lantern crook, Cale\'s scouting poncho & hooked storm-blade, Maren\'s levitating porcelain mask & 3 orbiting paper soul seals, Broker Vaelis\'s gilded horned visor & floating void-gold cube, and a carved Cistern Vow Stele monument).',
+        '3/4 Brine-Forged Captive Rescue Cages: Campaign rescue targets now render with their exact bespoke character sprite trapped inside a depth-layered iron cage with pulsing distress beacons and glowing Spirit Chains when Spirit Form is required.',
+        '42-Zone Multi-Pathway Campaign & 21-Chapter Act Chronicles: Expanded all 7 Acts into 6 interconnected zones/pathways backed by a sequential 21-chapter story questline and a hardware-accelerated interactive Canvas World & Zone Atlas with smooth pan, zoom, and direct zone travel.',
+        'Build-Defining & Alt-Twink Uniques, Catalyst Tempering, Astrolabe Juicing & Stash Filters: Added 8 new uniques, deterministic Blacksmith Catalyst Tempering, Astrolabe Chisel (+20% Quality) & Vaal Corruption crafting, and Shared Stash category/Twink filters.'
+      ],
+      changed: [
+        'Full Rescue-Gated Dry Harbor Progression: Every Dry Harbor NPC (Torvald, Lyra, Pell, Vex, Vessa, Orin, Cale, Kaelen, and Maren) plus Broker Vaelis in the Astrolabe Sanctum now remain completely absent from town—no sprites, labels, or ghost prompts—until rescued across Acts I–V or unlocked via Trial/quest progression (all remain visible in Sandbox mode).',
+        'Slower Campaign Pacing & Visceral Combat Loop: Rebalanced XP requirements and kill XP for a deeper multi-act leveling curve, enhanced overcrit hit-stop, bouncing ragdoll debris, rarity drop flare rings, tall loot beams, and tiered drop chimes.'
+      ],
+      fixed: [
+        'Fixed unrescued Dry Harbor NPCs appearing visually in town and fixed campaign captive NPCs displaying generic "CAPTIVE ARTISAN" merchant sprites instead of the actual captive NPC\'s name and model.'
+      ]
+    }
+  },
   {
     version: '3.9.0',
     date: '2026-12-13',
