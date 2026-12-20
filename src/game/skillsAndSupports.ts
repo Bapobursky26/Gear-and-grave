@@ -21,7 +21,8 @@ export type SkillTag =
   | 'stun'
   | 'minion'
   | 'aura'
-  | 'gunblade';
+  | 'gunblade'
+  | 'spellblade';
 
 export type WeaponReqId =
   | 'melee'
@@ -35,6 +36,7 @@ export type WeaponReqId =
   | 'dagger_or_scimitar'
   | 'bow_or_crossbow'
   | 'gunblade'
+  | 'spellblade'
   | 'magic'
   | 'staff'
   | 'sceptre'
@@ -125,6 +127,7 @@ export const WEAPON_REQ_LABELS: Record<WeaponReqId, string> = {
   dagger_or_scimitar: 'Dagger or Scimitar',
   bow_or_crossbow: 'Bow or Crossbow',
   gunblade: 'Gunblade (Pistolblade / Rifleblade / Shotgunblade)',
+  spellblade: 'Spellblade (Wandblade / Tomeblade / Staffblade / Catalyst Maul)',
   magic: 'Wand, Staff, or Sceptre',
   staff: 'Staff (2H)',
   sceptre: 'Sceptre (Summoner)',
@@ -133,20 +136,21 @@ export const WEAPON_REQ_LABELS: Record<WeaponReqId, string> = {
   melee_or_shield: 'Melee Weapon or Shield',
   blade_or_bow: 'Blade, Bow, or Crossbow',
   bow_or_shortsword: 'Bow, Crossbow, Dagger, or Shortsword',
-  magic_or_blade: 'Wand, Staff, Sceptre, or Blade'
+  magic_or_blade: 'Wand, Staff, Sceptre, Spellblade, or Blade'
 };
 
 const DAGGER_BASES = new Set(['dagger', 'stiletto', 'kris', 'kukri']);
 const SCIMITAR_BASES = new Set(['scimitar', 'cutlass']);
 const CROSSBOW_BASES = new Set(['hand_crossbow', 'heavy_crossbow', 'repeater_crossbow']);
 const GUNBLADE_BASES = new Set(['pistolblade', 'rifleblade', 'shotgunblade']);
-const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'katana', 'hammer', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'rifleblade', 'shotgunblade']);
-const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'katana', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'rifleblade', 'shotgunblade']);
-const ONEHAND_BLADES = new Set(['shortsword', 'sword', 'katana', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade']);
-const TWOHAND_MELEE = new Set(['longsword', 'greatsword', 'hammer', 'rifleblade', 'shotgunblade']);
+const SPELLBLADE_BASES = new Set(['wandblade', 'tomeblade', 'staffblade', 'catalyst_maul']);
+const MELEE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'katana', 'hammer', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'rifleblade', 'shotgunblade', 'wandblade', 'tomeblade', 'staffblade', 'catalyst_maul']);
+const BLADE_BASES = new Set(['shortsword', 'sword', 'longsword', 'greatsword', 'katana', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'rifleblade', 'shotgunblade', 'wandblade', 'tomeblade', 'staffblade']);
+const ONEHAND_BLADES = new Set(['shortsword', 'sword', 'katana', 'dagger', 'stiletto', 'kris', 'kukri', 'scimitar', 'cutlass', 'pistolblade', 'wandblade']);
+const TWOHAND_MELEE = new Set(['longsword', 'greatsword', 'hammer', 'rifleblade', 'shotgunblade', 'tomeblade', 'staffblade', 'catalyst_maul']);
 const BOW_BASES = new Set(['shortbow', 'bow', 'heavybow', 'hand_crossbow', 'heavy_crossbow', 'repeater_crossbow']);
 const SCEPTRE_BASES = new Set(['sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
-const MAGIC_BASES = new Set(['wand', 'staff', 'sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow']);
+const MAGIC_BASES = new Set(['wand', 'staff', 'sceptre_bone', 'sceptre_prism', 'sceptre_storm', 'sceptre_tallow', 'sceptre_hollow', 'wandblade', 'tomeblade', 'staffblade', 'catalyst_maul']);
 
 export function checkSkillWeapon(
   weaponReq: WeaponReqId,
@@ -189,6 +193,9 @@ export function checkSkillWeapon(
       break;
     case 'gunblade':
       ok = GUNBLADE_BASES.has(m);
+      break;
+    case 'spellblade':
+      ok = SPELLBLADE_BASES.has(m);
       break;
     case 'magic':
       ok = MAGIC_BASES.has(m);
@@ -1849,6 +1856,463 @@ export const SKILLS_DATA: Record<string, SkillDef> = {
     color: '#93c5fd',
     desc: 'Slam your shield into the earth (235% Armor-scaled AoE), stunning enemies, granting Aegis Ward & hurling 5 shards!',
     synergyNote: 'Defensive-offensive Shield slam that turns high Armor into stunning AoE bursts.'
+  },
+  // ============================================================================
+  // 30 BESPOKE SPELLBLADE ACTIVE SKILLS (TIERS 1–4)
+  // ============================================================================
+  // --- TIER 1 (8 Core Spellblade Workhorses, Lv 1–8) ---
+  aether_cleave: {
+    id: 'aether_cleave',
+    name: 'Aether Cleave',
+    tier: 1,
+    req: 1,
+    cost: 0,
+    manaCost: 12,
+    cd: 2.6,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'elem', 'projectile'],
+    color: '#7fe0ff',
+    desc: 'Carve an arcane crescent (185% Melee+Elem) releasing a piercing Aether Wave (125%) & building +2 Spellweave.',
+    synergyNote: 'Signature Spellblade opener that builds Spellweave quickly while clearing packs at mid-range.'
+  },
+  spark_lunge: {
+    id: 'spark_lunge',
+    name: 'Spark Lunge',
+    tier: 1,
+    req: 2,
+    cost: 4,
+    manaCost: 14,
+    cd: 3.4,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'move', 'light', 'elem', 'chain'],
+    color: '#fde047',
+    desc: 'Dash forward with a crackling blade thrust (195% Light) that Shocks foes & arcs lightning to 2 nearby targets (+2 Spellweave).',
+    synergyNote: 'High-tempo Spellblade gap-closer with built-in Shock and Chain Lightning.'
+  },
+  frost_riposte: {
+    id: 'frost_riposte',
+    name: 'Frost Riposte',
+    tier: 1,
+    req: 3,
+    cost: 5,
+    manaCost: 15,
+    cd: 3.8,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'cold', 'elem', 'projectile', 'buff'],
+    color: '#67e8f9',
+    desc: 'Sweep a crystalline guard-arc (160% Cold) granting 0.35s ward & firing a fan of 5 Chilling Ice Daggers (+1 Spellweave).',
+    synergyNote: 'Defensive-counter cryo fan that sets up Chill & Brittle shatter combos.'
+  },
+  cinder_edge: {
+    id: 'cinder_edge',
+    name: 'Cinder Edge',
+    tier: 1,
+    req: 4,
+    cost: 6,
+    manaCost: 14,
+    cd: 3.2,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'fire', 'elem', 'dot', 'aoe'],
+    color: '#ff7a3d',
+    desc: 'Ignite your blade to carve twin molten X-arcs (145% × 2 Fire) inflicting deep Burn & scorching the ground (+2 Spellweave).',
+    synergyNote: 'Rapid double-hit Fire cleave that fuels Burn detonations and Spellweave buildup.'
+  },
+  rune_thrust: {
+    id: 'rune_thrust',
+    name: 'Rune Thrust',
+    tier: 1,
+    req: 5,
+    cost: 6,
+    manaCost: 15,
+    cd: 3.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'strike', 'elem', 'crit', 'aoe'],
+    color: '#a78bfa',
+    desc: 'Impale foes with an extended runed lance (205% Elem) planting an Arcane Seal that detonates after 0.6s (140% AoE).',
+    synergyNote: 'Precision piercing strike with delayed sigil burst—deadly on elites and bosses.'
+  },
+  blink_slash: {
+    id: 'blink_slash',
+    name: 'Blink Slash',
+    tier: 1,
+    req: 6,
+    cost: 7,
+    manaCost: 16,
+    cd: 4.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'move', 'chaos', 'crit'],
+    color: '#c084fc',
+    desc: 'Phase-blink through enemies with brief i-frames, slicing every foe along your teleport seam (215% Void+Crit, +2 Spellweave).',
+    synergyNote: 'Untouchable phase-blink attack that repositions safely while slicing entire packs.'
+  },
+  prism_ward: {
+    id: 'prism_ward',
+    name: 'Prism Ward',
+    tier: 1,
+    req: 7,
+    cost: 8,
+    manaCost: 18,
+    cd: 6.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'buff', 'elem', 'aoe'],
+    color: '#38bdf8',
+    desc: 'Weave a 4.5s Aether Barrier (+22% Damage Reduction, restores 18% ES) & unleash a 165% Prismatic Pulse (+2 Spellweave).',
+    synergyNote: 'Core Spellblade survivability ward that restores Energy Shield mid-brawl.'
+  },
+  void_cut: {
+    id: 'void_cut',
+    name: 'Void Cut',
+    tier: 1,
+    req: 8,
+    cost: 8,
+    manaCost: 16,
+    cd: 3.6,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'chaos', 'aoe', 'dot'],
+    color: '#d946ef',
+    desc: 'Tear a gravitational cross-slash (210% Void) that pulls nearby foes inward, Withers armor & builds +2 Spellweave.',
+    synergyNote: 'Grouping Void slash that clusters packs tightly for follow-up AoE finishers.'
+  },
+  // --- TIER 2 (8 Mid-Campaign Powerhouses, Lv 10–22) ---
+  spellstrike_nova: {
+    id: 'spellstrike_nova',
+    name: 'Spellstrike Nova',
+    tier: 2,
+    req: 10,
+    cost: 10,
+    manaCost: 22,
+    cd: 4.4,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'elem', 'crit'],
+    color: '#818cf8',
+    desc: 'Plunge your weapon into the earth to discharge all Spellweave in a colossal Arcane Nova (240% + 45% per stack)!',
+    synergyNote: 'Classic Spellweave spender—build to 5 stacks then shatter everything around you.'
+  },
+  arc_whirl: {
+    id: 'arc_whirl',
+    name: 'Arcane Whirl',
+    tier: 2,
+    req: 12,
+    cost: 12,
+    manaCost: 24,
+    cd: 4.6,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'light', 'chain', 'projectile'],
+    color: '#facc15',
+    desc: 'Spin in a 360° storm-blade cyclone (200% Light) launching 6 arcing Lightning Bolts that chain across nearby foes.',
+    synergyNote: 'Screen-clearing spin-to-zap blender that scales explosively with Chain & AoE supports.'
+  },
+  glacier_fang: {
+    id: 'glacier_fang',
+    name: 'Glacier Fang',
+    tier: 2,
+    req: 14,
+    cost: 12,
+    manaCost: 24,
+    cd: 4.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'cold', 'elem', 'aoe', 'projectile'],
+    color: '#7fe0ff',
+    desc: 'Cleave downward to erupt 3 advancing Glacial Spike Fissures (235% Cold) that Chill & inflict Brittle (+30% crit taken).',
+    synergyNote: 'Mid-range frost fissure cone that locks down charging packs with Brittle.'
+  },
+  pyre_spiral: {
+    id: 'pyre_spiral',
+    name: 'Pyre Spiral',
+    tier: 2,
+    req: 15,
+    cost: 13,
+    manaCost: 25,
+    cd: 4.8,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'fire', 'elem', 'aoe', 'dot'],
+    color: '#fb923c',
+    desc: 'Sweep an expanding helix of molten steel (225% Fire) that ignites all foes & detonates already-Burning targets (+140% Fire)!',
+    synergyNote: 'Devastating Burn finisher that pairs seamlessly with Cinder Edge or Pyrebrand Runes.'
+  },
+  tome_barrage: {
+    id: 'tome_barrage',
+    name: 'Tome Barrage',
+    tier: 2,
+    req: 16,
+    cost: 14,
+    manaCost: 24,
+    cd: 4.8,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'projectile', 'elem', 'chain', 'crit'],
+    color: '#93c5fd',
+    desc: 'Conjure 6 floating spectral blades & glowing script-bolts (105% × 6 Elem) that home in on targets & charge +2 Spellweave.',
+    synergyNote: 'Homing spell-sword volley that excels with Multiple Projectiles, Pierce, and Tomeblades.'
+  },
+  siphon_edge: {
+    id: 'siphon_edge',
+    name: 'Siphon Edge',
+    tier: 2,
+    req: 18,
+    cost: 14,
+    manaCost: 20,
+    cd: 5.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'blood', 'chaos', 'aoe'],
+    color: '#f43f5e',
+    desc: 'Carve a vampiric crimson-violet arc (230% Void-Blood) restoring 10% Max Life, 12% Max ES & 18% Mana per swing!',
+    synergyNote: 'Tri-resource sustain cleave that keeps aggressive frontline Spellblades topped off.'
+  },
+  gravity_slam: {
+    id: 'gravity_slam',
+    name: 'Gravity Slam',
+    tier: 2,
+    req: 20,
+    cost: 16,
+    manaCost: 26,
+    cd: 5.2,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'chaos', 'stun', 'move'],
+    color: '#a855f7',
+    desc: 'Leap forward & crush the ground (265% Phys+Void AoE), pulling enemies into a Gravity Well, Stunning & Sundering armor.',
+    synergyNote: 'Signature Catalyst Maul & Staffblade crowd-control slam with built-in Sunder.'
+  },
+  tempest_step: {
+    id: 'tempest_step',
+    name: 'Tempest Step',
+    tier: 2,
+    req: 22,
+    cost: 16,
+    manaCost: 26,
+    cd: 5.4,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'move', 'light', 'crit', 'strike'],
+    color: '#38bdf8',
+    desc: 'Flash between up to 4 nearby foes in rapid lightning omnislashes (150% × 4 Light, +30% Crit) with i-frames during leaps.',
+    synergyNote: 'Flashy multi-target omnislash that melts bosses when isolated or clears spread packs.'
+  },
+  // --- TIER 3 (8 Endgame Build-Definers, Lv 26–44) ---
+  astral_cross: {
+    id: 'astral_cross',
+    name: 'Astral Cross',
+    tier: 3,
+    req: 26,
+    cost: 22,
+    manaCost: 34,
+    cd: 5.8,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'elem', 'crit', 'projectile'],
+    color: '#60a5fa',
+    desc: 'Etch a giant X-shaped starlight fissure (195% × 2) across the battlefield that explodes in a 240% Prismatic Cross-Beam!',
+    synergyNote: 'Long-reach line-cleave beam that shreds corridors and bosses alike.'
+  },
+  blade_vortex_ring: {
+    id: 'blade_vortex_ring',
+    name: 'Spectral Blade Ring',
+    tier: 3,
+    req: 28,
+    cost: 24,
+    manaCost: 36,
+    cd: 7.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'elem', 'buff', 'crit'],
+    color: '#c4b5fd',
+    desc: 'Summon 6 orbiting Arcane Swords pulsing 6 times over 4.5s (105% Elem AoE per pulse) while charging Spellweave on every hit!',
+    synergyNote: 'Autobomber-style blade orbit that shreds nearby packs while you dash and slash.'
+  },
+  cataclysm_brand: {
+    id: 'cataclysm_brand',
+    name: 'Cataclysm Brand',
+    tier: 3,
+    req: 31,
+    cost: 26,
+    manaCost: 36,
+    cd: 6.2,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'aoe', 'fire', 'chaos', 'dot', 'trap'],
+    color: '#ff5233',
+    desc: 'Stamp a massive Runic Seal that pulses 3 times (130% Fire/Void) before detonating in a 320% Cataclysmic Pillar!',
+    synergyNote: 'Area-denial runic brand that turns boss arenas into elemental death traps.'
+  },
+  thunder_judgment: {
+    id: 'thunder_judgment',
+    name: 'Thunder Judgment',
+    tier: 3,
+    req: 34,
+    cost: 28,
+    manaCost: 38,
+    cd: 6.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'aoe', 'light', 'elem', 'chain', 'stun'],
+    color: '#fef08a',
+    desc: 'Call down 5 colossal lightning-forged greatswords in an advancing line (175% × 5 Light AoE), Shocking & Stunning foes!',
+    synergyNote: 'Advancing celestial sword-barrage that blankets entire lanes in Shock.'
+  },
+  shatter_mirror: {
+    id: 'shatter_mirror',
+    name: 'Shatter Mirror',
+    tier: 3,
+    req: 36,
+    cost: 28,
+    manaCost: 36,
+    cd: 6.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'cold', 'elem', 'crit', 'aoe'],
+    color: '#bae6fd',
+    desc: 'Project a crystalline mirror-clone ahead that repeats a sweeping Frost-Prism cleave (240% × 2 Cold + guaranteed Brittle)!',
+    synergyNote: 'Twin-origin overlapping cleave that doubles single-target hit power on bosses.'
+  },
+  chaos_rend: {
+    id: 'chaos_rend',
+    name: 'Chaos Rend',
+    tier: 3,
+    req: 39,
+    cost: 30,
+    manaCost: 38,
+    cd: 5.6,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'chaos', 'dot', 'aoe', 'projectile'],
+    color: '#e056fd',
+    desc: 'Unleash 3 sweeping entropy arcs (155% × 3 Chaos) tearing a corrosive Void-Rift forward that Withers & Poisons all foes.',
+    synergyNote: 'Relentless Chaos/Void wave shredder that bypasses enemy elemental resistances.'
+  },
+  mana_overdrive: {
+    id: 'mana_overdrive',
+    name: 'Aether Overdrive',
+    tier: 3,
+    req: 41,
+    cost: 32,
+    manaCost: 30,
+    cd: 9.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'buff', 'elem', 'aoe'],
+    color: '#38bdf8',
+    desc: 'Overcharge your weapon for 6s (+32% Attack Speed, +45% Elemental Dmg, +100% Spellweave Gain) & release a 220% Surge!',
+    synergyNote: 'Signature Spellblade steroid that supercharges both melee tempo and spell procs.'
+  },
+  prism_spear: {
+    id: 'prism_spear',
+    name: 'Prismatic Lance',
+    tier: 3,
+    req: 44,
+    cost: 34,
+    manaCost: 36,
+    cd: 5.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'projectile', 'elem', 'crit', 'chain'],
+    color: '#f0abfc',
+    desc: 'Hurl a hyper-charged spectral glaive (310% Elem, infinite pierce, +35% Crit) splitting into 4 homing shards on impact!',
+    synergyNote: 'Long-range sniper lance that shreds lined-up elites and spawns elemental shrapnel.'
+  },
+  // --- TIER 4 (6 Pinnacle Spellblade Ultimates, Lv 48–64) ---
+  starfall_execution: {
+    id: 'starfall_execution',
+    name: 'Starfall Execution',
+    tier: 4,
+    req: 48,
+    cost: 40,
+    manaCost: 48,
+    cd: 7.4,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'elem', 'crit', 'strike'],
+    color: '#fde047',
+    desc: 'Execute 4 blazing star-slashes (155% × 4) culminating in a colossal Meteoric Greatsword drop (390% Tri-Elem Crit AoE)!',
+    synergyNote: 'Pinnacle Spellblade combo finisher combining rapid multi-hits with a massive meteor slam.'
+  },
+  eternal_conduit: {
+    id: 'eternal_conduit',
+    name: 'Eternal Conduit',
+    tier: 4,
+    req: 51,
+    cost: 42,
+    manaCost: 44,
+    cd: 10.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'buff', 'elem', 'crit'],
+    color: '#7fe0ff',
+    desc: 'Manifest Twin Floating Rune-Greatswords for 8s that echo every swing for +120% Elemental Arcs & instantly fill Spellweave!',
+    synergyNote: 'Transforms your basic attacks into screen-filling elemental wave barrages.'
+  },
+  rift_eclipse: {
+    id: 'rift_eclipse',
+    name: 'Rift Eclipse',
+    tier: 4,
+    req: 54,
+    cost: 44,
+    manaCost: 52,
+    cd: 8.2,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'aoe', 'fire', 'cold', 'chaos', 'crit'],
+    color: '#c084fc',
+    desc: 'Open a Solar-Void Eclipse Ring that pulses 2 freezing waves (180% × 2) before imploding for 440% guaranteed-Crit devastation!',
+    synergyNote: 'Screen-anchoring eclipse nuke that freezes packs in place before obliterating them.'
+  },
+  supernova_breaker: {
+    id: 'supernova_breaker',
+    name: 'Supernova Breaker',
+    tier: 4,
+    req: 57,
+    cost: 46,
+    manaCost: 54,
+    cd: 8.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'fire', 'elem', 'stun'],
+    color: '#ff7a3d',
+    desc: 'Overload your Arcane Catalyst into a titanic shockwave slam (380% Fire+Phys) erupting 6 radiating Magma Spires (165% each)!',
+    synergyNote: 'Apex Catalyst Maul & heavy Spellblade earthshaker with devastating AoE overlap.'
+  },
+  cistern_spellstorm: {
+    id: 'cistern_spellstorm',
+    name: 'Prismatic Spellstorm',
+    tier: 4,
+    req: 60,
+    cost: 48,
+    manaCost: 56,
+    cd: 8.5,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'spell', 'aoe', 'fire', 'cold', 'light', 'chaos', 'elem'],
+    color: '#38bdf8',
+    desc: 'Consume all Spellweave to rain 14 elemental Rune-Swords (Fire, Frost, Lightning & Void, 135% × 14) across the battlefield!',
+    synergyNote: 'Applies every elemental ailment simultaneously—triggers massive convergence explosions.'
+  },
+  sovereign_verdict: {
+    id: 'sovereign_verdict',
+    name: 'Sovereign Verdict',
+    tier: 4,
+    req: 64,
+    cost: 52,
+    manaCost: 58,
+    cd: 9.0,
+    kind: 'spellblade',
+    weaponReq: 'spellblade',
+    tags: ['spellblade', 'melee', 'spell', 'aoe', 'elem', 'crit', 'strike'],
+    color: '#f2c14e',
+    desc: 'Cleave the horizon with a triple-layered Tri-Elemental Horizon Beam (520% Elem, +45% Crit), stripping res & restoring 25% ES/Mana!',
+    synergyNote: 'Ultimate Spellblade signature beam—annihilates entire rooms and bosses in one stroke.'
   }
 };
 
@@ -3312,6 +3776,9 @@ export function unlockedSupportSocketsForLevel(
 
 export function basicAttackTags(weaponBase?: string | null): SkillTag[] {
   const b = String(weaponBase || '').toLowerCase();
+  if (b === 'wandblade' || b === 'tomeblade' || b === 'staffblade' || b === 'catalyst_maul') {
+    return ['melee', 'spell', 'aoe', 'projectile', 'elem', 'strike', 'crit'];
+  }
   if (b === 'pistolblade' || b === 'rifleblade' || b === 'shotgunblade') {
     return ['melee', 'aoe', 'projectile', 'elem', 'gunblade', 'strike', 'crit'];
   }

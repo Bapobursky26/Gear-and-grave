@@ -124,10 +124,10 @@ function pickUniqueSpecs(count: number, weaponKind?: string, wClass?: string): B
       return wClass === 'gunblade' || weaponKind === 'gunblade';
     }
     if (spec.stat === 'projPct') {
-      return weaponKind === 'ranged' || weaponKind === 'bow' || weaponKind === 'gunblade' || weaponKind === 'magic' || Math.random() < 0.25;
+      return weaponKind === 'ranged' || weaponKind === 'bow' || weaponKind === 'gunblade' || weaponKind === 'magic' || weaponKind === 'spellblade' || Math.random() < 0.25;
     }
     if (spec.stat === 'meleeDmgPct' || spec.stat === 'parryDmgPct') {
-      return weaponKind === 'melee' || weaponKind === 'gunblade' || Math.random() < 0.2;
+      return weaponKind === 'melee' || weaponKind === 'gunblade' || weaponKind === 'spellblade' || Math.random() < 0.2;
     }
     return true;
   });

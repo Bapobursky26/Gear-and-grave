@@ -2338,7 +2338,7 @@ export class AuthoritativePartyHub {
       const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('prf', sender.playerId);
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const cls =
-        msg.cls === 'ranger' || msg.cls === 'mage' || msg.cls === 'summoner' || msg.cls === 'thief' || msg.cls === 'gunblade'
+        msg.cls === 'ranger' || msg.cls === 'mage' || msg.cls === 'summoner' || msg.cls === 'thief' || msg.cls === 'gunblade' || msg.cls === 'spellblade'
           ? msg.cls
           : 'melee';
       const cleanName = sanitizeText(msg.name, 24) || sender.name || 'Gleaner';
@@ -2433,7 +2433,8 @@ export class AuthoritativePartyHub {
       rawPlayer?.cls === 'mage' ||
       rawPlayer?.cls === 'summoner' ||
       rawPlayer?.cls === 'thief' ||
-      rawPlayer?.cls === 'gunblade'
+      rawPlayer?.cls === 'gunblade' ||
+      rawPlayer?.cls === 'spellblade'
         ? rawPlayer.cls
         : 'melee';
     const usedColors = new Set(Object.values(room.players).map((p) => p.partyColor).filter(Boolean));

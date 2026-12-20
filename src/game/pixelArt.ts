@@ -61,6 +61,21 @@ function rarColors(it: any, fallbackBase = '#5d6685', fallbackTrim = '#f2c14e'):
   if (it.u === 'u_gunblade_salvo') return { base: '#fb7185', trim: '#ffe066', glow: '#ff9a47' };
   if (it.u === 'u_gunblade_stormbreaker') return { base: '#a5f3fc', trim: '#f2c14e', glow: '#e0f2fe' };
   if (it.u === 'u_gunblade_hellfire') return { base: '#ff5924', trim: '#fbbf24', glow: '#fef08a' };
+  // 14 Spellblade Unique palettes
+  if (it.u === 'sb_whisper_spark') return { base: '#e0f2fe', trim: '#facc15', glow: '#38bdf8' };
+  if (it.u === 'sb_ember_stiletto') return { base: '#ff7a3d', trim: '#fbbf24', glow: '#fef08a' };
+  if (it.u === 'sb_chronofang') return { base: '#5eead4', trim: '#fde047', glow: '#e0f2fe' };
+  if (it.u === 'sb_grimoire_oath') return { base: '#c084fc', trim: '#fbbf24', glow: '#f472b6' };
+  if (it.u === 'sb_frost_codex') return { base: '#bae6fd', trim: '#e2e8f0', glow: '#7fe0ff' };
+  if (it.u === 'sb_archivist_folio') return { base: '#fde68a', trim: '#f59e0b', glow: '#c084fc' };
+  if (it.u === 'sb_solstice_glaive') return { base: '#fb923c', trim: '#fef08a', glow: '#38bdf8' };
+  if (it.u === 'sb_tempest_astrolabe') return { base: '#67e8f9', trim: '#facc15', glow: '#e0f2fe' };
+  if (it.u === 'sb_celestial_horizon') return { base: '#a855f7', trim: '#e0f2fe', glow: '#f0abfc' };
+  if (it.u === 'sb_singularity_maul') return { base: '#312e81', trim: '#e056fd', glow: '#7fe0ff' };
+  if (it.u === 'sb_volcanic_reactor') return { base: '#7f1d1d', trim: '#ff5233', glow: '#fde047' };
+  if (it.u === 'sb_cistern_monolith') return { base: '#0f293a', trim: '#d97706', glow: '#38bdf8' };
+  if (it.u === 'sb_aether_sigil') return { base: '#7fe0ff', trim: '#e056fd', glow: '#ffffff' };
+  if (it.u === 'sb_runemantle') return { base: '#312e81', trim: '#fbbf24', glow: '#7fe0ff' };
   if (it.rar === 5) return { base: '#ff5cd6', trim: '#ffd166', glow: '#ff9ef0' };
   if (it.rar === 4) return { base: '#d46a28', trim: '#ffe066', glow: '#ffb35c' };
   if (it.rar === 3) return { base: '#b89632', trim: '#fff2b0', glow: '#ffe57a' };
@@ -80,6 +95,7 @@ function getArmorArchetype(arm: any, cls: string): 'plate' | 'ev' | 'es' | 'ar_e
   if (cls === 'mage') return 'es';
   if (cls === 'ranger' || cls === 'thief') return 'ev';
   if (cls === 'summoner') return 'ev_es';
+  if (cls === 'spellblade') return 'ar_es';
   return 'plate';
 }
 
@@ -883,7 +899,9 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawSta
               ? 'dagger'
               : cls === 'gunblade'
                 ? 'pistolblade'
-                : 'sword')
+                : cls === 'spellblade'
+                  ? 'wandblade'
+                  : 'sword')
   );
   const col = rarColors(it, '#9aa8cc', '#f2c14e');
   const drawTag = base.includes('bow') && !base.includes('crossbow') ? `_d${bowDrawStage}` : '';
@@ -967,6 +985,44 @@ function buildHeldWeaponSprite(it: any, cls: string, gunForm = false, bowDrawSta
         pc.hline(16, cy + 1, blLen - 20, '#ffffff');
         pc.sparkle(blLen - 5, cy + 1, '#ffffff', glow.light);
       }
+    } else if (base === 'wandblade') {
+      // Shortsword + Wand: rune-spiral wand grip + crystal-cored glowing shortsword blade
+      pc.shadedRect(4, cy - 1, 9, 3, makeRamp('#4c1d95'));
+      pc.px(4, cy, glow.glint);
+      pc.shadedRect(12, cy - 4, 2, 9, trim);
+      pc.shadedPoly([[14, cy - 2], [35, cy - 1], [39, cy], [35, cy + 2], [14, cy + 2]], blade);
+      pc.hline(15, cy, 20, glow.glint);
+      pc.sparkle(37, cy, '#ffffff', glow.light);
+    } else if (base === 'tomeblade') {
+      // Longsword + Tome: runed longsword with chained floating open grimoire beside crossguard
+      pc.shadedRect(3, cy - 1, 10, 3, trim);
+      pc.shadedRect(12, cy - 5, 2, 11, trim);
+      pc.shadedPoly([[14, cy - 3], [38, cy - 2], [42, cy], [38, cy + 2], [14, cy + 3]], blade);
+      pc.hline(15, cy, 23, glow.light);
+      // Floating open tome above hilt
+      pc.shadedRect(15, cy - 11, 8, 6, makeRamp('#3b1d6a'));
+      pc.shadedRect(16, cy - 10, 6, 4, makeRamp('#f8fafc'));
+      pc.px(19, cy - 8, glow.glint);
+      pc.sparkle(40, cy, '#ffffff', glow.light);
+    } else if (base === 'staffblade') {
+      // Greatsword + Staff: astrolabe staff-haft & floating orb cradle erupting into a giant crystal greatsword
+      pc.shadedRect(2, cy - 1, 12, 3, wood);
+      pc.circle(15, cy, 4.4, trim.mid);
+      pc.circle(15, cy, 2.5, glow.light);
+      pc.px(14, cy - 1, '#ffffff');
+      pc.shadedPoly([[18, cy - 4], [38, cy - 3], [43, cy], [38, cy + 3], [18, cy + 4]], blade);
+      pc.hline(19, cy, 20, '#ffffff');
+      pc.sparkle(41, cy, '#ffffff', glow.glint);
+    } else if (base === 'catalyst_maul') {
+      // Greathammer + Arcane Catalyst: split heavy maul cheeks caging a glowing levitating arcane core
+      pc.shadedRect(2, cy - 1, 24, 3, wood);
+      pc.shadedRect(24, cy - 10, 14, 6, blade);
+      pc.shadedRect(24, cy + 5, 14, 6, blade);
+      pc.vline(25, cy - 9, 19, trim.mid);
+      pc.vline(36, cy - 9, 19, trim.mid);
+      pc.circle(31, cy, 4.2, glow.mid);
+      pc.circle(31, cy, 2.2, '#ffffff');
+      pc.sparkle(31, cy, '#ffffff', glow.glint);
     } else if (base.includes('crossbow')) {
       // Mechanical Crossbow / Repeater / Arbalest
       pc.shadedRect(6, cy - 2, 24, 5, wood);
@@ -1609,7 +1665,9 @@ export function drawHeroPreviewCanvas(
             ? { main: { base: 'scimitar', rar: 2 }, off: { base: 'dagger', rar: 2 }, armor: { base: 'ev_garb', rar: 2 }, belt: { base: 'belt_cutthroat', rar: 2 } }
             : clsId === 'gunblade'
               ? { main: { base: 'pistolblade', rar: 2 }, off: { base: 'ammo_pouch', rar: 2 }, armor: { base: 'hy_ar_ev_chest', rar: 2 }, belt: { base: 'belt_gunbreaker', rar: 2 } }
-              : { main: { base: 'staff', rar: 2 }, off: { base: 'focus', rar: 2 }, armor: { base: 'es_vestment', rar: 2 }, belt: { base: 'belt_arcanist', rar: 2 } });
+              : clsId === 'spellblade'
+                ? { main: { base: 'wandblade', rar: 2 }, off: { base: 'spell_sigil', rar: 2 }, armor: { base: 'hy_ar_es_chest', rar: 2 }, belt: { base: 'belt_spellblade', rar: 2 } }
+                : { main: { base: 'staff', rar: 2 }, off: { base: 'focus', rar: 2 }, armor: { base: 'es_vestment', rar: 2 }, belt: { base: 'belt_arcanist', rar: 2 } });
 
   // Fit 3/4 isometric hero cleanly onto the stone dais with full headroom for tall races, horns, halos & wings!
   const fitScale = Math.max(1.65, Math.min(3.55, Math.min((daisTop - 10) / 36, (w - 14) / 42)));

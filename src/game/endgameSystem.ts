@@ -881,7 +881,7 @@ export const PINNACLE_UNIQUES: PinnacleUniqueDef[] = PINNACLE_BOSSES.map((b) => 
    ============================================================================ */
 
 export interface ClassTesterBuild {
-  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade';
   title: string;
   archetype: string;
   ascId: string;
@@ -899,7 +899,7 @@ export interface ClassTesterBuild {
   starterShards: ShardColor[];
 }
 
-export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade', ClassTesterBuild> = {
+export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade', ClassTesterBuild> = {
   melee: {
     cls: 'melee',
     title: 'Warrior · Crimson Berserker',
@@ -1096,5 +1096,33 @@ export const CLASS_TESTER_BUILDS: Record<'melee' | 'ranger' | 'mage' | 'summoner
     runes: ['fire', 'storm', 'blood'],
     starterSet: 'ashen_sovereign',
     starterShards: ['red', 'orange', 'yellow']
+  },
+  spellblade: {
+    cls: 'spellblade',
+    title: 'Spellblade · Aether Archon',
+    archetype: 'Fused Spell-Steel Weaver & Orbiting Astral Arsenal',
+    ascId: 'aether_archon',
+    ascNodes: ['asc_sba_1', 'asc_sba_2', 'asc_sba_3', 'asc_sba_4'],
+    mainBase: (lvl) => (lvl >= 60 ? 'staffblade' : lvl >= 32 ? 'tomeblade' : 'wandblade'),
+    offBase: (lvl) => (lvl >= 32 ? null : 'spell_sigil'),
+    targetWebNodes: [
+      'cl_sb_origin_weave_m',
+      'cl_sb_swift_weave_m',
+      'cl_sb_heavy_arcana_m',
+      'cl_sb_runeforge_aegis_m',
+      'cl_sb_prism_strike_m',
+      'cl_sb_chrono_tempo_m',
+      'cl_sb_aether_siphon_m',
+      'ks_spellweave_singularity',
+      'ks_arcane_blade_unity'
+    ],
+    skills: [
+      { id: 'starfall_execution', fallbackId: 'aether_cleave', supports: ['sup_crit_dmg', 'sup_inc_aoe', 'sup_cull'] },
+      { id: 'astral_cross', fallbackId: 'spellstrike_nova', supports: ['sup_added_light', 'sup_swift', 'sup_multistrike'] },
+      { id: 'mana_overdrive', fallbackId: 'prism_ward', supports: ['sup_swift', 'sup_inc_aoe', 'sup_leech'] }
+    ],
+    runes: ['storm', 'frost', 'fire'],
+    starterSet: 'entropy_conduit',
+    starterShards: ['blue', 'purple', 'yellow']
   }
 };

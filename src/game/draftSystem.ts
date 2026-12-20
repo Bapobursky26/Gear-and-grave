@@ -865,6 +865,26 @@ export const DRAFT_BOONS: DraftBoonDef[] = [
     statPerRank: { haste: 10, cdr: 8, manaRegenPct: 15 }
   },
   {
+    id: 'boon_spellweave_conduit',
+    name: 'Aether-Edge Conduit',
+    minLvl: 6,
+    maxRank: 4,
+    tags: ['elemental', 'mana', 'crit'],
+    color: '#818cf8',
+    summary: (r) => `+${22 * r}% Spellweave Gain, +${14 * r}% Melee & Elemental Damage, +${24 * r} Flat ES & +${3 * r} Mana on Hit.`,
+    statPerRank: { spellweaveGainPct: 22, meleeDmgPct: 14, elem: 14, maxES: 24, manaOnHit: 3 }
+  },
+  {
+    id: 'boon_runeblade_tempo',
+    name: 'Prismatic Blade-Weave',
+    minLvl: 12,
+    maxRank: 4,
+    tags: ['elemental', 'momentum', 'crit'],
+    color: '#c084fc',
+    summary: (r) => `+${16 * r}% Spellblade & Skill Damage, +${12 * r}% AoE Radius, +${10 * r}% Elem Pen & +${10 * r}% Crit Damage.`,
+    statPerRank: { skillDmgPct: 16, aoePct: 12, elemPen: 10, critDmg: 10 }
+  },
+  {
     id: 'curse_mana_burn_pact',
     name: 'Cursed Archmage Pact',
     corrupted: true,

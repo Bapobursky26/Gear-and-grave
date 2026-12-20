@@ -16,7 +16,7 @@ export { APP_VERSION, COOP_PROTOCOL_VERSION };
 export const MULTIPLAYER_ENABLED = true;
 
 export type PartyRole = 'leader' | 'member';
-export type HeroClassId = 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
+export type HeroClassId = 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade';
 
 export interface NetMinionState {
   id: string;

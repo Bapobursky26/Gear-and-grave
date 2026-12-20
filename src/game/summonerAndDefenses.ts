@@ -1426,6 +1426,120 @@ export const EXTRA_ITEM_BASES: Record<string, any> = {
     w: 1,
     h: 2,
     implicit: { chamberGainPct: 24, bonusPierce: 1, doubleHitChance: 8 }
+  },
+  // === SPELLBLADE BELT, 4 FUSED ARCANE-STEEL WEAPONS & SPELL-SIGIL OFFHAND ===
+  belt_spellblade: {
+    slot: 'belt',
+    name: 'Runeforged Spell-Sash',
+    beltClass: 'spellblade',
+    mult: 0.74,
+    weight: 4,
+    sock: 0,
+    w: 2,
+    h: 1,
+    implicit: { elem: 10, maxES: 14, spellweaveGainPct: 12 }
+  },
+  wandblade: {
+    slot: 'main',
+    kind: 'spellblade',
+    name: 'Spellfang Wandblade',
+    req: 1,
+    dmg: 17,
+    cd: 0.29,
+    reach: 34,
+    spd: 520,
+    crit: 8.0,
+    wClass: 'spellblade',
+    sbType: 'wandblade',
+    weaveMax: 5,
+    mult: 0.96,
+    weight: 6,
+    sock: 3,
+    w: 1,
+    h: 3,
+    implicit: { elem: 14, haste: 8, spellweaveGainPct: 14 }
+  },
+  tomeblade: {
+    slot: 'main',
+    kind: 'spellblade',
+    name: 'Codex Grimoire-Blade',
+    req: 8,
+    dmg: 33,
+    cd: 0.46,
+    reach: 46,
+    spd: 480,
+    crit: 7.5,
+    wClass: 'spellblade',
+    sbType: 'tomeblade',
+    weaveMax: 5,
+    two: true,
+    twoHand: true,
+    mult: 1.42,
+    weight: 5,
+    sock: 4,
+    w: 2,
+    h: 4,
+    implicit: { elem: 22, skillDmgPct: 16, maxMana: 35 }
+  },
+  staffblade: {
+    slot: 'main',
+    kind: 'spellblade',
+    name: 'Astrolabe Glaive-Brand',
+    req: 16,
+    dmg: 45,
+    cd: 0.62,
+    reach: 56,
+    spd: 540,
+    crit: 8.5,
+    wClass: 'spellblade',
+    sbType: 'staffblade',
+    weaveMax: 5,
+    two: true,
+    twoHand: true,
+    mult: 1.58,
+    weight: 5,
+    sock: 4,
+    w: 2,
+    h: 4,
+    implicit: { elem: 26, aoePct: 18, critDmg: 24 }
+  },
+  catalyst_maul: {
+    slot: 'main',
+    kind: 'spellblade',
+    name: 'Aether-Core Catalyst Maul',
+    req: 22,
+    dmg: 54,
+    cd: 0.74,
+    reach: 52,
+    spd: 440,
+    crit: 7.0,
+    wClass: 'spellblade',
+    sbType: 'catalyst_maul',
+    weaveMax: 5,
+    two: true,
+    twoHand: true,
+    mult: 1.66,
+    weight: 5,
+    sock: 4,
+    w: 2,
+    h: 4,
+    implicit: { elem: 28, aoePct: 24, armorPen: 12, elemPen: 12 }
+  },
+  spell_sigil: {
+    slot: 'off',
+    kind: 'off',
+    name: 'Arcane Conduit Sigil',
+    req: 1,
+    def: 4,
+    es: 16,
+    wClass: 'spell_sigil',
+    defenseClass: 'ar_es',
+    mult: 0.75,
+    weight: 6,
+    sock: 2,
+    w: 1,
+    h: 2,
+    implicit: { spellweaveGainPct: 18, elem: 14, maxMana: 24 }
   }
 };
 
@@ -2431,6 +2545,206 @@ export const EXTRA_UNIQUES: any[] = [
       ['haste', 14, 20],
       ['maxLifePct', 18, 26],
       ['esPct', 18, 26]
+    ]
+  },
+  // === 14 BESPOKE SPELLBLADE UNIQUES (WANDBLADES, TOMEBLADES, STAFFBLADES, CATALYST MAULS & RELICS) ===
+  {
+    base: 'wandblade',
+    req: 14,
+    dmg: [98, 138],
+    name: 'Whisper-Spark Wandblade',
+    u: 'sb_whisper_spark',
+    text: 'SHORTSWORD + WAND: Every 2nd slash launches twin homing Arc-Bolts that Shock & chain across 3 foes! +32% Spellweave Gain, +18% Attack Speed & +38% Lightning/Elem Damage.',
+    mods: [
+      ['wLightFlat', 28, 44],
+      ['wElemPct', 42, 66],
+      ['wHaste', 14, 22],
+      ['spellweaveGainPct', 24, 38]
+    ]
+  },
+  {
+    base: 'wandblade',
+    req: 34,
+    dmg: [188, 255],
+    name: 'Ember-Quill Wandblade',
+    u: 'sb_ember_stiletto',
+    text: 'SHORTSWORD + WAND: Spellweave discharges launch a ring of 6 blazing Ember Knives that deeply Burn & detonate Ignited foes! +2 to Spell & Melee Skills, +52% Burn Damage.',
+    mods: [
+      ['wFireFlat', 44, 68],
+      ['wFirePct', 48, 76],
+      ['burnPct', 40, 62],
+      ['wCritDmg', 42, 66]
+    ]
+  },
+  {
+    base: 'wandblade',
+    req: 56,
+    dmg: [295, 395],
+    name: 'Chronofang Aether-Dirk',
+    u: 'sb_chronofang',
+    text: 'SHORTSWORD + WAND: Crits shave 0.25s off all Active Skill Cooldowns & release a piercing Void-Time Razor! +30% Double-Hit Chance, +24% Skill CDR & +115% Crit Damage.',
+    mods: [
+      ['wVoidFlat', 58, 86],
+      ['wElemPct', 64, 96],
+      ['doubleHitChance', 22, 32],
+      ['cdr', 18, 26]
+    ]
+  },
+  {
+    base: 'tomeblade',
+    req: 22,
+    dmg: [165, 228],
+    name: 'Grimoire of the Severed Oath',
+    u: 'sb_grimoire_oath',
+    text: 'LONGSWORD + TOME: Every swing flings 2 piercing Ink-Script Blades that Mark foes (+22% damage taken) & restore 8 Mana! +2 to Melee & Spell Skills, +65 Max Mana.',
+    mods: [
+      ['wElemFlat', 36, 56],
+      ['wElemPct', 54, 82],
+      ['maxMana', 55, 85],
+      ['skillDmgPct', 26, 42]
+    ]
+  },
+  {
+    base: 'tomeblade',
+    req: 42,
+    dmg: [280, 378],
+    name: 'Winter-Lexicon Tomeblade',
+    u: 'sb_frost_codex',
+    text: 'LONGSWORD + TOME: Chilled foes struck by your slashes shatter into Glacial Novas (145% Cold AoE) & replenish 6% Energy Shield! +140 Flat ES & +55% Damage vs Chilled.',
+    mods: [
+      ['wColdFlat', 56, 86],
+      ['wColdPct', 58, 88],
+      ['maxES', 110, 165],
+      ['dmgVsChilled', 42, 64]
+    ]
+  },
+  {
+    base: 'tomeblade',
+    req: 62,
+    dmg: [410, 548],
+    name: 'Grand Archivist’s Folio-Brand',
+    u: 'sb_archivist_folio',
+    text: 'LONGSWORD + TOME: +3 to Spell & Melee Skill Levels, +24% Archmage Mana-to-Damage, and every swing casts 3 homing Prismatic Arcane Missiles! +180 Max Mana & +30% CDR.',
+    mods: [
+      ['wElemFlat', 68, 102],
+      ['wElemPct', 78, 118],
+      ['maxMana', 140, 210],
+      ['cdr', 22, 32]
+    ]
+  },
+  {
+    base: 'staffblade',
+    req: 28,
+    dmg: [220, 302],
+    name: 'Solstice Prism-Staffblade',
+    u: 'sb_solstice_glaive',
+    text: 'GREATSWORD + STAFF: Full Spellweave alternates between a scorching Solar Horizon Beam and a Freezing Glacial Tidal Wave! +40% AoE Radius & +55% Elemental Damage.',
+    mods: [
+      ['wElemFlat', 44, 68],
+      ['wElemPct', 60, 92],
+      ['aoePct', 30, 46],
+      ['wCritDmg', 54, 82]
+    ]
+  },
+  {
+    base: 'staffblade',
+    req: 48,
+    dmg: [355, 478],
+    name: 'Tempest Astrolabe-Brand',
+    u: 'sb_tempest_astrolabe',
+    text: 'GREATSWORD + STAFF: Every cleave forks Chain Lightning across 4 foes & generates DOUBLE Spellweave! +95% Chain Damage, +30% Attack Speed & +18% Elem Pen.',
+    mods: [
+      ['wLightFlat', 64, 96],
+      ['wLightPct', 68, 102],
+      ['chainPct', 75, 115],
+      ['spellweaveGainPct', 40, 60]
+    ]
+  },
+  {
+    base: 'staffblade',
+    req: 66,
+    dmg: [485, 650],
+    name: 'Horizon-Cleaver Staffblade',
+    u: 'sb_celestial_horizon',
+    text: 'GREATSWORD + STAFF: +4 to Spell & Melee Skill Levels! Crits rain Celestial Star-Lances (185% Tri-Elemental AoE) from the sky & unlock +20% Double-Hit + +120% Crit Damage!',
+    mods: [
+      ['wElemFlat', 78, 118],
+      ['wElemPct', 92, 138],
+      ['wCritDmg', 85, 128],
+      ['doubleHitChance', 16, 24]
+    ]
+  },
+  {
+    base: 'catalyst_maul',
+    req: 32,
+    dmg: [265, 360],
+    name: 'Singularity Catalyst-Maul',
+    u: 'sb_singularity_maul',
+    text: 'GREATHAMMER + CATALYST: Heavy slams & Spellweave surges tear open a Gravity Singularity that pulls foes inward, Sunders armor, and implodes for 210% Void AoE!',
+    mods: [
+      ['wVoidFlat', 52, 80],
+      ['wPct', 88, 132],
+      ['aoePct', 34, 52],
+      ['elemPen', 14, 22]
+    ]
+  },
+  {
+    base: 'catalyst_maul',
+    req: 52,
+    dmg: [415, 558],
+    name: 'Furnace-Core Catalyst-Maul',
+    u: 'sb_volcanic_reactor',
+    text: 'GREATHAMMER + CATALYST: Overcharged slams erupt 3 radiating Molten Magma Fissures (165% Fire AoE) & ignite Burning foes in chain explosions! +65% Burn Damage & +45% AoE.',
+    mods: [
+      ['wFireFlat', 72, 108],
+      ['wFirePct', 76, 114],
+      ['burnPct', 52, 78],
+      ['aoePct', 36, 54]
+    ]
+  },
+  {
+    base: 'catalyst_maul',
+    req: 68,
+    dmg: [515, 695],
+    oneHandedOverride: true,
+    name: 'Monolith of the First Wright',
+    u: 'sb_cistern_monolith',
+    text: 'UNIQUE ONE-HANDED CATALYST MAUL (Zero damage lost!): Pair a full-power Arcane Greathammer with a Sigil or Grimoire! Slams unleash Prismatic Wright Shockwaves (+45% Boss Dmg)!',
+    mods: [
+      ['wElemFlat', 84, 126],
+      ['wPct', 120, 175],
+      ['wCritDmg', 72, 110],
+      ['spellweaveGainPct', 35, 55]
+    ]
+  },
+  {
+    base: 'spell_sigil',
+    req: 38,
+    def: [34, 52],
+    es: [95, 140],
+    name: 'Aegis of the Living Spell',
+    u: 'sb_aether_sigil',
+    text: 'SPELLBLADE SIGIL: +45% Spellweave Gain! Spellweave discharges restore 10% Max ES & 10% Max Mana, and fire 3 seeking Prism Bolts! +2 to Melee & Spell Skill Levels.',
+    mods: [
+      ['spellweaveGainPct', 36, 54],
+      ['elem', 34, 52],
+      ['esPct', 28, 42],
+      ['maxMana', 75, 115]
+    ]
+  },
+  {
+    base: 'hy_ar_es_chest',
+    req: 46,
+    def: [42, 62],
+    es: [130, 185],
+    name: 'Mantle of the Twin Crucible',
+    u: 'sb_runemantle',
+    text: 'SPELLBLADE SAINTPLATE: +40% Active Skill Damage, +38% Armor & Energy Shield, +22% All Elem Res, +25% Spellweave Gain & +18% Elemental Penetration!',
+    mods: [
+      ['armorPct', 32, 48],
+      ['esPct', 32, 48],
+      ['skillDmgPct', 32, 48],
+      ['resAll', 18, 26]
     ]
   }
 ];

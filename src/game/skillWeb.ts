@@ -11,7 +11,7 @@ export interface WebNode {
   x: number;
   y: number;
   desc: string;
-  cls?: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
+  cls?: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade';
   effects: Record<string, number>;
 }
 
@@ -25,7 +25,7 @@ export interface AscNode {
 
 export interface Ascendancy {
   id: string;
-  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade';
+  cls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade';
   name: string;
   tagline: string;
   nodes: AscNode[];
@@ -251,6 +251,42 @@ export const ASCENDANCIES: Record<string, Ascendancy> = {
       { id: 'asc_rai_3', name: 'Ballistic Telemetry', req: 'asc_rai_1', desc: '+35% Far-Shot Damage, +35% Crit Chance & +20% Reload Speed', effects: { farPct: 35, crit: 35, reloadSpeed: 20 } },
       { id: 'asc_rai_4', name: 'APEX: Orbital Rail Calibration', req: 'asc_rai_2', desc: 'UNIQUE: Piercing & Gun-Form hits charge Rail Resonance (1–5); at 5 stacks call down a screen-spanning Hyper-Velocity Orbital Rail Strike (460% guaranteed Overcrit)! Unlocks OVERCRIT, +35% Dmg, +40% Crit Dmg.', effects: { overcritEnabled: 1, dmgPct: 35, critDmg: 40, chamberGainPct: 25, ascRailHyper: 1 } }
     ]
+  },
+  aether_archon: {
+    id: 'aether_archon',
+    cls: 'spellblade',
+    name: 'Aether Archon',
+    tagline: 'Sovereign of conjured blades who manifests an autonomous orbital arsenal of Astral Swords.',
+    nodes: [
+      { id: 'asc_sba_1', name: 'Runic Armament', desc: '+25% Spellweave Gain Speed, +20% Melee & Elemental Damage, +35 Flat ES', effects: { spellweaveGainPct: 25, meleeDmgPct: 20, elem: 20, maxES: 35 } },
+      { id: 'asc_sba_2', name: 'Arcane Resonance', req: 'asc_sba_1', desc: '+18% Skill CDR, +28% Active Skill Damage & +6 Mana on Hit', effects: { cdr: 18, skillDmgPct: 28, manaOnHit: 6 } },
+      { id: 'asc_sba_3', name: 'Prismatic Edge', req: 'asc_sba_1', desc: '+18% Elemental Penetration, +35% Crit Chance & +25% AoE Radius', effects: { elemPen: 18, crit: 35, aoePct: 25 } },
+      { id: 'asc_sba_4', name: 'APEX: Astral Arsenal', req: 'asc_sba_2', desc: 'UNIQUE (SPELLBLADE ONLY): Full Spellweave manifests up to 6 orbiting Floating Astral Swords that autonomously slash nearby foes (95% Elem each). Casting ANY Active Skill launches ALL orbiting swords in a converging Astral Execution Volley (140% guaranteed Elem Crit each) & refunds 15% Mana & ES! +35% Elem & Melee Dmg.', effects: { elem: 35, meleeDmgPct: 35, spellweaveGainPct: 35, ascSpellbladeArsenal: 1 } }
+    ]
+  },
+  chrono_duelist: {
+    id: 'chrono_duelist',
+    cls: 'spellblade',
+    name: 'Chrono Duelist',
+    tagline: 'Hyper-swift temporal fencer splitting space-time to duel alongside a lethal Chrono-Rift Afterimage.',
+    nodes: [
+      { id: 'asc_sbc_1', name: 'Quicksilver Weave', desc: '+16% Attack Speed, +12% Move Speed, +20% Dodge Recovery & +25% Spellweave Gain', effects: { haste: 16, move: 12, dodgeCd: 20, spellweaveGainPct: 25 } },
+      { id: 'asc_sbc_2', name: 'Temporal Precision', req: 'asc_sbc_1', desc: '+0.7% Base Weapon Crit, +45% Crit Damage & +15% Double-Hit Chance', effects: { flatBaseCrit: 0.7, critDmg: 45, doubleHitChance: 15 } },
+      { id: 'asc_sbc_3', name: 'Phase Siphon', req: 'asc_sbc_1', desc: '+22% Skill CDR, +2.2% Mana Leech & +18% Evasion Rating', effects: { cdr: 22, manaLeech: 2.2, evasionPct: 18 } },
+      { id: 'asc_sbc_4', name: 'APEX: Chrono-Rift Afterimage', req: 'asc_sbc_2', desc: 'UNIQUE (SPELLBLADE ONLY): Active Skills & Full-Spellweave Surges anchor a shimmering Temporal Afterimage for 4s that echoes your swings and fires a synchronized Spell-Blade Tether Beam between you & your Echo (220% guaranteed OVERCRIT)! Echo kills trim -0.4s off all Active Skill Cooldowns. Unlocks OVERCRIT & +40% Crit Dmg.', effects: { overcritEnabled: 1, critDmg: 40, haste: 14, ascSpellbladeChrono: 1 } }
+    ]
+  },
+  catalyst_templar: {
+    id: 'catalyst_templar',
+    cls: 'spellblade',
+    name: 'Catalyst Templar',
+    tagline: 'Armored battlemage turning heavy Catalyst Mauls & Staffblades into supercritical gravity reactors.',
+    nodes: [
+      { id: 'asc_sbt_1', name: 'Crucible Plating', desc: '+30 Armor, +85 Flat ES, +18% Max Life & +25% 2H/Spellblade Damage', effects: { armor: 30, maxES: 85, maxLifePct: 18, twoHandDmgPct: 25, elem: 18 } },
+      { id: 'asc_sbt_2', name: 'Supercritical Core', req: 'asc_sbt_1', desc: '+34% AoE Radius, +30% Spellweave Gain & +14% All Elemental Res', effects: { aoePct: 34, spellweaveGainPct: 30, resAll: 14 } },
+      { id: 'asc_sbt_3', name: 'Aether Bastion', req: 'asc_sbt_1', desc: '+35% ES Recharge Rate, +8% Damage Reduction & +3% Life Leech', effects: { esRechargePct: 35, dmgReduce: 8, leech: 3 } },
+      { id: 'asc_sbt_4', name: 'APEX: Living Catalyst Singularity', req: 'asc_sbt_2', desc: 'UNIQUE (SPELLBLADE ONLY): Every 3rd Spellweave Discharge or Heavy Slam detonates a Supercritical Gravity Singularity pulling foes inward, dealing 320% Tri-Elemental Meltdown AoE + Brittle + Sunder, and restoring 18% Max ES & 12% Max Life! +40% Skill & Elem Dmg, +25% ES.', effects: { skillDmgPct: 40, elem: 40, esPct: 25, ascSpellbladeCatalyst: 1 } }
+    ]
   }
 };
 
@@ -286,8 +322,8 @@ function buildWeb(): SkillWebData {
     return { x: Math.cos(rad) * r, y: Math.sin(rad) * r };
   }
 
-  // 1. Class Starting Nodes (each anchored cleanly in its own dedicated sector around the center ring!)
-  const pWar = polar(150, 145);
+  // 1. Class Starting Nodes (Reshaped & evenly balanced around expanded inner ring r=162 for all 7 classes + 3 hybrid crossroads!)
+  const pWar = polar(132, 162);
   add({
     id: 'start_melee',
     name: 'Warrior Origin',
@@ -300,7 +336,20 @@ function buildWeb(): SkillWebData {
     effects: { str: 10, maxLife: 15 }
   });
 
-  const pRan = polar(30, 145);
+  const pSb = polar(170, 162);
+  add({
+    id: 'start_spellblade',
+    name: 'Spellblade Origin',
+    kind: 'start',
+    cls: 'spellblade',
+    attr: 'hybrid',
+    x: pSb.x,
+    y: pSb.y,
+    desc: 'Spellblade Starting Node · +6 STR, +6 INT, +15% Spellweave Gain, +10% Melee & Elemental Damage, +18 Flat ES',
+    effects: { str: 6, int: 6, spellweaveGainPct: 15, meleeDmgPct: 10, elem: 10, maxES: 18 }
+  });
+
+  const pRan = polar(20, 162);
   add({
     id: 'start_ranger',
     name: 'Ranger Origin',
@@ -313,7 +362,7 @@ function buildWeb(): SkillWebData {
     effects: { dex: 10, haste: 3 }
   });
 
-  const pMag = polar(270, 145);
+  const pMag = polar(270, 162);
   add({
     id: 'start_mage',
     name: 'Mage Origin',
@@ -326,7 +375,7 @@ function buildWeb(): SkillWebData {
     effects: { int: 10, elem: 6 }
   });
 
-  const pThi = polar(330, 145);
+  const pThi = polar(342, 162);
   add({
     id: 'start_thief',
     name: 'Thief Origin',
@@ -340,7 +389,7 @@ function buildWeb(): SkillWebData {
   });
 
   // 3 Center-Ring Hybrid Bridge Nodes connecting the Class Domains cleanly
-  const bSW_N = polar(185, 145);
+  const bSW_N = polar(202, 162);
   add({
     id: 'hub_str_int',
     name: 'Templar Crossroad',
@@ -351,7 +400,7 @@ function buildWeb(): SkillWebData {
     desc: '+6 Strength, +6 Intelligence, +5 Armor',
     effects: { str: 6, int: 6, armor: 5 }
   });
-  const bSE_N = polar(302, 145);
+  const bSE_N = polar(306, 162);
   add({
     id: 'hub_dex_int',
     name: 'Shadow Crossroad',
@@ -362,7 +411,7 @@ function buildWeb(): SkillWebData {
     desc: '+6 Dexterity, +6 Intelligence, +8% Increased Crit Chance',
     effects: { dex: 6, int: 6, crit: 8 }
   });
-  const bS = polar(90, 145);
+  const bS = polar(92, 162);
   add({
     id: 'hub_str_dex',
     name: 'Gladiator Crossroad',
@@ -374,7 +423,7 @@ function buildWeb(): SkillWebData {
     effects: { str: 6, dex: 6, maxLife: 12 }
   });
 
-  const pGb = polar(60, 145);
+  const pGb = polar(56, 162);
   add({
     id: 'start_gunblade',
     name: 'Gunblade Origin',
@@ -387,7 +436,7 @@ function buildWeb(): SkillWebData {
     effects: { str: 6, dex: 6, chamberGainPct: 15, dmgPct: 10 }
   });
 
-  const pSum = polar(215, 145);
+  const pSum = polar(234, 162);
   add({
     id: 'start_summoner',
     name: 'Summoner Origin',
@@ -400,7 +449,8 @@ function buildWeb(): SkillWebData {
     effects: { int: 10, essenceFlat: 25, minionDmgPct: 15, maxES: 25 }
   });
 
-  link('start_melee', 'hub_str_int');
+  link('start_melee', 'start_spellblade');
+  link('start_spellblade', 'hub_str_int');
   link('hub_str_int', 'start_summoner');
   link('start_summoner', 'start_mage');
   link('start_mage', 'hub_dex_int');
@@ -413,7 +463,7 @@ function buildWeb(): SkillWebData {
   link('start_gunblade', 'sp_dex_0');
   link('start_gunblade', 'sp_strdex_0');
 
-  // 2. Six Radial Spokes (Inner r=230, Mid r=390, Outer r=575, Rim r=730)
+  // 2. Six Core Radial Spokes + Dedicated 7th Spellblade Spoke (reshaped angles for balanced 7-class geometry)
   const spokes: {
     key: string;
     deg: number;
@@ -421,7 +471,7 @@ function buildWeb(): SkillWebData {
     hub: string;
     labels: [string, string, string];
   }[] = [
-    { key: 'str', deg: 150, attr: 'str', hub: 'start_melee', labels: ['Might', 'Brawn', 'Titan'] },
+    { key: 'str', deg: 136, attr: 'str', hub: 'start_melee', labels: ['Might', 'Brawn', 'Titan'] },
     { key: 'strint', deg: 210, attr: 'hybrid', hub: 'hub_str_int', labels: ['Resolve', 'Sanctity', 'Bulwark'] },
     { key: 'int', deg: 270, attr: 'int', hub: 'start_mage', labels: ['Arcana', 'Mind', 'Insight'] },
     { key: 'dexint', deg: 330, attr: 'hybrid', hub: 'hub_dex_int', labels: ['Cunning', 'Guile', 'Phantom'] },
@@ -551,6 +601,38 @@ function buildWeb(): SkillWebData {
       link(`sp_${a.key}_${rd.rIdx}`, id);
       link(id, `sp_${b.key}_${rd.rIdx}`);
     }
+  });
+
+  // 2b. Dedicated 7th Radial Spoke for Spellblade (deg=172°, spanning Inner → Ascendant & cross-bridged into STR and STR/INT!)
+  const sbSpokeLabels = [
+    'Runeforge',
+    'Spellsteel',
+    'Aetherbrand',
+    'Aetherbrand Mastery',
+    'Aetherbrand Zenith',
+    'Aetherbrand Pinnacle',
+    'Aetherbrand Sovereign',
+    'Aetherbrand Ascendant'
+  ];
+  let prevSb = 'start_spellblade';
+  radii.forEach((r, idx) => {
+    const id = `sp_spellblade_${idx}`;
+    const pt = polar(172, r);
+    const val = idx >= 6 ? 10 : idx >= 4 ? 8 : 6;
+    add({
+      id,
+      name: `${sbSpokeLabels[idx]} (STR/INT)`,
+      kind: 'attr',
+      attr: 'hybrid',
+      x: pt.x,
+      y: pt.y,
+      desc: `+${val} Strength, +${val} Intelligence, +${idx >= 4 ? 8 : 5}% Spellweave Gain`,
+      effects: { str: val, int: val, spellweaveGainPct: idx >= 4 ? 8 : 5 }
+    });
+    link(prevSb, id);
+    link(id, `ring_${idx}_0`);
+    if (idx <= 2 || idx === 4 || idx === 6) link(id, `sp_str_${idx}`);
+    prevSb = id;
   });
 
   // Helper to build a Lesser -> Lesser -> Major cluster loop off an anchor node
@@ -4410,6 +4492,156 @@ function buildWeb(): SkillWebData {
     }
   });
 
+  /* ============================================================================
+     DEDICATED SPELLBLADE DOMAIN (Inner Sanctuary, Fused-Weapon Masteries,
+     Spellblade Jewel Socket, 3 Exclusive Keystones & Grand Frontier Branch)
+     ============================================================================ */
+  // Inner Arcane-Steel Sanctuary directly accessible from Spellblade Origin
+  addCluster({
+    id: 'cl_sb_origin_weave',
+    anchor: 'start_spellblade',
+    secondAnchor: 'sp_spellblade_0',
+    deg: 162,
+    rBase: 268,
+    spreadDeg: 7.5,
+    attr: 'hybrid',
+    lesserA: { name: 'Spellweave Conduit', desc: '+16% Spellweave Gain Speed & +10% Elemental Damage', effects: { spellweaveGainPct: 16, elem: 10 } },
+    lesserB: { name: 'Runeforged Edge', desc: '+12% Melee Damage & +4 Mana on Hit', effects: { meleeDmgPct: 12, manaOnHit: 4 } },
+    major: { name: 'MAJOR: Twin-Crucible Disciple', desc: '+26% Spellweave Gain, +18% Melee & Elemental Damage, +30 Flat ES & +5 Mana on Hit', effects: { spellweaveGainPct: 26, meleeDmgPct: 18, elem: 18, maxES: 30, manaOnHit: 5 } }
+  });
+
+  addCluster({
+    id: 'cl_sb_swift_weave',
+    anchor: 'sp_spellblade_1',
+    deg: 164,
+    rBase: 465,
+    spreadDeg: 6.5,
+    attr: 'hybrid',
+    lesserA: { name: 'Wandblade Cadence', desc: '+10% Attack Speed & +14% One-Handed & Wandblade Damage', effects: { haste: 10, oneHandSwordDmg: 14, elem: 10 } },
+    lesserB: { name: 'Tomeblade Script', desc: '+14% Active Skill Damage & +10% Skill CDR', effects: { skillDmgPct: 14, cdr: 10 } },
+    lesserC: { name: 'Arcane Riposte', desc: '+16% Crit Chance & +20% Crit Damage', effects: { crit: 16, critDmg: 20 } },
+    major: { name: 'MAJOR: Grand Wand & Tome Virtuoso', desc: '+16% Attack Speed, +26% Melee & Elemental Damage, +18% Skill CDR & +28% Crit Damage', effects: { haste: 16, meleeDmgPct: 26, elem: 26, cdr: 18, critDmg: 28 } }
+  });
+
+  addCluster({
+    id: 'cl_sb_heavy_arcana',
+    anchor: 'sp_spellblade_1',
+    deg: 181,
+    rBase: 475,
+    spreadDeg: 6.5,
+    attr: 'hybrid',
+    lesserA: { name: 'Staffblade Reach', desc: '+18% Two-Handed & Staffblade Damage & +14% AoE Radius', effects: { twoHandDmgPct: 18, aoePct: 14 } },
+    lesserB: { name: 'Catalyst Reactor', desc: '+18% Elemental Damage & +20% Spellweave Gain Speed', effects: { elem: 18, spellweaveGainPct: 20 } },
+    lesserC: { name: 'Impact Siphon', desc: '+28 Armor, +45 Flat ES & +1.2% Life Leech', effects: { armor: 28, maxES: 45, leech: 1.2 } },
+    major: { name: 'MAJOR: Sovereign Catalyst & Staffblade', desc: '+34% Two-Handed & Elemental Damage, +26% AoE Radius, +28% Spellweave Gain & +14% Elem Pen', effects: { twoHandDmgPct: 34, elem: 34, aoePct: 26, spellweaveGainPct: 28, elemPen: 14 } }
+  });
+
+  // Spellblade Jewel Socket
+  const pSbJewel = polar(172, 510);
+  add({
+    id: 'jewel_spellblade',
+    name: 'Spellblade Jewel Socket',
+    kind: 'jewel',
+    attr: 'hybrid',
+    x: pSbJewel.x,
+    y: pSbJewel.y,
+    desc: 'Socket a Jewel here to amplify Spellweave, Runeforged defenses, and hybrid STR/INT nodes.',
+    effects: { str: 5, int: 5, spellweaveGainPct: 10 }
+  });
+  link('sp_spellblade_1', 'jewel_spellblade');
+  link('jewel_spellblade', 'sp_spellblade_2');
+
+  addCluster({
+    id: 'cl_sb_runeforge_aegis',
+    anchor: 'sp_spellblade_2',
+    deg: 183,
+    rBase: 655,
+    spreadDeg: 5.5,
+    attr: 'hybrid',
+    lesserA: { name: 'Sigil Ward', desc: '+22% Max Energy Shield & +20% ES Recharge Rate', effects: { esPct: 22, esRechargePct: 20 } },
+    lesserB: { name: 'Tempered Mail', desc: '+24% Armor & +10% All Elemental Res', effects: { armorPct: 24, resAll: 10 } },
+    major: { name: 'MAJOR: Battlemage Citadel', desc: '+34% Max ES, +34% Armor, +28% ES Recharge & +6% Damage Reduction', effects: { esPct: 34, armorPct: 34, esRechargePct: 28, dmgReduce: 6 } }
+  });
+
+  addCluster({
+    id: 'cl_sb_prism_strike',
+    anchor: 'sp_spellblade_3',
+    deg: 164,
+    rBase: 845,
+    spreadDeg: 5.5,
+    attr: 'hybrid',
+    lesserA: { name: 'Prismatic Fuller', desc: '+12% Elemental Penetration & +18% Elemental Damage', effects: { elemPen: 12, elem: 18 } },
+    lesserB: { name: 'Spellstrike Cleave', desc: '+20% Melee Damage & +18% Active Skill Damage', effects: { meleeDmgPct: 20, skillDmgPct: 18 } },
+    lesserC: { name: 'Triune Ailments', desc: '+20% Ailment Effect & +16% Burn/Chill/Shock Power', effects: { ailmentEffectPct: 20, burnPct: 16, chillBonus: 16 } },
+    major: { name: 'MAJOR: Prismatic Spellstrike', desc: '+20% Elemental Penetration, +32% Elemental & Melee Damage & +28% Active Skill Damage', effects: { elemPen: 20, elem: 32, meleeDmgPct: 32, skillDmgPct: 28 } }
+  });
+
+  addCluster({
+    id: 'cl_sb_chrono_tempo',
+    anchor: 'sp_spellblade_4',
+    deg: 179,
+    rBase: 1030,
+    spreadDeg: 5.0,
+    attr: 'hybrid',
+    lesserA: { name: 'Hasted Casting', desc: '+14% Skill CDR & +10% Attack Speed', effects: { cdr: 14, haste: 10 } },
+    lesserB: { name: 'Critical Confluence', desc: '+35% Crit Chance & +26% Crit Damage', effects: { crit: 35, critDmg: 26 } },
+    major: { name: 'MAJOR: Chrono-Weave Tempo', desc: '+22% Skill CDR, +16% Attack Speed, +45% Crit Chance, +36% Crit Damage & +12% Double-Hit', effects: { cdr: 22, haste: 16, crit: 45, critDmg: 36, doubleHitChance: 12 } }
+  });
+
+  addCluster({
+    id: 'cl_sb_aether_siphon',
+    anchor: 'sp_spellblade_5',
+    deg: 166,
+    rBase: 1210,
+    spreadDeg: 5.0,
+    attr: 'hybrid',
+    lesserA: { name: 'Aether Leech', desc: '+1.8% Mana Leech & +6 Mana on Hit', effects: { manaLeech: 1.8, manaOnHit: 6 } },
+    lesserB: { name: 'Overcharged Weave', desc: '+28% Spellweave Gain Speed & -12% Skill Mana Cost', effects: { spellweaveGainPct: 28, manaCostPct: 12 } },
+    major: { name: 'MAJOR: Endless Spell-Engine', desc: '+2.5% Mana Leech, +8 Mana on Hit, +36% Spellweave Gain & +25% Active Skill Damage', effects: { manaLeech: 2.5, manaOnHit: 8, spellweaveGainPct: 36, skillDmgPct: 25 } }
+  });
+
+  // 3 Exclusive Spellblade Keystones
+  const pKsSb1 = polar(172, 920);
+  add({
+    id: 'ks_spellweave_singularity',
+    name: 'KEYSTONE: Spellweave Singularity',
+    kind: 'keystone',
+    attr: 'hybrid',
+    x: pKsSb1.x,
+    y: pKsSb1.y,
+    desc: '+2 Max Spellweave Stacks, +40% Spellweave Gain, +30% AoE & Full-Spellweave Surges deal +55% MORE Damage, but -15% Base Attack Speed.',
+    effects: { spellweaveOvercharge: 1, spellweaveGainPct: 40, aoePct: 30, elem: 28, haste: -15 }
+  });
+  link('cl_sb_prism_strike_m', 'ks_spellweave_singularity');
+  link('sp_spellblade_4', 'ks_spellweave_singularity');
+
+  const pKsSb2 = polar(186, 785);
+  add({
+    id: 'ks_battlemage_aegis',
+    name: 'KEYSTONE: Runeforged Aegis',
+    kind: 'keystone',
+    attr: 'hybrid',
+    x: pKsSb2.x,
+    y: pKsSb2.y,
+    desc: 'Spellweave Surges restore 12% Max ES & grant +15% Damage Reduction for 3s; +30% Max ES, +24% Armor & +30% ES Recharge, but -12% Max Life.',
+    effects: { runeforgedAegis: 1, esPct: 30, armorPct: 24, esRechargePct: 30, maxLifePct: -12 }
+  });
+  link('cl_sb_runeforge_aegis_m', 'ks_battlemage_aegis');
+
+  const pKsSb3 = polar(171, 1485);
+  add({
+    id: 'ks_arcane_blade_unity',
+    name: 'KEYSTONE: Arcane-Blade Unity',
+    kind: 'keystone',
+    attr: 'hybrid',
+    x: pKsSb3.x,
+    y: pKsSb3.y,
+    desc: '50% of Elemental Damage increases also apply to Melee Weapon Damage, and 50% of Melee Damage increases also apply to Active Skill & Elemental Damage! +25% Spellweave Gain & +18% Elem Pen, but -8% All Elem Res.',
+    effects: { bladeSpellConvergence: 1, spellweaveGainPct: 25, elemPen: 18, resAll: -8 }
+  });
+  link('cl_sb_aether_siphon_m', 'ks_arcane_blade_unity');
+  link('sp_spellblade_7', 'ks_arcane_blade_unity');
+
   // Expand the entire web generously outward by 1.44x so every class sector and constellation has crisp, uncluttered breathing room
   const EXPAND_SCALE = 1.44;
   for (let i = 0; i < nodes.length; i++) {
@@ -4479,6 +4711,7 @@ export function startNodeForClass(cls: string): string {
   if (cls === 'summoner') return 'start_summoner';
   if (cls === 'thief') return 'start_thief';
   if (cls === 'gunblade') return 'start_gunblade';
+  if (cls === 'spellblade') return 'start_spellblade';
   return 'start_melee';
 }
 

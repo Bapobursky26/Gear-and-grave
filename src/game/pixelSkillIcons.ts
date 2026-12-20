@@ -588,7 +588,39 @@ const SKILL_ICON_PAINTERS: Record<string, IconPainter> = {
   glacial_comet: (pc) => { paintBackdrop(pc, '#075985', '#051824'); motifComet(pc, '#7fe0ff', '#bae6fd'); },
   astral_singularity: (pc) => { paintBackdrop(pc, '#581c87', '#0e041f'); motifOrb(pc, '#c084fc', '#f5d0fe', true); motifNova(pc, '#ffffff', '#7c3aed', 6); },
   choir_of_ash: (pc) => { paintBackdrop(pc, '#4c1d95', '#150a26'); motifSkull(pc, '#ddd6fe', '#a78bfa', true); },
-  aegis_cataclysm: (pc) => { paintBackdrop(pc, '#1e3a8a', '#0a152e'); motifShield(pc, '#93c5fd', '#fde047', true); motifNova(pc, '#ffffff', '#60a5fa', 6); }
+  aegis_cataclysm: (pc) => { paintBackdrop(pc, '#1e3a8a', '#0a152e'); motifShield(pc, '#93c5fd', '#fde047', true); motifNova(pc, '#ffffff', '#60a5fa', 6); },
+
+  // === 30 BESPOKE SPELLBLADE SKILL ICONS (ZERO FALLBACK) ===
+  aether_cleave: (pc) => { paintBackdrop(pc, '#0284c7', '#081a30'); motifSwordArc(pc, '#e0f2fe', '#38bdf8', true, 'down'); pc.sparkle(18, 6, '#ffffff', '#7fe0ff'); },
+  spark_lunge: (pc) => { paintBackdrop(pc, '#854d0e', '#1a1204'); motifDash(pc, '#fde047', 'fwd'); motifBolt(pc, '#ffffff', '#facc15', false); },
+  frost_riposte: (pc) => { paintBackdrop(pc, '#0e7490', '#071b24'); motifShield(pc, '#67e8f9', '#e0f2fe', false); motifDagger(pc, '#e0f2fe', '#38bdf8', true); },
+  cinder_edge: (pc) => { paintBackdrop(pc, '#9a3412', '#1f0804'); motifSwordArc(pc, '#fef08a', '#ff7a3d', true, 'up'); motifComet(pc, '#ff5233', '#fde047'); },
+  rune_thrust: (pc) => { paintBackdrop(pc, '#4c1d95', '#120826'); motifBeam(pc, '#c4b5fd', '#a78bfa'); pc.circle(17, 7, 3.2, '#ffffff'); pc.circle(17, 7, 1.8, '#818cf8'); },
+  blink_slash: (pc) => { paintBackdrop(pc, '#581c87', '#130624'); motifDash(pc, '#e879f9', 'blink'); motifSwordArc(pc, '#ffffff', '#d946ef', false, 'up'); },
+  prism_ward: (pc) => { paintBackdrop(pc, '#0369a1', '#07182b'); motifShield(pc, '#38bdf8', '#c084fc', true); pc.sparkle(12, 11, '#ffffff', '#7fe0ff'); },
+  void_cut: (pc) => { paintBackdrop(pc, '#701a75', '#19051f'); motifOrb(pc, '#d946ef', '#4c1d95', false); motifSwordArc(pc, '#f5d0fe', '#e056fd', true, 'down'); },
+  spellstrike_nova: (pc) => { paintBackdrop(pc, '#3730a3', '#0b0e2a'); motifNova(pc, '#ffffff', '#818cf8', 8); pc.line(12, 3, 12, 16, '#e0f2fe', 2); pc.hline(9, 13, 7, '#f2c14e'); },
+  arc_whirl: (pc) => { paintBackdrop(pc, '#854d0e', '#1a1604'); motifSwordArc(pc, '#fef08a', '#facc15', true, 'spin'); motifBolt(pc, '#ffffff', '#38bdf8', false); },
+  glacier_fang: (pc) => { paintBackdrop(pc, '#075985', '#051926'); pc.shadedPoly([[12, 3], [17, 12], [12, 21], [7, 12]], makeRamp('#7fe0ff')); motifSwordArc(pc, '#ffffff', '#38bdf8', false, 'down'); pc.sparkle(12, 8, '#ffffff', '#bae6fd'); },
+  pyre_spiral: (pc) => { paintBackdrop(pc, '#9a3412', '#1d0904'); motifOrb(pc, '#fb923c', '#fef08a', true); motifSwordArc(pc, '#fde047', '#ff5233', true, 'spin'); },
+  tome_barrage: (pc) => { paintBackdrop(pc, '#1d4ed8', '#081430'); pc.shadedRect(4, 10, 8, 10, makeRamp('#3b82f6')); pc.vline(8, 10, 10, '#fde047'); pc.line(12, 9, 20, 4, '#e0f2fe', 2); pc.line(13, 14, 21, 11, '#7fe0ff', 2); pc.line(12, 18, 20, 18, '#c084fc', 2); },
+  siphon_edge: (pc) => { paintBackdrop(pc, '#881337', '#1c050d'); motifSwordArc(pc, '#fecdd3', '#f43f5e', true, 'down'); pc.circle(16, 16, 3.2, '#f43f5e'); pc.circle(16, 15, 1.5, '#fecdd3'); pc.sparkle(8, 7, '#c084fc', '#f43f5e'); },
+  gravity_slam: (pc) => { paintBackdrop(pc, '#581c87', '#110621'); motifSlam(pc, '#a855f7', '#e879f9'); pc.circle(12, 10, 3.2, '#09070f'); pc.sparkle(12, 10, '#ffffff', '#c084fc'); },
+  tempest_step: (pc) => { paintBackdrop(pc, '#0369a1', '#071b2e'); motifBolt(pc, '#38bdf8', '#ffffff', true); motifDash(pc, '#7fe0ff', 'blink'); },
+  astral_cross: (pc) => { paintBackdrop(pc, '#1e3a8a', '#071029'); pc.line(3, 3, 20, 20, '#60a5fa', 3); pc.line(20, 3, 3, 20, '#c084fc', 3); pc.line(4, 4, 19, 19, '#ffffff', 1); pc.line(19, 4, 4, 19, '#ffffff', 1); pc.sparkle(12, 12, '#ffffff', '#fde047'); },
+  blade_vortex_ring: (pc) => { paintBackdrop(pc, '#4c1d95', '#0f0824'); motifOrb(pc, '#818cf8', '#e0f2fe', false); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; const x1 = Math.round(12 + Math.cos(a) * 5), y1 = Math.round(12 + Math.sin(a) * 5); const x2 = Math.round(12 + Math.cos(a) * 10), y2 = Math.round(12 + Math.sin(a) * 10); pc.line(x1, y1, x2, y2, i % 2 === 0 ? '#ffffff' : '#7fe0ff', 1); } },
+  cataclysm_brand: (pc) => { paintBackdrop(pc, '#7f1d1d', '#1c0505'); motifFlaskTrap(pc, '#ff5233'); motifNova(pc, '#fde047', '#ff7a3d', 6); },
+  thunder_judgment: (pc) => { paintBackdrop(pc, '#713f12', '#170f03'); for (let i = 0; i < 3; i++) { const sx = 6 + i * 6; pc.line(sx, 2, sx, 16, i === 1 ? '#ffffff' : '#fef08a', 2); pc.hline(sx - 2, 13, 5, '#f2c14e'); } pc.hline(3, 19, 18, '#38bdf8'); },
+  shatter_mirror: (pc) => { paintBackdrop(pc, '#075985', '#051726'); motifSwordArc(pc, '#bae6fd', '#7fe0ff', false, 'down'); motifSwordArc(pc, '#ffffff', '#38bdf8', false, 'up'); pc.sparkle(12, 12, '#ffffff', '#bae6fd'); },
+  chaos_rend: (pc) => { paintBackdrop(pc, '#701a75', '#17041c'); pc.line(3, 7, 19, 4, '#e056fd', 2); pc.line(3, 12, 21, 12, '#ffffff', 2); pc.line(3, 17, 19, 20, '#c084fc', 2); pc.sparkle(19, 12, '#8ee05a', '#e056fd'); },
+  mana_overdrive: (pc) => { paintBackdrop(pc, '#0284c7', '#051529'); motifBanner(pc, '#38bdf8'); pc.line(6, 18, 18, 6, '#ffffff', 2); pc.sparkle(17, 7, '#fde047', '#7fe0ff'); },
+  prism_spear: (pc) => { paintBackdrop(pc, '#6b21a8', '#140624'); motifBeam(pc, '#f0abfc', '#7fe0ff'); pc.shadedPoly([[15, 3], [21, 3], [21, 9]], makeRamp('#ffffff')); pc.sparkle(18, 6, '#ffffff', '#fde047'); },
+  starfall_execution: (pc) => { paintBackdrop(pc, '#854d0e', '#1a0e05'); motifComet(pc, '#fde047', '#38bdf8'); motifSwordArc(pc, '#ffffff', '#f59e0b', true, 'down'); },
+  eternal_conduit: (pc) => { paintBackdrop(pc, '#0369a1', '#061529'); pc.line(5, 19, 13, 4, '#7fe0ff', 2); pc.line(11, 19, 19, 4, '#e0f2fe', 2); pc.hline(4, 15, 5, '#f2c14e'); pc.hline(10, 15, 5, '#f2c14e'); pc.sparkle(12, 11, '#ffffff', '#c084fc'); },
+  rift_eclipse: (pc) => { paintBackdrop(pc, '#581c87', '#0c041a'); pc.circle(12, 12, 8, '#fb923c'); pc.circle(12, 12, 6.2, '#09070f'); pc.circle(12, 12, 4.5, '#c084fc'); pc.circle(12, 12, 2.5, '#09070f'); pc.sparkle(12, 4, '#ffffff', '#fde047'); },
+  supernova_breaker: (pc) => { paintBackdrop(pc, '#9a3412', '#1f0703'); motifSlam(pc, '#ff7a3d', '#fde047'); motifNova(pc, '#ffffff', '#ff5233', 8); },
+  cistern_spellstorm: (pc) => { paintBackdrop(pc, '#0369a1', '#081226'); pc.line(4, 3, 6, 17, '#ff7a3d', 2); pc.line(9, 2, 11, 18, '#7fe0ff', 2); pc.line(14, 3, 16, 17, '#fde047', 2); pc.line(18, 4, 20, 18, '#e056fd', 2); pc.hline(3, 20, 18, '#ffffff'); },
+  sovereign_verdict: (pc) => { paintBackdrop(pc, '#854d0e', '#140c1f'); motifBeam(pc, '#f2c14e', '#7fe0ff'); pc.line(3, 14, 21, 6, '#ff7a3d', 2); pc.line(3, 18, 21, 10, '#c084fc', 2); pc.sparkle(12, 12, '#ffffff', '#fde047'); }
 };
 
 function drawFallbackSkillIcon(pc: PixelCanvas, skillId: string, col: string) {

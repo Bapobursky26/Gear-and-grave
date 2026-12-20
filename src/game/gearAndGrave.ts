@@ -632,7 +632,7 @@ export function mountGearAndGrave(elements: {
   const GRID_W = 12,
     GRID_H = 6,
     CELL = 30;
-  const MAX_CHAR_SLOTS = 6;
+  const MAX_CHAR_SLOTS = 8;
   const FOG_COLS = 44,
     FOG_ROWS = 22;
 
@@ -1654,23 +1654,27 @@ export function mountGearAndGrave(elements: {
       eb.kind ||
       (eb.wClass === 'gunblade'
         ? 'gunblade'
-        : eb.wClass === 'crossbow'
-          ? 'bow'
-          : eb.wClass === 'dagger' || eb.wClass === 'scimitar'
-            ? 'melee'
-            : eb.wClass === 'sceptre'
-              ? 'sceptre'
-              : normSlot === 'off'
-                ? 'off'
-                : normSlot === 'belt'
-                  ? 'belt'
-                  : 'armor');
+        : eb.wClass === 'spellblade'
+          ? 'spellblade'
+          : eb.wClass === 'crossbow'
+            ? 'bow'
+            : eb.wClass === 'dagger' || eb.wClass === 'scimitar'
+              ? 'melee'
+              : eb.wClass === 'sceptre'
+                ? 'sceptre'
+                : normSlot === 'off'
+                  ? 'off'
+                  : normSlot === 'belt'
+                    ? 'belt'
+                    : 'armor');
     BASES[bk] = {
       slot: normSlot,
       kind: inferredKind,
       wClass: eb.wClass,
       gbType: eb.gbType,
       chamberMax: eb.chamberMax,
+      sbType: eb.sbType,
+      weaveMax: eb.weaveMax,
       oneHandedOverride: !!eb.oneHandedOverride,
       beltClass: eb.beltClass,
       two: !!(eb.two || eb.twoHand || eb.twoH),
@@ -1694,7 +1698,7 @@ export function mountGearAndGrave(elements: {
       mult: eb.mult || 0.85,
       weight: eb.weight || 4,
       sock: eb.sock ?? 2,
-      w: eb.w || (normSlot === 'armor' ? 2 : normSlot === 'main' ? (eb.wClass === 'crossbow' || eb.wClass === 'gunblade' ? 2 : 1) : normSlot === 'belt' ? 2 : 2),
+      w: eb.w || (normSlot === 'armor' ? 2 : normSlot === 'main' ? (eb.wClass === 'crossbow' || eb.wClass === 'gunblade' || (eb.wClass === 'spellblade' && eb.two) ? 2 : 1) : normSlot === 'belt' ? 2 : 2),
       h: eb.h || (normSlot === 'armor' ? 3 : normSlot === 'main' ? (eb.wClass === 'dagger' ? 2 : 3) : normSlot === 'belt' ? 1 : 2)
     };
   });
@@ -1704,9 +1708,11 @@ export function mountGearAndGrave(elements: {
     const B = BASES[base];
     if (!B) return ['Core', 'Binding'];
     if (B.kind === 'melee') return ['Blade', 'Hilt'];
+    if (B.kind === 'spellblade') return ['Edge', 'Core'];
     if (B.kind === 'bow') return ['Limb', 'String'];
     if (B.kind === 'magic' || B.kind === 'sceptre') return ['Core', 'Sigil'];
     if (base === 'quiver') return ['Fletching', 'Strap'];
+    if (base === 'spell_sigil') return ['Sigil', 'Frame'];
     if (base === 'focus' || base.startsWith('ball_')) return ['Vessel', 'Binding'];
     if (base === 'shield') return ['Boss', 'Rim'];
     if (isBeltBase(base)) return ['Strap', 'Buckle'];
@@ -2901,12 +2907,13 @@ export function mountGearAndGrave(elements: {
     if (base && base.startsWith('ball_')) return [BALL_PRE, BALL_SUF];
     if (isCrossbow(base)) return [WEP_PRE, XBOW_SUF];
     if (isBow(base)) return [WEP_PRE, BOW_WEP_SUF];
+    if (isSpellbladeWeapon(base)) return [WEP_PRE, { ...WEP_SUF, ...MELEE_WEP_SUF }];
     if (isMelee(base)) return [WEP_PRE, MELEE_WEP_SUF];
     if (B.slot === 'main') return [WEP_PRE, WEP_SUF];
     if (base === 'ring') return [RING_PRE, { ...RING_SUF, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
     if (base === 'amulet') return [AMULET_PRE, { ...CHAOS_ARM_SUF_POOL, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
     if (base === 'quiver' || isAmmoOffhand(base)) return [OFF_PRE, { ...ARM_SUF_EV_ES, reloadSpeed: EXTRA_MOD_META.reloadSpeed }];
-    if (base === 'focus') return [OFF_PRE, ARM_SUF_EV_ES];
+    if (base === 'focus' || base === 'spell_sigil') return [OFF_PRE, ARM_SUF_EV_ES];
     if (isBeltBase(base)) {
       const baseBeltPre: Record<string, any[]> = {
         life: RING_PRE.life,
@@ -2962,6 +2969,12 @@ export function mountGearAndGrave(elements: {
         return [
           { ...baseBeltPre, str: RING_PRE.str, dex: RING_PRE.dex, crit: RING_PRE.crit, critDmg: RING_PRE.critDmg, flatPhys: OFF_PRE.flatPhys, flatElem: OFF_PRE.flatElem },
           { ...baseBeltSuf, haste: RING_SUF.haste, reloadSpeed: EXTRA_MOD_META.reloadSpeed, move: RING_SUF.move, allStatPct: WEP_SUF.allStatPct }
+        ];
+      }
+      if (base === 'belt_spellblade') {
+        return [
+          { ...baseBeltPre, str: RING_PRE.str, int: RING_PRE.int, elem: RING_PRE.elem, crit: RING_PRE.crit, flatElem: OFF_PRE.flatElem, flatPhys: OFF_PRE.flatPhys },
+          { ...baseBeltSuf, haste: RING_SUF.haste, cdr: RING_SUF.cdr, critDmg: RING_PRE.critDmg, allStatPct: WEP_SUF.allStatPct }
         ];
       }
       return [baseBeltPre, baseBeltSuf];
@@ -3058,7 +3071,7 @@ export function mountGearAndGrave(elements: {
       const badType =
         (k === 'bonusMeleeSkillLvl' && (isBow(it.base) || isCrossbow(it.base) || it.base === 'wand' || it.base === 'staff')) ||
         (k === 'bonusProjSkillLvl' && isMelee(it.base) && !isGunblade(it.base)) ||
-        (k === 'bonusSpellSkillLvl' && (isMelee(it.base) || isBow(it.base) || isCrossbow(it.base)) && !isGunblade(it.base));
+        (k === 'bonusSpellSkillLvl' && (isMelee(it.base) || isBow(it.base) || isCrossbow(it.base)) && !isGunblade(it.base) && !isSpellbladeWeapon(it.base));
       if (alreadyHasSkillLvl || badType) {
         const altKeys = keys.filter((x) => !SKILL_LVL_KEYS.has(x));
         if (altKeys.length) k = pick(altKeys);
@@ -4007,7 +4020,9 @@ export function mountGearAndGrave(elements: {
       const impSuffix = baseImpParts.length ? ` · ${baseImpParts.join(', ')}` : '';
       const gbNote = isGunblade(it.base)
         ? ` · ${B.chamberMax || 3}-Hit Chamber${!isItemTwoHanded(it) && B.two ? ' · 1H Override' : ''}`
-        : '';
+        : isSpellbladeWeapon(it.base)
+          ? ` · ${B.weaveMax || 5}-Stack Spellweave${!isItemTwoHanded(it) && B.two ? ' · 1H Override' : ''}`
+          : '';
       return {
         k: 'weapon',
         v: Math.round(ws.total),
@@ -4094,6 +4109,28 @@ export function mountGearAndGrave(elements: {
         v: ch,
         effects: { chamberGainPct: ch, critDmg: cd, haste: hs },
         t: `[Gunblade] +${ch}% Chamber Gain · +${cd}% Crit Dmg · +${hs}% Atk Spd · ${it.flasks || 1} flask slots`
+      };
+    }
+    if (it.base === 'belt_spellblade') {
+      const sw = Math.round((16 + Math.floor(n * 0.45)) * em);
+      const el = Math.round((12 + Math.floor(n * 0.4)) * em);
+      const es = Math.round((14 + n * 4) * em);
+      return {
+        k: 'belt_implicits',
+        v: sw,
+        effects: { spellweaveGainPct: sw, elem: el, maxES: es },
+        t: `[Spellblade] +${sw}% Spellweave Gain · +${el}% Elem Dmg · +${es} ES · ${it.flasks || 1} flask slots`
+      };
+    }
+    if (it.base === 'spell_sigil') {
+      const el = Math.round((10 + n * 2.2) * em);
+      const sw = Math.round((14 + Math.floor(n * 0.35)) * em);
+      const es = Math.round((16 + n * 4.5) * em);
+      return {
+        k: 'belt_implicits',
+        v: el,
+        effects: { elem: el, spellweaveGainPct: sw, maxES: es },
+        t: `[Sigil] +${el}% Elem Dmg · +${sw}% Spellweave Gain · +${es} ES`
       };
     }
     if (isAmmoOffhand(it.base)) {
@@ -4653,6 +4690,13 @@ export function mountGearAndGrave(elements: {
       off: 'ammo_pouch',
       skill: 'trigger_slash',
       text: 'Hybrid blade-and-caliber duelist. Slashes charge the Chamber, then auto-shift to Gun Form for explosive caliber blasts. +18% Damage, +15% Chamber Gain & +10% Crit Chance.'
+    },
+    spellblade: {
+      name: 'Spellblade',
+      weapon: 'wandblade',
+      off: 'spell_sigil',
+      skill: 'aether_cleave',
+      text: 'Arcane-steel battlemage wielding fused Wandblades, Tomeblades, Staffblades & Catalyst Mauls. Strikes weave Spellweave stacks into devastating elemental discharges. +16% Melee & Elem Dmg, +15% Spellweave Gain & +12% ES.'
     }
   };
 
@@ -4687,7 +4731,9 @@ export function mountGearAndGrave(elements: {
                 ? 'belt_cutthroat'
                 : id === 'gunblade'
                   ? 'belt_gunbreaker'
-                  : 'belt';
+                  : id === 'spellblade'
+                    ? 'belt_spellblade'
+                    : 'belt';
     const belt = plain(startBeltBase);
     belt.flasks = 2;
     const gear: any = { main: plain(k.weapon), belt };
@@ -4814,6 +4860,12 @@ export function mountGearAndGrave(elements: {
   function isGunblade(w: string) {
     return w === 'pistolblade' || w === 'rifleblade' || w === 'shotgunblade';
   }
+  function isSpellbladeWeapon(w: string) {
+    return w === 'wandblade' || w === 'tomeblade' || w === 'staffblade' || w === 'catalyst_maul';
+  }
+  function isSpellSigil(w: string) {
+    return w === 'spell_sigil';
+  }
   function isAmmoOffhand(w: string) {
     return !!w && w.startsWith('ammo_');
   }
@@ -4826,7 +4878,7 @@ export function mountGearAndGrave(elements: {
     return true;
   }
   function canDualWieldWeapon(w: string) {
-    return w === 'shortsword' || w === 'sword' || isDagger(w) || isScimitar(w) || w === 'hand_crossbow';
+    return w === 'shortsword' || w === 'sword' || w === 'wandblade' || isDagger(w) || isScimitar(w) || w === 'hand_crossbow';
   }
   function isMelee(w: string) {
     return (
@@ -7027,7 +7079,7 @@ export function mountGearAndGrave(elements: {
   function computeStatsCacheKey(): string {
     if (!hero) return '';
     const gObj = hero.gear || {};
-    return `${hero.id || ''}|${hero.lvl || 1}|${hero.prestige || 0}|${hero.points || 0}|${hero.spec || ''}|${hero.asc || ''}|${gObj.main?.id || ''}|${gObj.off?.id || ''}|${gObj.body?.id || ''}|${gObj.helm?.id || ''}|${gObj.boots?.id || ''}|${gObj.gloves?.id || ''}|${hero.nodes?.length || 0}|${hero.drafts?.length || 0}|${hero.activeAuras?.length || 0}|${P?.spectral ? 1 : 0}|${P?.downed ? 1 : 0}|${P?.frenzy || 0}|${P?.reaperStacks || 0}|${P?.bloodrageStacks || 0}|${P?.plunderStacks || 0}|${P?.wallBuffT > 0 ? 1 : 0}|${P?.dreadVaultBuffT > 0 ? 1 : 0}|${P?.salvoOverdriveT > 0 ? 1 : 0}|${P?.perfectDodgeT > 0 ? 1 : 0}|${S?.mode || ''}|${S?.depth || 0}|${S?.mapMods?.length || 0}|${S?.endlessFloor || 0}|${S?.trial || 0}|${sandboxActive ? 1 : 0}`;
+    return `${hero.id || ''}|${hero.lvl || 1}|${hero.prestige || 0}|${hero.points || 0}|${hero.spec || ''}|${hero.asc || ''}|${gObj.main?.id || ''}|${gObj.off?.id || ''}|${gObj.body?.id || ''}|${gObj.helm?.id || ''}|${gObj.boots?.id || ''}|${gObj.gloves?.id || ''}|${hero.nodes?.length || 0}|${hero.drafts?.length || 0}|${hero.activeAuras?.length || 0}|${P?.spectral ? 1 : 0}|${P?.downed ? 1 : 0}|${P?.frenzy || 0}|${P?.reaperStacks || 0}|${P?.bloodrageStacks || 0}|${P?.plunderStacks || 0}|${P?.wallBuffT > 0 ? 1 : 0}|${P?.dreadVaultBuffT > 0 ? 1 : 0}|${P?.salvoOverdriveT > 0 ? 1 : 0}|${P?.prismWardT > 0 ? 1 : 0}|${P?.aetherOverdriveT > 0 ? 1 : 0}|${P?.eternalConduitT > 0 ? 1 : 0}|${P?.runeforgeAegisT > 0 ? 1 : 0}|${P?.perfectDodgeT > 0 ? 1 : 0}|${S?.mode || ''}|${S?.depth || 0}|${S?.mapMods?.length || 0}|${S?.endlessFloor || 0}|${S?.trial || 0}|${sandboxActive ? 1 : 0}`;
   }
 
   function stats() {
@@ -7248,6 +7300,10 @@ export function mountGearAndGrave(elements: {
       prestigeBaseEsPct: 0,
       prestigeBaseMinionPct: 0,
       chamberGainPct: 0,
+      spellweaveGainPct: 0,
+      spellweaveOvercharge: 0,
+      runeforgedAegis: 0,
+      bladeSpellConvergence: 0,
       brandPowerPct: 0,
       gunbladeOverclock: 0,
       armorPen: 0,
@@ -7270,6 +7326,9 @@ export function mountGearAndGrave(elements: {
       ascPowderChain: 0,
       ascVanguardSiege: 0,
       ascRailHyper: 0,
+      ascSpellbladeArsenal: 0,
+      ascSpellbladeChrono: 0,
+      ascSpellbladeCatalyst: 0,
       partyAuraNames: [] as string[],
       jewelEval: null as any,
       runes: {}
@@ -7920,8 +7979,8 @@ export function mountGearAndGrave(elements: {
     const mainBase = main ? main.base : 'fists';
     const mainDef = main ? BASES[mainBase] : null;
 
-    if (isMelee(mainBase)) s.dmgPct += s.meleeDmgPct;
-    if (mainDef && mainDef.two) {
+    if (isMelee(mainBase) || isSpellbladeWeapon(mainBase)) s.dmgPct += s.meleeDmgPct;
+    if (mainDef && isItemTwoHanded(main)) {
       s.dmgPct += s.twoHandDmgPct;
       s.haste += s.twoHandSpdPct;
       if (s.duelistGambit) s.dmgPct -= 25;
@@ -7929,7 +7988,7 @@ export function mountGearAndGrave(elements: {
       s.haste += 25;
       s.crit += 45;
     }
-    if (mainBase === 'shortsword' || mainBase === 'sword') {
+    if (mainBase === 'shortsword' || mainBase === 'sword' || mainBase === 'wandblade') {
       s.dmgPct += s.oneHandSwordDmg;
       s.haste += s.oneHandSwordSpd;
     }
@@ -7939,7 +7998,7 @@ export function mountGearAndGrave(elements: {
       s.crit += s.bowCrit;
       if (off && off.base === 'quiver') s.haste += s.quiverBowSpd;
     }
-    if (isMagic(mainBase)) s.dmgPct += s.magicWepDmgPct;
+    if (isMagic(mainBase) || isSpellbladeWeapon(mainBase)) s.dmgPct += s.magicWepDmgPct;
 
     if (off && isShieldBase(off.base)) {
       s.armor += Math.round((shieldBaseArmor * s.shieldArmorPct) / 100);
@@ -7997,7 +8056,7 @@ export function mountGearAndGrave(elements: {
     if (rm.hastePct) s.haste += rm.hastePct;
     if (rm.dmgPct) s.dmgPct += rm.dmgPct;
     if (rm.skillDmgPct) s.skillDmgPct += rm.skillDmgPct;
-    if (rm.meleeDmgPct && (isMelee(mainBase) || isGunblade(mainBase))) s.dmgPct += rm.meleeDmgPct;
+    if (rm.meleeDmgPct && (isMelee(mainBase) || isGunblade(mainBase) || isSpellbladeWeapon(mainBase))) s.dmgPct += rm.meleeDmgPct;
     if (rm.bowDmgPct && (isBow(mainBase) || isGunblade(mainBase))) s.dmgPct += rm.bowDmgPct;
     if (rm.projPct) s.projPct += rm.projPct;
     if (rm.elemDmgPct) s.elem += rm.elemDmgPct;
@@ -8041,6 +8100,25 @@ export function mountGearAndGrave(elements: {
       s.dmgPct += 18;
       s.chamberGainPct += 15;
       s.crit += 10;
+    }
+    if (hero.cls === 'spellblade') {
+      s.dmgPct += 16;
+      s.elem += 16;
+      s.spellweaveGainPct += 15;
+      s.esPct += 12;
+      s.cdr += 10;
+    }
+    // Spellblade Draft Boons
+    const sbCondRk = boonRank('boon_spellweave_conduit');
+    if (sbCondRk > 0) {
+      s.spellweaveGainPct += 25 * sbCondRk;
+      s.elem += 14 * sbCondRk;
+    }
+    const sbTempRk = boonRank('boon_runeblade_tempo');
+    if (sbTempRk > 0) {
+      s.haste += 10 * sbTempRk;
+      s.cdr += 10 * sbTempRk;
+      s.manaOnHit += 4 * sbTempRk;
     }
 
     if (hasU('glass')) {
@@ -8536,6 +8614,29 @@ export function mountGearAndGrave(elements: {
       s.brandPowerPct += 25;
       s.resAll += 22;
     }
+    // 14 Bespoke Spellblade Uniques
+    if (hasU('sb_whisper_spark')) { s.elem += 45; s.haste += 22; s.spellweaveGainPct += 35; s.overloadProc += 28; }
+    if (hasU('sb_ember_stiletto')) { s.elem += 55; s.burnPct += 50; s.critDmg += 45; s.spellweaveGainPct += 30; }
+    if (hasU('sb_chronofang')) { s.haste += 28; s.cdr += 24; s.crit += 38; s.doubleHitChance += 22; s.move += 12; }
+    if (hasU('sb_grimoire_oath')) { s.elem += 65; s.skillDmgPct += 50; s.spellweaveGainPct += 45; s.manaOnHit += 8; }
+    if (hasU('sb_frost_codex')) { s.elem += 60; s.chillBonus += 40; s.dmgVsChilled += 45; s.maxES += 110; }
+    if (hasU('sb_archivist_folio')) { s.elem += 72; s.skillDmgPct += 62; s.cdr += 22; s.aoePct += 34; s.bonusSpellSkillLvl += 2; }
+    if (hasU('sb_solstice_glaive')) { s.dmgPct += 75; s.elem += 75; s.aoePct += 42; s.elemPen += 22; s.spellweaveGainPct += 40; }
+    if (hasU('sb_tempest_astrolabe')) { s.dmgPct += 70; s.elem += 70; s.haste += 26; s.critDmg += 80; s.overloadProc += 35; }
+    if (hasU('sb_celestial_horizon')) { s.dmgPct += 88; s.elem += 88; s.aoePct += 50; s.critDmg += 95; s.bonusMeleeSkillLvl += 2; s.bonusSpellSkillLvl += 2; }
+    if (hasU('sb_singularity_maul')) { s.dmgPct += 90; s.elem += 80; s.aoePct += 55; s.elemPen += 24; s.spellweaveGainPct += 50; }
+    if (hasU('sb_volcanic_reactor')) { s.dmgPct += 85; s.elem += 85; s.burnPct += 70; s.armor += 90; s.maxLifePct += 18; }
+    if (hasU('sb_cistern_monolith')) { s.dmgPct += 95; s.elem += 95; s.armor += 110; s.maxES += 160; s.spellweaveGainPct += 55; s.doubleHitChance += 28; }
+    if (hasU('sb_aether_sigil')) { s.maxES += 150; s.esPct += 35; s.spellweaveGainPct += 45; s.elem += 48; s.resAll += 18; }
+    if (hasU('sb_runemantle')) { s.armorPct += 50; s.esPct += 50; s.elem += 55; s.dmgReduce += 10; s.spellweaveGainPct += 35; s.resAll += 20; }
+    // Arcane-Blade Unity Keystone cross-scaling
+    if (s.bladeSpellConvergence) {
+      const bonusFromElem = Math.round(Math.max(0, s.elem) * 0.5);
+      const bonusFromMelee = Math.round(Math.max(0, s.meleeDmgPct) * 0.5);
+      s.dmgPct += bonusFromElem;
+      s.skillDmgPct += bonusFromMelee;
+      s.elem += bonusFromMelee;
+    }
     // Connected 6-Archetype Base Armor Set Bonuses (2pc / 4pc / 5pc across Helm + Chest + Gloves + Greaves + Boots)
     const baseArmorSetEval = computeBaseArmorSetBonuses(hero.gear);
     s.baseArmorSets = baseArmorSetEval.activeSets;
@@ -8550,6 +8651,26 @@ export function mountGearAndGrave(elements: {
       s.haste += 32;
       s.chamberGainPct += 85;
       s.critDmg += 45;
+    }
+    if (P && (P.prismWardT || 0) > 0) {
+      s.dmgReduce += 22;
+      s.resAll += 20;
+      s.esRechargePct += 45;
+    }
+    if (P && (P.aetherOverdriveT || 0) > 0) {
+      s.haste += 34;
+      s.elem += 55;
+      s.spellweaveGainPct += 85;
+      s.cdr += 24;
+    }
+    if (P && (P.eternalConduitT || 0) > 0) {
+      s.dmgPct += 45;
+      s.elem += 65;
+      s.critDmg += 55;
+      s.manaCostPct += 40;
+    }
+    if (P && (P.runeforgeAegisT || 0) > 0) {
+      s.dmgReduce += 15;
     }
 
     if (hero.cls === 'thief') {
@@ -8771,7 +8892,7 @@ export function mountGearAndGrave(elements: {
     s.maxES = Math.max(0, Math.round(s.maxES * pEsMult * Math.max(0.1, 1 + (s.esPct || 0) / 100 + s.int * 0.002)));
     s.esRechargeDelaySec = Math.max(1.5, Number((ES_RECHARGE_DELAY * (1 - clamp((s.esRechargeDelayPct || 0) / 100, 0, 0.7))).toFixed(2)));
     // Mana Pool, Mana Regeneration, Mana Leech & Skill Mana Economy (universal across ALL classes & skills!)
-    const clsManaBase = hero.cls === 'mage' ? 145 : hero.cls === 'summoner' ? 135 : hero.cls === 'gunblade' ? 120 : 110;
+    const clsManaBase = hero.cls === 'mage' ? 145 : hero.cls === 'summoner' || hero.cls === 'spellblade' ? 135 : hero.cls === 'gunblade' ? 120 : 110;
     const rawManaBase =
       clsManaBase +
       (hero.lvl || 1) * 7 +
@@ -8996,15 +9117,19 @@ export function mountGearAndGrave(elements: {
       if (main && isItemTwoHanded(main)) return { ok: false, why: 'Main hand is two-handed' };
       if (it.base === 'quiver') return main && isBow(main.base) ? { ok: true } : { ok: false, why: 'Equip a Bow or Crossbow first' };
       if (isAmmoOffhand(it.base)) return main && isGunblade(main.base) ? { ok: true } : { ok: false, why: 'Equip a 1H Gunblade first' };
-      if (it.base === 'focus') return main && (main.base === 'wand' || isSceptre(main.base)) ? { ok: true } : { ok: false, why: 'Equip a Wand or Sceptre first' };
+      if (isSpellSigil(it.base))
+        return !main || isSpellbladeWeapon(main.base) || main.base === 'shortsword' || main.base === 'sword' || main.base === 'wand' || isSceptre(main.base) || isDagger(main.base) || isScimitar(main.base)
+          ? { ok: true }
+          : { ok: false, why: 'Needs 1H Spellblade, Blade, Wand, Sceptre, or empty hand' };
+      if (it.base === 'focus') return main && (main.base === 'wand' || isSceptre(main.base) || isSpellbladeWeapon(main.base)) ? { ok: true } : { ok: false, why: 'Equip a Wand, Sceptre, or 1H Spellblade first' };
       if (it.base && it.base.startsWith('ball_'))
         return !main || isSceptre(main.base) || main.base === 'wand'
           ? { ok: true }
           : { ok: false, why: 'Needs Sceptre, Wand, or empty hand' };
-      if (it.base === 'shield' || it.base === 'buckler' || it.base === 'buckler_gilded')
-        return !main || main.base === 'shortsword' || main.base === 'sword' || isDagger(main.base) || isScimitar(main.base) || isSceptre(main.base) || isGunblade(main.base)
+      if (it.base === 'shield' || it.base === 'buckler' || it.base === 'buckler_gilded' || (it.base && it.base.startsWith('buckler_')))
+        return !main || main.base === 'shortsword' || main.base === 'sword' || isDagger(main.base) || isScimitar(main.base) || isSceptre(main.base) || isGunblade(main.base) || isSpellbladeWeapon(main.base)
           ? { ok: true }
-          : { ok: false, why: 'Needs 1H Melee, Gunblade, Sceptre, or empty hand' };
+          : { ok: false, why: 'Needs 1H Melee, Spellblade, Gunblade, Sceptre, or empty hand' };
       if (canDualWieldWeapon(it.base))
         return main && canDualWieldWeapon(main.base)
           ? { ok: true }
@@ -9274,6 +9399,18 @@ export function mountGearAndGrave(elements: {
       gunbladeMode: 'blade' as 'blade' | 'gun',
       chamber: 0,
       chamberMax: 3,
+      spellweave: 0,
+      spellweaveMax: 5,
+      astralSwords: 0,
+      astralSwordTick: 0,
+      chronoEcho: null as null | { x: number; y: number; t: number; maxT: number; slashCd: number },
+      catalystCount: 0,
+      prismWardT: 0,
+      aetherOverdriveT: 0,
+      eternalConduitT: 0,
+      runeforgeAegisT: 0,
+      bladeVortexRingT: 0,
+      bladeVortexRingTick: 0,
       recoilKick: 0,
       salvoOverdriveT: 0,
       bloodrageStacks: 0,
@@ -9367,9 +9504,9 @@ export function mountGearAndGrave(elements: {
     if (!s || !sk) return 0;
     let bonus = Math.round(s.bonusAllSkillLvl || 0);
     const tags = sk.tags || [];
-    if (tags.includes('melee') || tags.includes('strike')) bonus += Math.round(s.bonusMeleeSkillLvl || 0);
+    if (tags.includes('melee') || tags.includes('strike') || tags.includes('spellblade')) bonus += Math.round(s.bonusMeleeSkillLvl || 0);
     if (tags.includes('projectile') || tags.includes('bow') || tags.includes('gunblade')) bonus += Math.round(s.bonusProjSkillLvl || 0);
-    if (tags.includes('spell') || tags.includes('elem')) bonus += Math.round(s.bonusSpellSkillLvl || 0);
+    if (tags.includes('spell') || tags.includes('elem') || tags.includes('spellblade')) bonus += Math.round(s.bonusSpellSkillLvl || 0);
     if (tags.includes('minion') || tags.includes('aura')) bonus += Math.round(s.bonusMinionSkillLvl || 0);
     if (supObj && supObj.bonusSkillLvl) bonus += Math.round(supObj.bonusSkillLvl);
     return Math.max(0, bonus);
@@ -20539,6 +20676,535 @@ export function mountGearAndGrave(elements: {
             }
           });
         }
+      } else if (id === 'aether_cleave') {
+        // Spellblade T1: Wide arcane crescent cleave + piercing aether wave (+2 Spellweave)
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        const reach = Math.round(78 * aoeScale);
+        sfx('heavy_swing');
+        spawnSlash(P.x, P.y - 10, reach, aimAng, '#818cf8', 7, 0.22);
+        burstParticles(P.x + Math.cos(aimAng) * 28, P.y - 10 + Math.sin(aimAng) * 28, 12, '#7fe0ff', 45, 160, { altCol: '#c084fc', size: 2.3 });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            strike(f, 1.55 * multScale, true, false, sup);
+          }
+        });
+        const cnt = 1 + extraProj;
+        for (let i = 0; i < cnt; i++) {
+          const a = aimAng + (i - (cnt - 1) / 2) * 0.14;
+          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 440, vy: Math.sin(a) * 440, ang: a, mine: true, magic: true, mult: 1.15 * multScale, t: 0.72, hits: [], pierce: 3 + bonusPierce, chainLeft: bonusChain, sup, col: '#818cf8' });
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'spark_lunge') {
+        // Spellblade T1: High-speed lightning dash-thrust shocking foes + chaining sparks
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        sfx('lightning');
+        P.inv = Math.max(P.inv || 0, 0.24);
+        const startX = P.x, startY = P.y;
+        const dashDist = 112;
+        P.x = clamp(P.x + Math.cos(aimAng) * dashDist, 24, WW - 24);
+        P.y = clamp(P.y + Math.sin(aimAng) * dashDist * 0.7, 24, curFloor);
+        fx.push({ bolt: [[startX, startY - 10], [P.x, P.y - 10]], c: '#38bdf8', t: 0.22, maxT: 0.22 });
+        spawnSlash(P.x, P.y - 10, Math.round(68 * aoeScale), aimAng, '#7fe0ff', 6, 0.18);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && (Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 70 * aoeScale + f.w / 2 || Math.hypot(f.x - (startX + P.x) * 0.5, f.y - f.h / 2 - (startY + P.y) * 0.5 + 10) < 58)) {
+            f.st.shock = { t: Math.max(f.st.shock?.t || 0, 3.2) };
+            strike(f, 1.45 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'frost_riposte') {
+        // Spellblade T1: Glacial ward parry + shattering frost counter-nova + ES restore
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        sfx('frost');
+        P.inv = Math.max(P.inv || 0, 0.28);
+        if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.18);
+        const rad = Math.round(86 * aoeScale);
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
+        burstParticles(P.x, P.y - 10, 16, '#bae6fd', 55, 175, { altCol: '#ffffff', size: 2.4 });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
+            f.st.chill = { t: Math.max(f.st.chill?.t || 0, 4.0) };
+            strike(f, 1.55 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'cinder_edge') {
+        // Spellblade T1: Ignited flame arc launching 3 burning cinder waves
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        sfx('fire');
+        const reach = Math.round(74 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng, '#ff7a3d', 7, 0.2);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            f.st.burn = { t: 4.0, dps: Math.max(f.st.burn?.dps || 0, ST.dmg * 0.55) };
+            strike(f, 1.35 * multScale, true, false, sup);
+          }
+        });
+        const cnt = 3 + extraProj;
+        for (let i = 0; i < cnt; i++) {
+          const a = aimAng + (i - (cnt - 1) / 2) * 0.2;
+          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 390, vy: Math.sin(a) * 390, ang: a, mine: true, magic: true, mult: 0.95 * multScale, t: 0.78, hits: [], pierce: 2 + bonusPierce, chainLeft: bonusChain, burnOnBoom: true, boom: Math.round(24 * aoeScale), sup, col: '#ff7a3d' });
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'rune_thrust') {
+        // Spellblade T1: Piercing runic skewer that brands foes with explosive sigils
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        sfx('swing');
+        const len = Math.round(135 * aoeScale);
+        const ex = P.x + Math.cos(aimAng) * len, ey = P.y - 10 + Math.sin(aimAng) * len;
+        fx.push({ bolt: [[P.x, P.y - 10], [ex, ey]], c: '#c084fc', t: 0.2, maxT: 0.2 });
+        shots.push({ x: P.x + Math.cos(aimAng) * 12, y: P.y - 10 + Math.sin(aimAng) * 12, vx: Math.cos(aimAng) * 620, vy: Math.sin(aimAng) * 620, ang: aimAng, mine: true, magic: true, mult: 1.75 * multScale, t: 0.35, hits: [], pierce: 8 + bonusPierce, chainLeft: bonusChain, boom: Math.round(32 * aoeScale), sup, col: '#c084fc' });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'blink_slash') {
+        // Spellblade T1: Instant phase-blink + crossing twin astral slashes
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        sfx('dash');
+        P.inv = Math.max(P.inv || 0, 0.32);
+        const ox = P.x, oy = P.y;
+        P.x = clamp(P.x + Math.cos(aimAng) * 128, 24, WW - 24);
+        P.y = clamp(P.y + Math.sin(aimAng) * 90, 24, curFloor);
+        fx.push({ ring: [ox, oy - 10, 24], c: '#a855f7', t: 0.22, maxT: 0.22 });
+        fx.push({ ring: [P.x, P.y - 10, 32], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
+        const reach = Math.round(74 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng - 0.3, '#818cf8', 6, 0.2);
+        spawnSlash(P.x, P.y - 10, reach, aimAng + 0.3, '#38bdf8', 6, 0.2);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            strike(f, 1.65 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'prism_ward') {
+        // Spellblade T1: Prismatic Runeforge Aegis (+22% DR, +20% All Res, +45% ES Recharge for 5.5s + radial pushback)
+        sfx('shield');
+        P.prismWardT = 5.5;
+        if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.28);
+        const rad = Math.round(92 * aoeScale);
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#7fe0ff', t: 0.32, maxT: 0.32 });
+        blast(P.x, P.y - 10, rad, 1.15 * multScale, '#818cf8', undefined, sup);
+        ST = stats();
+        say(P.x, P.y - 32, 'PRISM WARD!', '#7fe0ff');
+      } else if (id === 'void_cut') {
+        // Spellblade T1: Shadow-void dimensional cut applying Wither + Chaos bleed
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweaveMax = swMax;
+        sfx('heavy_swing');
+        const reach = Math.round(82 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng, '#a855f7', 7, 0.22);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            f.st.wither = { t: Math.max(f.st.wither?.t || 0, 4.5) };
+            strike(f, 1.7 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'spellstrike_nova') {
+        // Spellblade T2: Consumes Spellweave stacks to detonate a colossal Tri-Elemental Nova (+35% per stack!)
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        const stacks = Math.floor(P.spellweave || 0);
+        const mult = (1.65 + stacks * 0.42) * multScale;
+        const rad = Math.round((95 + stacks * 12) * aoeScale);
+        P.spellweave = 0;
+        sfx('boom');
+        addShake(5.5, 0.25);
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#c084fc', t: 0.34, maxT: 0.34 });
+        fx.push({ ring: [P.x, P.y - 10, rad * 0.65], c: '#38bdf8', t: 0.26, maxT: 0.26 });
+        burstParticles(P.x, P.y - 10, 22, '#e0f2fe', 70, 220, { altCol: '#c084fc', size: 2.8 });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
+            f.st.shock = { t: 3.5 };
+            f.st.chill = { t: 3.5 };
+            f.st.burn = { t: 3.5, dps: ST.dmg * 0.5 };
+            strike(f, mult, true, false, sup);
+          }
+        });
+        if (stacks >= swMax) say(P.x, P.y - 34, `MAX NOVA ×${stacks}!`, '#fde047');
+      } else if (id === 'arc_whirl') {
+        // Spellblade T2: 3 rapid 360° lightning spins chaining arcs to nearby foes
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        const rad = Math.round(86 * aoeScale);
+        for (let wi = 0; wi < 3; wi++) {
+          delayedActions.push({
+            t: wi * 0.1,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              sfx('lightning');
+              fx.push({ ring: [P.x, P.y - 10, rad], c: '#38bdf8', t: 0.2, maxT: 0.2 });
+              spawnSlash(P.x, P.y - 10, rad, aimAng + wi * 2.1, '#7fe0ff', 7, 0.16);
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
+                  f.st.shock = { t: 3.0 };
+                  strike(f, 1.05 * multScale, true, false, sup);
+                }
+              });
+            }
+          });
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'glacier_fang') {
+        // Spellblade T2: Erupts a line of 5 jagged cryo-swords shattering chilled prey
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('frost');
+        for (let gi = 0; gi < 5; gi++) {
+          delayedActions.push({
+            t: gi * 0.055,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const gx = clamp(P.x + Math.cos(aimAng) * (36 + gi * 32), 20, WW - 20);
+              const gy = clamp(P.y - 8 + Math.sin(aimAng) * (36 + gi * 24), 20, curFloor);
+              fx.push({ ring: [gx, gy, Math.round(36 * aoeScale)], c: '#7fe0ff', t: 0.26, maxT: 0.26 });
+              burstParticles(gx, gy, 10, '#e0f2fe', 40, 145, { altCol: '#38bdf8', size: 2.3 });
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - gx, f.y - f.h / 2 - gy) < 42 * aoeScale + f.w / 2) {
+                  f.st.chill = { t: 4.5 };
+                  strike(f, 1.25 * multScale, true, false, sup);
+                }
+              });
+            }
+          });
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'pyre_spiral') {
+        // Spellblade T2: Launches 6 spiraling solar fireblades in an expanding vortex
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('fire');
+        const blades = 6 + extraProj;
+        for (let i = 0; i < blades; i++) {
+          const a = aimAng + (i * Math.PI * 2) / blades;
+          shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 10 + Math.sin(a) * 16, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, ang: a, mine: true, magic: true, mult: 1.25 * multScale, t: 0.95, hits: [], pierce: 4 + bonusPierce, chainLeft: bonusChain, boom: Math.round(32 * aoeScale), burnOnBoom: true, sup, col: '#fb923c' });
+        }
+        fx.push({ ring: [P.x, P.y - 10, Math.round(76 * aoeScale)], c: '#ff7a3d', t: 0.28, maxT: 0.28 });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'tome_barrage') {
+        // Spellblade T2: Conjures an arcane grimoire firing 7 rapid homing rune-bolts
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        const bolts = 7 + extraProj;
+        for (let bi = 0; bi < bolts; bi++) {
+          delayedActions.push({
+            t: bi * 0.045,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              sfx('magic');
+              const a = aimAng + (bi - (bolts - 1) / 2) * 0.09;
+              shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 14 + Math.sin(a) * 12, vx: Math.cos(a) * 470, vy: Math.sin(a) * 470, ang: a, mine: true, magic: true, homing: true, mult: 0.88 * multScale, t: 1.05, hits: [], pierce: 1 + bonusPierce, chainLeft: 1 + bonusChain, sup, col: '#c084fc' });
+            }
+          });
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'siphon_edge') {
+        // Spellblade T2: Leeching arcane arc restoring 22% Max Mana + 14% Max ES & 10% Max Life on hit
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('heavy_swing');
+        const reach = Math.round(86 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng, '#5eead4', 7, 0.22);
+        let hitAny = false;
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            hitAny = true;
+            strike(f, 1.85 * multScale, true, false, sup);
+          }
+        });
+        if (hitAny) {
+          P.mana = Math.min(ST.maxMana || 100, (P.mana || 0) + (ST.maxMana || 100) * 0.24);
+          if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.16);
+          P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.1);
+          say(P.x, P.y - 30, 'SIPHONED!', '#5eead4');
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'gravity_slam') {
+        // Spellblade T2: Pulls enemies into a singularity then crushes them with an arcane catalyst impact
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        const gx = clamp(P.x + Math.cos(aimAng) * 58, 24, WW - 24);
+        const gy = clamp(P.y - 10 + Math.sin(aimAng) * 44, 24, curFloor);
+        const rad = Math.round(115 * aoeScale);
+        sfx('boom');
+        addShake(5.8, 0.26);
+        fx.push({ ring: [gx, gy, rad], c: '#a855f7', t: 0.34, maxT: 0.34 });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - gx, f.y - f.h / 2 - gy) < rad + f.w / 2) {
+            f.x += (gx - f.x) * 0.45;
+            f.y += (gy - (f.y - f.h / 2)) * 0.35;
+            strike(f, 2.35 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'tempest_step') {
+        // Spellblade T2: Flicker-steps through 3 targets dealing storm-charged cuts
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.inv = Math.max(P.inv || 0, 0.38);
+        for (let ti = 0; ti < 3; ti++) {
+          delayedActions.push({
+            t: ti * 0.08,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const live = foes.filter((f) => !f.dead && f.born <= 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+              const tgt = live[ti % Math.max(1, live.length)];
+              const nx = tgt ? clamp(tgt.x - Math.cos(aimAng) * 18, 24, WW - 24) : clamp(P.x + Math.cos(aimAng) * 48, 24, WW - 24);
+              const ny = tgt ? clamp(tgt.y, 24, curFloor) : P.y;
+              fx.push({ bolt: [[P.x, P.y - 10], [nx, ny - 10]], c: '#7fe0ff', t: 0.18, maxT: 0.18 });
+              P.x = nx;
+              P.y = ny;
+              sfx('lightning');
+              spawnSlash(P.x, P.y - 10, Math.round(70 * aoeScale), aimAng + ti * 1.2, '#38bdf8', 6, 0.16);
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 74 * aoeScale + f.w / 2) {
+                  f.st.shock = { t: 3.0 };
+                  strike(f, 1.35 * multScale, true, false, sup);
+                }
+              });
+            }
+          });
+        }
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'astral_cross') {
+        // Spellblade T3: Carves a massive glowing X of twin astral waves & detonates the intersection
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('heavy_swing');
+        addShake(5.0, 0.24);
+        const reach = Math.round(104 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng - 0.55, '#818cf8', 9, 0.28);
+        spawnSlash(P.x, P.y - 10, reach, aimAng + 0.55, '#38bdf8', 9, 0.28);
+        [-0.3, 0.3].forEach((off) => {
+          const a = aimAng + off;
+          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, ang: a, mine: true, magic: true, mult: 1.95 * multScale, t: 0.85, hits: [], pierce: 5 + bonusPierce, chainLeft: bonusChain, boom: Math.round(42 * aoeScale), sup, col: '#818cf8' });
+        });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            strike(f, 2.4 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+      } else if (id === 'blade_vortex_ring') {
+        // Spellblade T3: Conjures a whirling ring of ethereal spell-blades orbiting hero for 6s
+        sfx('magic');
+        P.bladeVortexRingT = 6.0;
+        P.bladeVortexRingTick = 0.05;
+        fx.push({ ring: [P.x, P.y - 10, Math.round(88 * aoeScale)], c: '#a5b4fc', t: 0.3, maxT: 0.3 });
+        say(P.x, P.y - 32, 'BLADE VORTEX!', '#a5b4fc');
+      } else if (id === 'cataclysm_brand') {
+        // Spellblade T3: Brands ground with a molten arcane rune that erupts in 3 escalating blasts
+        const tx = clamp(P.x + Math.cos(aimAng) * 72, 24, WW - 24);
+        const ty = clamp(P.y - 10 + Math.sin(aimAng) * 48, 24, curFloor);
+        const rad = Math.round(98 * aoeScale);
+        for (let bi = 0; bi < 3; bi++) {
+          delayedActions.push({
+            t: bi * 0.24,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              sfx('boom');
+              addShake(4.5 + bi, 0.2);
+              fx.push({ ring: [tx, ty, rad * (0.75 + bi * 0.22)], c: bi === 2 ? '#fde047' : '#ff7a3d', t: 0.3, maxT: 0.3 });
+              blast(tx, ty, rad * (0.75 + bi * 0.22), (1.35 + bi * 0.45) * multScale, '#ff7a3d', undefined, sup);
+            }
+          });
+        }
+      } else if (id === 'thunder_judgment') {
+        // Spellblade T3: Calls down 5 lightning swords from the sky along aim vector
+        for (let li = 0; li < 5; li++) {
+          delayedActions.push({
+            t: li * 0.075,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const lx = clamp(P.x + Math.cos(aimAng) * (40 + li * 38), 24, WW - 24);
+              const ly = clamp(P.y - 8 + Math.sin(aimAng) * (32 + li * 26), 24, curFloor);
+              sfx('lightning');
+              fx.push({ bolt: [[lx, ly - 170], [lx, ly]], c: '#fde047', t: 0.24, maxT: 0.24 });
+              fx.push({ ring: [lx, ly, Math.round(46 * aoeScale)], c: '#38bdf8', t: 0.26, maxT: 0.26 });
+              blast(lx, ly, Math.round(48 * aoeScale), 1.45 * multScale, '#38bdf8', undefined, sup);
+            }
+          });
+        }
+      } else if (id === 'shatter_mirror') {
+        // Spellblade T3: Projects a crystalline mirror reflection that fires a twin frosted wave & explodes
+        sfx('frost');
+        const mx = clamp(P.x + Math.cos(aimAng) * 58, 24, WW - 24);
+        const my = clamp(P.y - 10 + Math.sin(aimAng) * 40, 24, curFloor);
+        fx.push({ ring: [mx, my, Math.round(88 * aoeScale)], c: '#bae6fd', t: 0.36, maxT: 0.36 });
+        for (let i = 0; i < 6 + extraProj; i++) {
+          const a = (i * Math.PI * 2) / (6 + extraProj);
+          shots.push({ x: mx, y: my, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430, ang: a, mine: true, magic: true, mult: 1.45 * multScale, t: 0.85, hits: [], pierce: 3 + bonusPierce, chainLeft: bonusChain, sup, col: '#7fe0ff' });
+        }
+        blast(mx, my, Math.round(88 * aoeScale), 2.15 * multScale, '#7fe0ff', undefined, sup);
+      } else if (id === 'chaos_rend') {
+        // Spellblade T3: Tears open an entropy rift dealing heavy Chaos-Elem damage & applying Wither
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('heavy_swing');
+        addShake(5.5, 0.25);
+        const reach = Math.round(108 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng, '#e056fd', 10, 0.28);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            f.st.wither = { t: 5.5 };
+            strike(f, 2.75 * multScale, true, false, sup);
+          }
+        });
+        P.spellweave = swMax;
+      } else if (id === 'mana_overdrive') {
+        // Spellblade T3: Fills Spellweave to max & grants Aether Overdrive (+34% Haste, +55% Elem, +85% Spellweave Gain, +24% CDR for 6s)
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('powerup');
+        P.spellweaveMax = swMax;
+        P.spellweave = swMax;
+        P.aetherOverdriveT = 6.0;
+        P.mana = Math.min(ST.maxMana || 100, (P.mana || 0) + (ST.maxMana || 100) * 0.35);
+        fx.push({ ring: [P.x, P.y - 10, 82], c: '#38bdf8', t: 0.32, maxT: 0.32 });
+        ST = stats();
+        say(P.x, P.y - 34, 'AETHER OVERDRIVE!', '#38bdf8');
+      } else if (id === 'prism_spear') {
+        // Spellblade T3: Hurls a colossal piercing prismatic lance that leaves 3 detonating crystal halos
+        sfx('magic');
+        addShake(4.8, 0.22);
+        shots.push({ x: P.x + Math.cos(aimAng) * 14, y: P.y - 10 + Math.sin(aimAng) * 14, vx: Math.cos(aimAng) * 680, vy: Math.sin(aimAng) * 680, ang: aimAng, mine: true, magic: true, mult: 2.95 * multScale, t: 0.9, hits: [], pierce: 14 + bonusPierce, chainLeft: bonusChain, boom: Math.round(48 * aoeScale), sup, col: '#f0abfc' });
+        for (let pi = 1; pi <= 3; pi++) {
+          delayedActions.push({
+            t: pi * 0.11,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const px = clamp(P.x + Math.cos(aimAng) * (pi * 64), 24, WW - 24);
+              const py = clamp(P.y - 10 + Math.sin(aimAng) * (pi * 46), 24, curFloor);
+              fx.push({ ring: [px, py, Math.round(52 * aoeScale)], c: '#f0abfc', t: 0.26, maxT: 0.26 });
+              blast(px, py, Math.round(52 * aoeScale), 1.3 * multScale, '#e056fd', undefined, sup);
+            }
+          });
+        }
+      } else if (id === 'starfall_execution') {
+        // Spellblade T4: Calls down 6 blazing Astral Greatswords around aim point, then executes with a radiant shockwave
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweave = swMax;
+        P.inv = Math.max(P.inv || 0, 0.36);
+        const cx = clamp(P.x + Math.cos(aimAng) * 76, 30, WW - 30);
+        const cy = clamp(P.y - 10 + Math.sin(aimAng) * 52, 30, curFloor);
+        addShake(7.5, 0.35);
+        for (let si = 0; si < 6; si++) {
+          delayedActions.push({
+            t: si * 0.065,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const a = (si * Math.PI * 2) / 6;
+              const sx = cx + Math.cos(a) * 44;
+              const sy = cy + Math.sin(a) * 30;
+              sfx('lightning');
+              fx.push({ bolt: [[sx, sy - 190], [sx, sy]], c: '#e0f2fe', t: 0.28, maxT: 0.28 });
+              fx.push({ ring: [sx, sy, Math.round(54 * aoeScale)], c: '#818cf8', t: 0.28, maxT: 0.28 });
+              blast(sx, sy, Math.round(56 * aoeScale), 1.55 * multScale, '#818cf8', undefined, sup);
+            }
+          });
+        }
+        delayedActions.push({
+          t: 0.42,
+          fn: () => {
+            if (!P || S.mode === 'dead') return;
+            sfx('boom');
+            addShake(8.0, 0.32);
+            fx.push({ ring: [cx, cy, Math.round(135 * aoeScale)], c: '#fde047', t: 0.4, maxT: 0.4 });
+            blast(cx, cy, Math.round(135 * aoeScale), 3.1 * multScale, '#fde047', undefined, { ...(sup || {}), critChanceBonus: 200 });
+          }
+        });
+      } else if (id === 'eternal_conduit') {
+        // Spellblade T4: Ascends into Eternal Conduit (7s: +45% Dmg, +65% Elem, +55% Crit Dmg, -40% Mana Cost + instant ES & Mana refill)
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        sfx('powerup');
+        P.eternalConduitT = 7.0;
+        P.spellweave = swMax;
+        if (ST.maxES > 0) P.es = ST.maxES;
+        P.mana = ST.maxMana || 100;
+        fx.push({ ring: [P.x, P.y - 10, 118], c: '#e0f2fe', t: 0.38, maxT: 0.38 });
+        blast(P.x, P.y - 10, Math.round(115 * aoeScale), 2.2 * multScale, '#7fe0ff', undefined, sup);
+        ST = stats();
+        say(P.x, P.y - 36, 'ETERNAL CONDUIT!', '#fde047');
+      } else if (id === 'rift_eclipse') {
+        // Spellblade T4: Splits reality with a void-frost eclipse cleave firing 8 radial astral waves
+        sfx('boom');
+        addShake(7.0, 0.32);
+        const reach = Math.round(122 * aoeScale);
+        spawnSlash(P.x, P.y - 10, reach, aimAng, '#c084fc', 11, 0.32);
+        fx.push({ ring: [P.x, P.y - 10, reach], c: '#38bdf8', t: 0.36, maxT: 0.36 });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            f.st.wither = { t: 6.0 };
+            f.st.chill = { t: 5.0 };
+            strike(f, 3.35 * multScale, true, false, sup);
+          }
+        });
+        const cnt = 8 + extraProj;
+        for (let i = 0; i < cnt; i++) {
+          const a = aimAng + (i * Math.PI * 2) / cnt;
+          shots.push({ x: P.x + Math.cos(a) * 18, y: P.y - 10 + Math.sin(a) * 18, vx: Math.cos(a) * 490, vy: Math.sin(a) * 490, ang: a, mine: true, magic: true, mult: 1.75 * multScale, t: 0.95, hits: [], pierce: 5 + bonusPierce, chainLeft: bonusChain, sup, col: '#c084fc' });
+        }
+      } else if (id === 'supernova_breaker') {
+        // Spellblade T4: Heavy Catalyst-Maul/Staffblade leap slamming down in a solar supernova + shockwave ring
+        P.inv = Math.max(P.inv || 0, 0.38);
+        P.x = clamp(P.x + Math.cos(aimAng) * 92, 24, WW - 24);
+        P.y = clamp(P.y + Math.sin(aimAng) * 64, 24, curFloor);
+        const rad = Math.round(145 * aoeScale);
+        sfx('boom');
+        addShake(8.5, 0.36);
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#ff7a3d', t: 0.4, maxT: 0.4 });
+        fx.push({ ring: [P.x, P.y - 10, rad * 0.65], c: '#fde047', t: 0.3, maxT: 0.3 });
+        burstParticles(P.x, P.y - 10, 28, '#fde047', 80, 250, { altCol: '#ff5233', size: 3.0 });
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
+            f.st.burn = { t: 5.5, dps: ST.dmg * 0.95 };
+            strike(f, 3.85 * multScale, true, false, sup);
+          }
+        });
+      } else if (id === 'cistern_spellstorm') {
+        // Spellblade T4: Unleashes a storm of 12 tri-elemental homing spell-blades around the arena
+        const blades = 12 + extraProj;
+        addShake(6.0, 0.3);
+        for (let si = 0; si < blades; si++) {
+          delayedActions.push({
+            t: si * 0.045,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const col = si % 3 === 0 ? '#ff7a3d' : si % 3 === 1 ? '#38bdf8' : '#c084fc';
+              const a = aimAng + (si - (blades - 1) / 2) * 0.14;
+              sfx('magic');
+              shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 12 + Math.sin(a) * 16, vx: Math.cos(a) * 510, vy: Math.sin(a) * 510, ang: a, mine: true, magic: true, homing: true, mult: 1.48 * multScale, t: 1.15, hits: [], pierce: 3 + bonusPierce, chainLeft: 1 + bonusChain, boom: Math.round(34 * aoeScale), sup, col });
+            }
+          });
+        }
+      } else if (id === 'sovereign_verdict') {
+        // Spellblade T4 Ultimate: 4 dimensional judgment slashes + final Sovereign Prism Collapse (480% Guaranteed Crit!)
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        P.spellweave = swMax;
+        P.inv = Math.max(P.inv || 0, 0.52);
+        const reach = Math.round(138 * aoeScale);
+        for (let vi = 0; vi < 4; vi++) {
+          delayedActions.push({
+            t: vi * 0.075,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              sfx('heavy_swing');
+              addShake(5.5, 0.18);
+              const sa = aimAng + (vi - 1.5) * 0.55;
+              spawnSlash(P.x, P.y - 10, reach, sa, vi % 2 === 0 ? '#818cf8' : '#fde047', 9, 0.24);
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+                  strike(f, 1.55 * multScale, true, false, sup);
+                }
+              });
+            }
+          });
+        }
+        delayedActions.push({
+          t: 0.36,
+          fn: () => {
+            if (!P || S.mode === 'dead') return;
+            sfx('boom');
+            addShake(9.0, 0.38);
+            fx.push({ ring: [P.x, P.y - 10, Math.round(165 * aoeScale)], c: '#fde047', t: 0.44, maxT: 0.44 });
+            fx.push({ ring: [P.x, P.y - 10, Math.round(115 * aoeScale)], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
+            blast(P.x, P.y - 10, Math.round(165 * aoeScale), 4.4 * multScale, '#e0f2fe', undefined, { ...(sup || {}), critChanceBonus: 250 });
+            say(P.x, P.y - 38, 'SOVEREIGN VERDICT!', '#fde047');
+          }
+        });
       } else if (id === 'tempest_flurry') {
         // 1H Blade: 4 rapid storm-charged crescent cuts with forward step
         const reach = Math.round(70 * aoeScale);
@@ -21385,6 +22051,70 @@ export function mountGearAndGrave(elements: {
           });
         }
       });
+    }
+    // SPELLBLADE ASCENDANCY APEX #1: Aether Archon — Launch all orbiting Astral Swords as a converging Execution Volley & refund 15% Mana/ES!
+    if (!isTriggered && ST.ascSpellbladeArsenal && (P.astralSwords || 0) > 0) {
+      const swordCount = Math.min(6, Math.floor(P.astralSwords || 0));
+      P.astralSwords = 0;
+      const sa0 = P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI;
+      P.mana = Math.min(ST.maxMana || 100, (P.mana || 0) + (ST.maxMana || 100) * 0.15);
+      if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.15);
+      say(P.x, P.y - 34, `ASTRAL VOLLEY ×${swordCount}!`, '#818cf8');
+      for (let si = 0; si < swordCount; si++) {
+        delayedActions.push({
+          t: si * 0.035,
+          fn: () => {
+            if (!P || S.mode === 'dead') return;
+            const a = sa0 + (si - (swordCount - 1) / 2) * 0.11;
+            sfx('magic');
+            shots.push({
+              x: P.x + Math.cos(a) * 18,
+              y: P.y - 14 + Math.sin(a) * 12,
+              vx: Math.cos(a) * 580,
+              vy: Math.sin(a) * 580,
+              ang: a,
+              mine: true,
+              magic: true,
+              homing: true,
+              mult: 1.4,
+              t: 0.95,
+              hits: [],
+              pierce: 4,
+              chainLeft: 0,
+              boom: 36,
+              sup: { ...(sup || {}), critChanceBonus: 200 },
+              col: '#818cf8'
+            });
+          }
+        });
+      }
+    }
+    // SPELLBLADE ASCENDANCY APEX #2: Chrono Duelist — Anchor Temporal Afterimage & fire synchronized Spell-Blade Tether Beam!
+    if (!isTriggered && ST.ascSpellbladeChrono) {
+      if (P.chronoEcho && P.chronoEcho.t > 0) {
+        const ex0 = P.chronoEcho.x, ey0 = P.chronoEcho.y - 10;
+        const px0 = P.x, py0 = P.y - 10;
+        fx.push({ bolt: [[ex0, ey0], [px0, py0]], c: '#5eead4', t: 0.32, maxT: 0.32 });
+        fx.push({ ring: [(ex0 + px0) * 0.5, (ey0 + py0) * 0.5, 64], c: '#fde047', t: 0.28, maxT: 0.28 });
+        sfx('lightning');
+        let echoKills = 0;
+        foes.slice().forEach((f) => {
+          if (f.dead || f.born > 0) return;
+          const dx = px0 - ex0, dy = py0 - ey0;
+          const l2 = Math.max(1, dx * dx + dy * dy);
+          const u = clamp(((f.x - ex0) * dx + (f.y - f.h / 2 - ey0) * dy) / l2, 0, 1);
+          const d = Math.hypot(f.x - (ex0 + u * dx), f.y - f.h / 2 - (ey0 + u * dy));
+          if (d < 44 + f.w / 2) {
+            const wasAlive = !f.dead;
+            strike(f, 2.2, true, false, { ...(sup || {}), critChanceBonus: 250 } as any);
+            if (wasAlive && f.dead) echoKills++;
+          }
+        });
+        if (echoKills > 0 && P.skillCds) {
+          for (let ci = 0; ci < P.skillCds.length; ci++) P.skillCds[ci] = Math.max(0, (P.skillCds[ci] || 0) - 0.4 * echoKills);
+        }
+      }
+      P.chronoEcho = { x: P.x, y: P.y, t: 4.0, maxT: 4.0, slashCd: 0.45 };
     }
     if (!isTriggered && ST.ascShadowPhantom && (P.shadowClones || []).some((c: any) => c.kind === 'shadow')) {
       (P.shadowClones || []).forEach((cl: any) => {
@@ -27492,6 +28222,135 @@ export function mountGearAndGrave(elements: {
           burstParticles(P.x, P.y - 12, 8, '#fde047', 25, 85, { grav: -20, size: 2, life: 0.24 });
         }
       }
+    } else if (isSpellbladeWeapon(ST.weapon)) {
+      // SPELLBLADE HYBRID COMBAT: Fused arcane-steel strikes charge Spellweave (0 -> weaveMax), then unleash a weapon-signature SPELLWEAVE SURGE!
+      const swMax = Math.max(3, (B.weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+      P.spellweaveMax = swMax;
+      const sbType = B.sbType || ST.weapon;
+      const sbPierce = (ST.bonusPierce || 0) + (basicSup ? basicSup.pierce : 0);
+      const sbChain = (ST.bonusChain || 0) + (basicSup ? basicSup.chain : 0);
+      const reach = Math.round((B.reach || 42) * (1 + ST.aoePct / 100) * (comboStep === 2 ? 1.18 : 1));
+      P.swing = swingDur;
+      P.swingAngle = ang;
+      const trCol = sbType === 'catalyst_maul' ? '#c084fc' : sbType === 'staffblade' ? '#38bdf8' : sbType === 'tomeblade' ? '#a5b4fc' : '#7fe0ff';
+      const isSurge = (P.spellweave || 0) >= swMax;
+
+      if (isSurge) {
+        // FULL SPELLWEAVE SURGE DISCHARGE!
+        P.spellweave = 0;
+        const surgeMult = (ST.spellweaveOvercharge ? 1.55 : 1) * (sbType === 'catalyst_maul' ? 2.55 : sbType === 'staffblade' ? 2.35 : sbType === 'tomeblade' ? 2.15 : 1.95) * apsOverflow;
+        const surgeRad = Math.round((sbType === 'catalyst_maul' ? 115 : sbType === 'staffblade' ? 105 : 88) * (1 + ST.aoePct / 100));
+        sfx('boom');
+        addShake(sbType === 'catalyst_maul' ? 6.5 : 4.5, 0.22);
+        spawnSlash(P.x, P.y - 10, reach + 24, ang, '#fde047', 9, 0.26);
+        fx.push({ ring: [P.x + Math.cos(ang) * 26, P.y - 10 + Math.sin(ang) * 20, surgeRad], c: trCol, t: 0.3, maxT: 0.3 });
+        burstParticles(P.x + Math.cos(ang) * 26, P.y - 10 + Math.sin(ang) * 20, 18, trCol, 55, 195, { altCol: '#fde047', size: 2.6 });
+
+        if (sbType === 'wandblade') {
+          const sparks = 4 + extraProj;
+          for (let si = 0; si < sparks; si++) {
+            const a = ang + (si - (sparks - 1) / 2) * 0.16;
+            shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, ang: a, mine: true, magic: true, homing: true, mult: surgeMult * 0.55, t: 0.9, hits: [], pierce: 2 + sbPierce, chainLeft: 1 + sbChain, sup: basicSup, col: '#38bdf8' });
+          }
+        } else if (sbType === 'tomeblade') {
+          for (let ti = -1; ti <= 1; ti++) {
+            const a = ang + ti * 0.22;
+            shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 10 + Math.sin(a) * 16, vx: Math.cos(a) * 470, vy: Math.sin(a) * 470, ang: a, mine: true, magic: true, mult: surgeMult * 0.65, t: 0.85, hits: [], pierce: 5 + sbPierce, chainLeft: sbChain, boom: 36, sup: basicSup, col: '#c084fc' });
+          }
+        } else if (sbType === 'staffblade') {
+          shots.push({ x: P.x + Math.cos(ang) * 16, y: P.y - 10 + Math.sin(ang) * 16, vx: Math.cos(ang) * 660, vy: Math.sin(ang) * 660, ang, mine: true, magic: true, mult: surgeMult * 0.95, t: 0.72, hits: [], pierce: 10 + sbPierce, chainLeft: sbChain, boom: 48, sup: basicSup, col: '#7fe0ff' });
+        }
+        // Core melee-arcane impact
+        blast(P.x + Math.cos(ang) * 28, P.y - 10 + Math.sin(ang) * 22, surgeRad, surgeMult, trCol, undefined, basicSup);
+
+        // Keystone: Runeforged Aegis
+        if (ST.runeforgedAegis) {
+          if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.12);
+          P.runeforgeAegisT = 3.0;
+          ST = stats();
+        }
+        // Unique procs on Surge
+        if (hasU('sb_aether_sigil') && ST.maxES > 0) {
+          P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.1);
+        }
+        // Ascendancy APEX #1: Aether Archon — manifest +2 orbiting Floating Astral Swords (up to 6!)
+        if (ST.ascSpellbladeArsenal) {
+          P.astralSwords = Math.min(6, (P.astralSwords || 0) + 2);
+          say(P.x, P.y - 34, `ASTRAL SWORDS (${P.astralSwords}/6)`, '#818cf8');
+        }
+        // Ascendancy APEX #2: Chrono Duelist — anchor Temporal Afterimage
+        if (ST.ascSpellbladeChrono) {
+          P.chronoEcho = { x: P.x, y: P.y, t: 4.0, maxT: 4.0, slashCd: 0.4 };
+        }
+        // Ascendancy APEX #3: Catalyst Templar — every 3rd Surge detonates a Supercritical Gravity Singularity!
+        if (ST.ascSpellbladeCatalyst) {
+          P.catalystCount = (P.catalystCount || 0) + 1;
+          if (P.catalystCount >= 3) {
+            P.catalystCount = 0;
+            const sRad = Math.round(150 * (1 + ST.aoePct / 100));
+            sfx('boom');
+            addShake(8.0, 0.34);
+            fx.push({ ring: [P.x, P.y - 10, sRad], c: '#e056fd', t: 0.42, maxT: 0.42 });
+            fx.push({ ring: [P.x, P.y - 10, sRad * 0.55], c: '#fde047', t: 0.32, maxT: 0.32 });
+            foes.slice().forEach((f) => {
+              if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < sRad + f.w / 2) {
+                f.x += (P.x - f.x) * 0.5;
+                f.y += (P.y - f.y) * 0.4;
+                f.st.chill = { t: 4.5 };
+                f.st.shock = { t: 4.5 };
+                f.st.burn = { t: 4.5, dps: ST.dmg * 0.85 };
+                strike(f, 3.2, true, false, basicSup);
+              }
+            });
+            if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.18);
+            P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.12);
+            say(P.x, P.y - 36, 'CATALYST SINGULARITY!', '#e056fd');
+          }
+        }
+      } else {
+        // Standard Spellblade 3-step arcane-steel combo building Spellweave
+        sfx(sbType === 'catalyst_maul' || sbType === 'staffblade' ? 'heavy_swing' : 'swing');
+        const sbMult = (comboStep === 2 ? 1.32 : comboStep === 1 ? 1.06 : 0.96) * apsOverflow;
+        spawnSlash(P.x, P.y - 10, reach, ang, trCol, sbType === 'catalyst_maul' || sbType === 'staffblade' ? 7 : 5, 0.2);
+        burstParticles(P.x + Math.cos(ang) * (reach * 0.6), P.y - 10 + Math.sin(ang) * (reach * 0.6), 6 + comboStep * 2, trCol, 35, 115, { ang, spread: 1.2, altCol: '#ffffff', size: 2, life: 0.2 });
+        let hitCount = 0;
+        foes.slice().forEach((e) => {
+          const dx = e.x - P.x, dy = e.y - e.h / 2 - (P.y - 10), dist = Math.hypot(dx, dy), angTo = Math.atan2(dy, dx);
+          if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < 1.3)) {
+            hitCount++;
+            strike(e, sbMult, true, false, basicSup, comboStep === 2 ? 16 : 0);
+          }
+        });
+        // Weapon-signature step 2/3 arcane weave bolt
+        if (comboStep >= 1) {
+          const pSpeed = sbType === 'wandblade' ? 500 : sbType === 'staffblade' ? 560 : 420;
+          shots.push({
+            x: P.x + Math.cos(ang) * 14,
+            y: P.y - 10 + Math.sin(ang) * 14,
+            vx: Math.cos(ang) * pSpeed,
+            vy: Math.sin(ang) * pSpeed,
+            ang,
+            mine: true,
+            magic: true,
+            homing: sbType === 'wandblade',
+            mult: (sbType === 'tomeblade' ? 0.85 : 0.68) * apsOverflow,
+            t: 0.65,
+            hits: [],
+            pierce: (sbType === 'tomeblade' || sbType === 'staffblade' ? 3 : 1) + sbPierce,
+            chainLeft: sbChain,
+            boom: sbType === 'catalyst_maul' ? 34 : 0,
+            sup: basicSup,
+            col: trCol
+          });
+        }
+        const gainMult = 1 + (ST.spellweaveGainPct || 0) / 100;
+        const addSw = (hitCount > 0 ? Math.min(2.2, 1 + hitCount * 0.35) : 0.65) * gainMult;
+        P.spellweave = Math.min(swMax, (P.spellweave || 0) + addSw);
+        if (P.spellweave >= swMax) {
+          sfx('reload_done');
+          fx.push({ ring: [P.x, P.y - 10, 26], c: '#818cf8', t: 0.2, maxT: 0.2 });
+        }
+      }
     } else if (isSceptre(ST.weapon)) {
       // Sceptres fire crisp Command Bolts (Step 2 twin bolt, Step 3 piercing command lance)
       P.swing = swingDur;
@@ -28277,9 +29136,72 @@ export function mountGearAndGrave(elements: {
       P.phantomCloneT -= dt;
       if (P.phantomCloneT <= 0) buffExpired = true;
     }
+    if ((P.prismWardT || 0) > 0) {
+      P.prismWardT = Math.max(0, P.prismWardT - dt);
+      if (P.prismWardT <= 0) buffExpired = true;
+    }
+    if ((P.aetherOverdriveT || 0) > 0) {
+      P.aetherOverdriveT = Math.max(0, P.aetherOverdriveT - dt);
+      if (P.aetherOverdriveT <= 0) buffExpired = true;
+    }
+    if ((P.eternalConduitT || 0) > 0) {
+      P.eternalConduitT = Math.max(0, P.eternalConduitT - dt);
+      if (P.eternalConduitT <= 0) buffExpired = true;
+    }
+    if ((P.runeforgeAegisT || 0) > 0) {
+      P.runeforgeAegisT = Math.max(0, P.runeforgeAegisT - dt);
+      if (P.runeforgeAegisT <= 0) buffExpired = true;
+    }
+    if ((P.bladeVortexRingT || 0) > 0) {
+      P.bladeVortexRingT = Math.max(0, P.bladeVortexRingT - dt);
+      P.bladeVortexRingTick = (P.bladeVortexRingTick || 0) - dt;
+      if (P.bladeVortexRingTick <= 0 && S.mode === 'run' && !P.downed) {
+        P.bladeVortexRingTick = 0.36;
+        const vr = Math.round(78 * (1 + ST.aoePct / 100));
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < vr + f.w / 2) {
+            strike(f, 0.65, true, false);
+          }
+        });
+      }
+    }
     if ((P.bloodOrbBurstCd || 0) > 0) P.bloodOrbBurstCd = Math.max(0, P.bloodOrbBurstCd - dt);
 
     if (S.mode === 'run' && !P.downed && !P.spectral) {
+      // SPELLBLADE ASCENDANCY APEX #1: Autonomous Orbiting Astral Swords slash nearby foes
+      if (ST.ascSpellbladeArsenal && (P.astralSwords || 0) > 0) {
+        P.astralSwordTick = (P.astralSwordTick || 0) - dt;
+        if (P.astralSwordTick <= 0) {
+          P.astralSwordTick = 0.72;
+          const near = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 155).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+          if (near.length) {
+            const tgt = near[0];
+            spawnSlash(tgt.x, tgt.y - tgt.h / 2, 42, Math.atan2(tgt.y - P.y, tgt.x - P.x), '#818cf8', 4, 0.16);
+            strike(tgt, 0.95, true, false);
+          }
+        }
+      }
+      // SPELLBLADE ASCENDANCY APEX #2: Chrono-Rift Afterimage echoes slashes nearby
+      if (P.chronoEcho && P.chronoEcho.t > 0) {
+        P.chronoEcho.t -= dt;
+        P.chronoEcho.slashCd -= dt;
+        if (P.chronoEcho.slashCd <= 0) {
+          P.chronoEcho.slashCd = 0.78;
+          const ex = P.chronoEcho.x, ey = P.chronoEcho.y - 10;
+          const near = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - ex, f.y - f.h / 2 - ey) < 92);
+          if (near.length) {
+            spawnSlash(ex, ey, 68, Math.atan2(near[0].y - ey, near[0].x - ex), '#5eead4', 5, 0.16);
+            near.forEach((f) => {
+              const wasAlive = !f.dead;
+              strike(f, 0.9, true, false, { critChanceBonus: 120 } as any);
+              if (wasAlive && f.dead && P.skillCds) {
+                for (let ci = 0; ci < P.skillCds.length; ci++) P.skillCds[ci] = Math.max(0, (P.skillCds[ci] || 0) - 0.4);
+              }
+            });
+          }
+        }
+        if (P.chronoEcho.t <= 0) P.chronoEcho = null;
+      }
       if (ST.ascPathfinderAlch && hero.flasks) {
         const mFl = maxFlaskSlots();
         for (let fi = 0; fi < mFl; fi++) {
@@ -31992,6 +32914,82 @@ export function mountGearAndGrave(elements: {
       if (isGun) {
         text('GUN READY', P.x, gby - 3, '#fde047', 'center');
       }
+    }
+
+    // Overhead Spellblade Spellweave Gauge + Orbiting Astral Swords + Chrono-Rift Afterimage + Blade Vortex Ring
+    if (P && ST && isSpellbladeWeapon(ST.weapon) && menu.hidden) {
+      const sbB = BASES[ST.weapon] || {};
+      const swMax = Math.max(3, (sbB.weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+      const swVal = clamp(P.spellweave || 0, 0, swMax);
+      const isSurge = swVal >= swMax;
+      const sbw = Math.min(52, Math.max(32, swMax * 7));
+      const sbx = Math.round(P.x - sbw / 2);
+      const sby = Math.round(P.y - (recallActive ? 48 : 30));
+      box(sbx - 1, sby - 1, sbw + 2, 6, '#090b14');
+      box(sbx, sby, Math.round((sbw * swVal) / swMax), 4, isSurge ? '#7fe0ff' : '#818cf8');
+      g.strokeStyle = isSurge ? '#fde047' : '#a5b4fc';
+      g.lineWidth = 1;
+      g.strokeRect(sbx - 0.5, sby - 0.5, sbw + 1, 5);
+      if (isSurge) {
+        text('SURGE READY', P.x, sby - 3, '#7fe0ff', 'center');
+      }
+    }
+    if (P && (P.astralSwords || 0) > 0 && menu.hidden) {
+      const sc = Math.min(6, Math.floor(P.astralSwords || 0));
+      g.save();
+      for (let i = 0; i < sc; i++) {
+        const a = S.t * 3.1 + (i * Math.PI * 2) / sc;
+        const sx = P.x + Math.cos(a) * 24;
+        const sy = P.y - 12 + Math.sin(a) * 14;
+        g.strokeStyle = '#818cf8';
+        g.lineWidth = 2.4;
+        g.beginPath();
+        g.moveTo(sx - Math.cos(a + 1.2) * 5, sy - Math.sin(a + 1.2) * 5);
+        g.lineTo(sx + Math.cos(a + 1.2) * 6, sy + Math.sin(a + 1.2) * 6);
+        g.stroke();
+        g.fillStyle = '#e0f2fe';
+        g.beginPath();
+        g.arc(sx, sy, 1.8, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
+    if (P && P.chronoEcho && P.chronoEcho.t > 0 && menu.hidden) {
+      const ce = P.chronoEcho;
+      g.save();
+      g.globalAlpha = 0.55;
+      g.strokeStyle = '#5eead4';
+      g.setLineDash([3, 3]);
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(P.x, P.y - 10);
+      g.lineTo(ce.x, ce.y - 10);
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = 'rgba(94, 234, 212, 0.35)';
+      g.beginPath();
+      g.ellipse(ce.x, ce.y - 10, 7, 11, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#e0f2fe';
+      g.lineWidth = 1.6;
+      g.stroke();
+      g.restore();
+    }
+    if (P && (P.bladeVortexRingT || 0) > 0 && menu.hidden) {
+      g.save();
+      const vr = Math.round(52 * (1 + (ST?.aoePct || 0) / 200));
+      for (let i = 0; i < 6; i++) {
+        const a = S.t * 6.5 + (i * Math.PI * 2) / 6;
+        const bx = P.x + Math.cos(a) * vr;
+        const by = P.y - 10 + Math.sin(a) * (vr * 0.62);
+        g.strokeStyle = i % 2 === 0 ? '#a5b4fc' : '#7fe0ff';
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(bx - Math.sin(a) * 6, by + Math.cos(a) * 4);
+        g.lineTo(bx + Math.sin(a) * 6, by - Math.cos(a) * 4);
+        g.stroke();
+      }
+      g.restore();
     }
 
     if (recallActive && P && menu.hidden) {
@@ -35987,7 +36985,13 @@ export function mountGearAndGrave(elements: {
           : ilvl >= 25
             ? 'heavy_crossbow'
             : 'hand_crossbow'
-        : target.cls === 'gunblade'
+        : target.cls === 'spellblade'
+          ? ilvl >= 55
+            ? 'staffblade'
+            : ilvl >= 30
+              ? 'tomeblade'
+              : 'wandblade'
+          : target.cls === 'gunblade'
           ? ilvl >= 55
             ? 'shotgunblade'
             : ilvl >= 30
@@ -36025,7 +37029,9 @@ export function mountGearAndGrave(elements: {
       return makeItem(depthApprox, { base: bKey, rarity: 3, ilvl, sock: BASES[bKey]?.sock || 0, ...extra });
     };
     const beltBase =
-      target.cls === 'gunblade'
+      target.cls === 'spellblade'
+        ? 'belt_spellblade'
+        : target.cls === 'gunblade'
         ? 'belt_gunbreaker'
         : target.cls === 'thief'
           ? 'belt_cutthroat'
@@ -36038,14 +37044,15 @@ export function mountGearAndGrave(elements: {
                 : 'belt_vanguard';
     const belt = makeEq(beltBase, { flasks: 5 });
     const isDexCls = target.cls === 'ranger' || target.cls === 'thief';
+    const isArEsCls = target.cls === 'summoner' || target.cls === 'spellblade';
     target.gear = {
       main: makeEq(mainBase),
-      helm: makeEq(target.cls === 'summoner' || target.cls === 'mage' ? 'es_circlet' : isDexCls ? 'ev_hood' : 'helm'),
-      armor: makeEq(target.cls === 'summoner' ? 'hy_ar_es_chest' : target.cls === 'mage' ? 'es_vestment' : isDexCls ? 'ev_garb' : 'armor'),
-      gloves: makeEq(target.cls === 'summoner' ? 'hy_ar_es_gloves' : target.cls === 'mage' ? 'es_silk' : isDexCls ? 'ev_wraps' : 'gloves'),
+      helm: makeEq(isArEsCls || target.cls === 'mage' ? 'es_circlet' : isDexCls ? 'ev_hood' : 'helm'),
+      armor: makeEq(isArEsCls ? 'hy_ar_es_chest' : target.cls === 'mage' ? 'es_vestment' : isDexCls ? 'ev_garb' : 'armor'),
+      gloves: makeEq(isArEsCls ? 'hy_ar_es_gloves' : target.cls === 'mage' ? 'es_silk' : isDexCls ? 'ev_wraps' : 'gloves'),
       belt,
       greaves: makeEq('greaves'),
-      boots: makeEq(isDexCls ? 'ev_striders' : target.cls === 'mage' || target.cls === 'summoner' ? 'es_slippers' : 'boots'),
+      boots: makeEq(isDexCls ? 'ev_striders' : target.cls === 'mage' || isArEsCls ? 'es_slippers' : 'boots'),
       amulet: makeEq('amulet'),
       ring1: makeEq('ring'),
       ring2: makeEq('ring')
@@ -36054,7 +37061,9 @@ export function mountGearAndGrave(elements: {
       target.gear.off = makeEq(
         opt?.crossbow
           ? 'quiver'
-          : target.cls === 'gunblade'
+          : target.cls === 'spellblade'
+            ? 'spell_sigil'
+            : target.cls === 'gunblade'
             ? ilvl >= 50
               ? 'ammo_void'
               : ilvl >= 25
@@ -36094,7 +37103,7 @@ export function mountGearAndGrave(elements: {
       }
       if (sl === 'armor' || sl === 'helm' || sl === 'off') {
         const defStat =
-          target.cls === 'mage' || target.cls === 'summoner'
+          target.cls === 'mage' || isArEsCls
             ? ['esPct', 34, '% Energy Shield']
             : isDexCls
               ? ['evasionPct', 36, '% Evasion']
@@ -36143,8 +37152,10 @@ export function mountGearAndGrave(elements: {
   }
 
   function makePresetTesterHero(clsId: string, lvl: number) {
-    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' =
-      clsId === 'gunblade'
+    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade' =
+      clsId === 'spellblade'
+        ? 'spellblade'
+        : clsId === 'gunblade'
         ? 'gunblade'
         : clsId === 'thief'
           ? 'thief'
@@ -36338,7 +37349,8 @@ export function mountGearAndGrave(elements: {
       mage: ['gem_starfire_shard', 'gem_bottled_hope', 'gem_frozen_heart', 'gem_pain_clasp', 'gem_chained_death', 'gem_void_spark'],
       summoner: ['gem_echoing_shade', 'gem_bottled_hope', 'gem_frozen_heart', 'gem_followers_burden', 'gem_freedom_devotion', 'gem_maw_deep'],
       thief: ['gem_blood_soaked', 'gem_seeping_bile', 'gem_gloom_cask', 'gem_vipers_bite', 'gem_berserker_eye', 'gem_spiteful_blood'],
-      gunblade: ['gem_blood_soaked', 'gem_roiling_conseq', 'gem_bottled_hope', 'gem_fervent_fang', 'gem_berserker_eye', 'gem_starfire_shard']
+      gunblade: ['gem_blood_soaked', 'gem_roiling_conseq', 'gem_bottled_hope', 'gem_fervent_fang', 'gem_berserker_eye', 'gem_starfire_shard'],
+      spellblade: ['gem_starfire_shard', 'gem_blood_soaked', 'gem_bottled_hope', 'gem_frozen_heart', 'gem_void_spark', 'gem_berserker_eye']
     };
     const gIds = testerGemPool[safeCls] || testerGemPool.melee;
     c.legendaryGems = {};
@@ -36351,7 +37363,7 @@ export function mountGearAndGrave(elements: {
     c.gemPower = c.lvl >= 100 ? 120 : c.lvl >= 50 ? 40 : 12;
     c.gemBag = [createLegendaryGem('gem_berserker_eye', 1, 1), createLegendaryGem('gem_blood_soaked', 1, 3), createLegendaryGem('gem_frozen_heart', 1, 4)];
     // Give Melee & Thief testers an alternate Buckler / Shield in bag for immediate Parry & Guard testing!
-    const swapOffBase = safeCls === 'thief' ? 'shield' : safeCls === 'gunblade' ? 'ammo_incendiary' : 'buckler_gilded';
+    const swapOffBase = safeCls === 'thief' ? 'shield' : safeCls === 'gunblade' ? 'ammo_incendiary' : safeCls === 'spellblade' ? 'spell_sigil' : 'buckler_gilded';
     const swapOff = makeItem(depthApprox, { base: swapOffBase, rarity: 3, ilvl: c.lvl });
     const spOff = findSpot(c.bag, itemSize(swapOff).w, itemSize(swapOff).h);
     if (spOff) {
@@ -36388,6 +37400,7 @@ export function mountGearAndGrave(elements: {
       save.chars.push(makePresetTesterHero('summoner', 100));
       save.chars.push(makePresetTesterHero('thief', 100));
       save.chars.push(makePresetTesterHero('gunblade', 100));
+      save.chars.push(makePresetTesterHero('spellblade', 100));
     }
     persist();
     title();
@@ -36678,7 +37691,7 @@ export function mountGearAndGrave(elements: {
 
       const clsRow = el('div', 'sandbox-row');
       clsRow.appendChild(el('label', null, 'Class:'));
-      ['melee', 'ranger', 'mage', 'summoner', 'thief', 'gunblade'].forEach((cid) => {
+      ['melee', 'ranger', 'mage', 'summoner', 'thief', 'gunblade', 'spellblade'].forEach((cid) => {
         clsRow.appendChild(
           btn(hero.cls === cid ? `[${CLASSES[cid].name}]` : CLASSES[cid].name, () => {
             hero.cls = cid;
@@ -39044,7 +40057,7 @@ export function mountGearAndGrave(elements: {
       qtWrap.appendChild(qtTop);
 
       const qtGrid = el('div', 'quick-testers-grid');
-      (['melee', 'ranger', 'mage', 'summoner', 'thief', 'gunblade'] as ('melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade')[]).forEach((cid) => {
+      (['melee', 'ranger', 'mage', 'summoner', 'thief', 'gunblade', 'spellblade'] as ('melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade')[]).forEach((cid) => {
         const bdef = CLASS_TESTER_BUILDS[cid];
         const card = el(
           'div',
@@ -44223,6 +45236,9 @@ export function mountGearAndGrave(elements: {
         <radialGradient id="web-grad-start-gunblade" cx="35%" cy="30%" r="70%">
           <stop offset="0%" stop-color="#fde047"/><stop offset="55%" stop-color="#d97706"/><stop offset="100%" stop-color="#451a03"/>
         </radialGradient>
+        <radialGradient id="web-grad-start-spellblade" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#e0f2fe"/><stop offset="55%" stop-color="#4f46e5"/><stop offset="100%" stop-color="#1e1b4b"/>
+        </radialGradient>
         <filter id="web-glow-green" x="-35%" y="-35%" width="170%" height="170%">
           <feGaussianBlur stdDeviation="4" result="b"/>
           <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
@@ -44659,6 +45675,14 @@ export function mountGearAndGrave(elements: {
             `<circle cx="${x - 4.7}" cy="${y + 3.1}" r="1.4" fill="#fb923c"/>` +
             `<circle cx="${x - 4.7}" cy="${y - 1.1}" r="1.4" fill="#fb923c"/>` +
             `<circle cx="${x - 1}" cy="${y + 1}" r="1.6" fill="#ffffff"/>`;
+        } else if (clsName === 'spellblade') {
+          // Spellblade: Crystalline Runed Greatsword piercing a 4-point Arcane Prism Star
+          gEm.innerHTML =
+            `<polygon points="${x},${y - 11.5} ${x + 3.2},${y - 3.2} ${x + 11.5},${y} ${x + 3.2},${y + 3.2} ${x},${y + 11.5} ${x - 3.2},${y + 3.2} ${x - 11.5},${y} ${x - 3.2},${y - 3.2}" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="1.35"/>` +
+            `<line x1="${x - 9.5}" y1="${y + 9.5}" x2="${x + 10.5}" y2="${y - 10.5}" stroke="#e0f2fe" stroke-width="2.6" stroke-linecap="round"/>` +
+            `<polygon points="${x + 11.5},${y - 11.5} ${x + 5},${y - 9.5} ${x + 9.5},${y - 5}" fill="#ffffff"/>` +
+            `<line x1="${x - 6.8}" y1="${y + 2.2}" x2="${x - 2.2}" y2="${y + 6.8}" stroke="#a5b4fc" stroke-width="2.4" stroke-linecap="round"/>` +
+            `<circle cx="${x}" cy="${y}" r="2.6" fill="#ffffff" stroke="#38bdf8" stroke-width="1.1"/>`;
         } else {
           // Thief: Crossed Curved Assassin Daggers & Shadow Crescent
           gEm.innerHTML =
@@ -44755,7 +45779,9 @@ export function mountGearAndGrave(elements: {
                     ? '#c084fc'
                     : sCls === 'gunblade'
                       ? '#fde047'
-                      : '#f472b6';
+                      : sCls === 'spellblade'
+                        ? '#818cf8'
+                        : '#f472b6';
 
           if (isPlayerStart) {
             const pAura = document.createElementNS(svgNS, 'circle');
@@ -44794,7 +45820,9 @@ export function mountGearAndGrave(elements: {
                     ? 'SUMMONER'
                     : sCls === 'gunblade'
                       ? 'GUNBLADE'
-                      : 'THIEF';
+                      : sCls === 'spellblade'
+                        ? 'SPELLBLADE'
+                        : 'THIEF';
           const sPillW = sTag.length * 6.8 + 14;
           const sBg = document.createElementNS(svgNS, 'rect');
           sBg.setAttribute('x', String(nd.x - sPillW / 2));
@@ -49542,7 +50570,8 @@ export function mountGearAndGrave(elements: {
         mage: 'staff',
         summoner: 'sceptre',
         thief: 'dagger',
-        gunblade: 'pistolblade'
+        gunblade: 'pistolblade',
+        spellblade: 'wandblade'
       };
       const wBase = hero.gear?.main?.base && BASES[hero.gear.main.base] ? hero.gear.main.base : clsWepMap[hero.cls || 'melee'] || 'sword';
       const wIlvl = Math.max(rw.guaranteedRareWeaponIlvl, (hero.lvl || 100) + (hero.prestige || 0) + 4);
@@ -52106,8 +53135,10 @@ export function mountGearAndGrave(elements: {
 
   function buildLocalPlayerPresence() {
     const curZone = currentZoneId();
-    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' =
-      hero?.cls === 'gunblade'
+    const safeCls: 'melee' | 'ranger' | 'mage' | 'summoner' | 'thief' | 'gunblade' | 'spellblade' =
+      hero?.cls === 'spellblade'
+        ? 'spellblade'
+        : hero?.cls === 'gunblade'
         ? 'gunblade'
         : hero?.cls === 'thief'
           ? 'thief'

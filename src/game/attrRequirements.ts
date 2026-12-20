@@ -63,6 +63,12 @@ export function baseHeroAttrsForClass(cls: string, lvl: number): { str: number; 
         dex: Math.round(15 + lv * 1.55),
         int: Math.round(9 + lv * 0.75)
       };
+    case 'spellblade':
+      return {
+        str: Math.round(15 + lv * 1.55),
+        dex: Math.round(9 + lv * 0.85),
+        int: Math.round(15 + lv * 1.55)
+      };
     default:
       return {
         str: Math.round(12 + lv * 1.2),
@@ -101,17 +107,22 @@ export function getGearAttrProfile(it: any, baseMeta?: any): GearAttrProfile {
   if (base === 'belt_stalker' || base === 'belt_cutthroat') return 'dex';
   if (base === 'belt_arcanist' || base === 'belt_shepherd') return 'int';
   if (base === 'belt_gunbreaker') return 'str_dex';
+  if (base === 'belt_spellblade') return 'str_int';
   if (base === 'belt' || slot === 'belt') return 'none';
 
   // Offhands
   if (base === 'shield') return 'str';
   if (base === 'quiver') return 'dex';
   if (base === 'focus' || base.startsWith('ball_')) return 'int';
+  if (base === 'spell_sigil' || wClass === 'spell_sigil') return 'str_int';
   if (base === 'buckler_runed') return 'dex_int';
   if (base === 'buckler' || base.startsWith('buckler_')) return 'str_dex';
   if (base.startsWith('ammo_')) return base === 'ammo_void' ? 'dex_int' : 'str_dex';
 
   // Weapons
+  if (kind === 'spellblade' || wClass === 'spellblade' || base === 'wandblade' || base === 'tomeblade' || base === 'staffblade' || base === 'catalyst_maul') {
+    return 'str_int';
+  }
   if (kind === 'gunblade' || wClass === 'gunblade' || base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
     return 'str_dex';
   }

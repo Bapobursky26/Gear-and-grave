@@ -2255,7 +2255,9 @@ export function drawIsoPlayer(
             ? '#372847'
             : cls === 'thief'
               ? '#2a303d'
-              : '#4a3d5e');
+              : cls === 'spellblade'
+                ? '#312e81'
+                : '#4a3d5e');
   const chestPal = eqArmor
     ? resolveArmorPalette(eqArmor, classFallback)
     : { main: classFallback, trim: opts?.trimColor || '#64748b', accent: '#94a3b8', style: 'leather' as const, helmKind: 'hood' as const, pieceKind: 'leather' as const };
@@ -2431,10 +2433,27 @@ export function drawIsoPlayer(
     const hx = bx + Math.cos(wa) * handReach;
     const hy = handYBase + Math.sin(wa) * (handReach * 0.68);
 
-    const isHeavy = wepBase.includes('great') || wepBase.includes('hammer') || wepBase.includes('axe') || wepBase.includes('halberd');
-    const isStaff = wepBase.includes('staff') || wepBase.includes('wand') || wepBase.includes('sceptre');
+    const isSpellbladeWep = wepBase === 'wandblade' || wepBase === 'tomeblade' || wepBase === 'staffblade' || wepBase === 'catalyst_maul';
+    const isHeavy = wepBase.includes('great') || wepBase.includes('hammer') || wepBase.includes('axe') || wepBase.includes('halberd') || wepBase === 'staffblade' || wepBase === 'catalyst_maul';
+    const isStaff = !isSpellbladeWep && (wepBase.includes('staff') || wepBase.includes('wand') || wepBase.includes('sceptre'));
     const isDagger = wepBase.includes('dagger') || wepBase.includes('claw');
-    const len = opts?.isYamato ? 19.5 : isHeavy ? 18.5 : isStaff ? 15.5 : isDagger ? 10.5 : 14.5;
+    const len = opts?.isYamato
+      ? 19.5
+      : wepBase === 'staffblade'
+        ? 21.0
+        : wepBase === 'catalyst_maul'
+          ? 18.5
+          : wepBase === 'tomeblade'
+            ? 17.2
+            : wepBase === 'wandblade'
+              ? 14.8
+              : isHeavy
+                ? 18.5
+                : isStaff
+                  ? 15.5
+                  : isDagger
+                    ? 10.5
+                    : 14.5;
     const tx = hx + Math.cos(wa) * len;
     const ty = hy + Math.sin(wa) * len * 0.78;
     const perpX = -Math.sin(wa);
@@ -2442,8 +2461,8 @@ export function drawIsoPlayer(
 
     if (showTrail) {
       g.save();
-      g.strokeStyle = opts?.isYamato ? '#7dd3fc' : wepCol;
-      g.globalAlpha = 0.48;
+      g.strokeStyle = opts?.isYamato ? '#7dd3fc' : isSpellbladeWep ? '#818cf8' : wepCol;
+      g.globalAlpha = 0.52;
       g.lineWidth = isHeavy ? 6.5 : 4.5;
       const startA = aim - dirSign * 1.15;
       g.beginPath();
@@ -2468,7 +2487,146 @@ export function drawIsoPlayer(
     g.lineTo(tx, ty);
     g.stroke();
 
-    if (isStaff) {
+    if (wepBase === 'wandblade') {
+      // Wandblade (Shortsword + Wand): crystal-cored blade + glowing wand tip spark
+      g.strokeStyle = tintHex(wepCol, -12);
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.moveTo(hx, hy);
+      g.lineTo(tx, ty);
+      g.stroke();
+      g.strokeStyle = '#7fe0ff';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(hx + Math.cos(wa) * 2.4, hy + Math.sin(wa) * 1.9);
+      g.lineTo(tx, ty);
+      g.stroke();
+      // Winged wand-guard
+      const gx = hx + Math.cos(wa) * 2.5;
+      const gy = hy + Math.sin(wa) * 1.9;
+      g.strokeStyle = trimCol;
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(gx - perpX * 3.1, gy - perpY * 3.1);
+      g.lineTo(gx + perpX * 3.1, gy + perpY * 3.1);
+      g.stroke();
+      // Wand crystal tip glow
+      g.fillStyle = '#7fe0ff';
+      g.beginPath();
+      g.arc(tx, ty, 2.2 + Math.sin(t * 9) * 0.35, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(tx, ty, 1.0, 0, Math.PI * 2);
+      g.fill();
+    } else if (wepBase === 'tomeblade') {
+      // Tomeblade (Longsword + Tome): broad runed longsword + orbiting glowing open tome beside hilt
+      g.strokeStyle = tintHex(wepCol, -14);
+      g.lineWidth = 3.1;
+      g.beginPath();
+      g.moveTo(hx, hy);
+      g.lineTo(tx, ty);
+      g.stroke();
+      g.strokeStyle = '#c4b5fd';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(hx + Math.cos(wa) * 3, hy + Math.sin(wa) * 2.3);
+      g.lineTo(tx, ty);
+      g.stroke();
+      // Crossguard
+      const gx = hx + Math.cos(wa) * 2.6;
+      const gy = hy + Math.sin(wa) * 2.0;
+      g.strokeStyle = trimCol;
+      g.lineWidth = 2.0;
+      g.beginPath();
+      g.moveTo(gx - perpX * 3.4, gy - perpY * 3.4);
+      g.lineTo(gx + perpX * 3.4, gy + perpY * 3.4);
+      g.stroke();
+      // Orbiting floating open grimoire hovering beside hilt
+      const bookX = gx + perpX * 5.2;
+      const bookY = gy + perpY * 5.2 + Math.sin(t * 5.5) * 1.3;
+      g.fillStyle = '#090d16';
+      g.fillRect(bookX - 3.6, bookY - 2.6, 7.2, 5.2);
+      g.fillStyle = '#4c1d95';
+      g.fillRect(bookX - 2.9, bookY - 2.0, 5.8, 4.0);
+      g.fillStyle = '#f8fafc';
+      g.fillRect(bookX - 2.3, bookY - 1.5, 2.0, 3.0);
+      g.fillRect(bookX + 0.3, bookY - 1.5, 2.0, 3.0);
+      g.fillStyle = '#7fe0ff';
+      g.fillRect(bookX - 0.4, bookY - 1.5, 0.8, 3.0);
+    } else if (wepBase === 'staffblade') {
+      // Staffblade (Greatsword + Staff): long staff-haft, glowing astrolabe orb cradle & colossal crystal greatsword
+      const orbX = hx + Math.cos(wa) * 5.6;
+      const orbY = hy + Math.sin(wa) * 4.4;
+      g.strokeStyle = '#78350f';
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(hx - Math.cos(wa) * 2.4, hy - Math.sin(wa) * 1.9);
+      g.lineTo(orbX, orbY);
+      g.stroke();
+      // Massive crystalline blade past the astrolabe cradle
+      g.strokeStyle = tintHex(wepCol, -10);
+      g.lineWidth = 4.0;
+      g.beginPath();
+      g.moveTo(orbX, orbY);
+      g.lineTo(tx, ty);
+      g.stroke();
+      g.strokeStyle = '#e0f2fe';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(orbX, orbY);
+      g.lineTo(tx, ty);
+      g.stroke();
+      // Astrolabe brass ring & levitating orb
+      g.strokeStyle = trimCol;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(orbX, orbY, 3.8, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = '#38bdf8';
+      g.beginPath();
+      g.arc(orbX, orbY, 2.3, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(orbX - 0.6, orbY - 0.6, 0.9, 0, Math.PI * 2);
+      g.fill();
+    } else if (wepBase === 'catalyst_maul') {
+      // Catalyst Maul (Greathammer + Arcane Catalyst): split heavy maul cheeks caging a pulsing catalyst reactor
+      g.strokeStyle = '#78350f';
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(hx - Math.cos(wa) * 2.2, hy - Math.sin(wa) * 1.7);
+      g.lineTo(tx, ty);
+      g.stroke();
+      const headSpan = 6.2;
+      // Split cheeks with dark outline
+      for (const side of [-1, 1]) {
+        const cx1 = tx + perpX * (side * 3.0);
+        const cy1 = ty + perpY * (side * 3.0);
+        const cx2 = tx + perpX * (side * headSpan);
+        const cy2 = ty + perpY * (side * headSpan);
+        g.strokeStyle = '#090d16';
+        g.lineWidth = 5.4;
+        g.beginPath();
+        g.moveTo(cx1, cy1);
+        g.lineTo(cx2, cy2);
+        g.stroke();
+        g.strokeStyle = wepCol;
+        g.lineWidth = 3.4;
+        g.stroke();
+      }
+      // Pulsing arcane catalyst core caged in the center of the maul head
+      const coreR = 2.9 + Math.sin(t * 10) * 0.4;
+      g.fillStyle = '#a855f7';
+      g.beginPath();
+      g.arc(tx, ty, coreR, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#e0f2fe';
+      g.beginPath();
+      g.arc(tx, ty, coreR * 0.55, 0, Math.PI * 2);
+      g.fill();
+    } else if (isStaff) {
       g.strokeStyle = '#78350f';
       g.lineWidth = 2.4;
       g.beginPath();
@@ -2599,6 +2757,33 @@ export function drawIsoPlayer(
       g.fillStyle = '#fef08a';
       g.beginPath();
       g.arc(ox, oy, 1.4, 0, Math.PI * 2);
+      g.fill();
+    } else if (ob === 'spell_sigil') {
+      const fl = Math.sin(t * 5.2) * 1.6;
+      const sy = oy - 1.5 + fl;
+      // Floating faceted arcane sigil diamond
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.moveTo(ox, sy - 5.4);
+      g.lineTo(ox + 4.4, sy);
+      g.lineTo(ox, sy + 5.4);
+      g.lineTo(ox - 4.4, sy);
+      g.closePath();
+      g.fill();
+      g.fillStyle = eqOff?.u === 'sb_aether_sigil' ? '#38bdf8' : '#312e81';
+      g.beginPath();
+      g.moveTo(ox, sy - 4.2);
+      g.lineTo(ox + 3.3, sy);
+      g.lineTo(ox, sy + 4.2);
+      g.lineTo(ox - 3.3, sy);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = eqOff?.u === 'sb_aether_sigil' ? '#e0f2fe' : '#f2c14e';
+      g.lineWidth = 1.1;
+      g.stroke();
+      g.fillStyle = '#7fe0ff';
+      g.beginPath();
+      g.arc(ox, sy, 1.5, 0, Math.PI * 2);
       g.fill();
     } else if (ob.includes('focus') || ob.startsWith('ball_')) {
       const fl = Math.sin(t * 6) * 1.4;

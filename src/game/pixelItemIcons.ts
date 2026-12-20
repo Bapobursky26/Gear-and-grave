@@ -779,6 +779,224 @@ function drawPixelBuckler(
   }
 }
 
+function drawPixelWandblade(
+  pc: PixelCanvas,
+  bladeCol: string,
+  wandCol: string,
+  guardCol: string,
+  glowCol: string
+) {
+  // Shortsword + Wand fused hybrid: spiral runed wand-hilt feeding a crystal-cored shortsword blade!
+  const b = makeRamp(bladeCol);
+  const w = makeRamp(wandCol);
+  const g = makeRamp(guardCol);
+  const gl = makeRamp(glowCol);
+  // Wand-hilt with spiral inlay (bottom-left)
+  pc.line(3, 21, 9, 15, w.dark, 2);
+  pc.line(4, 20, 8, 16, w.light, 1);
+  pc.px(3, 21, gl.glint);
+  pc.px(6, 18, gl.light);
+  // Winged arcane crossguard
+  pc.line(6, 12, 12, 18, g.mid, 2);
+  pc.px(6, 12, g.glint);
+  pc.px(12, 18, g.dark);
+  pc.px(9, 15, gl.glint);
+  // Crystal-cored shortsword blade extending up-right
+  pc.shadedPoly(
+    [
+      [9, 13],
+      [18, 4],
+      [21, 3],
+      [20, 6],
+      [11, 15]
+    ],
+    b
+  );
+  // Glowing wand-conduit core channel down center of blade
+  pc.line(10, 14, 19, 5, gl.light, 1);
+  pc.px(19, 5, '#ffffff');
+  pc.sparkle(20, 4, '#ffffff', gl.mid);
+  pc.px(14, 10, '#ffffff');
+}
+
+function drawPixelTomeblade(
+  pc: PixelCanvas,
+  bladeCol: string,
+  tomeCol: string,
+  trimCol: string,
+  glowCol: string
+) {
+  // Longsword + Arcane Tome fused hybrid: broad runed longsword with chained floating open grimoire!
+  const b = makeRamp(bladeCol);
+  const tm = makeRamp(tomeCol);
+  const tr = makeRamp(trimCol);
+  const gl = makeRamp(glowCol);
+  // Longsword pommel & grip
+  pc.line(3, 21, 8, 16, tr.dark, 2);
+  pc.px(3, 21, tr.glint);
+  // Ornate asymmetric crossguard
+  pc.line(5, 13, 11, 19, tr.mid, 2);
+  pc.px(8, 16, gl.glint);
+  // Broad fuller longsword blade
+  pc.shadedPoly(
+    [
+      [7, 14],
+      [18, 3],
+      [21, 2],
+      [21, 5],
+      [10, 17]
+    ],
+    b
+  );
+  pc.line(9, 15, 19, 5, gl.light, 1);
+  pc.px(20, 4, '#ffffff');
+  // Floating open Arcane Tome bound beside the crossguard (bottom-right quadrant)
+  pc.shadedRect(13, 14, 9, 7, tm);
+  pc.shadedRect(14, 15, 3, 5, makeRamp('#f8fafc'));
+  pc.shadedRect(18, 15, 3, 5, makeRamp('#e2e8f0'));
+  pc.vline(17, 14, 7, tr.mid);
+  pc.px(15, 16, gl.mid);
+  pc.px(19, 17, gl.mid);
+  pc.px(15, 18, gl.light);
+  // Golden tether link from guard to floating tome
+  pc.px(11, 16, tr.glint);
+  pc.px(12, 16, gl.light);
+  pc.sparkle(17, 12, '#ffffff', gl.mid);
+}
+
+function drawPixelStaffblade(
+  pc: PixelCanvas,
+  bladeCol: string,
+  shaftCol: string,
+  orbCol: string,
+  glowCol: string
+) {
+  // Greatsword + Astrolabe Staff fused hybrid: colossal crystalline greatsword forged around an astrolabe orb cradle!
+  const b = makeRamp(bladeCol);
+  const s = makeRamp(shaftCol);
+  const o = makeRamp(orbCol);
+  const gl = makeRamp(glowCol);
+  // Long staff-haft (bottom-left)
+  pc.line(2, 22, 9, 15, s.dark, 2);
+  pc.line(3, 21, 8, 16, s.light, 1);
+  pc.px(2, 22, gl.glint);
+  // Astrolabe ring crossguard with levitating arcane orb at its heart
+  pc.circle(10, 14, 4.1, s.light);
+  pc.circle(10, 14, 2.7, '#090b14');
+  pc.shadedEllipse(10, 14, 2.2, 2.2, o);
+  pc.px(9, 13, '#ffffff');
+  // Massive twin-edged greatsword blade erupting from the astrolabe cradle
+  pc.shadedPoly(
+    [
+      [10, 10],
+      [19, 2],
+      [22, 2],
+      [22, 5],
+      [14, 14]
+    ],
+    b
+  );
+  // Glowing starlight edge & fuller spine
+  pc.line(12, 12, 20, 4, gl.glint, 1);
+  pc.px(21, 3, '#ffffff');
+  pc.sparkle(20, 4, '#ffffff', gl.light);
+  pc.sparkle(10, 14, '#ffffff', o.glint);
+}
+
+function drawPixelCatalystMaul(
+  pc: PixelCanvas,
+  headCol: string,
+  shaftCol: string,
+  coreCol: string,
+  glowCol: string
+) {
+  // Greathammer + Arcane Catalyst fused hybrid: split heavy maul cheeks caging a pulsing levitating catalyst core!
+  const h = makeRamp(headCol);
+  const s = makeRamp(shaftCol);
+  const c = makeRamp(coreCol);
+  const gl = makeRamp(glowCol);
+  // Reinforced heavy shaft
+  pc.line(3, 21, 13, 11, s.dark, 2);
+  pc.line(4, 20, 12, 12, s.light, 1);
+  pc.px(3, 21, gl.glint);
+  // Upper heavy impact cheek
+  pc.shadedPoly(
+    [
+      [9, 4],
+      [14, 2],
+      [18, 6],
+      [13, 8]
+    ],
+    h
+  );
+  // Lower heavy impact cheek
+  pc.shadedPoly(
+    [
+      [16, 11],
+      [21, 9],
+      [22, 14],
+      [17, 16]
+    ],
+    h
+  );
+  // Outer brass cage struts binding the split cheeks
+  pc.line(10, 6, 16, 13, s.glint, 1);
+  pc.line(17, 5, 21, 11, s.glint, 1);
+  // Pulsing levitating Arcane Catalyst Core caged between the cheeks!
+  pc.shadedEllipse(16, 9, 3.3, 3.3, c);
+  pc.circle(16, 9, 1.6, '#ffffff');
+  pc.sparkle(16, 9, '#ffffff', gl.light);
+  pc.px(11, 5, gl.glint);
+  pc.px(20, 12, gl.glint);
+}
+
+function drawPixelSpellSigil(
+  pc: PixelCanvas,
+  rimCol: string,
+  bodyCol: string,
+  runeCol: string,
+  glowCol: string
+) {
+  // Ornate octagonal/diamond floating Arcane Conduit Sigil offhand
+  const r = makeRamp(rimCol);
+  const b = makeRamp(bodyCol);
+  const rn = makeRamp(runeCol);
+  const gl = makeRamp(glowCol);
+  // Outer faceted diamond frame
+  pc.shadedPoly(
+    [
+      [12, 2],
+      [20, 8],
+      [20, 16],
+      [12, 22],
+      [4, 16],
+      [4, 8]
+    ],
+    r
+  );
+  // Inner mystic reservoir plate
+  pc.shadedPoly(
+    [
+      [12, 4],
+      [18, 9],
+      [18, 15],
+      [12, 20],
+      [6, 15],
+      [6, 9]
+    ],
+    b
+  );
+  // Inscribed cross-rune & concentric arcane ring
+  pc.vline(12, 6, 12, rn.light);
+  pc.hline(8, 12, 8, rn.light);
+  pc.line(9, 9, 15, 15, gl.mid, 1);
+  pc.line(15, 9, 9, 15, gl.mid, 1);
+  // Central prism gem
+  pc.shadedEllipse(12, 12, 2.6, 2.6, gl);
+  pc.px(11, 11, '#ffffff');
+  pc.sparkle(12, 12, '#ffffff', rn.glint);
+}
+
 /* ============================================================================
    EXPORTED TERRARIA PIXEL-ART BASE_SVG & UNIQUE_SVG MAPS (LAZY-BUILT ONCE!)
    ============================================================================ */
@@ -881,7 +1099,14 @@ export function getPixelBaseSVGs(): Record<string, string> {
     ammo_incendiary: makePixelIcon((pc) => drawPixelAmmo(pc, '#4c1d1d', '#f59e0b', '#ff5d6c')),
     ammo_void: makePixelIcon((pc) => drawPixelAmmo(pc, '#241b3d', '#94a3b8', '#c084fc')),
     belt_gunbreaker: makePixelIcon((pc) => drawPixelBelt(pc, '#523420', '#f59e0b', '#ffe066')),
-    katana: makePixelIcon((pc) => drawPixelKatana(pc, '#94a3b8', '#e0f2fe', '#f2c14e', '#1e3a8a', false))
+    katana: makePixelIcon((pc) => drawPixelKatana(pc, '#94a3b8', '#e0f2fe', '#f2c14e', '#1e3a8a', false)),
+    // Spellblade Fused Weapons, Sigil Offhand & Belt
+    wandblade: makePixelIcon((pc) => drawPixelWandblade(pc, '#a5b4fc', '#4c1d95', '#f2c14e', '#38bdf8')),
+    tomeblade: makePixelIcon((pc) => drawPixelTomeblade(pc, '#93c5fd', '#3b1d6a', '#f2c14e', '#7fe0ff')),
+    staffblade: makePixelIcon((pc) => drawPixelStaffblade(pc, '#c4b5fd', '#6d4c3d', '#38bdf8', '#e0f2fe')),
+    catalyst_maul: makePixelIcon((pc) => drawPixelCatalystMaul(pc, '#64748b', '#92400e', '#a855f7', '#38bdf8')),
+    spell_sigil: makePixelIcon((pc) => drawPixelSpellSigil(pc, '#f2c14e', '#1e1b4b', '#818cf8', '#38bdf8')),
+    belt_spellblade: makePixelIcon((pc) => drawPixelBelt(pc, '#2e2256', '#818cf8', '#38bdf8'))
   };
   return _baseCache;
 }
@@ -1051,7 +1276,22 @@ export function getPixelUniqueSVGs(): Record<string, string> {
     rift_tide_bow: makePixelIcon((pc) => drawPixelBow(pc, '#4a044e', '#e056fd', '#8ee05a', true)),
     triune_prism_codex: makePixelIcon((pc) => drawPixelBook(pc, '#0f172a', '#ff7a3d', '#7fe0ff')),
     five_flames_ring: makePixelIcon((pc) => drawPixelRing(pc, '#ff7a3d', '#fde047')),
-    astral_spectrum_torc: makePixelIcon((pc) => drawPixelAmulet(pc, '#e056fd', '#fde047'))
+    astral_spectrum_torc: makePixelIcon((pc) => drawPixelAmulet(pc, '#e056fd', '#fde047')),
+    // 14 Bespoke Spellblade Uniques
+    sb_whisper_spark: makePixelIcon((pc) => drawPixelWandblade(pc, '#e0f2fe', '#1e3a8a', '#facc15', '#38bdf8')),
+    sb_ember_stiletto: makePixelIcon((pc) => drawPixelWandblade(pc, '#ff7a3d', '#450a0a', '#fbbf24', '#fef08a')),
+    sb_chronofang: makePixelIcon((pc) => drawPixelWandblade(pc, '#5eead4', '#134e4a', '#fde047', '#e0f2fe')),
+    sb_grimoire_oath: makePixelIcon((pc) => drawPixelTomeblade(pc, '#c084fc', '#581c87', '#fbbf24', '#f472b6')),
+    sb_frost_codex: makePixelIcon((pc) => drawPixelTomeblade(pc, '#bae6fd', '#0c4a6e', '#e2e8f0', '#7fe0ff')),
+    sb_archivist_folio: makePixelIcon((pc) => drawPixelTomeblade(pc, '#fde68a', '#1e1b4b', '#f59e0b', '#c084fc')),
+    sb_solstice_glaive: makePixelIcon((pc) => drawPixelStaffblade(pc, '#fb923c', '#7c2d12', '#fef08a', '#38bdf8')),
+    sb_tempest_astrolabe: makePixelIcon((pc) => drawPixelStaffblade(pc, '#67e8f9', '#1e3a8a', '#facc15', '#e0f2fe')),
+    sb_celestial_horizon: makePixelIcon((pc) => drawPixelStaffblade(pc, '#a855f7', '#0f172a', '#e0f2fe', '#f0abfc')),
+    sb_singularity_maul: makePixelIcon((pc) => drawPixelCatalystMaul(pc, '#312e81', '#1e1b4b', '#e056fd', '#7fe0ff')),
+    sb_volcanic_reactor: makePixelIcon((pc) => drawPixelCatalystMaul(pc, '#7f1d1d', '#451a03', '#ff5233', '#fde047')),
+    sb_cistern_monolith: makePixelIcon((pc) => drawPixelCatalystMaul(pc, '#0f293a', '#d97706', '#38bdf8', '#fef08a')),
+    sb_aether_sigil: makePixelIcon((pc) => drawPixelSpellSigil(pc, '#7fe0ff', '#1e1b4b', '#e056fd', '#ffffff')),
+    sb_runemantle: makePixelIcon((pc) => drawPixelArmor(pc, '#312e81', '#fbbf24', '#7fe0ff', 'saintplate'))
   };
   return _uniqueCache;
 }
@@ -1307,6 +1547,29 @@ export function drawGroundDropPixelIcon(
   const spr = getCachedSprite(key, 24, 24, (pc) => {
     if (uId === 'yamato' || base === 'katana') {
       drawPixelKatana(pc, uId === 'yamato' ? '#2e1065' : rc, '#fff0fa', '#ffd166', '#ff5cd6', uId === 'yamato');
+    } else if (base === 'wandblade') {
+      if (uId === 'sb_whisper_spark') drawPixelWandblade(pc, '#e0f2fe', '#1e3a8a', '#facc15', '#38bdf8');
+      else if (uId === 'sb_ember_stiletto') drawPixelWandblade(pc, '#ff7a3d', '#450a0a', '#fbbf24', '#fef08a');
+      else if (uId === 'sb_chronofang') drawPixelWandblade(pc, '#5eead4', '#134e4a', '#fde047', '#e0f2fe');
+      else drawPixelWandblade(pc, rc, '#4c1d95', '#f2c14e', '#38bdf8');
+    } else if (base === 'tomeblade') {
+      if (uId === 'sb_grimoire_oath') drawPixelTomeblade(pc, '#c084fc', '#581c87', '#fbbf24', '#f472b6');
+      else if (uId === 'sb_frost_codex') drawPixelTomeblade(pc, '#bae6fd', '#0c4a6e', '#e2e8f0', '#7fe0ff');
+      else if (uId === 'sb_archivist_folio') drawPixelTomeblade(pc, '#fde68a', '#1e1b4b', '#f59e0b', '#c084fc');
+      else drawPixelTomeblade(pc, rc, '#3b1d6a', '#f2c14e', '#7fe0ff');
+    } else if (base === 'staffblade') {
+      if (uId === 'sb_solstice_glaive') drawPixelStaffblade(pc, '#fb923c', '#7c2d12', '#fef08a', '#38bdf8');
+      else if (uId === 'sb_tempest_astrolabe') drawPixelStaffblade(pc, '#67e8f9', '#1e3a8a', '#facc15', '#e0f2fe');
+      else if (uId === 'sb_celestial_horizon') drawPixelStaffblade(pc, '#a855f7', '#0f172a', '#e0f2fe', '#f0abfc');
+      else drawPixelStaffblade(pc, rc, '#6d4c3d', '#38bdf8', '#e0f2fe');
+    } else if (base === 'catalyst_maul') {
+      if (uId === 'sb_singularity_maul') drawPixelCatalystMaul(pc, '#312e81', '#1e1b4b', '#e056fd', '#7fe0ff');
+      else if (uId === 'sb_volcanic_reactor') drawPixelCatalystMaul(pc, '#7f1d1d', '#451a03', '#ff5233', '#fde047');
+      else if (uId === 'sb_cistern_monolith') drawPixelCatalystMaul(pc, '#0f293a', '#d97706', '#38bdf8', '#fef08a');
+      else drawPixelCatalystMaul(pc, rc, '#92400e', '#a855f7', '#38bdf8');
+    } else if (base === 'spell_sigil') {
+      if (uId === 'sb_aether_sigil') drawPixelSpellSigil(pc, '#7fe0ff', '#1e1b4b', '#e056fd', '#ffffff');
+      else drawPixelSpellSigil(pc, '#f2c14e', '#1e1b4b', rc, '#38bdf8');
     } else if (base === 'pistolblade' || base === 'rifleblade' || base === 'shotgunblade') {
       if (uId === 'floodgate_breacher_gunblade') drawPixelGunblade(pc, '#38bdf8', '#0f293a', '#f2c14e', '#7dd3fc', 'shotgun');
       else if (uId === 'u_pistolblade_duelist') drawPixelGunblade(pc, '#f8fafc', '#94a3b8', '#f2c14e', '#7fe0ff', 'pistol');
@@ -1347,6 +1610,7 @@ export function drawGroundDropPixelIcon(
     else if (base.startsWith('ball_')) drawPixelOrb(pc, '#1b2740', rc);
     else if (base === 'quiver') drawPixelQuiver(pc, '#7d4f2f', rc, '#ffe066');
     else if (base === 'flask') paintDetailedFlask(pc, fKind || 'life');
+    else if (base === 'belt_spellblade') drawPixelBelt(pc, '#2e2256', '#818cf8', '#38bdf8');
     else if (base.includes('belt')) drawPixelBelt(pc, '#5c3d28', rc);
     else if (base.includes('helm') || base.includes('hood') || base.includes('circlet')) drawPixelHelm(pc, rc, '#f2c14e', '#ffffff', base.includes('hood') ? 'hood' : base.includes('circlet') ? 'circlet' : 'great');
     else if (base.includes('boots') || base.includes('slippers') || base.includes('striders')) drawPixelBoots(pc, rc, '#f2c14e');
