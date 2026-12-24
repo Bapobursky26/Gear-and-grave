@@ -3,6 +3,87 @@
 
 export type AntiAliasMode = 'auto' | 'off' | '4x' | '8x' | '16x' | '32x';
 export type ActiveAntiAliasTier = 'off' | '4x' | '8x' | '16x' | '32x';
+export type PbrShadingMode = 'auto' | 'high' | 'balanced' | 'off';
+
+export interface PbrShaderConfig {
+  enabled: boolean;
+  quality: number; // 1.0 = balanced/mobile, 2.0 = full/high
+  noiseStrength: number;
+  normalStrength: number;
+  roughnessStrength: number;
+  aoStrength: number;
+  sssStrength: number;
+  fresnelStrength: number;
+  bloomStrength: number;
+  exposure: number;
+  toneMapStrength: number;
+  label: string;
+}
+
+export function resolvePbrShaderConfig(
+  mode: PbrShadingMode | undefined,
+  graphicsPreset: 'high' | 'low'
+): PbrShaderConfig {
+  const effective: 'high' | 'balanced' | 'off' =
+    mode === 'off'
+      ? 'off'
+      : mode === 'high'
+        ? 'high'
+        : mode === 'balanced'
+          ? 'balanced'
+          : graphicsPreset === 'low'
+            ? 'balanced'
+            : 'high';
+
+  if (effective === 'off') {
+    return {
+      enabled: false,
+      quality: 0,
+      noiseStrength: 0,
+      normalStrength: 0,
+      roughnessStrength: 0,
+      aoStrength: 0,
+      sssStrength: 0,
+      fresnelStrength: 0,
+      bloomStrength: 0,
+      exposure: 1.0,
+      toneMapStrength: 0,
+      label: 'Off (Classic)',
+    };
+  }
+
+  if (effective === 'balanced') {
+    return {
+      enabled: true,
+      quality: 1.0,
+      noiseStrength: 0.018,
+      normalStrength: 0.42,
+      roughnessStrength: 0.45,
+      aoStrength: 0.16,
+      sssStrength: 0.16,
+      fresnelStrength: 0.18,
+      bloomStrength: 0.24,
+      exposure: 1.04,
+      toneMapStrength: 0.82,
+      label: 'Balanced (Mobile)',
+    };
+  }
+
+  return {
+    enabled: true,
+    quality: 2.0,
+    noiseStrength: 0.024,
+    normalStrength: 0.62,
+    roughnessStrength: 0.68,
+    aoStrength: 0.24,
+    sssStrength: 0.24,
+    fresnelStrength: 0.28,
+    bloomStrength: 0.34,
+    exposure: 1.06,
+    toneMapStrength: 0.88,
+    label: 'Full PBR + ACES (High)',
+  };
+}
 
 export interface AntiAliasSpec {
   tier: ActiveAntiAliasTier;
@@ -188,7 +269,9 @@ void main() {
 }
 `;
 
-// High-quality FXAA 3.11-inspired edge anti-aliasing + subpixel smoothing + subtle Contrast-Adaptive Sharpening (CAS)
+// High-quality FXAA 3.11 + CAS + Linear-Space PBR Post-Process Pipeline:
+// Procedural FBM Noise, Height-Derived Normal Mapping, Material Roughness, SSAO-lite,
+// Subsurface Scattering (SSS), Fresnel Rim Light, Dual-Radius Emissive Bloom, and ACES Filmic Tone Mapping.
 const FRAG_SRC = `
 precision highp float;
 uniform sampler2D uTex;
@@ -197,16 +280,83 @@ uniform float uStrength;
 uniform float uSubpixel;
 uniform float uSharpen;
 uniform float uQuality; // 1.0 = fast 4x/8x, 2.0 = multi-tap 16x/32x
+uniform float uPbrEnabled;
+uniform float uPbrQuality; // 1.0 = balanced/mobile, 2.0 = full/high
+uniform float uTime;
+uniform float uNoiseStrength;
+uniform float uNormalStrength;
+uniform float uRoughnessStrength;
+uniform float uAoStrength;
+uniform float uSssStrength;
+uniform float uFresnelStrength;
+uniform float uBloomStrength;
+uniform float uExposure;
+uniform float uToneMapStrength;
 varying vec2 vUv;
 
 float luma(vec3 c) {
   return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
+float hash21(vec2 p) {
+  vec2 q = fract(p * vec2(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm2(vec2 p) {
+  float s = 0.0;
+  float a = 0.55;
+  s += valueNoise(p) * a; p *= 2.03; a *= 0.5;
+  s += valueNoise(p) * a; p *= 2.01; a *= 0.5;
+  s += valueNoise(p) * a;
+  return s / 0.9625;
+}
+
+vec3 toLinear(vec3 c) {
+  return pow(max(c, vec3(0.0001)), vec3(2.2));
+}
+
+vec3 toSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0001)), vec3(1.0 / 2.2));
+}
+
+// Narkowicz ACES filmic tone curve with gentle white-point normalization
+vec3 acesFilm(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+vec3 extractEmissive(vec3 c) {
+  float l = luma(c);
+  float mx = max(c.r, max(c.g, c.b));
+  float sat = mx - min(c.r, min(c.g, c.b));
+  // Favor saturated bright spells, embers, portals, runes, and lanterns over flat white UI
+  float energy = max(l * 0.72, mx * 0.85) + sat * 0.28;
+  float gate = smoothstep(0.66, 1.08, energy);
+  return toLinear(c) * gate;
+}
+
 void main() {
   vec4 centerTex = texture2D(uTex, vUv);
   vec3 rgbM = centerTex.rgb;
-  if (uStrength <= 0.001) {
+
+  if (uStrength <= 0.001 && uPbrEnabled <= 0.5) {
     gl_FragColor = vec4(rgbM, 1.0);
     return;
   }
@@ -237,7 +387,7 @@ void main() {
 
   vec3 aaColor = rgbM;
 
-  if (lumaRange >= max(0.0312, lumaMax * 0.085)) {
+  if (uStrength > 0.001 && lumaRange >= max(0.0312, lumaMax * 0.085)) {
     vec2 dir;
     dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
     dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
@@ -260,11 +410,9 @@ void main() {
     float lumaB = luma(rgbB);
     vec3 edgeFiltered = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
 
-    // Protect 1px dark-ink silhouettes while smoothing diagonal stair-steps smoothly
     float diagWeight = smoothstep(0.0, 0.35, min(abs(dir.x), abs(dir.y)) / max(max(abs(dir.x), abs(dir.y)), 0.0001));
     float outlineGuard = 1.0 - smoothstep(0.05, 0.16, lumaMin) * smoothstep(0.28, 0.55, lumaRange) * 0.36;
 
-    // Extra diagonal + wide-span refinement pass for 16x / 32x tiers
     if (uQuality > 1.5) {
       vec3 rgbC = 0.5 * (
         texture2D(uTex, vUv + dir * -0.82).rgb +
@@ -274,7 +422,6 @@ void main() {
       if (lumaC >= lumaMin && lumaC <= lumaMax) {
         edgeFiltered = mix(edgeFiltered, rgbC, 0.28);
       }
-      // Diagonal-biased subpixel refinement so orthogonal UI/ink stays needle-sharp
       vec3 subAvg = (rgbN + rgbS + rgbW + rgbE) * 0.16 + (rgbNW + rgbNE + rgbSW + rgbSE) * 0.09;
       float subLuma = luma(subAvg);
       float subFactor = clamp(abs(subLuma - lumaM) / max(lumaRange, 0.001), 0.0, 1.0);
@@ -290,7 +437,7 @@ void main() {
   }
 
   // Neighborhood-clamped Contrast-Adaptive Sharpening (restores crisp detail with zero halo ringing)
-  if (uSharpen > 0.001) {
+  if (uStrength > 0.001 && uSharpen > 0.001) {
     vec3 cMin = min(rgbM, min(min(rgbN, rgbS), min(rgbW, rgbE)));
     vec3 cMax = max(rgbM, max(max(rgbN, rgbS), max(rgbW, rgbE)));
     vec3 blur = (rgbN + rgbS + rgbW + rgbE) * 0.25;
@@ -301,7 +448,129 @@ void main() {
     aaColor = clamp(sharp, cMin, cMax);
   }
 
-  gl_FragColor = vec4(aaColor, 1.0);
+  if (uPbrEnabled <= 0.5) {
+    gl_FragColor = vec4(aaColor, 1.0);
+    return;
+  }
+
+  // ---------------- LINEAR-SPACE PBR POST-PROCESS PIPELINE ----------------
+  vec3 linBase = toLinear(aaColor);
+  vec2 pxCoord = vUv / max(uTexel, vec2(0.00001));
+
+  // Protect ultra-crisp UI text & deep dark ink outlines from excessive warping
+  float chroma = max(aaColor.r, max(aaColor.g, aaColor.b)) - min(aaColor.r, min(aaColor.g, aaColor.b));
+  float uiTextGuard = 1.0 - smoothstep(0.68, 0.94, lumaM) * (1.0 - smoothstep(0.08, 0.25, chroma)) * 0.72;
+  float inkProtect = smoothstep(0.015, 0.11, lumaM);
+
+  // 1. Procedural surface noise (multi-octave FBM + subtle micro-dither grain across everything)
+  float fbmTex = fbm2(pxCoord * 0.085 + vec2(3.7, 9.2));
+  float microGrain = hash21(pxCoord + fract(uTime * 0.37) * 53.1) - 0.5;
+  float grainDelta = ((fbmTex - 0.5) * 1.15 + microGrain * 0.55) * uNoiseStrength * uiTextGuard;
+  linBase = max(linBase * (1.0 + grainDelta * 1.8) + grainDelta * 0.018, vec3(0.0));
+
+  // 2. Height-derived tangent-space Normal Mapping (Sobel finite difference + procedural micro-bump)
+  float bumpEps = 0.012 * (fbm2((pxCoord + vec2(1.0, 0.0)) * 0.14) - fbm2((pxCoord - vec2(1.0, 0.0)) * 0.14));
+  float bumpEpsY = 0.012 * (fbm2((pxCoord + vec2(0.0, 1.0)) * 0.14) - fbm2((pxCoord - vec2(0.0, 1.0)) * 0.14));
+  float dX = ((lumaNE + 2.0 * lumaE + lumaSE) - (lumaNW + 2.0 * lumaW + lumaSW)) * 0.55 + bumpEps * 1.8;
+  float dY = ((lumaSW + 2.0 * lumaS + lumaSE) - (lumaNW + 2.0 * lumaN + lumaNE)) * 0.55 + bumpEpsY * 1.8;
+  // Clamp extreme UI-font normal spikes while preserving armor/stone/character bevel relief
+  float normClamp = 0.65 * uiTextGuard;
+  vec2 nGrad = clamp(vec2(-dX, -dY) * (2.6 * uNormalStrength), vec2(-normClamp), vec2(normClamp));
+  vec3 N = normalize(vec3(nGrad.x, nGrad.y, 1.0));
+
+  // Unified top-left key light aligned with Gear & Grave orthographic sun/sky direction
+  vec3 L = normalize(vec3(-0.56, -0.60, 0.57));
+  vec3 V = vec3(0.0, 0.0, 1.0);
+  vec3 H = normalize(L + V);
+
+  float ndotl = max(dot(N, L), 0.0);
+  float reliefShade = (ndotl - 0.57) * 0.26 * uNormalStrength * inkProtect * uiTextGuard;
+  linBase = max(linBase * (1.0 + reliefShade), vec3(0.0));
+
+  // 3. Material-aware Roughness estimation & Blinn-Phong micro-specular highlights
+  float metallicHint = smoothstep(0.14, 0.48, chroma) * 0.45 + smoothstep(0.32, 0.78, lumaM) * 0.35;
+  float roughness = clamp(0.84 - metallicHint * 0.56 + (fbmTex - 0.5) * 0.36, 0.12, 0.96);
+  float smoothness = 1.0 - roughness;
+  float specPow = mix(6.0, 44.0, smoothness * smoothness);
+  float ndoth = max(dot(N, H), 0.0);
+  float specMask = pow(max(ndoth, 0.0001), specPow) * smoothness * uRoughnessStrength * inkProtect * uiTextGuard;
+  vec3 specTint = mix(vec3(0.86, 0.92, 1.0), linBase * 1.45 + vec3(0.25), clamp(chroma * 1.4, 0.0, 0.75));
+  linBase += specTint * specMask * 0.19;
+
+  // 4. Screen-Space Ambient Occlusion (SSAO-lite multi-radius contact cavity darkening)
+  float aoSum = 0.0;
+  vec2 rA = uTexel * 2.5;
+  aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2( rA.x, 0.0)).rgb) - lumaM);
+  aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2(-rA.x, 0.0)).rgb) - lumaM);
+  aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2(0.0,  rA.y)).rgb) - lumaM);
+  aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2(0.0, -rA.y)).rgb) - lumaM);
+  float aoDiv = 4.0;
+  if (uPbrQuality > 1.5) {
+    vec2 rB = uTexel * 4.5;
+    aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2( rB.x,  rB.y)).rgb) - lumaM) * 0.75;
+    aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2(-rB.x,  rB.y)).rgb) - lumaM) * 0.75;
+    aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2( rB.x, -rB.y)).rgb) - lumaM) * 0.75;
+    aoSum += max(0.0, luma(texture2D(uTex, vUv + vec2(-rB.x, -rB.y)).rgb) - lumaM) * 0.75;
+    aoDiv = 7.0;
+  }
+  float occ = clamp((aoSum / aoDiv) * 2.6, 0.0, 1.0);
+  float aoFactor = 1.0 - occ * uAoStrength * uiTextGuard * (0.45 + 0.55 * inkProtect);
+  linBase *= max(0.68, aoFactor);
+
+  // 5. Subsurface Scattering (SSS) wrap illumination on lit organic/translucent midtones
+  float backWrap = pow(max(clamp(dot(-N, L) * 0.65 + 0.35, 0.0, 1.0), 0.0001), 2.4);
+  float midtoneMask = smoothstep(0.08, 0.28, lumaM) * (1.0 - smoothstep(0.68, 0.94, lumaM));
+  float warmBias = smoothstep(-0.08, 0.24, aaColor.r - aaColor.b);
+  vec3 sssTint = mix(vec3(0.28, 0.72, 0.85), vec3(1.05, 0.54, 0.28), warmBias);
+  float sssWeight = backWrap * midtoneMask * smoothstep(0.05, 0.35, chroma) * uSssStrength * uiTextGuard;
+  linBase += sssTint * (linBase + 0.04) * sssWeight * 0.32;
+
+  // 6. Fresnel Rim Light (cool key-side sky rim + subtle warm bounce opposite rim)
+  float fresnel = pow(max(clamp(1.0 - max(N.z, 0.0), 0.0, 1.0), 0.0001), 2.6);
+  float keySide = smoothstep(-0.2, 0.6, dot(normalize(vec2(N.x, N.y) + vec2(0.0001)), normalize(L.xy)));
+  vec3 rimCol = mix(vec3(0.95, 0.72, 0.45), vec3(0.56, 0.82, 1.05), keySide);
+  float rimMask = fresnel * smoothness * (0.4 + 0.6 * smoothstep(0.06, 0.32, lumaRange)) * uFresnelStrength * uiTextGuard;
+  linBase += rimCol * rimMask * 0.48;
+
+  // 7. Dual-Radius HDR Emissive Bloom (tight + wide Gaussian halo on spells, fire, portals, runes)
+  if (uBloomStrength > 0.001) {
+    vec3 bTight = vec3(0.0);
+    vec2 bt = uTexel * 2.4;
+    bTight += extractEmissive(texture2D(uTex, vUv + vec2( bt.x,  0.0)).rgb);
+    bTight += extractEmissive(texture2D(uTex, vUv + vec2(-bt.x,  0.0)).rgb);
+    bTight += extractEmissive(texture2D(uTex, vUv + vec2( 0.0,  bt.y)).rgb);
+    bTight += extractEmissive(texture2D(uTex, vUv + vec2( 0.0, -bt.y)).rgb);
+    bTight *= 0.25;
+
+    vec3 bWide = vec3(0.0);
+    vec2 bw = uTexel * 5.8;
+    bWide += extractEmissive(texture2D(uTex, vUv + vec2( bw.x,  bw.y)).rgb);
+    bWide += extractEmissive(texture2D(uTex, vUv + vec2(-bw.x,  bw.y)).rgb);
+    bWide += extractEmissive(texture2D(uTex, vUv + vec2( bw.x, -bw.y)).rgb);
+    bWide += extractEmissive(texture2D(uTex, vUv + vec2(-bw.x, -bw.y)).rgb);
+    if (uPbrQuality > 1.5) {
+      vec2 bFar = uTexel * 10.5;
+      bWide += extractEmissive(texture2D(uTex, vUv + vec2( bFar.x,  0.0)).rgb) * 0.6;
+      bWide += extractEmissive(texture2D(uTex, vUv + vec2(-bFar.x,  0.0)).rgb) * 0.6;
+      bWide += extractEmissive(texture2D(uTex, vUv + vec2( 0.0,  bFar.y)).rgb) * 0.6;
+      bWide += extractEmissive(texture2D(uTex, vUv + vec2( 0.0, -bFar.y)).rgb) * 0.6;
+      bWide *= 1.0 / 6.4;
+    } else {
+      bWide *= 0.25;
+    }
+
+    vec3 bloomSum = (bTight * 0.62 + bWide * 0.56) * uBloomStrength;
+    // Softly spare crisp white text from blooming into a haze
+    linBase += bloomSum * (0.45 + 0.55 * uiTextGuard);
+  }
+
+  // 8. ACES Filmic Tone Mapping + calibrated white-point & sRGB encoding
+  vec3 exposed = max(linBase * uExposure, vec3(0.0));
+  vec3 mapped = clamp(acesFilm(exposed) * 1.12, 0.0, 1.0);
+  vec3 finalLin = mix(clamp(exposed, 0.0, 1.0), mapped, uToneMapStrength);
+  vec3 finalSrgb = clamp(toSrgb(finalLin), 0.0, 1.0);
+
+  gl_FragColor = vec4(finalSrgb, 1.0);
 }
 `;
 
@@ -317,7 +586,20 @@ export class WebGLAntiAliasPass {
   private uSubpixelLoc: WebGLUniformLocation | null = null;
   private uSharpenLoc: WebGLUniformLocation | null = null;
   private uQualityLoc: WebGLUniformLocation | null = null;
+  private uPbrEnabledLoc: WebGLUniformLocation | null = null;
+  private uPbrQualityLoc: WebGLUniformLocation | null = null;
+  private uTimeLoc: WebGLUniformLocation | null = null;
+  private uNoiseStrengthLoc: WebGLUniformLocation | null = null;
+  private uNormalStrengthLoc: WebGLUniformLocation | null = null;
+  private uRoughnessStrengthLoc: WebGLUniformLocation | null = null;
+  private uAoStrengthLoc: WebGLUniformLocation | null = null;
+  private uSssStrengthLoc: WebGLUniformLocation | null = null;
+  private uFresnelStrengthLoc: WebGLUniformLocation | null = null;
+  private uBloomStrengthLoc: WebGLUniformLocation | null = null;
+  private uExposureLoc: WebGLUniformLocation | null = null;
+  private uToneMapStrengthLoc: WebGLUniformLocation | null = null;
   private activeSpec: AntiAliasSpec = ANTI_ALIAS_SPECS.off;
+  private activePbr: PbrShaderConfig = resolvePbrShaderConfig('auto', 'high');
   private ready = false;
   private enabled = false;
   private lastBoxKey = '';
@@ -401,6 +683,18 @@ export class WebGLAntiAliasPass {
       this.uSubpixelLoc = gl.getUniformLocation(prog, 'uSubpixel');
       this.uSharpenLoc = gl.getUniformLocation(prog, 'uSharpen');
       this.uQualityLoc = gl.getUniformLocation(prog, 'uQuality');
+      this.uPbrEnabledLoc = gl.getUniformLocation(prog, 'uPbrEnabled');
+      this.uPbrQualityLoc = gl.getUniformLocation(prog, 'uPbrQuality');
+      this.uTimeLoc = gl.getUniformLocation(prog, 'uTime');
+      this.uNoiseStrengthLoc = gl.getUniformLocation(prog, 'uNoiseStrength');
+      this.uNormalStrengthLoc = gl.getUniformLocation(prog, 'uNormalStrength');
+      this.uRoughnessStrengthLoc = gl.getUniformLocation(prog, 'uRoughnessStrength');
+      this.uAoStrengthLoc = gl.getUniformLocation(prog, 'uAoStrength');
+      this.uSssStrengthLoc = gl.getUniformLocation(prog, 'uSssStrength');
+      this.uFresnelStrengthLoc = gl.getUniformLocation(prog, 'uFresnelStrength');
+      this.uBloomStrengthLoc = gl.getUniformLocation(prog, 'uBloomStrength');
+      this.uExposureLoc = gl.getUniformLocation(prog, 'uExposure');
+      this.uToneMapStrengthLoc = gl.getUniformLocation(prog, 'uToneMapStrength');
       this.ready = true;
 
       if (!this.glCanvas.dataset.ctxHooksAttached) {
@@ -413,7 +707,10 @@ export class WebGLAntiAliasPass {
         });
         this.glCanvas.addEventListener('webglcontextrestored', () => {
           this.initWebGL();
-          if (this.ready && this.activeSpec.tier !== 'off' && this.activeSpec.fxaaStrength > 0) {
+          const shouldRun =
+            (this.activeSpec.tier !== 'off' && this.activeSpec.fxaaStrength > 0) ||
+            this.activePbr.enabled;
+          if (this.ready && shouldRun) {
             this.enabled = true;
             this.glCanvas.style.display = 'block';
           }
@@ -442,9 +739,12 @@ export class WebGLAntiAliasPass {
     return this.ready && this.enabled;
   }
 
-  configure(spec: AntiAliasSpec, width: number, height: number): boolean {
+  configure(spec: AntiAliasSpec, width: number, height: number, pbrConfig?: PbrShaderConfig): boolean {
     this.activeSpec = spec;
-    if (!this.ready || spec.tier === 'off' || spec.fxaaStrength <= 0 || (this.gl && this.gl.isContextLost())) {
+    if (pbrConfig) this.activePbr = pbrConfig;
+    const aaActive = spec.tier !== 'off' && spec.fxaaStrength > 0;
+    const pbrActive = this.activePbr.enabled;
+    if (!this.ready || (!aaActive && !pbrActive) || (this.gl && this.gl.isContextLost())) {
       this.enabled = false;
       this.glCanvas.style.display = 'none';
       return false;
@@ -458,11 +758,11 @@ export class WebGLAntiAliasPass {
       this.glCanvas.height = h;
     }
     this.glCanvas.style.display = 'block';
-    this.glCanvas.style.imageRendering = 'auto';
+    this.glCanvas.style.imageRendering = aaActive ? 'auto' : 'pixelated';
     return true;
   }
 
-  present(sourceCanvas: HTMLCanvasElement): void {
+  present(sourceCanvas: HTMLCanvasElement, timeSec = 0): void {
     if (!this.enabled || !this.ready || !this.gl || !this.program || !this.tex) return;
     const gl = this.gl;
     if (gl.isContextLost()) {
@@ -497,6 +797,9 @@ export class WebGLAntiAliasPass {
         this.glCanvas.height = h;
       }
 
+      const aaActive = this.activeSpec.tier !== 'off' && this.activeSpec.fxaaStrength > 0;
+      const pbr = this.activePbr;
+
       gl.viewport(0, 0, w, h);
       gl.useProgram(this.program);
       gl.activeTexture(gl.TEXTURE0);
@@ -505,10 +808,23 @@ export class WebGLAntiAliasPass {
 
       gl.uniform1i(this.uTexLoc, 0);
       gl.uniform2f(this.uTexelLoc, 1 / w, 1 / h);
-      gl.uniform1f(this.uStrengthLoc, this.activeSpec.fxaaStrength);
-      gl.uniform1f(this.uSubpixelLoc, this.activeSpec.subpixel);
-      gl.uniform1f(this.uSharpenLoc, this.activeSpec.sharpen);
+      gl.uniform1f(this.uStrengthLoc, aaActive ? this.activeSpec.fxaaStrength : 0);
+      gl.uniform1f(this.uSubpixelLoc, aaActive ? this.activeSpec.subpixel : 0);
+      gl.uniform1f(this.uSharpenLoc, aaActive ? this.activeSpec.sharpen : 0);
       gl.uniform1f(this.uQualityLoc, this.activeSpec.samples);
+
+      gl.uniform1f(this.uPbrEnabledLoc, pbr.enabled ? 1 : 0);
+      gl.uniform1f(this.uPbrQualityLoc, pbr.quality);
+      gl.uniform1f(this.uTimeLoc, timeSec);
+      gl.uniform1f(this.uNoiseStrengthLoc, pbr.noiseStrength);
+      gl.uniform1f(this.uNormalStrengthLoc, pbr.normalStrength);
+      gl.uniform1f(this.uRoughnessStrengthLoc, pbr.roughnessStrength);
+      gl.uniform1f(this.uAoStrengthLoc, pbr.aoStrength);
+      gl.uniform1f(this.uSssStrengthLoc, pbr.sssStrength);
+      gl.uniform1f(this.uFresnelStrengthLoc, pbr.fresnelStrength);
+      gl.uniform1f(this.uBloomStrengthLoc, pbr.bloomStrength);
+      gl.uniform1f(this.uExposureLoc, pbr.exposure);
+      gl.uniform1f(this.uToneMapStrengthLoc, pbr.toneMapStrength);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     } catch {

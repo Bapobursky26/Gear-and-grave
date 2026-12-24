@@ -576,19 +576,19 @@ export interface MapTierScaleInfo {
 
 export function mapTierScaling(rawTier: number | undefined): MapTierScaleInfo {
   const t = Math.max(1, Math.min(MAX_MAP_TIER, Math.floor(rawTier || 1)));
-  // Smooth 1..10 curve: T1 is starter & nerfed loot; T5 matches original classic maps; T10 is hardest & peak balanced loot
+  // Smooth 1..10 curve: T1 is welcoming starter loot; T5 is strong mid-endgame; T10 is hardest & peak classic-map rewards
   const hpTable = [1.0, 1.18, 1.38, 1.6, 1.85, 2.15, 2.48, 2.85, 3.25, 3.7];
   const dmgTable = [1.0, 1.09, 1.18, 1.28, 1.39, 1.5, 1.62, 1.75, 1.88, 2.02];
   const spdTable = [1.0, 1.02, 1.04, 1.06, 1.08, 1.11, 1.14, 1.17, 1.2, 1.24];
   const trapTable = [1.0, 1.08, 1.16, 1.25, 1.35, 1.46, 1.58, 1.72, 1.86, 2.0];
-  // Loot multiplier: T1 is nerfed (0.55x quant, 0.50x rarity); T5 is classic (1.0x); T10 is best balanced peak (1.35x)
-  const quantMultTable = [0.55, 0.66, 0.77, 0.88, 1.0, 1.08, 1.15, 1.22, 1.28, 1.35];
-  const rarityMultTable = [0.5, 0.62, 0.74, 0.86, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5];
-  const baseRarTable = [-25, -15, -5, 5, 18, 30, 44, 58, 74, 92];
-  const baseQtyTable = [-25, -16, -8, 0, 10, 18, 26, 35, 45, 55];
-  const baseXpTable = [0, 8, 16, 24, 34, 46, 60, 76, 94, 115];
-  const baseGoldTable = [-15, -5, 5, 15, 25, 36, 48, 62, 78, 95];
-  const bossDrops = [2, 2, 2, 2, 3, 3, 3, 3, 4, 4];
+  // Loot multiplier: T1 starts rewarding (0.85x) instead of punished, scaling up to 1.50x qty / 1.68x rarity at T10
+  const quantMultTable = [0.85, 0.93, 1.0, 1.07, 1.14, 1.21, 1.28, 1.35, 1.42, 1.5];
+  const rarityMultTable = [0.88, 0.96, 1.05, 1.14, 1.22, 1.31, 1.4, 1.49, 1.58, 1.68];
+  const baseRarTable = [0, 10, 20, 32, 44, 58, 72, 86, 100, 118];
+  const baseQtyTable = [0, 6, 12, 18, 26, 34, 42, 52, 62, 74];
+  const baseXpTable = [10, 18, 26, 36, 48, 60, 74, 90, 108, 130];
+  const baseGoldTable = [5, 14, 24, 34, 46, 58, 72, 86, 102, 120];
+  const bossDrops = [2, 2, 3, 3, 3, 3, 4, 4, 4, 5];
   const colors = ['#9aa8cc', '#b8c4e0', '#7ad1a4', '#54d17a', '#7fe0ff', '#60a5fa', '#c084fc', '#ffe066', '#ff9a47', '#ff5d6c'];
   const i = t - 1;
   return {
@@ -1567,7 +1567,7 @@ export const DEFAULT_LOOT_FILTER: LootFilterConfig = { ...LOOT_FILTER_PRESETS.le
 
 export function craftAstrolabe(
   ast: AstrolabeItem,
-  kind: 'awake' | 'aug' | 'reforge' | 'annul' | 'chisel' | 'corrupt',
+  kind: 'awake' | 'aug' | 'reforge' | 'annul' | 'chisel' | 'corrupt' | 'ascend',
   targetAffixId?: string
 ): { ok: boolean; msg: string } {
   if (!ast) return { ok: false, msg: 'No Astrolabe selected.' };
@@ -1602,6 +1602,13 @@ export function craftAstrolabe(
     if (curQ >= 20) return { ok: false, msg: 'Astrolabe is already at +20% Quality.' };
     ast.quality = Math.min(20, curQ + 5);
     return { ok: true, msg: `Chiseled ${ast.name} to +${ast.quality}% Quality!` };
+  }
+  if (kind === 'ascend') {
+    const curT = astrolabeTier(ast);
+    if (curT >= MAX_MAP_TIER) return { ok: false, msg: `Astrolabe is already at max Tier ${MAX_MAP_TIER}.` };
+    ast.tier = curT + 1;
+    ast.areaLvl = Math.min(100, Math.max(ast.areaLvl || 80, 78 + ast.tier * 2));
+    return { ok: true, msg: `Ascended ${ast.name} to Tier ${ast.tier}!` };
   }
   if (kind === 'corrupt') {
     ast.corrupted = true;

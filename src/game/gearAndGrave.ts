@@ -378,12 +378,16 @@ import {
   resolveHudPalette,
   DEFAULT_KEY_BINDINGS,
   DEFAULT_PAD_BINDINGS,
+  PBR_SHADING_OPTIONS,
+  QUEST_TRACKER_OPTIONS,
   type RaceId,
   type HeroAppearance,
   type GameSettings,
   type FpsCapOption,
   type HudThemeId,
   type AntiAliasMode,
+  type PbrShadingMode,
+  type QuestTrackerMode,
   type RemappableActionId
 } from './racesAndAppearance';
 import {
@@ -391,11 +395,14 @@ import {
   ADVANCED_TUTORIAL_CHAPTERS,
   type TutorialChapter
 } from './tutorialSystem';
+import { InteractiveTutorialController } from './interactiveTutorial';
 import {
   WebGLAntiAliasPass,
   detectHardwareAntiAlias,
-  resolveAntiAliasSpec
+  resolveAntiAliasSpec,
+  resolvePbrShaderConfig
 } from './antiAliasPass';
+import { getPbrFloorMaps } from './pbrSurfaceEngine';
 import { SoundtrackEngine, type MusicTrackId } from './musicEngine';
 import { ControllerMenuCursor } from './padCursor';
 import {
@@ -544,6 +551,21 @@ import {
   type LootFilterConfig
 } from './astrolabeAndPrestige';
 import {
+  CHART_REGIONS,
+  CHART_REGION_BY_ID,
+  ensureAstrolabeChart,
+  recordAstrolabeUse,
+  markAstrolabeCleared,
+  computeAstrolabeChartBuffs,
+  computeSingleNodeContribution,
+  mountAstrolabeChartCanvas,
+  type AstrolabeChartState,
+  type AstrolabeChartNode,
+  type AstrolabeChartBuffs,
+  type AstrolabeChartHandle,
+  type ChartRegionId
+} from './astrolabeChart';
+import {
   computeItemPower,
   computeHeroPower,
   getDepthActivityPower,
@@ -629,6 +651,23 @@ export function mountGearAndGrave(elements: {
   let RENDER_SCALE = 2;
   const aaPass = new WebGLAntiAliasPass(wrap);
   let lastFrameDt = 1 / 60;
+  let questPillRect = { x: 0, y: 0, w: 0, h: 0 };
+  let questToggleRect = { x: 0, y: 0, w: 0, h: 0 };
+  let questMiniCollapsed = false;
+  const interactiveTutorial = new InteractiveTutorialController({
+    getDevice: () => (device === 'pad' ? 'pad' : device === 'touch' ? 'touch' : 'keys'),
+    isMenuOpen: () => !menu.hidden,
+    onMarkSeen: () => {
+      save.seenBasicTutorial = true;
+      persist();
+    },
+    onOpenReferenceGuide: () => {
+      openTutorialModal('basic', 0);
+    },
+    onStepCompleteSfx: () => {
+      sfx('pickup');
+    }
+  });
   const GRID_W = 12,
     GRID_H = 6,
     CELL = 30;
@@ -1449,6 +1488,34 @@ export function mountGearAndGrave(elements: {
         tone('triangle', 293.66, 289.0, 1.15, 0.09, 0.06, false);
         tone('sine', 440.0, 434.0, 0.92, 0.05, 0.09, false);
         noise('lowpass', 420, 1.2, 0.78, 0.16, 0, 90);
+      } else if (type === 'lightning') {
+        // Sharp crackling arc-discharge + electric zap
+        tone('sawtooth', 920, 180, 0.16, 0.075, 0);
+        tone('square', 1480, 420, 0.11, 0.045, 0.02);
+        noise('bandpass', 2600, 1.8, 0.18, 0.095, 0, 800);
+      } else if (type === 'frost') {
+        // Crystalline ice-chime shatter
+        tone('sine', 1180, 1680, 0.12, 0.06, 0, false);
+        tone('triangle', 1760, 1320, 0.18, 0.05, 0.025, false);
+        noise('highpass', 3200, 2.4, 0.16, 0.08, 0, 1400);
+      } else if (type === 'boom') {
+        // Punchy arcane-kinetic blast impact
+        tone('sine', 150, 38, 0.34, 0.15, 0);
+        tone('triangle', 220, 56, 0.24, 0.08, 0);
+        noise('lowpass', 720, 0.9, 0.32, 0.16, 0, 120);
+      } else if (type === 'shield') {
+        // Resonant crystalline ward raise
+        tone('sine', 330, 523.25, 0.22, 0.075, 0, false);
+        tone('triangle', 659.25, 987.77, 0.26, 0.05, 0.03, false);
+      } else if (type === 'powerup') {
+        // Ascending harmonic overdrive swell
+        tone('sine', 293.66, 587.33, 0.28, 0.07, 0, false);
+        tone('triangle', 440, 880, 0.3, 0.055, 0.05, false);
+        tone('sine', 659.25, 1174.66, 0.32, 0.045, 0.1, false);
+      } else if (type === 'dash') {
+        // Crisp phase-blink whoosh
+        tone('triangle', 520, 160, 0.14, 0.06, 0);
+        noise('bandpass', 1200, 1.4, 0.14, 0.08, 0, 320);
       }
       };
       if (ctx.state === 'suspended') {
@@ -3182,10 +3249,11 @@ export function mountGearAndGrave(elements: {
     const spEff = aggregateSpiteEffects(save.spiteWeb || {});
     const astRarityBonus = S && S.astStats ? S.astStats.rarityPct || 0 : 0;
     const astRarityMult = S && S.astStats ? S.astStats.lootRarityMult || 1 : 1;
-    const luckMult = Math.max(0.45, (1 + ((spEff.rarityLuck || 0) + astRarityBonus) / 100) * (S && S.astStats ? Math.min(1.25, 0.72 + astRarityMult * 0.35) : 1));
+    const cbItem = getEffectiveChartBuffs();
+    const luckMult = Math.max(0.45, (1 + ((spEff.rarityLuck || 0) + astRarityBonus + cbItem.rarityPct) / 100) * (S && S.astStats ? Math.min(1.38, 0.78 + astRarityMult * 0.38) : 1));
     const c = odds(depth || 1, o.boss, luckMult),
       n = Math.random();
-    let rar = n < c[0] ? 4 : n < c[0] + c[1] ? 3 : n < c[0] + c[1] + c[2] ? 2 : n < c[0] + c[1] + c[2] + c[3] ? 1 : 0;
+    let rar = n < c[0] * (1 + cbItem.uniqueChancePct / 100) ? 4 : n < c[0] + c[1] ? 3 : n < c[0] + c[1] + c[2] ? 2 : n < c[0] + c[1] + c[2] + c[3] ? 1 : 0;
     if (o.rarity !== undefined) rar = o.rarity;
     if (o.minRarity !== undefined && rar < o.minRarity) rar = o.minRarity;
     if (o.noUnique && rar === 4) rar = 3;
@@ -3338,6 +3406,7 @@ export function mountGearAndGrave(elements: {
 
   function applyCraft(it: any, kind: string, targetModIdx?: number) {
     if (it.corrupted) return { ok: false, msg: 'Corrupted items are permanently locked and cannot be modified.' };
+    interactiveTutorial.recordEvent('craft');
     recordClientTriumphStat((st) => {
       st.craftOrbsUsed += 1;
       if (kind === 'corrupt') st.corruptsUsed += 1;
@@ -4446,6 +4515,7 @@ export function mountGearAndGrave(elements: {
     });
     if (!c.bestMapTier || typeof c.bestMapTier !== 'object') c.bestMapTier = {};
     if (c.maxMapTierCleared === undefined) c.maxMapTierCleared = 0;
+    c.astrolabeChart = ensureAstrolabeChart(c.astrolabeChart);
     if (!c.setGear || typeof c.setGear !== 'object') c.setGear = {};
     SET_SLOTS.forEach((sl) => {
       if (c.setGear[sl.id] === undefined) c.setGear[sl.id] = null;
@@ -7054,6 +7124,7 @@ export function mountGearAndGrave(elements: {
       msg.type === 'triumph:announced' ||
       msg.type === 'title:updated' ||
       msg.type === 'room:list_res' ||
+      msg.type === 'astrolabe_chart:updated' ||
       msg.type === 'error'
     ) {
       if (msg.type === 'room:init' || msg.type === 'user:joined') {
@@ -7062,6 +7133,11 @@ export function mountGearAndGrave(elements: {
           recordClientTriumphStat((st) => {
             st.partiesJoined += 1;
           }, true);
+          // Host pushes personal chart right after init if server didn't have it yet
+          if (mpClient.isPartyLeader() && hero) {
+            hero.astrolabeChart = ensureAstrolabeChart(hero.astrolabeChart);
+            mpClient.syncAstrolabeChart(hero.astrolabeChart);
+          }
         }
         if (S && S.mode === 'run') {
           if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
@@ -7069,6 +7145,22 @@ export function mountGearAndGrave(elements: {
           } else if (isNetEnemyGuest()) {
             mpClient.requestEnemiesSync(currentZoneId());
           }
+        }
+      } else if (msg.type === 'user:left') {
+        // If we just got promoted to party host, broadcast our own Astrolabe Star-Chart immediately
+        if (mpClient.isPartyLeader() && hero && mpClient.hostAstrolabeChartHostId !== mpClient.localPlayerId) {
+          hero.astrolabeChart = ensureAstrolabeChart(hero.astrolabeChart);
+          mpClient.syncAstrolabeChart(hero.astrolabeChart);
+        }
+      } else if (msg.type === 'astrolabe_chart:updated') {
+        statsDirty = true;
+        if (activeAstChartHandle) {
+          const eff = getEffectiveAstrolabeChart();
+          const hostLbl = isFollowingHostChart() ? `Synced to Host: ${mpClient.hostAstrolabeChartHostName || 'Host'}` : mpClient.inRoom ? 'Your Chart (Party Host)' : null;
+          activeAstChartHandle.update({ chart: eff, hostLabel: hostLbl });
+        }
+        if (mpMenuOpen === false && !menu.hidden && mapTab === 'astrolabes' && astSubView === 'chart' && typeof worldMapMenu === 'function') {
+          refreshAstChartSummaryDOM();
         }
       }
       if (mpMenuOpen) openMultiplayerModal();
@@ -8616,19 +8708,19 @@ export function mountGearAndGrave(elements: {
     }
     // 14 Bespoke Spellblade Uniques
     if (hasU('sb_whisper_spark')) { s.elem += 45; s.haste += 22; s.spellweaveGainPct += 35; s.overloadProc += 28; }
-    if (hasU('sb_ember_stiletto')) { s.elem += 55; s.burnPct += 50; s.critDmg += 45; s.spellweaveGainPct += 30; }
-    if (hasU('sb_chronofang')) { s.haste += 28; s.cdr += 24; s.crit += 38; s.doubleHitChance += 22; s.move += 12; }
-    if (hasU('sb_grimoire_oath')) { s.elem += 65; s.skillDmgPct += 50; s.spellweaveGainPct += 45; s.manaOnHit += 8; }
+    if (hasU('sb_ember_stiletto')) { s.elem += 55; s.burnPct += 50; s.critDmg += 45; s.spellweaveGainPct += 30; s.bonusMeleeSkillLvl += 2; s.bonusSpellSkillLvl += 2; }
+    if (hasU('sb_chronofang')) { s.haste += 28; s.cdr += 24; s.crit += 38; s.critDmg += 115; s.doubleHitChance += 22; s.move += 12; }
+    if (hasU('sb_grimoire_oath')) { s.elem += 65; s.skillDmgPct += 50; s.spellweaveGainPct += 45; s.manaOnHit += 8; s.maxMana += 65; s.bonusMeleeSkillLvl += 2; s.bonusSpellSkillLvl += 2; }
     if (hasU('sb_frost_codex')) { s.elem += 60; s.chillBonus += 40; s.dmgVsChilled += 45; s.maxES += 110; }
-    if (hasU('sb_archivist_folio')) { s.elem += 72; s.skillDmgPct += 62; s.cdr += 22; s.aoePct += 34; s.bonusSpellSkillLvl += 2; }
+    if (hasU('sb_archivist_folio')) { s.elem += 72; s.skillDmgPct += 62; s.cdr += 22; s.aoePct += 34; s.maxMana += 180; s.archmageManaPct += 24; s.bonusMeleeSkillLvl += 3; s.bonusSpellSkillLvl += 3; }
     if (hasU('sb_solstice_glaive')) { s.dmgPct += 75; s.elem += 75; s.aoePct += 42; s.elemPen += 22; s.spellweaveGainPct += 40; }
-    if (hasU('sb_tempest_astrolabe')) { s.dmgPct += 70; s.elem += 70; s.haste += 26; s.critDmg += 80; s.overloadProc += 35; }
-    if (hasU('sb_celestial_horizon')) { s.dmgPct += 88; s.elem += 88; s.aoePct += 50; s.critDmg += 95; s.bonusMeleeSkillLvl += 2; s.bonusSpellSkillLvl += 2; }
+    if (hasU('sb_tempest_astrolabe')) { s.dmgPct += 70; s.elem += 70; s.haste += 30; s.critDmg += 80; s.overloadProc += 35; s.elemPen += 18; s.spellweaveGainPct += 100; }
+    if (hasU('sb_celestial_horizon')) { s.dmgPct += 88; s.elem += 88; s.aoePct += 50; s.critDmg += 120; s.doubleHitChance += 20; s.bonusMeleeSkillLvl += 4; s.bonusSpellSkillLvl += 4; }
     if (hasU('sb_singularity_maul')) { s.dmgPct += 90; s.elem += 80; s.aoePct += 55; s.elemPen += 24; s.spellweaveGainPct += 50; }
     if (hasU('sb_volcanic_reactor')) { s.dmgPct += 85; s.elem += 85; s.burnPct += 70; s.armor += 90; s.maxLifePct += 18; }
     if (hasU('sb_cistern_monolith')) { s.dmgPct += 95; s.elem += 95; s.armor += 110; s.maxES += 160; s.spellweaveGainPct += 55; s.doubleHitChance += 28; }
-    if (hasU('sb_aether_sigil')) { s.maxES += 150; s.esPct += 35; s.spellweaveGainPct += 45; s.elem += 48; s.resAll += 18; }
-    if (hasU('sb_runemantle')) { s.armorPct += 50; s.esPct += 50; s.elem += 55; s.dmgReduce += 10; s.spellweaveGainPct += 35; s.resAll += 20; }
+    if (hasU('sb_aether_sigil')) { s.maxES += 150; s.esPct += 35; s.spellweaveGainPct += 45; s.elem += 48; s.resAll += 18; s.bonusMeleeSkillLvl += 2; s.bonusSpellSkillLvl += 2; }
+    if (hasU('sb_runemantle')) { s.armorPct += 50; s.esPct += 50; s.elem += 55; s.dmgReduce += 10; s.spellweaveGainPct += 35; s.resAll += 20; s.skillDmgPct += 40; s.elemPen += 18; }
     // Arcane-Blade Unity Keystone cross-scaling
     if (s.bladeSpellConvergence) {
       const bonusFromElem = Math.round(Math.max(0, s.elem) * 0.5);
@@ -8737,6 +8829,11 @@ export function mountGearAndGrave(elements: {
           s.haste += 25;
           s.move += 20;
         }
+      }
+      // Subtle cumulative Star-Chart Resonance damage bonus (synced to host in co-op)
+      const cbStats = getEffectiveChartBuffs();
+      if (cbStats.playerDmgPct > 0) {
+        s.skillDmgPct += cbStats.playerDmgPct;
       }
       if (P.frostStepT > 0 && boonRank('boon_frost_step') > 0) {
         s.haste += 12 * boonRank('boon_frost_step');
@@ -9009,8 +9106,11 @@ export function mountGearAndGrave(elements: {
     s.baseAddPctElem = effElemPct;
     const globalBucketMult = Math.max(0.2, 1 + effGlobalPct / 100);
     const skillBucketMult = Math.max(0.2, 1 + effSkillPct / 100);
-    if (s.physToElem50) {
-      const convBase = phys * 0.5;
+    const isSbWep = isSpellbladeWeapon(mainBase);
+    if (s.physToElem50 || isSbWep) {
+      // Spellblade weapons naturally infuse 50% of base weapon physical damage into elemental (60% if physToElem50 is also active)
+      const convFrac = s.physToElem50 && isSbWep ? 0.6 : 0.5;
+      const convBase = phys * convFrac;
       const remPhysBase = phys - convBase;
       const totElemBase = elem + convBase;
       s.basePhysDamage = remPhysBase;
@@ -9846,6 +9946,7 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 32, `Soul Mode recovering (${Math.ceil(P.soulLockout)}s)`, '#ff9a47');
       return;
     }
+    interactiveTutorial.recordEvent('soul');
     if (!P.spectral) {
       // Detach soul from anchored mortal body
       const anchor = nudgeClearOfSolids(P.x, P.y, 8, 20);
@@ -16157,9 +16258,60 @@ export function mountGearAndGrave(elements: {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
       ctx.fillRect(x + cut + 2, y + 3, w - cut * 2 - 4, h - 6);
     }
+
+    // Procedural PBR micro-noise grain, crevice AO, and roughness sheen (cached, zero GC)
+    const pbrStyle =
+      pal.motif === 'wave'
+        ? 'wet_stone'
+        : pal.motif === 'iron'
+          ? 'iron_grate'
+          : pal.motif === 'relic'
+            ? 'marble'
+            : 'stone';
+    const pbrMaps = getPbrFloorMaps(ctx, pbrStyle, `hud_${pal.motif || 'brass'}`, 64);
+    if (pbrMaps) {
+      if (pbrMaps.noisePattern) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'soft-light';
+        ctx.globalAlpha = pal.motif === 'wave' ? 0.16 : 0.24;
+        ctx.fillStyle = pbrMaps.noisePattern;
+        ctx.fillRect(x, y, w, h);
+        ctx.restore();
+      }
+      if (pbrMaps.roughnessPattern && w >= 28 && h >= 14) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = pal.motif === 'wave' || pal.motif === 'relic' ? 0.08 : 0.045;
+        ctx.fillStyle = pbrMaps.roughnessPattern;
+        ctx.fillRect(x, y, w, h);
+        ctx.restore();
+      }
+      if (pbrMaps.aoPattern && w >= 32 && h >= 16) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = pbrMaps.aoPattern;
+        ctx.fillRect(x, y, w, h);
+        ctx.restore();
+      }
+    }
+
+    // Subtle interior crevice AO vignette around top/bottom/side edges
+    if (w >= 26 && h >= 14) {
+      const aoTop = ctx.createLinearGradient(x, y, x, y + Math.min(8, h * 0.4));
+      aoTop.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
+      aoTop.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aoTop;
+      ctx.fillRect(x, y, w, Math.min(8, h * 0.4));
+      const aoBot = ctx.createLinearGradient(x, y + h, x, y + h - Math.min(8, h * 0.4));
+      aoBot.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+      aoBot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aoBot;
+      ctx.fillRect(x, y + h - Math.min(8, h * 0.4), w, Math.min(8, h * 0.4));
+    }
     ctx.restore();
 
-    // 4. Outer heavy dark shadow lip + crisp metallic bevel + inner highlight rim
+    // 4. Outer heavy dark shadow lip + crisp metallic bevel + Fresnel top-left specular rim
     traceOct(x, y, w, h, cut);
     ctx.globalAlpha = 0.96;
     ctx.strokeStyle = edgeLo;
@@ -16172,13 +16324,17 @@ export function mountGearAndGrave(elements: {
     ctx.stroke();
 
     if (w >= 16 && h >= 10) {
-      ctx.globalAlpha = 0.54;
+      ctx.globalAlpha = 0.58;
       ctx.fillStyle = edgeHi;
       ctx.fillRect(x + cut + 1, y + 1, Math.max(0, w - cut * 2 - 2), 1);
-      ctx.globalAlpha = 0.3;
+      ctx.globalAlpha = 0.38;
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x + cut + 3, y + 1, Math.max(0, Math.min(w * 0.4, w - cut * 2 - 6)), 1);
-      ctx.globalAlpha = 0.68;
+      ctx.fillRect(x + cut + 2, y + 1, Math.max(0, Math.min(w * 0.44, w - cut * 2 - 4)), 1);
+      // Fresnel left edge vertical catchlight
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(x + 1, y + cut + 1, 1, Math.max(0, Math.min(h * 0.52, h - cut * 2 - 2)));
+      ctx.globalAlpha = 0.7;
       ctx.fillStyle = edgeLo;
       ctx.fillRect(x + cut + 1, y + h - 2, Math.max(0, w - cut * 2 - 2), 1);
     }
@@ -16491,12 +16647,12 @@ export function mountGearAndGrave(elements: {
       if (cr.practice) parts.push(cr.practiceHints ? 'PRAC·H' : 'PRAC');
       const line = parts.join(' · ');
       const rw = Math.min(256, Math.max(88, Math.ceil(g.measureText(line).width) + 12));
-      drawHudPlate(g, W - rw - 6, H - 14, rw, 11, hudPal, {
+      drawHudPlate(g, W - rw - 6, 19, rw, 11, hudPal, {
         accentBorder: pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : hudPal.panelEdgeHi,
         cut: 2,
         motif: false
       });
-      text(line, W - 10, H - 6, pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : hudPal.textPrimary, 'right');
+      text(line, W - 10, 27, pDelta.tier === 'under' ? '#ff5d6c' : attenPct < 100 ? '#fbbf24' : hudPal.textPrimary, 'right');
     }
   }
 
@@ -16638,11 +16794,7 @@ export function mountGearAndGrave(elements: {
     syncCoopHeroProfile();
     forceEmitLocalMovement();
     if (!save.seenBasicTutorial && !sandboxActive) {
-      openTutorialModal('basic', 0, () => {
-        save.seenBasicTutorial = true;
-        persist();
-        closeMenu();
-      });
+      interactiveTutorial.offerOptionalTour();
     }
   }
   function enterEndgameHub() {
@@ -16690,6 +16842,11 @@ export function mountGearAndGrave(elements: {
     if (!ast || !hero) return;
     const idx = (hero.astrolabes || []).findIndex((a: AstrolabeItem) => a.id === ast.id);
     if (idx >= 0) hero.astrolabes.splice(idx, 1);
+    const chartRes = recordAstrolabeUse(hero.astrolabeChart, ast);
+    hero.astrolabeChart = chartRes.chart;
+    if (mpClient.inRoom && mpClient.isPartyLeader()) {
+      mpClient.syncAstrolabeChart(hero.astrolabeChart);
+    }
     const portalId = `astp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     localHubPortal = {
       portalId,
@@ -16700,10 +16857,11 @@ export function mountGearAndGrave(elements: {
     if (mpClient.inRoom) {
       mpClient.openHubAstrolabePortal(portalId, ast, ENDGAME_HUB.activePortal, curFloor);
     }
+    statsDirty = true;
     persist();
     closeMenu();
     sfx('portal');
-    if (P) say(P.x, P.y - 38, `Astrolabe Portal Opened: ${ast.name}! Walk right & press [${label('use')}] to enter!`, '#c084fc');
+    if (P) say(P.x, P.y - 38, `Astrolabe Portal Opened & Charted: ${ast.name}! Walk right & press [${label('use')}] to enter!`, '#c084fc');
   }
   function enterSharedAstrolabePortal(portal: { portalId: string; ownerId: string; ownerName: string; astrolabe: AstrolabeItem }) {
     if (!portal || !portal.astrolabe || !hero) return;
@@ -16716,11 +16874,21 @@ export function mountGearAndGrave(elements: {
     S.closable = true;
     const asts: AstrolabeItem[] = hero.astrolabes || [];
     const activePortals = getActiveSanctumPortals();
+    const escUi = (s: unknown) =>
+      String(s ?? '').replace(/[&<>"']/g, (ch) =>
+        ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
+      );
+    const effChart = getEffectiveAstrolabeChart();
+    const effBuffs = computeAstrolabeChartBuffs(effChart);
+    const hostNote = isFollowingHostChart()
+      ? `<div style="font-size:11px;color:#7dd3fc;margin-top:4px">✦ Synced to Host <b>${escUi(mpClient.hostAstrolabeChartHostName || 'Host')}</b>'s Star-Chart (${effBuffs.totalNodes} stars · +${effBuffs.quantPct}% Qty / +${effBuffs.rarityPct}% Rar)</div>`
+      : `<div style="font-size:11px;color:#fde68a;margin-top:4px">✦ Star-Chart: <b>${effBuffs.totalNodes}</b> stars (${effBuffs.completedNodes} cleared · +${effBuffs.quantPct}% Qty / +${effBuffs.rarityPct}% Rar / +${effBuffs.xpPct}% XP)</div>`;
     show(
       `<h1 style="color:#c084fc">✦ Astrolabe Map Device</h1>` +
-        `<p class="dim">Insert an Astrolabe to conjure a live <b>Shared Sanctum Portal</b> right beside this device. Party members in the Astrolabe Sanctum can walk through your portal to run the exact same map together!</p>`,
+        `<p class="dim">Insert an Astrolabe to conjure a live <b>Shared Sanctum Portal</b> beside this device. Every Astrolabe used charts a new star on your Celestial Star-Chart, stacking fractional buffs across your party.</p>${hostNote}`,
       [
-        ['Open Atlas & Craft Astrolabes', () => worldMapMenu(() => openAstrolabeDeviceModal(), 'astrolabes')],
+        ['Open Celestial Star-Chart', () => { astSubView = 'chart'; worldMapMenu(() => openAstrolabeDeviceModal(), 'astrolabes'); }],
+        ['Manage & Craft Astrolabes', () => { astSubView = 'satchel'; worldMapMenu(() => openAstrolabeDeviceModal(), 'astrolabes'); }],
         ['Close Device', closeMenu]
       ]
     );
@@ -16731,11 +16899,12 @@ export function mountGearAndGrave(elements: {
         const st = computeAstrolabeStats(p.astrolabe);
         const aSpec = getAstrolabeActivityPower(p.astrolabe, st.tier);
         const pd = calcPowerDelta(getLiveHeroPower(), aSpec.recommendedPower);
+        const safeRegName = escUi(REGIONS[p.astrolabe.region as RegionId]?.name || p.astrolabe.region);
         const card = el(
           'div',
           'item b' + (p.astrolabe.rar || 0),
-          `<b style="color:#c084fc">${p.astrolabe.name}</b> <small class="dim">Opened by ${p.ownerName} · T${st.tier} · ${REGIONS[p.astrolabe.region as RegionId]?.name || p.astrolabe.region}</small>` +
-            `<div style="font-size:11px;margin-top:3px;color:${pd.color}">Rec Power <b>${aSpec.recommendedPower}</b> · You <b>${pd.playerPower}</b> (${pd.label}) · Rewards up to <b>${aSpec.rewardsUpToPower}</b></div>`
+          `<b style="color:#c084fc">${escUi(p.astrolabe.name)}</b> <small class="dim">Opened by ${escUi(p.ownerName)} · T${st.tier} · ${safeRegName}</small>` +
+            `<div style="font-size:11px;margin-top:3px;color:${pd.color}">Rec Power <b>${aSpec.recommendedPower}</b> · You <b>${pd.playerPower}</b> (${escUi(pd.label)}) · Rewards up to <b>${aSpec.rewardsUpToPower}</b></div>`
         );
         const row = el('div', 'cust-row');
         const go = btn('Enter Portal Now', () => enterSharedAstrolabePortal(p));
@@ -17089,6 +17258,12 @@ export function mountGearAndGrave(elements: {
     unlockAudioContext(true);
     const idx = (hero.astrolabes || []).findIndex((a: AstrolabeItem) => a.id === ast.id);
     if (idx >= 0) hero.astrolabes.splice(idx, 1);
+    const chartRes = recordAstrolabeUse(hero.astrolabeChart, ast);
+    hero.astrolabeChart = chartRes.chart;
+    if (mpClient.inRoom && mpClient.isPartyLeader()) {
+      mpClient.syncAstrolabeChart(hero.astrolabeChart);
+    }
+    statsDirty = true;
     persist();
     startRun(undefined, 0, ast.region as RegionId, undefined, undefined, undefined, undefined, hero.selectedMapMods || [], 0, 1, ast);
     unlockAudioContext(true);
@@ -17238,7 +17413,8 @@ export function mountGearAndGrave(elements: {
     const tierDensityBonus = astS ? 1 + (astS.tier || 1) * 0.035 : efStats ? 1.18 + Math.min(0.75, (S.endlessFloor || 1) * 0.025) : 1;
     const depthDensityBonus = 1 + Math.min(1.5, (S.depth || 1) * 0.035) + Math.min(0.65, zoneAreaLvl * 0.006);
     const baseNeed = Math.round((16 + Math.min(26, (S.depth || 1) * 1.15) + S.room * 4) * Math.min(2.4, depthDensityBonus * 0.72));
-    S.need = Math.max(16, Math.round(baseNeed * mMod.packSizeMult * (astS ? astS.packSizeMult : 1) * tierDensityBonus));
+    const cbRoom = getEffectiveChartBuffs();
+    S.need = Math.max(16, Math.round(baseNeed * mMod.packSizeMult * (astS ? astS.packSizeMult : 1) * tierDensityBonus * (1 + cbRoom.packSizePct / 100)));
     S.spawn = 0.65;
     S.exits = [];
     S.chests = [];
@@ -18046,9 +18222,11 @@ export function mountGearAndGrave(elements: {
     const astS: ComputedAstrolabeStats | null = S.astStats || null;
     const efStats = activeEndlessStats();
     const areaDensity = 1 + Math.min(1.45, (d - 1) * 0.055) + Math.min(0.75, aLvl * 0.0075);
+    const cbPack = getEffectiveChartBuffs();
     const modeDensity =
       mMod.packSizeMult *
       (astS ? astS.packSizeMult * (1 + (astS.tier || 1) * 0.04) : 1) *
+      (1 + cbPack.packSizePct / 100) *
       (efStats ? 1.2 + Math.min(0.75, (S.endlessFloor || 1) * 0.025) : 1);
     const roleBase =
       rm.role === 'elite' || rm.role === 'landmark'
@@ -18501,6 +18679,7 @@ export function mountGearAndGrave(elements: {
     const fk = (f.flaskKind || 'life') as FlaskKind;
     const ft = FLASK_TYPES[fk] || FLASK_TYPES.life;
     if (ft.dur <= 0 && !(ft.manaBase && (P.mana ?? ST.maxMana) < ST.maxMana) && P.hp >= ST.maxLife) return;
+    interactiveTutorial.recordEvent('flask');
 
     let modPct = 0,
       localCostPct = 0,
@@ -18679,6 +18858,7 @@ export function mountGearAndGrave(elements: {
       say(P.x, P.y - 30, `${sk.name} requires Lv ${sk.req}`, '#ff9a47');
       return;
     }
+    if (!isTriggered) interactiveTutorial.recordEvent('skill');
     if (!isTriggered) {
       const wChk = checkSkillWeapon(sk.weaponReq, hero.gear.main?.base, hero.gear.off?.base);
       if (!wChk.ok) {
@@ -18809,7 +18989,15 @@ export function mountGearAndGrave(elements: {
       if (!P || S.mode === 'dead') return;
       activeDmgSource = castDmgSrc;
       const sup = supWithRank;
-      const multScale = baseMultScale * echoMult;
+      let swEmpower = 1;
+      if (!isTriggered && !isEcho && sk.kind === 'spellblade' && id !== 'spellstrike_nova' && id !== 'cistern_spellstorm') {
+        const curSwMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        if ((P.spellweave || 0) >= curSwMax) {
+          swEmpower = 1.25;
+          fx.push({ ring: [P.x, P.y - 10, 38], c: '#7fe0ff', t: 0.22, maxT: 0.22 });
+        }
+      }
+      const multScale = baseMultScale * echoMult * swEmpower;
       const aoeScale = Math.max(0.45, 1 + (ST.aoePct + sup.aoePct + skillRankAoeBonus) / 100);
       const aimAng = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
       const trCol = sk.color || weaponTrailColor();
@@ -19657,7 +19845,7 @@ export function mountGearAndGrave(elements: {
           if (f.dead || f.born > 0) return;
           if (Math.hypot(f.x - (P.x + Math.cos(aimAng) * 30), f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
             if (!sup.physOnly) {
-              f.st.burn = { t: 4.5, dps: Math.max((f.st.burn && f.st.burn.dps) || 0, ST.damage * 0.8) };
+              f.st.burn = { t: 4.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.8 * (1 + (ST.burnPct || 0) / 100)) };
               f.st.shock = { t: 4.0 };
             }
             strike(f, 4.8 * multScale, true, false, sup);
@@ -19696,7 +19884,7 @@ export function mountGearAndGrave(elements: {
           if (f.dead || f.born > 0) return;
           if (Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 14)) < rad + f.w / 2) {
             if (!sup.physOnly) {
-              f.st.burn = { t: 5, dps: Math.max((f.st.burn && f.st.burn.dps) || 0, ST.damage * 0.9) };
+              f.st.burn = { t: 5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.9 * (1 + (ST.burnPct || 0) / 100)) };
               f.st.chill = { t: 3.5, n: Math.min(3, ((f.st.chill && f.st.chill.n) || 0) + 2) };
               f.st.shock = { t: 4.5 };
             }
@@ -20680,19 +20868,19 @@ export function mountGearAndGrave(elements: {
         // Spellblade T1: Wide arcane crescent cleave + piercing aether wave (+2 Spellweave)
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweaveMax = swMax;
-        const reach = Math.round(78 * aoeScale);
+        const reach = Math.round(80 * aoeScale);
         sfx('heavy_swing');
         spawnSlash(P.x, P.y - 10, reach, aimAng, '#818cf8', 7, 0.22);
         burstParticles(P.x + Math.cos(aimAng) * 28, P.y - 10 + Math.sin(aimAng) * 28, 12, '#7fe0ff', 45, 160, { altCol: '#c084fc', size: 2.3 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
-            strike(f, 1.55 * multScale, true, false, sup);
+            strike(f, 1.65 * multScale, true, false, sup);
           }
         });
         const cnt = 1 + extraProj;
         for (let i = 0; i < cnt; i++) {
           const a = aimAng + (i - (cnt - 1) / 2) * 0.14;
-          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 440, vy: Math.sin(a) * 440, ang: a, mine: true, magic: true, mult: 1.15 * multScale, t: 0.72, hits: [], pierce: 3 + bonusPierce, chainLeft: bonusChain, sup, col: '#818cf8' });
+          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 450, vy: Math.sin(a) * 450, ang: a, mine: true, magic: true, mult: 1.2 * multScale, t: 0.72, hits: [], pierce: 3 + bonusPierce, chainLeft: bonusChain, sup, col: '#818cf8' });
         }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'spark_lunge') {
@@ -20705,23 +20893,23 @@ export function mountGearAndGrave(elements: {
         const dashDist = 112;
         P.x = clamp(P.x + Math.cos(aimAng) * dashDist, 24, WW - 24);
         P.y = clamp(P.y + Math.sin(aimAng) * dashDist * 0.7, 24, curFloor);
-        fx.push({ bolt: [[startX, startY - 10], [P.x, P.y - 10]], c: '#38bdf8', t: 0.22, maxT: 0.22 });
-        spawnSlash(P.x, P.y - 10, Math.round(68 * aoeScale), aimAng, '#7fe0ff', 6, 0.18);
+        fx.push({ lightning: [startX, startY - 10, P.x, P.y - 10, 7], c: '#38bdf8', t: 0.24, maxT: 0.24 });
+        spawnSlash(P.x, P.y - 10, Math.round(70 * aoeScale), aimAng, '#7fe0ff', 6, 0.18);
         foes.slice().forEach((f) => {
-          if (!f.dead && f.born <= 0 && (Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 70 * aoeScale + f.w / 2 || Math.hypot(f.x - (startX + P.x) * 0.5, f.y - f.h / 2 - (startY + P.y) * 0.5 + 10) < 58)) {
-            f.st.shock = { t: Math.max(f.st.shock?.t || 0, 3.2) };
-            strike(f, 1.45 * multScale, true, false, sup);
+          if (!f.dead && f.born <= 0 && (Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 72 * aoeScale + f.w / 2 || Math.hypot(f.x - (startX + P.x) * 0.5, f.y - f.h / 2 - (startY + P.y) * 0.5 + 10) < 62)) {
+            f.st.shock = { t: Math.max(f.st.shock?.t || 0, 3.5) };
+            strike(f, 1.55 * multScale, true, false, sup);
           }
         });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'frost_riposte') {
-        // Spellblade T1: Glacial ward parry + shattering frost counter-nova + ES restore
+        // Spellblade T1: Glacial ward parry + shattering frost counter-nova + fan of 5 Chilling Ice Daggers + ES restore
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweaveMax = swMax;
         sfx('frost');
         P.inv = Math.max(P.inv || 0, 0.28);
         if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.18);
-        const rad = Math.round(86 * aoeScale);
+        const rad = Math.round(88 * aoeScale);
         fx.push({ ring: [P.x, P.y - 10, rad], c: '#7fe0ff', t: 0.3, maxT: 0.3 });
         burstParticles(P.x, P.y - 10, 16, '#bae6fd', 55, 175, { altCol: '#ffffff', size: 2.4 });
         foes.slice().forEach((f) => {
@@ -20730,38 +20918,57 @@ export function mountGearAndGrave(elements: {
             strike(f, 1.55 * multScale, true, false, sup);
           }
         });
+        const daggers = 5 + extraProj;
+        for (let di = 0; di < daggers; di++) {
+          const da = aimAng + (di - (daggers - 1) / 2) * 0.19;
+          shots.push({ x: P.x + Math.cos(da) * 14, y: P.y - 10 + Math.sin(da) * 14, vx: Math.cos(da) * 460, vy: Math.sin(da) * 460, ang: da, mine: true, magic: true, smallMagic: true, chillOnHit: true, mult: 0.72 * multScale, t: 0.72, hits: [], pierce: 2 + bonusPierce, chainLeft: bonusChain, sup, col: '#bae6fd' });
+        }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'cinder_edge') {
-        // Spellblade T1: Ignited flame arc launching 3 burning cinder waves
+        // Spellblade T1: Twin molten X-arcs (145% × 2 Fire) launching 3 burning cinder waves
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweaveMax = swMax;
         sfx('fire');
-        const reach = Math.round(74 * aoeScale);
-        spawnSlash(P.x, P.y - 10, reach, aimAng, '#ff7a3d', 7, 0.2);
+        const reach = Math.round(78 * aoeScale);
+        const burnScale = 1 + (ST.burnPct || 0) / 100;
+        spawnSlash(P.x, P.y - 10, reach, aimAng - 0.42, '#ff7a3d', 7, 0.22);
+        spawnSlash(P.x, P.y - 10, reach, aimAng + 0.42, '#fde047', 6, 0.2);
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
-            f.st.burn = { t: 4.0, dps: Math.max(f.st.burn?.dps || 0, ST.dmg * 0.55) };
-            strike(f, 1.35 * multScale, true, false, sup);
+            f.st.burn = { t: 4.0, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.55 * burnScale) };
+            strike(f, 1.45 * multScale, true, false, sup);
+            strike(f, 1.45 * multScale, true, false, sup);
           }
         });
         const cnt = 3 + extraProj;
         for (let i = 0; i < cnt; i++) {
           const a = aimAng + (i - (cnt - 1) / 2) * 0.2;
-          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 390, vy: Math.sin(a) * 390, ang: a, mine: true, magic: true, mult: 0.95 * multScale, t: 0.78, hits: [], pierce: 2 + bonusPierce, chainLeft: bonusChain, burnOnBoom: true, boom: Math.round(24 * aoeScale), sup, col: '#ff7a3d' });
+          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 390, vy: Math.sin(a) * 390, ang: a, mine: true, magic: true, mult: 0.95 * multScale, t: 0.78, hits: [], pierce: 2 + bonusPierce, chainLeft: bonusChain, burnOnBoom: true, boom: Math.round(28 * aoeScale), sup, col: '#ff7a3d' });
         }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'rune_thrust') {
-        // Spellblade T1: Piercing runic skewer that brands foes with explosive sigils
+        // Spellblade T1: Piercing runic skewer that brands foes with a 0.6s delayed Arcane Seal detonation (140% AoE)
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweaveMax = swMax;
         sfx('swing');
-        const len = Math.round(135 * aoeScale);
-        const ex = P.x + Math.cos(aimAng) * len, ey = P.y - 10 + Math.sin(aimAng) * len;
-        fx.push({ bolt: [[P.x, P.y - 10], [ex, ey]], c: '#c084fc', t: 0.2, maxT: 0.2 });
-        shots.push({ x: P.x + Math.cos(aimAng) * 12, y: P.y - 10 + Math.sin(aimAng) * 12, vx: Math.cos(aimAng) * 620, vy: Math.sin(aimAng) * 620, ang: aimAng, mine: true, magic: true, mult: 1.75 * multScale, t: 0.35, hits: [], pierce: 8 + bonusPierce, chainLeft: bonusChain, boom: Math.round(32 * aoeScale), sup, col: '#c084fc' });
+        const len = Math.round(140 * aoeScale);
+        const ex = clamp(P.x + Math.cos(aimAng) * len, 20, WW - 20);
+        const ey = clamp(P.y - 10 + Math.sin(aimAng) * len, 20, curFloor);
+        fx.push({ beam: [P.x, P.y - 10, ex, ey, 8], c: '#c084fc', t: 0.24, maxT: 0.24 });
+        shots.push({ x: P.x + Math.cos(aimAng) * 12, y: P.y - 10 + Math.sin(aimAng) * 12, vx: Math.cos(aimAng) * 620, vy: Math.sin(aimAng) * 620, ang: aimAng, mine: true, magic: true, mult: 1.75 * multScale, t: 0.35, hits: [], pierce: 8 + bonusPierce, chainLeft: bonusChain, boom: Math.round(34 * aoeScale), sup, col: '#c084fc' });
+        fx.push({ runeCircle: [ex, ey, Math.round(46 * aoeScale)], c: '#c084fc', t: 0.6, maxT: 0.6 });
+        delayedActions.push({
+          t: 0.6,
+          fn: () => {
+            if (!P || S.mode === 'dead') return;
+            sfx('boom');
+            fx.push({ ring: [ex, ey, Math.round(62 * aoeScale)], c: '#e056fd', t: 0.28, maxT: 0.28 });
+            blast(ex, ey, Math.round(62 * aoeScale), 1.4 * multScale, '#c084fc', undefined, sup);
+          }
+        });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'blink_slash') {
-        // Spellblade T1: Instant phase-blink + crossing twin astral slashes
+        // Spellblade T1: Instant phase-blink slicing foes along the line segment + crossing twin astral slashes at destination
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweaveMax = swMax;
         sfx('dash');
@@ -20769,14 +20976,20 @@ export function mountGearAndGrave(elements: {
         const ox = P.x, oy = P.y;
         P.x = clamp(P.x + Math.cos(aimAng) * 128, 24, WW - 24);
         P.y = clamp(P.y + Math.sin(aimAng) * 90, 24, curFloor);
+        fx.push({ beam: [ox, oy - 10, P.x, P.y - 10, 7], c: '#a855f7', t: 0.22, maxT: 0.22 });
         fx.push({ ring: [ox, oy - 10, 24], c: '#a855f7', t: 0.22, maxT: 0.22 });
         fx.push({ ring: [P.x, P.y - 10, 32], c: '#7fe0ff', t: 0.24, maxT: 0.24 });
-        const reach = Math.round(74 * aoeScale);
+        const reach = Math.round(76 * aoeScale);
         spawnSlash(P.x, P.y - 10, reach, aimAng - 0.3, '#818cf8', 6, 0.2);
         spawnSlash(P.x, P.y - 10, reach, aimAng + 0.3, '#38bdf8', 6, 0.2);
+        const sdx = P.x - ox, sdy = P.y - oy;
+        const segL2 = Math.max(1, sdx * sdx + sdy * sdy);
         foes.slice().forEach((f) => {
-          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
-            strike(f, 1.65 * multScale, true, false, sup);
+          if (f.dead || f.born > 0) return;
+          const u = clamp(((f.x - ox) * sdx + (f.y - oy) * sdy) / segL2, 0, 1);
+          const lineDist = Math.hypot(f.x - (ox + u * sdx), f.y - f.h / 2 - (oy + u * sdy - 10));
+          if (lineDist < 38 + f.w / 2 || Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            strike(f, 1.75 * multScale, true, false, sup);
           }
         });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 1.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
@@ -20787,48 +21000,76 @@ export function mountGearAndGrave(elements: {
         if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.28);
         const rad = Math.round(92 * aoeScale);
         fx.push({ ring: [P.x, P.y - 10, rad], c: '#7fe0ff', t: 0.32, maxT: 0.32 });
-        blast(P.x, P.y - 10, rad, 1.15 * multScale, '#818cf8', undefined, sup);
+        blast(P.x, P.y - 10, rad, 1.25 * multScale, '#818cf8', undefined, sup);
         ST = stats();
         say(P.x, P.y - 32, 'PRISM WARD!', '#7fe0ff');
       } else if (id === 'void_cut') {
-        // Spellblade T1: Shadow-void dimensional cut applying Wither + Chaos bleed
+        // Spellblade T1: Shadow-void dimensional cut pulling nearby foes inward & applying Wither
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweaveMax = swMax;
         sfx('heavy_swing');
-        const reach = Math.round(82 * aoeScale);
+        const reach = Math.round(88 * aoeScale);
+        const pullX = P.x + Math.cos(aimAng) * 32;
+        const pullY = P.y - 10 + Math.sin(aimAng) * 20;
         spawnSlash(P.x, P.y - 10, reach, aimAng, '#a855f7', 7, 0.22);
+        fx.push({ ring: [pullX, pullY, Math.round(reach * 0.8)], c: '#a855f7', t: 0.24, maxT: 0.24 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+            f.x += (pullX - f.x) * 0.42;
+            f.y += (pullY - (f.y - f.h / 2)) * 0.3;
             f.st.wither = { t: Math.max(f.st.wither?.t || 0, 4.5) };
-            strike(f, 1.7 * multScale, true, false, sup);
+            strike(f, 1.8 * multScale, true, false, sup);
           }
         });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'spellstrike_nova') {
-        // Spellblade T2: Consumes Spellweave stacks to detonate a colossal Tri-Elemental Nova (+35% per stack!)
+        // Spellblade T2: Consumes Spellweave stacks to detonate a colossal Tri-Elemental Nova (+45% per stack!)
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         const stacks = Math.floor(P.spellweave || 0);
-        const mult = (1.65 + stacks * 0.42) * multScale;
-        const rad = Math.round((95 + stacks * 12) * aoeScale);
+        const mult = (2.4 + stacks * 0.45) * multScale;
+        const rad = Math.round((100 + stacks * 12) * aoeScale);
+        const burnScale = 1 + (ST.burnPct || 0) / 100;
         P.spellweave = 0;
         sfx('boom');
-        addShake(5.5, 0.25);
+        addShake(5.8, 0.26);
         fx.push({ ring: [P.x, P.y - 10, rad], c: '#c084fc', t: 0.34, maxT: 0.34 });
         fx.push({ ring: [P.x, P.y - 10, rad * 0.65], c: '#38bdf8', t: 0.26, maxT: 0.26 });
-        burstParticles(P.x, P.y - 10, 22, '#e0f2fe', 70, 220, { altCol: '#c084fc', size: 2.8 });
+        burstParticles(P.x, P.y - 10, 24, '#e0f2fe', 70, 220, { altCol: '#c084fc', size: 2.8 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
-            f.st.shock = { t: 3.5 };
-            f.st.chill = { t: 3.5 };
-            f.st.burn = { t: 3.5, dps: ST.dmg * 0.5 };
+            f.st.shock = { t: 4.0 };
+            f.st.chill = { t: 4.0 };
+            f.st.burn = { t: 4.0, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.65 * burnScale) };
             strike(f, mult, true, false, sup);
           }
         });
-        if (stacks >= swMax) say(P.x, P.y - 34, `MAX NOVA ×${stacks}!`, '#fde047');
+        if (ST.ascSpellbladeCatalyst) {
+          P.catalystCount = (P.catalystCount || 0) + 1;
+          if (P.catalystCount >= 3) {
+            P.catalystCount = 0;
+            const sRad = Math.round(150 * (1 + ST.aoePct / 100));
+            fx.push({ ring: [P.x, P.y - 10, sRad], c: '#e056fd', t: 0.42, maxT: 0.42 });
+            foes.slice().forEach((f) => {
+              if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < sRad + f.w / 2) {
+                f.x += (P.x - f.x) * 0.5;
+                f.y += (P.y - f.y) * 0.4;
+                f.brittleT = Math.max(f.brittleT || 0, 5.0);
+                f.sunderT = Math.max(f.sunderT || 0, 5.0);
+                f.st.chill = { t: 4.5 };
+                f.st.shock = { t: 4.5 };
+                f.st.burn = { t: 4.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.85 * burnScale) };
+                strike(f, 3.2, true, false, sup);
+              }
+            });
+            say(P.x, P.y - 36, 'CATALYST SINGULARITY!', '#e056fd');
+          } else {
+            say(P.x, P.y - 34, `CATALYST ${P.catalystCount}/3`, '#c084fc');
+          }
+        } else if (stacks >= swMax) say(P.x, P.y - 34, `MAX NOVA ×${stacks}!`, '#fde047');
       } else if (id === 'arc_whirl') {
-        // Spellblade T2: 3 rapid 360° lightning spins chaining arcs to nearby foes
+        // Spellblade T2: 3 rapid 360° lightning spins + 6 arcing chaining Lightning Bolts
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
-        const rad = Math.round(86 * aoeScale);
+        const rad = Math.round(88 * aoeScale);
         for (let wi = 0; wi < 3; wi++) {
           delayedActions.push({
             t: wi * 0.1,
@@ -20839,16 +21080,20 @@ export function mountGearAndGrave(elements: {
               spawnSlash(P.x, P.y - 10, rad, aimAng + wi * 2.1, '#7fe0ff', 7, 0.16);
               foes.slice().forEach((f) => {
                 if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
-                  f.st.shock = { t: 3.0 };
-                  strike(f, 1.05 * multScale, true, false, sup);
+                  f.st.shock = { t: 3.5 };
+                  strike(f, 1.12 * multScale, true, false, sup);
                 }
               });
+              for (let bi = 0; bi < 2; bi++) {
+                const ba = aimAng + wi * 2.1 + bi * Math.PI;
+                shots.push({ x: P.x + Math.cos(ba) * 14, y: P.y - 10 + Math.sin(ba) * 14, vx: Math.cos(ba) * 460, vy: Math.sin(ba) * 460, ang: ba, mine: true, magic: true, smallMagic: true, homing: true, mult: 0.85 * multScale, t: 0.72, hits: [], pierce: 1 + bonusPierce, chainLeft: 2 + bonusChain, sup, col: '#38bdf8' });
+              }
             }
           });
         }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'glacier_fang') {
-        // Spellblade T2: Erupts a line of 5 jagged cryo-swords shattering chilled prey
+        // Spellblade T2: Erupts a line of 5 jagged cryo-swords shattering & Brittling chilled prey
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         sfx('frost');
         for (let gi = 0; gi < 5; gi++) {
@@ -20858,12 +21103,13 @@ export function mountGearAndGrave(elements: {
               if (!P || S.mode === 'dead') return;
               const gx = clamp(P.x + Math.cos(aimAng) * (36 + gi * 32), 20, WW - 20);
               const gy = clamp(P.y - 8 + Math.sin(aimAng) * (36 + gi * 24), 20, curFloor);
-              fx.push({ ring: [gx, gy, Math.round(36 * aoeScale)], c: '#7fe0ff', t: 0.26, maxT: 0.26 });
+              fx.push({ ring: [gx, gy, Math.round(38 * aoeScale)], c: '#7fe0ff', t: 0.26, maxT: 0.26 });
               burstParticles(gx, gy, 10, '#e0f2fe', 40, 145, { altCol: '#38bdf8', size: 2.3 });
               foes.slice().forEach((f) => {
-                if (!f.dead && f.born <= 0 && Math.hypot(f.x - gx, f.y - f.h / 2 - gy) < 42 * aoeScale + f.w / 2) {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - gx, f.y - f.h / 2 - gy) < 44 * aoeScale + f.w / 2) {
                   f.st.chill = { t: 4.5 };
-                  strike(f, 1.25 * multScale, true, false, sup);
+                  f.brittleT = Math.max(f.brittleT || 0, 5.0);
+                  strike(f, 1.32 * multScale, true, false, sup);
                 }
               });
             }
@@ -20871,15 +21117,22 @@ export function mountGearAndGrave(elements: {
         }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'pyre_spiral') {
-        // Spellblade T2: Launches 6 spiraling solar fireblades in an expanding vortex
+        // Spellblade T2: Launches 6 spiraling solar fireblades & detonates already-Burning targets (+140% Fire AoE)
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         sfx('fire');
         const blades = 6 + extraProj;
+        const detRad = Math.round(78 * aoeScale);
+        foes.slice().forEach((f) => {
+          if (!f.dead && f.born <= 0 && has(f, 'burn') && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < Math.round(180 * aoeScale)) {
+            fx.push({ ring: [f.x, f.y - f.h / 2, detRad], c: '#ff7a3d', t: 0.28, maxT: 0.28 });
+            blast(f.x, f.y - f.h / 2, detRad, 1.4 * multScale, '#ff7a3d', f, sup);
+          }
+        });
         for (let i = 0; i < blades; i++) {
           const a = aimAng + (i * Math.PI * 2) / blades;
-          shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 10 + Math.sin(a) * 16, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, ang: a, mine: true, magic: true, mult: 1.25 * multScale, t: 0.95, hits: [], pierce: 4 + bonusPierce, chainLeft: bonusChain, boom: Math.round(32 * aoeScale), burnOnBoom: true, sup, col: '#fb923c' });
+          shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 10 + Math.sin(a) * 16, vx: Math.cos(a) * 330, vy: Math.sin(a) * 330, ang: a, mine: true, magic: true, mult: 1.3 * multScale, t: 0.95, hits: [], pierce: 4 + bonusPierce, chainLeft: bonusChain, boom: Math.round(34 * aoeScale), burnOnBoom: true, sup, col: '#fb923c' });
         }
-        fx.push({ ring: [P.x, P.y - 10, Math.round(76 * aoeScale)], c: '#ff7a3d', t: 0.28, maxT: 0.28 });
+        fx.push({ ring: [P.x, P.y - 10, Math.round(78 * aoeScale)], c: '#ff7a3d', t: 0.28, maxT: 0.28 });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'tome_barrage') {
         // Spellblade T2: Conjures an arcane grimoire firing 7 rapid homing rune-bolts
@@ -20892,22 +21145,22 @@ export function mountGearAndGrave(elements: {
               if (!P || S.mode === 'dead') return;
               sfx('magic');
               const a = aimAng + (bi - (bolts - 1) / 2) * 0.09;
-              shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 14 + Math.sin(a) * 12, vx: Math.cos(a) * 470, vy: Math.sin(a) * 470, ang: a, mine: true, magic: true, homing: true, mult: 0.88 * multScale, t: 1.05, hits: [], pierce: 1 + bonusPierce, chainLeft: 1 + bonusChain, sup, col: '#c084fc' });
+              shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 14 + Math.sin(a) * 12, vx: Math.cos(a) * 470, vy: Math.sin(a) * 470, ang: a, mine: true, magic: true, homing: true, mult: 0.95 * multScale, t: 1.05, hits: [], pierce: 1 + bonusPierce, chainLeft: 1 + bonusChain, sup, col: '#c084fc' });
             }
           });
         }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'siphon_edge') {
-        // Spellblade T2: Leeching arcane arc restoring 22% Max Mana + 14% Max ES & 10% Max Life on hit
+        // Spellblade T2: Leeching arcane arc restoring 24% Max Mana + 16% Max ES & 10% Max Life on hit
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         sfx('heavy_swing');
-        const reach = Math.round(86 * aoeScale);
+        const reach = Math.round(88 * aoeScale);
         spawnSlash(P.x, P.y - 10, reach, aimAng, '#5eead4', 7, 0.22);
         let hitAny = false;
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
             hitAny = true;
-            strike(f, 1.85 * multScale, true, false, sup);
+            strike(f, 1.95 * multScale, true, false, sup);
           }
         });
         if (hitAny) {
@@ -20918,44 +21171,46 @@ export function mountGearAndGrave(elements: {
         }
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'gravity_slam') {
-        // Spellblade T2: Pulls enemies into a singularity then crushes them with an arcane catalyst impact
+        // Spellblade T2: Pulls enemies into a singularity, Stuns & Sunders armor, then crushes them
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         const gx = clamp(P.x + Math.cos(aimAng) * 58, 24, WW - 24);
         const gy = clamp(P.y - 10 + Math.sin(aimAng) * 44, 24, curFloor);
-        const rad = Math.round(115 * aoeScale);
+        const rad = Math.round(118 * aoeScale);
         sfx('boom');
         addShake(5.8, 0.26);
         fx.push({ ring: [gx, gy, rad], c: '#a855f7', t: 0.34, maxT: 0.34 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - gx, f.y - f.h / 2 - gy) < rad + f.w / 2) {
-            f.x += (gx - f.x) * 0.45;
-            f.y += (gy - (f.y - f.h / 2)) * 0.35;
-            strike(f, 2.35 * multScale, true, false, sup);
+            f.x += (gx - f.x) * 0.5;
+            f.y += (gy - (f.y - f.h / 2)) * 0.4;
+            f.st.stun = { t: 1.5 };
+            f.sunderT = Math.max(f.sunderT || 0, 5.5);
+            strike(f, 2.55 * multScale, true, false, sup);
           }
         });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
       } else if (id === 'tempest_step') {
-        // Spellblade T2: Flicker-steps through 3 targets dealing storm-charged cuts
+        // Spellblade T2: Flicker-steps through 4 targets dealing storm-charged cuts (+30% Crit!)
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
-        P.inv = Math.max(P.inv || 0, 0.38);
-        for (let ti = 0; ti < 3; ti++) {
+        P.inv = Math.max(P.inv || 0, 0.42);
+        for (let ti = 0; ti < 4; ti++) {
           delayedActions.push({
-            t: ti * 0.08,
+            t: ti * 0.075,
             fn: () => {
               if (!P || S.mode === 'dead') return;
               const live = foes.filter((f) => !f.dead && f.born <= 0).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
               const tgt = live[ti % Math.max(1, live.length)];
               const nx = tgt ? clamp(tgt.x - Math.cos(aimAng) * 18, 24, WW - 24) : clamp(P.x + Math.cos(aimAng) * 48, 24, WW - 24);
               const ny = tgt ? clamp(tgt.y, 24, curFloor) : P.y;
-              fx.push({ bolt: [[P.x, P.y - 10], [nx, ny - 10]], c: '#7fe0ff', t: 0.18, maxT: 0.18 });
+              fx.push({ lightning: [P.x, P.y - 10, nx, ny - 10, 6], c: '#7fe0ff', t: 0.2, maxT: 0.2 });
               P.x = nx;
               P.y = ny;
               sfx('lightning');
-              spawnSlash(P.x, P.y - 10, Math.round(70 * aoeScale), aimAng + ti * 1.2, '#38bdf8', 6, 0.16);
+              spawnSlash(P.x, P.y - 10, Math.round(72 * aoeScale), aimAng + ti * 1.2, '#38bdf8', 6, 0.16);
               foes.slice().forEach((f) => {
-                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 74 * aoeScale + f.w / 2) {
-                  f.st.shock = { t: 3.0 };
-                  strike(f, 1.35 * multScale, true, false, sup);
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < 76 * aoeScale + f.w / 2) {
+                  f.st.shock = { t: 3.5 };
+                  strike(f, 1.4 * multScale, true, false, { ...(sup || {}), critChanceBonus: (sup?.critChanceBonus || 0) + 30 } as any);
                 }
               });
             }
@@ -20967,16 +21222,16 @@ export function mountGearAndGrave(elements: {
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         sfx('heavy_swing');
         addShake(5.0, 0.24);
-        const reach = Math.round(104 * aoeScale);
+        const reach = Math.round(108 * aoeScale);
         spawnSlash(P.x, P.y - 10, reach, aimAng - 0.55, '#818cf8', 9, 0.28);
         spawnSlash(P.x, P.y - 10, reach, aimAng + 0.55, '#38bdf8', 9, 0.28);
         [-0.3, 0.3].forEach((off) => {
           const a = aimAng + off;
-          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, ang: a, mine: true, magic: true, mult: 1.95 * multScale, t: 0.85, hits: [], pierce: 5 + bonusPierce, chainLeft: bonusChain, boom: Math.round(42 * aoeScale), sup, col: '#818cf8' });
+          shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, ang: a, mine: true, magic: true, mult: 2.05 * multScale, t: 0.85, hits: [], pierce: 5 + bonusPierce, chainLeft: bonusChain, boom: Math.round(44 * aoeScale), sup, col: '#818cf8' });
         });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
-            strike(f, 2.4 * multScale, true, false, sup);
+            strike(f, 2.55 * multScale, true, false, sup);
           }
         });
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + 2.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
@@ -20988,10 +21243,10 @@ export function mountGearAndGrave(elements: {
         fx.push({ ring: [P.x, P.y - 10, Math.round(88 * aoeScale)], c: '#a5b4fc', t: 0.3, maxT: 0.3 });
         say(P.x, P.y - 32, 'BLADE VORTEX!', '#a5b4fc');
       } else if (id === 'cataclysm_brand') {
-        // Spellblade T3: Brands ground with a molten arcane rune that erupts in 3 escalating blasts
+        // Spellblade T3: Brands ground with a molten arcane rune that erupts in 3 escalating blasts (finale 320%!)
         const tx = clamp(P.x + Math.cos(aimAng) * 72, 24, WW - 24);
         const ty = clamp(P.y - 10 + Math.sin(aimAng) * 48, 24, curFloor);
-        const rad = Math.round(98 * aoeScale);
+        const rad = Math.round(102 * aoeScale);
         for (let bi = 0; bi < 3; bi++) {
           delayedActions.push({
             t: bi * 0.24,
@@ -20999,13 +21254,14 @@ export function mountGearAndGrave(elements: {
               if (!P || S.mode === 'dead') return;
               sfx('boom');
               addShake(4.5 + bi, 0.2);
-              fx.push({ ring: [tx, ty, rad * (0.75 + bi * 0.22)], c: bi === 2 ? '#fde047' : '#ff7a3d', t: 0.3, maxT: 0.3 });
-              blast(tx, ty, rad * (0.75 + bi * 0.22), (1.35 + bi * 0.45) * multScale, '#ff7a3d', undefined, sup);
+              const blastMult = (bi === 2 ? 3.2 : 1.45 + bi * 0.45) * multScale;
+              fx.push({ ring: [tx, ty, rad * (0.75 + bi * 0.24)], c: bi === 2 ? '#fde047' : '#ff7a3d', t: 0.3, maxT: 0.3 });
+              blast(tx, ty, rad * (0.75 + bi * 0.24), blastMult, '#ff7a3d', undefined, sup);
             }
           });
         }
       } else if (id === 'thunder_judgment') {
-        // Spellblade T3: Calls down 5 lightning swords from the sky along aim vector
+        // Spellblade T3: Calls down 5 lightning swords from the sky along aim vector & Stuns foes
         for (let li = 0; li < 5; li++) {
           delayedActions.push({
             t: li * 0.075,
@@ -21014,53 +21270,77 @@ export function mountGearAndGrave(elements: {
               const lx = clamp(P.x + Math.cos(aimAng) * (40 + li * 38), 24, WW - 24);
               const ly = clamp(P.y - 8 + Math.sin(aimAng) * (32 + li * 26), 24, curFloor);
               sfx('lightning');
-              fx.push({ bolt: [[lx, ly - 170], [lx, ly]], c: '#fde047', t: 0.24, maxT: 0.24 });
-              fx.push({ ring: [lx, ly, Math.round(46 * aoeScale)], c: '#38bdf8', t: 0.26, maxT: 0.26 });
-              blast(lx, ly, Math.round(48 * aoeScale), 1.45 * multScale, '#38bdf8', undefined, sup);
+              fx.push({ lightning: [lx, Math.max(8, ly - 175), lx, ly, 7], c: '#fde047', t: 0.26, maxT: 0.26 });
+              fx.push({ ring: [lx, ly, Math.round(48 * aoeScale)], c: '#38bdf8', t: 0.26, maxT: 0.26 });
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - lx, f.y - f.h / 2 - ly) < 52 * aoeScale + f.w / 2) {
+                  f.st.shock = { t: 4.0 };
+                  f.st.stun = { t: 1.0 };
+                  strike(f, 1.55 * multScale, true, false, sup);
+                }
+              });
             }
           });
         }
       } else if (id === 'shatter_mirror') {
-        // Spellblade T3: Projects a crystalline mirror reflection that fires a twin frosted wave & explodes
+        // Spellblade T3: Projects a crystalline mirror reflection firing frosted waves, exploding & applying guaranteed Brittle
         sfx('frost');
         const mx = clamp(P.x + Math.cos(aimAng) * 58, 24, WW - 24);
         const my = clamp(P.y - 10 + Math.sin(aimAng) * 40, 24, curFloor);
-        fx.push({ ring: [mx, my, Math.round(88 * aoeScale)], c: '#bae6fd', t: 0.36, maxT: 0.36 });
+        const sRad = Math.round(92 * aoeScale);
+        fx.push({ ring: [mx, my, sRad], c: '#bae6fd', t: 0.36, maxT: 0.36 });
         for (let i = 0; i < 6 + extraProj; i++) {
           const a = (i * Math.PI * 2) / (6 + extraProj);
-          shots.push({ x: mx, y: my, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430, ang: a, mine: true, magic: true, mult: 1.45 * multScale, t: 0.85, hits: [], pierce: 3 + bonusPierce, chainLeft: bonusChain, sup, col: '#7fe0ff' });
+          shots.push({ x: mx, y: my, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430, ang: a, mine: true, magic: true, chillOnHit: true, mult: 1.48 * multScale, t: 0.85, hits: [], pierce: 3 + bonusPierce, chainLeft: bonusChain, sup, col: '#7fe0ff' });
         }
-        blast(mx, my, Math.round(88 * aoeScale), 2.15 * multScale, '#7fe0ff', undefined, sup);
-      } else if (id === 'chaos_rend') {
-        // Spellblade T3: Tears open an entropy rift dealing heavy Chaos-Elem damage & applying Wither
-        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
-        sfx('heavy_swing');
-        addShake(5.5, 0.25);
-        const reach = Math.round(108 * aoeScale);
-        spawnSlash(P.x, P.y - 10, reach, aimAng, '#e056fd', 10, 0.28);
         foes.slice().forEach((f) => {
-          if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
-            f.st.wither = { t: 5.5 };
-            strike(f, 2.75 * multScale, true, false, sup);
+          if (!f.dead && f.born <= 0 && Math.hypot(f.x - mx, f.y - f.h / 2 - my) < sRad + f.w / 2) {
+            f.st.chill = { t: 5.0 };
+            f.brittleT = Math.max(f.brittleT || 0, 5.5);
+            strike(f, 2.25 * multScale, true, false, sup);
           }
         });
+      } else if (id === 'chaos_rend') {
+        // Spellblade T3: 3 sweeping entropy arcs (155% × 3) applying Wither & Poison
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
+        const reach = Math.round(112 * aoeScale);
+        for (let ci = 0; ci < 3; ci++) {
+          delayedActions.push({
+            t: ci * 0.08,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              sfx('heavy_swing');
+              addShake(4.2, 0.16);
+              spawnSlash(P.x, P.y - 10, reach, aimAng + (ci - 1) * 0.38, ci === 1 ? '#f0abfc' : '#e056fd', 9, 0.24);
+              foes.slice().forEach((f) => {
+                if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
+                  f.st.wither = { t: 5.5 };
+                  addPoisonStack(f, ST.damage * 0.28, 1, 5.0);
+                  strike(f, 1.55 * multScale, true, false, sup);
+                }
+              });
+            }
+          });
+        }
         P.spellweave = swMax;
       } else if (id === 'mana_overdrive') {
-        // Spellblade T3: Fills Spellweave to max & grants Aether Overdrive (+34% Haste, +55% Elem, +85% Spellweave Gain, +24% CDR for 6s)
+        // Spellblade T3: Fills Spellweave, emits an immediate 220% Surge pulse & grants Aether Overdrive for 6s
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         sfx('powerup');
         P.spellweaveMax = swMax;
         P.spellweave = swMax;
         P.aetherOverdriveT = 6.0;
         P.mana = Math.min(ST.maxMana || 100, (P.mana || 0) + (ST.maxMana || 100) * 0.35);
-        fx.push({ ring: [P.x, P.y - 10, 82], c: '#38bdf8', t: 0.32, maxT: 0.32 });
+        const rad = Math.round(98 * aoeScale);
+        fx.push({ ring: [P.x, P.y - 10, rad], c: '#38bdf8', t: 0.34, maxT: 0.34 });
+        blast(P.x, P.y - 10, rad, 2.2 * multScale, '#38bdf8', undefined, sup);
         ST = stats();
         say(P.x, P.y - 34, 'AETHER OVERDRIVE!', '#38bdf8');
       } else if (id === 'prism_spear') {
-        // Spellblade T3: Hurls a colossal piercing prismatic lance that leaves 3 detonating crystal halos
+        // Spellblade T3: Colossal piercing prismatic lance that splits into 4 homing shards & leaves 3 detonating crystal halos
         sfx('magic');
         addShake(4.8, 0.22);
-        shots.push({ x: P.x + Math.cos(aimAng) * 14, y: P.y - 10 + Math.sin(aimAng) * 14, vx: Math.cos(aimAng) * 680, vy: Math.sin(aimAng) * 680, ang: aimAng, mine: true, magic: true, mult: 2.95 * multScale, t: 0.9, hits: [], pierce: 14 + bonusPierce, chainLeft: bonusChain, boom: Math.round(48 * aoeScale), sup, col: '#f0abfc' });
+        shots.push({ x: P.x + Math.cos(aimAng) * 14, y: P.y - 10 + Math.sin(aimAng) * 14, vx: Math.cos(aimAng) * 680, vy: Math.sin(aimAng) * 680, ang: aimAng, mine: true, magic: true, splitShards: 4, homing: false, mult: 3.05 * multScale, t: 0.9, hits: [], pierce: 14 + bonusPierce, chainLeft: bonusChain, boom: Math.round(48 * aoeScale), sup, col: '#f0abfc' });
         for (let pi = 1; pi <= 3; pi++) {
           delayedActions.push({
             t: pi * 0.11,
@@ -21068,13 +21348,13 @@ export function mountGearAndGrave(elements: {
               if (!P || S.mode === 'dead') return;
               const px = clamp(P.x + Math.cos(aimAng) * (pi * 64), 24, WW - 24);
               const py = clamp(P.y - 10 + Math.sin(aimAng) * (pi * 46), 24, curFloor);
-              fx.push({ ring: [px, py, Math.round(52 * aoeScale)], c: '#f0abfc', t: 0.26, maxT: 0.26 });
-              blast(px, py, Math.round(52 * aoeScale), 1.3 * multScale, '#e056fd', undefined, sup);
+              fx.push({ ring: [px, py, Math.round(54 * aoeScale)], c: '#f0abfc', t: 0.26, maxT: 0.26 });
+              blast(px, py, Math.round(54 * aoeScale), 1.38 * multScale, '#e056fd', undefined, sup);
             }
           });
         }
       } else if (id === 'starfall_execution') {
-        // Spellblade T4: Calls down 6 blazing Astral Greatswords around aim point, then executes with a radiant shockwave
+        // Spellblade T4: Calls down 6 blazing Astral Greatswords around aim point, then executes with a 390% radiant shockwave
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweave = swMax;
         P.inv = Math.max(P.inv || 0, 0.36);
@@ -21090,9 +21370,9 @@ export function mountGearAndGrave(elements: {
               const sx = cx + Math.cos(a) * 44;
               const sy = cy + Math.sin(a) * 30;
               sfx('lightning');
-              fx.push({ bolt: [[sx, sy - 190], [sx, sy]], c: '#e0f2fe', t: 0.28, maxT: 0.28 });
-              fx.push({ ring: [sx, sy, Math.round(54 * aoeScale)], c: '#818cf8', t: 0.28, maxT: 0.28 });
-              blast(sx, sy, Math.round(56 * aoeScale), 1.55 * multScale, '#818cf8', undefined, sup);
+              fx.push({ lightning: [sx, Math.max(8, sy - 190), sx, sy, 7], c: '#e0f2fe', t: 0.28, maxT: 0.28 });
+              fx.push({ ring: [sx, sy, Math.round(56 * aoeScale)], c: '#818cf8', t: 0.28, maxT: 0.28 });
+              blast(sx, sy, Math.round(58 * aoeScale), 1.6 * multScale, '#818cf8', undefined, sup);
             }
           });
         }
@@ -21102,47 +21382,48 @@ export function mountGearAndGrave(elements: {
             if (!P || S.mode === 'dead') return;
             sfx('boom');
             addShake(8.0, 0.32);
-            fx.push({ ring: [cx, cy, Math.round(135 * aoeScale)], c: '#fde047', t: 0.4, maxT: 0.4 });
-            blast(cx, cy, Math.round(135 * aoeScale), 3.1 * multScale, '#fde047', undefined, { ...(sup || {}), critChanceBonus: 200 });
+            fx.push({ ring: [cx, cy, Math.round(140 * aoeScale)], c: '#fde047', t: 0.4, maxT: 0.4 });
+            blast(cx, cy, Math.round(140 * aoeScale), 3.9 * multScale, '#fde047', undefined, { ...(sup || {}), critChanceBonus: 200 });
           }
         });
       } else if (id === 'eternal_conduit') {
-        // Spellblade T4: Ascends into Eternal Conduit (7s: +45% Dmg, +65% Elem, +55% Crit Dmg, -40% Mana Cost + instant ES & Mana refill)
+        // Spellblade T4: Ascends into Eternal Conduit (7s: +45% Dmg, +65% Elem, +55% Crit Dmg, Twin Floating Rune-Greatsword echoes + instant ES & Mana refill)
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         sfx('powerup');
         P.eternalConduitT = 7.0;
         P.spellweave = swMax;
         if (ST.maxES > 0) P.es = ST.maxES;
         P.mana = ST.maxMana || 100;
-        fx.push({ ring: [P.x, P.y - 10, 118], c: '#e0f2fe', t: 0.38, maxT: 0.38 });
-        blast(P.x, P.y - 10, Math.round(115 * aoeScale), 2.2 * multScale, '#7fe0ff', undefined, sup);
+        fx.push({ ring: [P.x, P.y - 10, 122], c: '#e0f2fe', t: 0.38, maxT: 0.38 });
+        blast(P.x, P.y - 10, Math.round(118 * aoeScale), 2.35 * multScale, '#7fe0ff', undefined, sup);
         ST = stats();
         say(P.x, P.y - 36, 'ETERNAL CONDUIT!', '#fde047');
       } else if (id === 'rift_eclipse') {
         // Spellblade T4: Splits reality with a void-frost eclipse cleave firing 8 radial astral waves
         sfx('boom');
         addShake(7.0, 0.32);
-        const reach = Math.round(122 * aoeScale);
+        const reach = Math.round(126 * aoeScale);
         spawnSlash(P.x, P.y - 10, reach, aimAng, '#c084fc', 11, 0.32);
         fx.push({ ring: [P.x, P.y - 10, reach], c: '#38bdf8', t: 0.36, maxT: 0.36 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
             f.st.wither = { t: 6.0 };
             f.st.chill = { t: 5.0 };
-            strike(f, 3.35 * multScale, true, false, sup);
+            strike(f, 3.45 * multScale, true, false, sup);
           }
         });
         const cnt = 8 + extraProj;
         for (let i = 0; i < cnt; i++) {
           const a = aimAng + (i * Math.PI * 2) / cnt;
-          shots.push({ x: P.x + Math.cos(a) * 18, y: P.y - 10 + Math.sin(a) * 18, vx: Math.cos(a) * 490, vy: Math.sin(a) * 490, ang: a, mine: true, magic: true, mult: 1.75 * multScale, t: 0.95, hits: [], pierce: 5 + bonusPierce, chainLeft: bonusChain, sup, col: '#c084fc' });
+          shots.push({ x: P.x + Math.cos(a) * 18, y: P.y - 10 + Math.sin(a) * 18, vx: Math.cos(a) * 490, vy: Math.sin(a) * 490, ang: a, mine: true, magic: true, mult: 1.8 * multScale, t: 0.95, hits: [], pierce: 5 + bonusPierce, chainLeft: bonusChain, sup, col: '#c084fc' });
         }
       } else if (id === 'supernova_breaker') {
-        // Spellblade T4: Heavy Catalyst-Maul/Staffblade leap slamming down in a solar supernova + shockwave ring
+        // Spellblade T4: Heavy Catalyst-Maul/Staffblade leap slamming down in a solar supernova, 6 Magma Spires & Stun
         P.inv = Math.max(P.inv || 0, 0.38);
         P.x = clamp(P.x + Math.cos(aimAng) * 92, 24, WW - 24);
         P.y = clamp(P.y + Math.sin(aimAng) * 64, 24, curFloor);
-        const rad = Math.round(145 * aoeScale);
+        const rad = Math.round(148 * aoeScale);
+        const burnScale = 1 + (ST.burnPct || 0) / 100;
         sfx('boom');
         addShake(8.5, 0.36);
         fx.push({ ring: [P.x, P.y - 10, rad], c: '#ff7a3d', t: 0.4, maxT: 0.4 });
@@ -21150,23 +21431,41 @@ export function mountGearAndGrave(elements: {
         burstParticles(P.x, P.y - 10, 28, '#fde047', 80, 250, { altCol: '#ff5233', size: 3.0 });
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < rad + f.w / 2) {
-            f.st.burn = { t: 5.5, dps: ST.dmg * 0.95 };
-            strike(f, 3.85 * multScale, true, false, sup);
+            f.st.burn = { t: 5.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.95 * burnScale) };
+            f.st.stun = { t: 1.6 };
+            strike(f, 3.95 * multScale, true, false, sup);
           }
         });
+        for (let mi = 0; mi < 6; mi++) {
+          const ma = aimAng + (mi * Math.PI * 2) / 6;
+          const mx = clamp(P.x + Math.cos(ma) * 92, 24, WW - 24);
+          const my = clamp(P.y - 10 + Math.sin(ma) * 64, 24, curFloor);
+          delayedActions.push({
+            t: 0.14 + mi * 0.03,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              fx.push({ ring: [mx, my, Math.round(52 * aoeScale)], c: '#ff5233', t: 0.28, maxT: 0.28 });
+              blast(mx, my, Math.round(52 * aoeScale), 1.65 * multScale, '#ff7a3d', undefined, sup);
+            }
+          });
+        }
       } else if (id === 'cistern_spellstorm') {
-        // Spellblade T4: Unleashes a storm of 12 tri-elemental homing spell-blades around the arena
-        const blades = 12 + extraProj;
+        // Spellblade T4: Consumes Spellweave (+12%/stack) & unleashes 14 tri-elemental homing spell-blades
+        const swStacks = Math.floor(P.spellweave || 0);
+        if (swStacks > 0) P.spellweave = 0;
+        const stormMult = (1 + swStacks * 0.12) * multScale;
+        const blades = 14 + extraProj;
         addShake(6.0, 0.3);
+        if (swStacks > 0) say(P.x, P.y - 34, `SPELLSTORM ×${swStacks}!`, '#7fe0ff');
         for (let si = 0; si < blades; si++) {
           delayedActions.push({
-            t: si * 0.045,
+            t: si * 0.04,
             fn: () => {
               if (!P || S.mode === 'dead') return;
               const col = si % 3 === 0 ? '#ff7a3d' : si % 3 === 1 ? '#38bdf8' : '#c084fc';
               const a = aimAng + (si - (blades - 1) / 2) * 0.14;
               sfx('magic');
-              shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 12 + Math.sin(a) * 16, vx: Math.cos(a) * 510, vy: Math.sin(a) * 510, ang: a, mine: true, magic: true, homing: true, mult: 1.48 * multScale, t: 1.15, hits: [], pierce: 3 + bonusPierce, chainLeft: 1 + bonusChain, boom: Math.round(34 * aoeScale), sup, col });
+              shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 12 + Math.sin(a) * 16, vx: Math.cos(a) * 510, vy: Math.sin(a) * 510, ang: a, mine: true, magic: true, homing: true, mult: 1.52 * stormMult, t: 1.2, hits: [], pierce: 3 + bonusPierce, chainLeft: 1 + bonusChain, boom: Math.round(36 * aoeScale), sup, col });
             }
           });
         }
@@ -21175,7 +21474,7 @@ export function mountGearAndGrave(elements: {
         const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         P.spellweave = swMax;
         P.inv = Math.max(P.inv || 0, 0.52);
-        const reach = Math.round(138 * aoeScale);
+        const reach = Math.round(142 * aoeScale);
         for (let vi = 0; vi < 4; vi++) {
           delayedActions.push({
             t: vi * 0.075,
@@ -21187,7 +21486,7 @@ export function mountGearAndGrave(elements: {
               spawnSlash(P.x, P.y - 10, reach, sa, vi % 2 === 0 ? '#818cf8' : '#fde047', 9, 0.24);
               foes.slice().forEach((f) => {
                 if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < reach + f.w / 2) {
-                  strike(f, 1.55 * multScale, true, false, sup);
+                  strike(f, 1.62 * multScale, true, false, sup);
                 }
               });
             }
@@ -21199,9 +21498,9 @@ export function mountGearAndGrave(elements: {
             if (!P || S.mode === 'dead') return;
             sfx('boom');
             addShake(9.0, 0.38);
-            fx.push({ ring: [P.x, P.y - 10, Math.round(165 * aoeScale)], c: '#fde047', t: 0.44, maxT: 0.44 });
-            fx.push({ ring: [P.x, P.y - 10, Math.round(115 * aoeScale)], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
-            blast(P.x, P.y - 10, Math.round(165 * aoeScale), 4.4 * multScale, '#e0f2fe', undefined, { ...(sup || {}), critChanceBonus: 250 });
+            fx.push({ ring: [P.x, P.y - 10, Math.round(170 * aoeScale)], c: '#fde047', t: 0.44, maxT: 0.44 });
+            fx.push({ ring: [P.x, P.y - 10, Math.round(118 * aoeScale)], c: '#7fe0ff', t: 0.34, maxT: 0.34 });
+            blast(P.x, P.y - 10, Math.round(170 * aoeScale), 4.8 * multScale, '#e0f2fe', undefined, { ...(sup || {}), critChanceBonus: 250 });
             say(P.x, P.y - 38, 'SOVEREIGN VERDICT!', '#fde047');
           }
         });
@@ -22053,40 +22352,45 @@ export function mountGearAndGrave(elements: {
       });
     }
     // SPELLBLADE ASCENDANCY APEX #1: Aether Archon — Launch all orbiting Astral Swords as a converging Execution Volley & refund 15% Mana/ES!
-    if (!isTriggered && ST.ascSpellbladeArsenal && (P.astralSwords || 0) > 0) {
-      const swordCount = Math.min(6, Math.floor(P.astralSwords || 0));
-      P.astralSwords = 0;
-      const sa0 = P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI;
-      P.mana = Math.min(ST.maxMana || 100, (P.mana || 0) + (ST.maxMana || 100) * 0.15);
-      if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.15);
-      say(P.x, P.y - 34, `ASTRAL VOLLEY ×${swordCount}!`, '#818cf8');
-      for (let si = 0; si < swordCount; si++) {
-        delayedActions.push({
-          t: si * 0.035,
-          fn: () => {
-            if (!P || S.mode === 'dead') return;
-            const a = sa0 + (si - (swordCount - 1) / 2) * 0.11;
-            sfx('magic');
-            shots.push({
-              x: P.x + Math.cos(a) * 18,
-              y: P.y - 14 + Math.sin(a) * 12,
-              vx: Math.cos(a) * 580,
-              vy: Math.sin(a) * 580,
-              ang: a,
-              mine: true,
-              magic: true,
-              homing: true,
-              mult: 1.4,
-              t: 0.95,
-              hits: [],
-              pierce: 4,
-              chainLeft: 0,
-              boom: 36,
-              sup: { ...(sup || {}), critChanceBonus: 200 },
-              col: '#818cf8'
-            });
-          }
-        });
+    if (!isTriggered && ST.ascSpellbladeArsenal) {
+      if ((P.astralSwords || 0) <= 0) {
+        P.astralSwords = 1;
+        say(P.x, P.y - 34, 'ASTRAL SWORD (1/6)', '#818cf8');
+      } else {
+        const swordCount = Math.min(6, Math.floor(P.astralSwords || 0));
+        P.astralSwords = 0;
+        const sa0 = P.aimAngle !== undefined ? P.aimAngle : P.face >= 0 ? 0 : Math.PI;
+        P.mana = Math.min(ST.maxMana || 100, (P.mana || 0) + (ST.maxMana || 100) * 0.15);
+        if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.15);
+        say(P.x, P.y - 34, `ASTRAL VOLLEY ×${swordCount}!`, '#818cf8');
+        for (let si = 0; si < swordCount; si++) {
+          delayedActions.push({
+            t: si * 0.035,
+            fn: () => {
+              if (!P || S.mode === 'dead') return;
+              const a = sa0 + (si - (swordCount - 1) / 2) * 0.11;
+              sfx('magic');
+              shots.push({
+                x: P.x + Math.cos(a) * 18,
+                y: P.y - 14 + Math.sin(a) * 12,
+                vx: Math.cos(a) * 580,
+                vy: Math.sin(a) * 580,
+                ang: a,
+                mine: true,
+                magic: true,
+                homing: true,
+                mult: 1.5,
+                t: 0.95,
+                hits: [],
+                pierce: 4,
+                chainLeft: 0,
+                boom: 38,
+                sup: { ...(sup || {}), critChanceBonus: 200 },
+                col: '#818cf8'
+              });
+            }
+          });
+        }
       }
     }
     // SPELLBLADE ASCENDANCY APEX #2: Chrono Duelist — Anchor Temporal Afterimage & fire synchronized Spell-Blade Tether Beam!
@@ -22094,8 +22398,8 @@ export function mountGearAndGrave(elements: {
       if (P.chronoEcho && P.chronoEcho.t > 0) {
         const ex0 = P.chronoEcho.x, ey0 = P.chronoEcho.y - 10;
         const px0 = P.x, py0 = P.y - 10;
-        fx.push({ bolt: [[ex0, ey0], [px0, py0]], c: '#5eead4', t: 0.32, maxT: 0.32 });
-        fx.push({ ring: [(ex0 + px0) * 0.5, (ey0 + py0) * 0.5, 64], c: '#fde047', t: 0.28, maxT: 0.28 });
+        fx.push({ beam: [ex0, ey0, px0, py0, 9], c: '#5eead4', t: 0.34, maxT: 0.34 });
+        fx.push({ ring: [(ex0 + px0) * 0.5, (ey0 + py0) * 0.5, 68], c: '#fde047', t: 0.28, maxT: 0.28 });
         sfx('lightning');
         let echoKills = 0;
         foes.slice().forEach((f) => {
@@ -22104,9 +22408,9 @@ export function mountGearAndGrave(elements: {
           const l2 = Math.max(1, dx * dx + dy * dy);
           const u = clamp(((f.x - ex0) * dx + (f.y - f.h / 2 - ey0) * dy) / l2, 0, 1);
           const d = Math.hypot(f.x - (ex0 + u * dx), f.y - f.h / 2 - (ey0 + u * dy));
-          if (d < 44 + f.w / 2) {
+          if (d < 46 + f.w / 2) {
             const wasAlive = !f.dead;
-            strike(f, 2.2, true, false, { ...(sup || {}), critChanceBonus: 250 } as any);
+            strike(f, 2.35, true, false, { ...(sup || {}), critChanceBonus: 250 } as any);
             if (wasAlive && f.dead) echoKills++;
           }
         });
@@ -22114,7 +22418,7 @@ export function mountGearAndGrave(elements: {
           for (let ci = 0; ci < P.skillCds.length; ci++) P.skillCds[ci] = Math.max(0, (P.skillCds[ci] || 0) - 0.4 * echoKills);
         }
       }
-      P.chronoEcho = { x: P.x, y: P.y, t: 4.0, maxT: 4.0, slashCd: 0.45 };
+      P.chronoEcho = { x: P.x, y: P.y, t: 4.5, maxT: 4.5, slashCd: 0.4 };
     }
     if (!isTriggered && ST.ascShadowPhantom && (P.shadowClones || []).some((c: any) => c.kind === 'shadow')) {
       (P.shadowClones || []).forEach((cl: any) => {
@@ -22359,8 +22663,9 @@ export function mountGearAndGrave(elements: {
       fx.push({ ring: [P.x, P.y - 24, 96], c: '#e879f9', t: 0.45, maxT: 0.45 });
       burstParticles(P.x, P.y - 24, 24, '#e879f9', 45, 175, { grav: -20, altCol: '#38bdf8', size: 2.8 });
     }
-    if (forcedRarity === undefined && astS && astS.rareChanceMult > 1 && rarity < 3) {
-      const promoteOdds = Math.min(0.45, (astS.rareChanceMult - 1) * 0.14);
+    const cbEnemy = getEffectiveChartBuffs();
+    if (forcedRarity === undefined && ((astS && astS.rareChanceMult > 1) || cbEnemy.rareEnemyPct > 0) && rarity < 3) {
+      const promoteOdds = Math.min(0.5, (astS ? (astS.rareChanceMult - 1) * 0.14 : 0) + cbEnemy.rareEnemyPct / 420);
       if (Math.random() < promoteOdds) rarity = 3;
     }
     const rMeta = ENEMY_RARITY_META[rarity];
@@ -22385,9 +22690,9 @@ export function mountGearAndGrave(elements: {
       rarity,
       spike.tier + mMod.extraEnemyMods + (astS ? astS.extraEnemyMods : 0) + (efStats ? Math.floor(efStats.floor / 10) : 0)
     );
-    let modHpMult = mMod.enemyHpMult * (astS ? astS.enemyHpMult : 1) * (efStats ? efStats.hpMult : 1);
-    let modDmgMult = mMod.enemyDmgMult * (astS ? astS.enemyDmgMult : 1) * (efStats ? efStats.dmgMult : 1);
-    let modSpdMult = spike.spd * mMod.enemySpdMult * (astS ? astS.enemySpdMult : 1) * (efStats ? efStats.spdMult : 1);
+    let modHpMult = mMod.enemyHpMult * (astS ? astS.enemyHpMult : 1) * (1 + cbEnemy.enemyHpPct / 100) * (efStats ? efStats.hpMult : 1);
+    let modDmgMult = mMod.enemyDmgMult * (astS ? astS.enemyDmgMult : 1) * (1 + cbEnemy.enemyDmgPct / 100) * (efStats ? efStats.dmgMult : 1);
+    let modSpdMult = spike.spd * mMod.enemySpdMult * (astS ? astS.enemySpdMult : 1) * (1 + cbEnemy.enemySpdPct / 100) * (efStats ? efStats.spdMult : 1);
     let elem: ElementType = def.elem || 'phys';
     let elemRatio = def.elemRatio || 0;
     mods.forEach((mid) => {
@@ -22577,9 +22882,10 @@ export function mountGearAndGrave(elements: {
     const isEndlessWarden = !pb && !S.trial && !sb && !!(efStats && efStats.isBossFloor);
     const pTier = pb ? Math.max(1, S.pinnacleTier || 1) : 1;
     const pScale = pb ? pinnacleTierScaling(pTier) : null;
-    const astHpMult = astS ? astS.enemyHpMult : 1;
-    const astDmgMult = astS ? astS.enemyDmgMult : 1;
-    const astSpdMult = astS ? astS.enemySpdMult : 1;
+    const cbBoss = getEffectiveChartBuffs();
+    const astHpMult = (astS ? astS.enemyHpMult : 1) * (1 + cbBoss.enemyHpPct / 100);
+    const astDmgMult = (astS ? astS.enemyDmgMult : 1) * (1 + cbBoss.enemyDmgPct / 100);
+    const astSpdMult = (astS ? astS.enemySpdMult : 1) * (1 + cbBoss.enemySpdPct / 100);
     const trialHpMult = pb
       ? 4.6 * pScale!.hpMult
       : S.trial
@@ -23349,6 +23655,7 @@ export function mountGearAndGrave(elements: {
         dummySessionStart = S.t;
       }
       dummyLastHitAt = S.t;
+      interactiveTutorial.recordEvent('dummy_hit');
       dummyRollingHits.push([S.t, finalAmt]);
       if (dummyRollingHits.length > 5000) dummyRollingHits.splice(0, dummyRollingHits.length - 5000);
       const entry = dummyDamageLog[dmgSrcLabel] || { dmg: 0, hits: 0, crits: 0, overcrits: 0, maxHit: 0 };
@@ -23482,6 +23789,9 @@ export function mountGearAndGrave(elements: {
     }
     if (hasU('shatter') && has(e, 'freeze')) skillCondPct += 115;
 
+    if (hasU('sb_cistern_monolith') && (e.type === 'boss' || e.pinnacleBossId || e.isMidBoss)) {
+      skillCondPct += 45;
+    }
     const gFxHit = ST.gemStats && ST.gemStats.effects;
     if (gFxHit) {
       if (gFxHit.bossDmgPct > 0 && (e.type === 'boss' || e.pinnacleBossId || e.isMidBoss)) {
@@ -23958,6 +24268,42 @@ export function mountGearAndGrave(elements: {
     }
     if (!chained && hasU('sanguine_grimoire') && P) {
       applyRecovery(8, 'leech');
+    }
+    // Bespoke Spellblade Unique & Chrono Duelist Strike Procs
+    if (!chained && ST.ascSpellbladeChrono && crit && P && (P.chronoCritCd || 0) <= 0) {
+      P.chronoCritCd = 1.5;
+      P.chronoEcho = { x: P.x, y: P.y, t: 4.5, maxT: 4.5, slashCd: 0.35 };
+      fx.push({ ring: [P.x, P.y - 10, 28], c: '#5eead4', t: 0.2, maxT: 0.2 });
+    }
+    if (!chained && hasU('sb_chronofang') && crit) {
+      if (P && P.skillCds) {
+        for (let si = 0; si < P.skillCds.length; si++) {
+          if (P.skillCds[si] > 0) P.skillCds[si] = Math.max(0, P.skillCds[si] - 0.25);
+        }
+      }
+      const cfA = Math.atan2(e.y - e.h / 2 - (P.y - 10), e.x - P.x);
+      shots.push({ x: P.x + Math.cos(cfA) * 14, y: P.y - 10 + Math.sin(cfA) * 14, vx: Math.cos(cfA) * 580, vy: Math.sin(cfA) * 580, ang: cfA, mine: true, magic: true, mult: 1.15, t: 0.65, hits: [], pierce: 5, chainLeft: 0, sup, col: '#c084fc' });
+    }
+    if (!chained && hasU('sb_frost_codex') && (has(e, 'chill') || has(e, 'freeze'))) {
+      fx.push({ ring: [e.x, e.y - e.h / 2, Math.round(64 * (1 + ST.aoePct / 100))], c: '#7fe0ff', t: 0.26, maxT: 0.26 });
+      blast(e.x, e.y - e.h / 2, Math.round(64 * (1 + ST.aoePct / 100)), 1.45, '#7fe0ff', e, sup);
+      if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.06);
+    }
+    if (!chained && hasU('sb_tempest_astrolabe')) {
+      const taCands = foes.filter((f) => f !== e && !f.dead && f.born <= 0 && Math.hypot(f.x - e.x, f.y - e.y) < 210).slice(0, 4);
+      taCands.forEach((f) => {
+        fx.push({ lightning: [e.x, e.y - e.h / 2, f.x, f.y - f.h / 2, 5], c: '#38bdf8', t: 0.18, maxT: 0.18 });
+        f.st.shock = { t: Math.max(f.st.shock?.t || 0, 3.0) };
+        strike(f, 0.78, true, true, sup);
+      });
+    }
+    if (!chained && hasU('sb_celestial_horizon') && crit) {
+      fx.push({ beam: [e.x, Math.max(8, e.y - 190), e.x, e.y, 14], c: '#fde047', t: 0.24, maxT: 0.24 });
+      blast(e.x, e.y - e.h / 2, Math.round(76 * (1 + ST.aoePct / 100)), 1.85, '#e0f2fe', e, sup);
+    }
+    if (!chained && hasU('sb_cistern_monolith') && (crit || Math.random() < 0.38)) {
+      fx.push({ ring: [e.x, e.y - e.h / 2, Math.round(84 * (1 + ST.aoePct / 100))], c: '#c084fc', t: 0.26, maxT: 0.26 });
+      blast(e.x, e.y - e.h / 2, Math.round(84 * (1 + ST.aoePct / 100)), 1.25, '#818cf8', e, sup);
     }
     // 4 Build-Defining Rule-Breaking Unique Combat Procs
     if (!chained && hasU('cinderwake_maul')) {
@@ -24661,8 +25007,9 @@ export function mountGearAndGrave(elements: {
     const mMod = activeMapModStats();
     const efStats = activeEndlessStats();
     const astS: ComputedAstrolabeStats | null = S.astStats || null;
-    const goldMult = 1 + (mMod.goldBonus + (astS ? astS.goldPct : 0) + (efStats ? efStats.floor * 4 : 0)) / 100;
-    const xpModMult = 1 + (mMod.xpBonus + (astS ? astS.xpPct : 0) + (efStats ? efStats.floor * 4 : 0)) / 100;
+    const cbKill = getEffectiveChartBuffs();
+    const goldMult = 1 + (mMod.goldBonus + (astS ? astS.goldPct : 0) + cbKill.goldPct + (efStats ? efStats.floor * 4 : 0)) / 100;
+    const xpModMult = 1 + (mMod.xpBonus + (astS ? astS.xpPct : 0) + cbKill.xpPct + (efStats ? efStats.floor * 4 : 0)) / 100;
     const rarGoldMult = bossFlag ? 1 : [1, 1.4, 2.2, 4.5][rar] || 1;
     const gGain = Math.round((bossFlag ? 24 + d * 14 : (ri(2, 5) + d * 1.5) * rarGoldMult) * (1 + ST.goldPct / 100) * goldMult);
     hero.gold = (hero.gold || 0) + gGain;
@@ -24829,10 +25176,12 @@ export function mountGearAndGrave(elements: {
       let count = 2 + (d > 2 ? 1 : 0) + (e.secretBossId ? 1 : 0);
       if (S.astrolabe && astS) {
         const extraFromJuice = astS.quantPct >= 70 && Math.random() < 0.55 ? 1 : 0;
-        count = Math.min(5, astS.bossDropCount + extraFromJuice);
+        const extraFromChart = cbKill.bossDropChancePct > 0 && Math.random() * 100 < cbKill.bossDropChancePct ? 1 : 0;
+        count = Math.min(6, astS.bossDropCount + extraFromJuice + extraFromChart);
       } else {
         const bonusDrops = Math.floor((mMod.rarityBonus + efLootBonus) / 95);
-        count = Math.min(5, count + Math.min(2, bonusDrops));
+        const extraFromChart = cbKill.bossDropChancePct > 0 && Math.random() * 100 < cbKill.bossDropChancePct ? 1 : 0;
+        count = Math.min(6, count + Math.min(2, bonusDrops) + extraFromChart);
       }
       const bossMinRar =
         e.secretBossId || mMod.count >= 2 || (S.astrolabe && astS && astS.tier >= 5) ? 2 : undefined;
@@ -24880,12 +25229,12 @@ export function mountGearAndGrave(elements: {
       );
       sfx('loot');
     } else {
-      const astQtyMult = astS
-        ? Math.max(0.45, Math.min(1.55, astS.lootQuantMult * (1 + Math.max(-30, astS.quantPct) / 220)))
-        : 1;
-      const astRarMult = astS
-        ? Math.max(0.55, Math.min(1.55, astS.lootRarityMult * (1 + Math.max(-30, astS.rarityPct) / 220)))
-        : 1;
+      const astQtyMult = (astS
+        ? Math.max(0.55, Math.min(1.85, astS.lootQuantMult * (1 + Math.max(-20, astS.quantPct) / 220)))
+        : 1) * (1 + cbKill.quantPct / 100);
+      const astRarMult = (astS
+        ? Math.max(0.6, Math.min(1.85, astS.lootRarityMult * (1 + Math.max(-20, astS.rarityPct) / 220)))
+        : 1) * (1 + cbKill.rarityPct / 100);
       const mpRarityBoost = mpClient.inRoom ? 1 + (mpClient.combinedRarity || 0) / 100 : 1 + (ST.rarityPct || 0) / 100;
       const lootBoost = (1 + mMod.rarityBonus / 100) * (efStats ? efStats.lootMult : 1) * astRarMult * mpRarityBoost;
       if (rar === 3) {
@@ -25094,13 +25443,24 @@ export function mountGearAndGrave(elements: {
       hero.bossKills = (hero.bossKills || 0) + 1;
       const dropOriginX = clamp(ctx.x, 70, WW - 110);
       const dropOriginY = clamp(ctx.y || curFloor, 64, WH - 58);
-      const astCraftScale = astS ? astS.lootQuantMult : 1;
+      const cbBossDrop = getEffectiveChartBuffs();
+      const astCraftScale = (astS ? astS.lootQuantMult : 1) * (1 + cbBossDrop.craftPct / 100);
       const craftMult = Math.max(
-        0.55,
+        0.65,
         (1 + mMod.craftBonus / 100 + Math.max(0, (astS?.quantPct || 0) / 180) + (astS?.mechanic === 'ash_gauntlet' ? 0.55 : 0)) * astCraftScale
       );
       const alCur = areaLevel(d);
       if (S.astrolabe) {
+        // Mark this Astrolabe as Boss-Cleared on the Celestial Star-Chart
+        const clrRes = markAstrolabeCleared(hero.astrolabeChart, S.astrolabe);
+        hero.astrolabeChart = clrRes.chart;
+        if (clrRes.newlyCleared) {
+          statsDirty = true;
+          say(dropOriginX, dropOriginY - 54, `✦ Star-Chart Upgraded: ${S.astrolabe.name} Cleared!`, '#fde047');
+        }
+        if (mpClient.inRoom && mpClient.isPartyLeader()) {
+          mpClient.syncAstrolabeChart(hero.astrolabeChart);
+        }
         const curTier = astrolabeTier(S.astrolabe);
         const nextTier = Math.min(MAX_MAP_TIER, curTier + 1);
         hero.bestMapTier = hero.bestMapTier || {};
@@ -25115,7 +25475,7 @@ export function mountGearAndGrave(elements: {
           region: Math.random() < 0.55 ? S.astrolabe.region : undefined,
           labelPrefix: nextTier > curTier ? `TIER UP! +T${nextTier}` : `MAX TIER! +T10`
         });
-        if (Math.random() < 0.42) {
+        if (Math.random() < Math.min(0.85, 0.48 * (1 + cbBossDrop.astrolabeDropPct / 100))) {
           grantAstrolabeDrop(dropOriginX + 26, dropOriginY - 14, { tier: curTier });
         }
       } else if (isEndgameUnlocked(hero) || alCur >= 80) {
@@ -25527,7 +25887,8 @@ export function mountGearAndGrave(elements: {
         queueDraft(ctx.secretBossId ? `Secret Boss Vanquished · Claim a Decree` : `Boss Cleared · Draft Milestone Upgrade`, ctx.secretBossId ? 4 : 3);
       }
     } else {
-      const shardMult = (1 + (ST.shardLuck || 0) / 100) * (1 + mMod.craftBonus / 100) * (astS ? astS.lootQuantMult : 1);
+      const cbRare = getEffectiveChartBuffs();
+      const shardMult = (1 + (ST.shardLuck || 0) / 100) * (1 + mMod.craftBonus / 100) * (astS ? astS.lootQuantMult : 1) * (1 + cbRare.shardPct / 100);
       const alMob = areaLevel(d);
       if (rar === 3) {
         const tkTier = alMob >= 72 ? 4 : alMob >= 50 ? 3 : alMob >= 28 ? 2 : 1;
@@ -25542,7 +25903,7 @@ export function mountGearAndGrave(elements: {
           hero.jewelBag.push(jw);
           say(ctx.x, ctx.y - 78, `JEWEL DROP! ${jw.name}`, jw.rar === 4 ? '#ff9a47' : '#ffe066');
         }
-        if ((isEndgameUnlocked(hero) || alMob >= 80) && Math.random() < (S.astrolabe ? 0.16 : 0.12)) {
+        if ((isEndgameUnlocked(hero) || alMob >= 80) && Math.random() < Math.min(0.45, (S.astrolabe ? 0.16 : 0.12) * (1 + cbRare.astrolabeDropPct / 100))) {
           const curT = S.astrolabe ? astrolabeTier(S.astrolabe) : 1;
           grantAstrolabeDrop(ctx.x, ctx.y, { tier: curT });
         }
@@ -26825,7 +27186,8 @@ export function mountGearAndGrave(elements: {
       cv.height = targetH;
       clearIsoRendererCaches();
     }
-    aaPass.configure(aaSpec, targetW, targetH);
+    const pbrCfg = resolvePbrShaderConfig(settings.pbrShading, settings.graphicsPreset || 'high');
+    aaPass.configure(aaSpec, targetW, targetH, pbrCfg);
     const smoothOn = aaSpec.tier !== 'off';
     g.imageSmoothingEnabled = smoothOn;
     if ('imageSmoothingQuality' in g) {
@@ -27676,6 +28038,7 @@ export function mountGearAndGrave(elements: {
       }
       return;
     }
+    interactiveTutorial.recordEvent('attack');
     const usingXbow = isCrossbow(ST.weapon);
     if (usingXbow) {
       syncCrossbowAmmo();
@@ -27708,7 +28071,7 @@ export function mountGearAndGrave(elements: {
     let ang = P.aimAngle !== undefined ? P.aimAngle : P.face > 0 ? 0 : Math.PI;
     const B = BASES[ST.weapon] || {};
     // 3/4 Isometric Melee Sticky Target Assist: gently magnetize swing angle toward nearest foe in front cone
-    if (isMelee(ST.weapon) && !(lockOnActive && lockedFoe && !lockedFoe.dead)) {
+    if ((isMelee(ST.weapon) || isSpellbladeWeapon(ST.weapon)) && !(lockOnActive && lockedFoe && !lockedFoe.dead)) {
       const assistReach = ((B.reach || 22) * (isYamato ? 1.45 : 1.25)) + 34;
       let bestScore = Infinity;
       let bestAng: number | null = null;
@@ -28229,20 +28592,32 @@ export function mountGearAndGrave(elements: {
       const sbType = B.sbType || ST.weapon;
       const sbPierce = (ST.bonusPierce || 0) + (basicSup ? basicSup.pierce : 0);
       const sbChain = (ST.bonusChain || 0) + (basicSup ? basicSup.chain : 0);
-      const reach = Math.round((B.reach || 42) * (1 + ST.aoePct / 100) * (comboStep === 2 ? 1.18 : 1));
+      const reach = Math.round((B.reach || 42) * (1 + ST.aoePct / 100) * (comboStep === 2 ? 1.22 : 1.05));
+      // Subtle forward step-in lunge for crisp martial feel
+      P.vx += Math.cos(ang) * (comboStep === 2 ? 95 : 55);
+      P.vy += Math.sin(ang) * (comboStep === 2 ? 62 : 36);
       P.swing = swingDur;
       P.swingAngle = ang;
       const trCol = sbType === 'catalyst_maul' ? '#c084fc' : sbType === 'staffblade' ? '#38bdf8' : sbType === 'tomeblade' ? '#a5b4fc' : '#7fe0ff';
       const isSurge = (P.spellweave || 0) >= swMax;
+      const burnScale = 1 + (ST.burnPct || 0) / 100;
+
+      // Eternal Conduit Twin Floating Rune-Greatsword echo arcs on every basic attack
+      if ((P.eternalConduitT || 0) > 0) {
+        [-0.22, 0.22].forEach((off, ei) => {
+          const ea = ang + off;
+          shots.push({ x: P.x + Math.cos(ea) * 18, y: P.y - 12 + Math.sin(ea) * 14, vx: Math.cos(ea) * 540, vy: Math.sin(ea) * 540, ang: ea, mine: true, magic: true, mult: 1.2 * apsOverflow, t: 0.72, hits: [], pierce: 5 + sbPierce, chainLeft: sbChain, boom: 28, sup: basicSup, col: ei === 0 ? '#fde047' : '#7fe0ff' });
+        });
+      }
 
       if (isSurge) {
         // FULL SPELLWEAVE SURGE DISCHARGE!
         P.spellweave = 0;
-        const surgeMult = (ST.spellweaveOvercharge ? 1.55 : 1) * (sbType === 'catalyst_maul' ? 2.55 : sbType === 'staffblade' ? 2.35 : sbType === 'tomeblade' ? 2.15 : 1.95) * apsOverflow;
-        const surgeRad = Math.round((sbType === 'catalyst_maul' ? 115 : sbType === 'staffblade' ? 105 : 88) * (1 + ST.aoePct / 100));
+        const surgeMult = (ST.spellweaveOvercharge ? 1.55 : 1) * (sbType === 'catalyst_maul' ? 2.85 : sbType === 'staffblade' ? 2.6 : sbType === 'tomeblade' ? 2.4 : 2.15) * apsOverflow;
+        const surgeRad = Math.round((sbType === 'catalyst_maul' ? 120 : sbType === 'staffblade' ? 110 : 94) * (1 + ST.aoePct / 100));
         sfx('boom');
         addShake(sbType === 'catalyst_maul' ? 6.5 : 4.5, 0.22);
-        spawnSlash(P.x, P.y - 10, reach + 24, ang, '#fde047', 9, 0.26);
+        spawnSlash(P.x, P.y - 10, reach + 26, ang, '#fde047', 9, 0.26);
         fx.push({ ring: [P.x + Math.cos(ang) * 26, P.y - 10 + Math.sin(ang) * 20, surgeRad], c: trCol, t: 0.3, maxT: 0.3 });
         burstParticles(P.x + Math.cos(ang) * 26, P.y - 10 + Math.sin(ang) * 20, 18, trCol, 55, 195, { altCol: '#fde047', size: 2.6 });
 
@@ -28250,15 +28625,15 @@ export function mountGearAndGrave(elements: {
           const sparks = 4 + extraProj;
           for (let si = 0; si < sparks; si++) {
             const a = ang + (si - (sparks - 1) / 2) * 0.16;
-            shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, ang: a, mine: true, magic: true, homing: true, mult: surgeMult * 0.55, t: 0.9, hits: [], pierce: 2 + sbPierce, chainLeft: 1 + sbChain, sup: basicSup, col: '#38bdf8' });
+            shots.push({ x: P.x + Math.cos(a) * 14, y: P.y - 10 + Math.sin(a) * 14, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, ang: a, mine: true, magic: true, homing: true, mult: surgeMult * 0.58, t: 0.9, hits: [], pierce: 2 + sbPierce, chainLeft: 1 + sbChain, sup: basicSup, col: '#38bdf8' });
           }
         } else if (sbType === 'tomeblade') {
           for (let ti = -1; ti <= 1; ti++) {
             const a = ang + ti * 0.22;
-            shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 10 + Math.sin(a) * 16, vx: Math.cos(a) * 470, vy: Math.sin(a) * 470, ang: a, mine: true, magic: true, mult: surgeMult * 0.65, t: 0.85, hits: [], pierce: 5 + sbPierce, chainLeft: sbChain, boom: 36, sup: basicSup, col: '#c084fc' });
+            shots.push({ x: P.x + Math.cos(a) * 16, y: P.y - 10 + Math.sin(a) * 16, vx: Math.cos(a) * 470, vy: Math.sin(a) * 470, ang: a, mine: true, magic: true, homing: true, mult: surgeMult * 0.68, t: 0.85, hits: [], pierce: 5 + sbPierce, chainLeft: sbChain, boom: 38, sup: basicSup, col: '#c084fc' });
           }
         } else if (sbType === 'staffblade') {
-          shots.push({ x: P.x + Math.cos(ang) * 16, y: P.y - 10 + Math.sin(ang) * 16, vx: Math.cos(ang) * 660, vy: Math.sin(ang) * 660, ang, mine: true, magic: true, mult: surgeMult * 0.95, t: 0.72, hits: [], pierce: 10 + sbPierce, chainLeft: sbChain, boom: 48, sup: basicSup, col: '#7fe0ff' });
+          shots.push({ x: P.x + Math.cos(ang) * 16, y: P.y - 10 + Math.sin(ang) * 16, vx: Math.cos(ang) * 660, vy: Math.sin(ang) * 660, ang, mine: true, magic: true, mult: surgeMult * 1.0, t: 0.72, hits: [], pierce: 10 + sbPierce, chainLeft: sbChain, boom: 52, sup: basicSup, col: '#7fe0ff' });
         }
         // Core melee-arcane impact
         blast(P.x + Math.cos(ang) * 28, P.y - 10 + Math.sin(ang) * 22, surgeRad, surgeMult, trCol, undefined, basicSup);
@@ -28270,8 +28645,69 @@ export function mountGearAndGrave(elements: {
           ST = stats();
         }
         // Unique procs on Surge
-        if (hasU('sb_aether_sigil') && ST.maxES > 0) {
-          P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.1);
+        if (hasU('sb_aether_sigil')) {
+          if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.1);
+          restoreMana((ST.maxMana || 100) * 0.1);
+          for (let pi = 0; pi < 3; pi++) {
+            const pa = ang + (pi - 1) * 0.34;
+            shots.push({ x: P.x + Math.cos(pa) * 14, y: P.y - 10 + Math.sin(pa) * 14, vx: Math.cos(pa) * 510, vy: Math.sin(pa) * 510, ang: pa, mine: true, magic: true, homing: true, mult: surgeMult * 0.48, t: 0.9, hits: [], pierce: 1 + sbPierce, chainLeft: sbChain, sup: basicSup, col: '#7fe0ff' });
+          }
+        }
+        if (hasU('sb_ember_stiletto')) {
+          for (let ki = 0; ki < 6; ki++) {
+            const ka = (ki * Math.PI * 2) / 6;
+            shots.push({ x: P.x + Math.cos(ka) * 14, y: P.y - 10 + Math.sin(ka) * 14, vx: Math.cos(ka) * 440, vy: Math.sin(ka) * 440, ang: ka, mine: true, magic: true, smallMagic: true, burnOnBoom: true, boom: 32, mult: surgeMult * 0.55, t: 0.8, hits: [], pierce: 2 + sbPierce, chainLeft: sbChain, sup: basicSup, col: '#ff7a3d' });
+          }
+          foes.slice().forEach((f) => {
+            if (!f.dead && f.born <= 0 && has(f, 'burn') && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < surgeRad + 60) {
+              blast(f.x, f.y - f.h / 2, 62, 1.35, '#ff5233', f, basicSup);
+            }
+          });
+        }
+        if (hasU('sb_solstice_glaive')) {
+          P.solsticeFlip = !P.solsticeFlip;
+          if (P.solsticeFlip) {
+            const bx = clamp(P.x + Math.cos(ang) * 240, 20, WW - 20);
+            const by = clamp(P.y - 10 + Math.sin(ang) * 160, 20, curFloor);
+            fx.push({ beam: [P.x, P.y - 10, bx, by, 14], c: '#ff7a3d', t: 0.3, maxT: 0.3 });
+            foes.slice().forEach((f) => {
+              if (!f.dead && f.born <= 0) {
+                const dx = bx - P.x, dy = by - (P.y - 10);
+                const l2 = Math.max(1, dx * dx + dy * dy);
+                const u = clamp(((f.x - P.x) * dx + (f.y - f.h / 2 - (P.y - 10)) * dy) / l2, 0, 1);
+                if (Math.hypot(f.x - (P.x + u * dx), f.y - f.h / 2 - (P.y - 10 + u * dy)) < 36 + f.w / 2) {
+                  f.st.burn = { t: 4.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.7 * burnScale) };
+                  strike(f, 1.9, true, false, basicSup);
+                }
+              }
+            });
+          } else {
+            for (let wi = -2; wi <= 2; wi++) {
+              const wa = ang + wi * 0.16;
+              shots.push({ x: P.x + Math.cos(wa) * 14, y: P.y - 10 + Math.sin(wa) * 14, vx: Math.cos(wa) * 430, vy: Math.sin(wa) * 430, ang: wa, mine: true, magic: true, chillOnHit: true, mult: 1.45, t: 0.85, hits: [], pierce: 5 + sbPierce, chainLeft: sbChain, sup: basicSup, col: '#7fe0ff' });
+            }
+          }
+        }
+        if (hasU('sb_singularity_maul')) {
+          const sRad = Math.round(135 * (1 + ST.aoePct / 100));
+          fx.push({ ring: [P.x, P.y - 10, sRad], c: '#a855f7', t: 0.36, maxT: 0.36 });
+          foes.slice().forEach((f) => {
+            if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < sRad + f.w / 2) {
+              f.x += (P.x - f.x) * 0.52;
+              f.y += (P.y - f.y) * 0.42;
+              f.sunderT = Math.max(f.sunderT || 0, 5.5);
+              strike(f, 2.1, true, false, basicSup);
+            }
+          });
+        }
+        if (hasU('sb_volcanic_reactor')) {
+          for (let fi = -1; fi <= 1; fi++) {
+            const fa = ang + fi * 0.42;
+            const fx2 = clamp(P.x + Math.cos(fa) * 95, 24, WW - 24);
+            const fy2 = clamp(P.y - 10 + Math.sin(fa) * 68, 24, curFloor);
+            fx.push({ beam: [P.x, P.y - 10, fx2, fy2, 10], c: '#ff5233', t: 0.28, maxT: 0.28 });
+            blast(fx2, fy2, Math.round(64 * (1 + ST.aoePct / 100)), 1.65, '#ff7a3d', undefined, basicSup);
+          }
         }
         // Ascendancy APEX #1: Aether Archon — manifest +2 orbiting Floating Astral Swords (up to 6!)
         if (ST.ascSpellbladeArsenal) {
@@ -28280,14 +28716,14 @@ export function mountGearAndGrave(elements: {
         }
         // Ascendancy APEX #2: Chrono Duelist — anchor Temporal Afterimage
         if (ST.ascSpellbladeChrono) {
-          P.chronoEcho = { x: P.x, y: P.y, t: 4.0, maxT: 4.0, slashCd: 0.4 };
+          P.chronoEcho = { x: P.x, y: P.y, t: 4.5, maxT: 4.5, slashCd: 0.4 };
         }
         // Ascendancy APEX #3: Catalyst Templar — every 3rd Surge detonates a Supercritical Gravity Singularity!
         if (ST.ascSpellbladeCatalyst) {
           P.catalystCount = (P.catalystCount || 0) + 1;
           if (P.catalystCount >= 3) {
             P.catalystCount = 0;
-            const sRad = Math.round(150 * (1 + ST.aoePct / 100));
+            const sRad = Math.round(155 * (1 + ST.aoePct / 100));
             sfx('boom');
             addShake(8.0, 0.34);
             fx.push({ ring: [P.x, P.y - 10, sRad], c: '#e056fd', t: 0.42, maxT: 0.42 });
@@ -28296,55 +28732,78 @@ export function mountGearAndGrave(elements: {
               if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < sRad + f.w / 2) {
                 f.x += (P.x - f.x) * 0.5;
                 f.y += (P.y - f.y) * 0.4;
+                f.brittleT = Math.max(f.brittleT || 0, 5.0);
+                f.sunderT = Math.max(f.sunderT || 0, 5.0);
                 f.st.chill = { t: 4.5 };
                 f.st.shock = { t: 4.5 };
-                f.st.burn = { t: 4.5, dps: ST.dmg * 0.85 };
-                strike(f, 3.2, true, false, basicSup);
+                f.st.burn = { t: 4.5, d: Math.max((f.st.burn && (f.st.burn.d || f.st.burn.dps)) || 0, ST.damage * 0.85 * burnScale) };
+                strike(f, 3.35, true, false, basicSup);
               }
             });
             if (ST.maxES > 0) P.es = Math.min(ST.maxES, (P.es || 0) + ST.maxES * 0.18);
             P.hp = Math.min(ST.maxLife, P.hp + ST.maxLife * 0.12);
             say(P.x, P.y - 36, 'CATALYST SINGULARITY!', '#e056fd');
+          } else {
+            say(P.x, P.y - 34, `CATALYST ${P.catalystCount}/3`, '#c084fc');
           }
         }
       } else {
         // Standard Spellblade 3-step arcane-steel combo building Spellweave
         sfx(sbType === 'catalyst_maul' || sbType === 'staffblade' ? 'heavy_swing' : 'swing');
-        const sbMult = (comboStep === 2 ? 1.32 : comboStep === 1 ? 1.06 : 0.96) * apsOverflow;
+        const sbMult = (comboStep === 2 ? 1.38 : comboStep === 1 ? 1.12 : 1.0) * apsOverflow;
         spawnSlash(P.x, P.y - 10, reach, ang, trCol, sbType === 'catalyst_maul' || sbType === 'staffblade' ? 7 : 5, 0.2);
         burstParticles(P.x + Math.cos(ang) * (reach * 0.6), P.y - 10 + Math.sin(ang) * (reach * 0.6), 6 + comboStep * 2, trCol, 35, 115, { ang, spread: 1.2, altCol: '#ffffff', size: 2, life: 0.2 });
         let hitCount = 0;
         foes.slice().forEach((e) => {
           const dx = e.x - P.x, dy = e.y - e.h / 2 - (P.y - 10), dist = Math.hypot(dx, dy), angTo = Math.atan2(dy, dx);
-          if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < 1.3)) {
+          if (touching(P, e) || (dist < reach + e.w / 2 && Math.abs(angleDiff(angTo, ang)) < 1.32)) {
             hitCount++;
-            strike(e, sbMult, true, false, basicSup, comboStep === 2 ? 16 : 0);
+            strike(e, sbMult, true, false, basicSup, comboStep === 2 ? 18 : 0);
           }
         });
-        // Weapon-signature step 2/3 arcane weave bolt
-        if (comboStep >= 1) {
-          const pSpeed = sbType === 'wandblade' ? 500 : sbType === 'staffblade' ? 560 : 420;
-          shots.push({
-            x: P.x + Math.cos(ang) * 14,
-            y: P.y - 10 + Math.sin(ang) * 14,
-            vx: Math.cos(ang) * pSpeed,
-            vy: Math.sin(ang) * pSpeed,
-            ang,
-            mine: true,
-            magic: true,
-            homing: sbType === 'wandblade',
-            mult: (sbType === 'tomeblade' ? 0.85 : 0.68) * apsOverflow,
-            t: 0.65,
-            hits: [],
-            pierce: (sbType === 'tomeblade' || sbType === 'staffblade' ? 3 : 1) + sbPierce,
-            chainLeft: sbChain,
-            boom: sbType === 'catalyst_maul' ? 34 : 0,
-            sup: basicSup,
-            col: trCol
+        // Every Spellblade swing launches a crisp arcane weave bolt (lighter on Step 1, full on Steps 2 & 3!)
+        const pSpeed = sbType === 'wandblade' ? 520 : sbType === 'staffblade' ? 580 : 440;
+        shots.push({
+          x: P.x + Math.cos(ang) * 14,
+          y: P.y - 10 + Math.sin(ang) * 14,
+          vx: Math.cos(ang) * pSpeed,
+          vy: Math.sin(ang) * pSpeed,
+          ang,
+          mine: true,
+          magic: true,
+          smallMagic: comboStep === 0,
+          homing: sbType === 'wandblade',
+          mult: (comboStep === 0 ? 0.48 : sbType === 'tomeblade' ? 0.9 : 0.72) * apsOverflow,
+          t: comboStep === 0 ? 0.48 : 0.68,
+          hits: [],
+          pierce: (sbType === 'tomeblade' || sbType === 'staffblade' ? 3 : 1) + sbPierce,
+          chainLeft: sbChain,
+          boom: sbType === 'catalyst_maul' && comboStep >= 1 ? 36 : 0,
+          sup: basicSup,
+          col: trCol
+        });
+        // Unique on-swing procs for Spellblade weapons
+        if (hasU('sb_whisper_spark') && comboStep === 1) {
+          [-0.24, 0.24].forEach((da) => {
+            const wa = ang + da;
+            shots.push({ x: P.x + Math.cos(wa) * 12, y: P.y - 10 + Math.sin(wa) * 12, vx: Math.cos(wa) * 520, vy: Math.sin(wa) * 520, ang: wa, mine: true, magic: true, smallMagic: true, homing: true, mult: 0.75 * apsOverflow, t: 0.85, hits: [], pierce: 1 + sbPierce, chainLeft: 3 + sbChain, sup: basicSup, col: '#38bdf8' });
           });
         }
+        if (hasU('sb_grimoire_oath')) {
+          restoreMana(8);
+          [-0.18, 0.18].forEach((da) => {
+            const ga = ang + da;
+            shots.push({ x: P.x + Math.cos(ga) * 14, y: P.y - 10 + Math.sin(ga) * 14, vx: Math.cos(ga) * 480, vy: Math.sin(ga) * 480, ang: ga, mine: true, applyMark: true, mult: 0.62 * apsOverflow, t: 0.72, hits: [], pierce: 3 + sbPierce, chainLeft: sbChain, sup: basicSup, col: '#a5b4fc' });
+          });
+        }
+        if (hasU('sb_archivist_folio')) {
+          for (let mi = -1; mi <= 1; mi++) {
+            const ma = ang + mi * 0.24;
+            shots.push({ x: P.x + Math.cos(ma) * 14, y: P.y - 12 + Math.sin(ma) * 14, vx: Math.cos(ma) * 520, vy: Math.sin(ma) * 520, ang: ma, mine: true, magic: true, smallMagic: true, homing: true, mult: 0.68 * apsOverflow, t: 0.88, hits: [], pierce: 2 + sbPierce, chainLeft: sbChain, sup: basicSup, col: '#f0abfc' });
+          }
+        }
         const gainMult = 1 + (ST.spellweaveGainPct || 0) / 100;
-        const addSw = (hitCount > 0 ? Math.min(2.2, 1 + hitCount * 0.35) : 0.65) * gainMult;
+        const addSw = (hitCount > 0 ? Math.min(2.4, 1.05 + hitCount * 0.35) : 0.75) * gainMult;
         P.spellweave = Math.min(swMax, (P.spellweave || 0) + addSw);
         if (P.spellweave >= swMax) {
           sfx('reload_done');
@@ -29152,15 +29611,20 @@ export function mountGearAndGrave(elements: {
       P.runeforgeAegisT = Math.max(0, P.runeforgeAegisT - dt);
       if (P.runeforgeAegisT <= 0) buffExpired = true;
     }
+    if ((P.chronoCritCd || 0) > 0) P.chronoCritCd = Math.max(0, P.chronoCritCd - dt);
     if ((P.bladeVortexRingT || 0) > 0) {
       P.bladeVortexRingT = Math.max(0, P.bladeVortexRingT - dt);
       P.bladeVortexRingTick = (P.bladeVortexRingTick || 0) - dt;
       if (P.bladeVortexRingTick <= 0 && S.mode === 'run' && !P.downed) {
-        P.bladeVortexRingTick = 0.36;
-        const vr = Math.round(78 * (1 + ST.aoePct / 100));
+        P.bladeVortexRingTick = 0.34;
+        const vr = Math.round(82 * (1 + ST.aoePct / 100));
+        const swMax = Math.max(3, ((BASES[ST.weapon] || {}).weaveMax || 5) + (ST.spellweaveOvercharge ? 2 : 0));
         foes.slice().forEach((f) => {
           if (!f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - f.h / 2 - (P.y - 10)) < vr + f.w / 2) {
-            strike(f, 0.65, true, false);
+            strike(f, 1.05, true, false);
+            if (isSpellbladeWeapon(ST.weapon)) {
+              P.spellweave = Math.min(swMax, (P.spellweave || 0) + 0.5 * (1 + (ST.spellweaveGainPct || 0) / 100));
+            }
           }
         });
       }
@@ -29172,12 +29636,12 @@ export function mountGearAndGrave(elements: {
       if (ST.ascSpellbladeArsenal && (P.astralSwords || 0) > 0) {
         P.astralSwordTick = (P.astralSwordTick || 0) - dt;
         if (P.astralSwordTick <= 0) {
-          P.astralSwordTick = 0.72;
-          const near = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 155).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
+          P.astralSwordTick = 0.5;
+          const near = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - P.x, f.y - P.y) < 165).sort((a, b) => Math.hypot(a.x - P.x, a.y - P.y) - Math.hypot(b.x - P.x, b.y - P.y));
           if (near.length) {
             const tgt = near[0];
-            spawnSlash(tgt.x, tgt.y - tgt.h / 2, 42, Math.atan2(tgt.y - P.y, tgt.x - P.x), '#818cf8', 4, 0.16);
-            strike(tgt, 0.95, true, false);
+            spawnSlash(tgt.x, tgt.y - tgt.h / 2, 44, Math.atan2(tgt.y - P.y, tgt.x - P.x), '#818cf8', 4, 0.16);
+            strike(tgt, 1.05, true, false);
           }
         }
       }
@@ -29186,14 +29650,14 @@ export function mountGearAndGrave(elements: {
         P.chronoEcho.t -= dt;
         P.chronoEcho.slashCd -= dt;
         if (P.chronoEcho.slashCd <= 0) {
-          P.chronoEcho.slashCd = 0.78;
+          P.chronoEcho.slashCd = 0.55;
           const ex = P.chronoEcho.x, ey = P.chronoEcho.y - 10;
-          const near = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - ex, f.y - f.h / 2 - ey) < 92);
+          const near = foes.filter((f) => !f.dead && f.born <= 0 && Math.hypot(f.x - ex, f.y - f.h / 2 - ey) < 98);
           if (near.length) {
-            spawnSlash(ex, ey, 68, Math.atan2(near[0].y - ey, near[0].x - ex), '#5eead4', 5, 0.16);
+            spawnSlash(ex, ey, 72, Math.atan2(near[0].y - ey, near[0].x - ex), '#5eead4', 5, 0.16);
             near.forEach((f) => {
               const wasAlive = !f.dead;
-              strike(f, 0.9, true, false, { critChanceBonus: 120 } as any);
+              strike(f, 0.98, true, false, { critChanceBonus: 120 } as any);
               if (wasAlive && f.dead && P.skillCds) {
                 for (let ci = 0; ci < P.skillCds.length; ci++) P.skillCds[ci] = Math.max(0, (P.skillCds[ci] || 0) - 0.4);
               }
@@ -30162,6 +30626,7 @@ export function mountGearAndGrave(elements: {
       P.momentum = 1;
       P.momentumT = 2.6;
       sfx('dodge');
+      interactiveTutorial.recordEvent('dodge');
       recordClientTriumphStat((st) => {
         st.dodgesTotal += 1;
       });
@@ -31850,6 +32315,31 @@ export function mountGearAndGrave(elements: {
           s.ang = newA;
         }
       }
+      if (s.mine && !s.wave && !s.remoteVisual && s.homing) {
+        const hCands = foeGridBuiltTick === updateTickSeq ? foeGrid.queryRadius(s.x, s.y, 280) : foes;
+        let hTgt: any = null;
+        let hBestD = 280;
+        for (let hi = 0; hi < hCands.length; hi++) {
+          const f = hCands[hi];
+          if (!f.dead && f.born <= 0 && (!s.hits || s.hits.indexOf(f) < 0)) {
+            const d = Math.hypot(f.x - s.x, f.y - f.h / 2 - s.y);
+            if (d < hBestD) {
+              hBestD = d;
+              hTgt = f;
+            }
+          }
+        }
+        if (hTgt) {
+          const spd = Math.hypot(s.vx || 0, s.vy || 0) || 460;
+          const curA = Math.atan2(s.vy || 0, s.vx || 1);
+          const desA = Math.atan2(hTgt.y - hTgt.h / 2 - s.y, hTgt.x - s.x);
+          const diff = Math.atan2(Math.sin(desA - curA), Math.cos(desA - curA));
+          const newA = curA + clamp(diff, -6.5 * dt, 6.5 * dt);
+          s.vx = Math.cos(newA) * spd;
+          s.vy = Math.sin(newA) * spd;
+          s.ang = newA;
+        }
+      }
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       if (s.x < 4 || s.x > WW - 4 || s.y > WH - 4 || s.y < 4) {
@@ -31954,8 +32444,40 @@ export function mountGearAndGrave(elements: {
                 say(e.x, e.y - e.h - 14, 'MARKED', '#e056fd', true);
               }
             } else if (s.magic) {
-              const rad = (s.smallMagic ? 18 : hero.cls === 'mage' ? 44 : 34) * (1 + (ST.aoePct + (s.sup ? s.sup.aoePct : 0)) / 100);
-              blast(s.x, s.y, rad, hitMult, s.smallMagic ? '#7fe0ff' : '#f2c14e', undefined, s.sup);
+              const rad = (s.smallMagic ? 20 : s.boom || (hero.cls === 'mage' ? 44 : 36)) * (1 + (ST.aoePct + (s.sup ? s.sup.aoePct : 0)) / 100);
+              blast(s.x, s.y, rad, hitMult, s.col || (s.smallMagic ? '#7fe0ff' : '#f2c14e'), undefined, s.sup);
+              if (s.chillOnHit && (!s.sup || !s.sup.physOnly)) {
+                applyChillAndFreeze(e, 1, 1.8);
+              }
+              if (s.burnOnBoom && (!s.sup || !s.sup.physOnly)) {
+                e.st.burn = { t: 3.5, d: Math.max((e.st.burn && (e.st.burn.d || e.st.burn.dps)) || 0, ST.damage * 0.48 * (1 + (ST.burnPct || 0) / 100)) };
+              }
+              if (s.splitShards && s.splitShards > 0 && shots.length < MAX_SHOTS - 4) {
+                const nSh = Math.min(s.splitShards, fpsThrottleLevel === 2 ? 2 : 4);
+                s.splitShards = 0;
+                const baseA = s.ang !== undefined ? s.ang : Math.atan2(s.vy || 0, s.vx || 1);
+                for (let si = 0; si < nSh; si++) {
+                  const sa = baseA + (si - (nSh - 1) / 2) * 0.45;
+                  shots.push({
+                    mine: true,
+                    magic: true,
+                    smallMagic: true,
+                    homing: true,
+                    x: e.x,
+                    y: e.y - e.h / 2,
+                    vx: Math.cos(sa) * 420,
+                    vy: Math.sin(sa) * 420,
+                    ang: sa,
+                    mult: hitMult * 0.55,
+                    col: s.col || '#f0abfc',
+                    pierce: 1,
+                    chainLeft: 0,
+                    sup: s.sup,
+                    t: 0.72,
+                    hits: [e]
+                  });
+                }
+              }
             } else {
               const res = strike(e, hitMult, false, true, s.sup, s.critDmgExtra || 0);
               if (s.chillOnHit && (!s.sup || !s.sup.physOnly)) {
@@ -33038,6 +33560,38 @@ export function mountGearAndGrave(elements: {
       g.restore();
     }
 
+    // Subtle pulsing golden world beacon for optional Interactive Tutorial target in Dry Harbor
+    if (S.mode === 'hub' && menu.hidden && interactiveTutorial.isActive) {
+      const wt = interactiveTutorial.getWorldTarget();
+      const hn = HUB_ISO?.nodes;
+      let targetPt: { x: number; y: number } | null = null;
+      if (wt === 'dummy' && hn?.solo) targetPt = hn.solo;
+      else if (wt === 'pell' && hn?.forecast) targetPt = hn.forecast;
+      else if (wt === 'torvald' && hn?.blacksmith) targetPt = hn.blacksmith;
+      else if (wt === 'portal' && hn?.portal) targetPt = hn.portal;
+      if (targetPt) {
+        const bob = Math.sin((S.t || 0) * 5.2) * 3;
+        const bx = targetPt.x;
+        const by = targetPt.y - 34 + bob;
+        g.save();
+        g.fillStyle = '#fde047';
+        g.strokeStyle = '#181204';
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(bx, by + 6);
+        g.lineTo(bx - 5, by - 2);
+        g.lineTo(bx + 5, by - 2);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.strokeStyle = 'rgba(253,224,71,0.45)';
+        g.beginPath();
+        g.ellipse(targetPt.x, targetPt.y + 2, 13 + Math.sin((S.t || 0) * 4) * 2, 6, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+    }
+
     // Ethereal Veil & Soul-Shattered visual rings on enemies/bosses (frustum-culled)
     for (let ei = 0; ei < foes.length; ei++) {
       const e = foes[ei];
@@ -33623,6 +34177,22 @@ export function mountGearAndGrave(elements: {
           g.stroke();
         }
         g.restore();
+      } else if (f.bolt) {
+        const [[x1, y1], [x2, y2]] = f.bolt;
+        g.save();
+        g.lineCap = 'round';
+        g.globalAlpha = alpha * 0.35;
+        g.strokeStyle = f.c;
+        g.lineWidth = 6.4 * alpha;
+        g.beginPath();
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.stroke();
+        g.globalAlpha = alpha;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.6 * alpha;
+        g.stroke();
+        g.restore();
       } else if (f.slashArc) {
         const [cx, cy, rad, a1, a2, thick = 6] = f.slashArc;
         drawTaperedCrescent(cx, cy, Math.max(8, rad), Math.max(5, thick * 1.9), a1, a2, f.c, alpha, thick >= 7);
@@ -33902,49 +34472,108 @@ export function mountGearAndGrave(elements: {
     let infoY = 38;
 
     // Minimal quiet Top-Left Hero / Prestige crest in Hubs only (never a chunky vitals box; globes own vitals universally!)
+    questPillRect = { x: 0, y: 0, w: 0, h: 0 };
+    questToggleRect = { x: 0, y: 0, w: 0, h: 0 };
     if (S.mode !== 'run') {
       const heroCrest = `${hero.name.slice(0, 10)} · ${pMeter.unlocked ? `Lv100 P${pMeter.prestige}` : `Lv${hero.lvl}`} · PWR ${livePwr}`;
-      const crestW = Math.min(206, Math.max(106, Math.ceil(g.measureText(heroCrest).width) + 12));
-      drawHudPlate(g, 6, 4, crestW, equippedTitleObj ? 22 : 13, hudPal, { cut: 2, motif: false });
-      text(heroCrest, 11, 13, hudPal.textPrimary);
+      const crestW = Math.min(188, Math.max(96, Math.ceil(g.measureText(heroCrest).width) + 10));
+      const crestH = equippedTitleObj ? 20 : 12;
+      drawHudPlate(g, 6, 4, crestW, crestH, hudPal, { cut: 2, motif: false });
+      text(heroCrest, 10, 12, hudPal.textPrimary);
       if (equippedTitleObj) {
-        text(`✦ ${equippedTitleObj.label}`, 11, 22, equippedTitleObj.color);
+        text(`✦ ${equippedTitleObj.label.slice(0, 22)}`, 10, 20, equippedTitleObj.color);
       }
-      infoY = equippedTitleObj ? 28 : 20;
+      infoY = 4 + crestH + 2;
     }
-    // Weekly Featured Chase Pin in Dry Harbor / Sanctum (lifted cleanly above the sculpted Life Globe!)
-    if ((S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden && hero) {
+    // Compact Collapsible Quest Tracker directly below Hero Crest (replaces bulky bottom-left weekly box)
+    const qtMode: QuestTrackerMode = settings.questTrackerMode || 'compact';
+    const isNarrowHud = typeof cv !== 'undefined' && cv.clientWidth > 0 && cv.clientWidth < 500;
+    if ((S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden && hero && qtMode !== 'hidden') {
       const wc = getWeeklyFeaturedChase(hero, save);
-      const wW = 200;
-      const wH = 30;
-      const wX = 6;
-      const wY = H - wH - 60;
-      drawHudPlate(g, wX, wY, wW, wH, hudPal, {
-        accentBorder: wc.ready ? '#fde047' : wc.claimed ? '#54d17a' : hudPal.panelEdgeHi,
-        cut: 3
-      });
-      const wTag = wc.claimed ? 'CLAIMED ✓' : wc.ready ? 'CLAIM IN [J]!' : `${wc.progress}/${wc.target}`;
-      text(`★ WEEKLY: ${wc.title}`, wX + 6, wY + 11, wc.color);
-      text(wTag, wX + wW - 6, wY + 11, wc.ready ? '#fde047' : wc.claimed ? '#54d17a' : hudPal.textPrimary, 'right');
-      text(wc.objective.slice(0, 38), wX + 6, wY + 22, hudPal.textMuted);
+      const sfQ = ensureStoryFlags(save);
+      const pinnedSide = sfQ.activeQuests
+        .filter((id) => !sfQ.doneQuests.includes(id))
+        .map((id) => SIDE_QUEST_DEFS.find((d) => d.id === id))
+        .filter(Boolean)
+        .slice(0, 3) as (typeof SIDE_QUEST_DEFS)[number][];
+      const anyReady = wc.ready || pinnedSide.some((sq) => (sfQ.questProgress[sq.id] || 0) >= sq.target);
+      const showMini = qtMode === 'mini' || questMiniCollapsed || isNarrowHud;
+      const qX = 6;
+      const qY = infoY;
+      if (showMini) {
+        const badgeLbl = anyReady ? '★!' : pinnedSide.length > 0 ? `★ Q ${pinnedSide.length}` : '★ Q';
+        const mw = Math.max(32, Math.ceil(g.measureText(badgeLbl).width) + 10);
+        drawHudPlate(g, qX, qY, mw, 11, hudPal, {
+          accentBorder: anyReady ? '#fde047' : hudPal.panelEdgeHi,
+          cut: 2,
+          motif: false
+        });
+        text(badgeLbl, qX + mw / 2, qY + 8, anyReady ? '#fde047' : wc.color, 'center');
+        questPillRect = { x: qX, y: qY, w: mw, h: 11 };
+        questToggleRect = { x: 0, y: 0, w: 0, h: 0 };
+        infoY = qY + 13;
+      } else {
+        const rows: { left: string; right: string; col: string; rCol: string }[] = [];
+        const wTitle = wc.title.length > 15 ? `${wc.title.slice(0, 14)}…` : wc.title;
+        rows.push({
+          left: `★ ${wTitle}`,
+          right: wc.claimed ? '✓' : wc.ready ? 'READY' : `${wc.progress}/${wc.target}`,
+          col: wc.color,
+          rCol: wc.ready ? '#fde047' : wc.claimed ? '#54d17a' : hudPal.textMuted
+        });
+        pinnedSide.forEach((sq) => {
+          const prog = Math.min(sq.target, sfQ.questProgress[sq.id] || 0);
+          const doneSq = prog >= sq.target;
+          const sTitle = sq.title.length > 16 ? `${sq.title.slice(0, 15)}…` : sq.title;
+          rows.push({
+            left: `· ${sTitle}`,
+            right: doneSq ? '✓' : `${prog}/${sq.target}`,
+            col: doneSq ? '#fde047' : hudPal.textPrimary,
+            rCol: doneSq ? '#54d17a' : hudPal.textMuted
+          });
+        });
+        let qW = 92;
+        rows.forEach((r) => {
+          const lw = g.measureText(r.left).width + g.measureText(r.right).width + 26;
+          if (lw > qW) qW = lw;
+        });
+        qW = Math.min(146, Math.ceil(qW));
+        const rowH = 10;
+        const qH = 3 + rows.length * rowH;
+        drawHudPlate(g, qX, qY, qW, qH, hudPal, {
+          accentBorder: anyReady ? '#fde047' : hudPal.panelEdgeHi,
+          cut: 2,
+          motif: false
+        });
+        rows.forEach((r, ri) => {
+          const ry = qY + 9 + ri * rowH;
+          text(r.left, qX + 4, ry, r.col);
+          text(r.right, qX + qW - (ri === 0 ? 13 : 4), ry, r.rCol, 'right');
+        });
+        // Tiny collapse toggle [–] on top-right edge of Quest Tracker
+        text('–', qX + qW - 5, qY + 8, hudPal.textMuted, 'center');
+        questToggleRect = { x: qX + qW - 11, y: qY, w: 11, h: 11 };
+        questPillRect = { x: qX, y: qY, w: qW - 11, h: qH };
+        infoY = qY + qH + 2;
+      }
     }
-    // Optional Post-100 / Endgame Guide Card (OFF by default — lifted cleanly above the sculpted Mana Globe!)
+    // Optional Post-100 / Endgame Guide Card (OFF by default — compact above right Mana Globe)
     if (settings.showEndgameGuide && (S.mode === 'hub' || S.mode === 'endgame_hub') && menu.hidden) {
       const dir = computeEndgameDirective(hero, save, ST);
       const effPwr = getLiveHeroPower();
       const pd = calcPowerDelta(effPwr, dir.reqPower);
-      const cardW = 214;
-      const cardH = 44;
+      const cardW = 168;
+      const cardH = 32;
       const cardX = W - cardW - 6;
-      const cardY = H - cardH - 60;
+      const cardY = H - cardH - 58;
       drawHudPlate(g, cardX, cardY, cardW, cardH, hudPal, {
         accentBorder: hero.lvl >= MAX_LEVEL ? '#c084fc' : hudPal.barAccent,
-        cut: 3
+        cut: 2,
+        motif: false
       });
-      text(`${dir.badge} · PWR ${effPwr}/${dir.reqPower}`, cardX + 6, cardY + 10, pd.color);
-      text('NEXT: ' + dir.next.slice(0, 42), cardX + 6, cardY + 19, hudPal.textPrimary);
-      text('WHY: ' + dir.why.slice(0, 44), cardX + 6, cardY + 29, hudPal.barES);
-      text('THEN: ' + dir.then.slice(0, 42), cardX + 6, cardY + 38, hudPal.textMuted);
+      text(`${dir.badge} · ${effPwr}/${dir.reqPower}`, cardX + 5, cardY + 9, pd.color);
+      text(dir.next.slice(0, 32), cardX + 5, cardY + 18, hudPal.textPrimary);
+      text(dir.then.slice(0, 32), cardX + 5, cardY + 27, hudPal.textMuted);
     }
     // Visible Save Warning Banner if localStorage is unavailable or failed to parse
     if (!canSave || saveLoadFailed) {
@@ -34153,7 +34782,7 @@ export function mountGearAndGrave(elements: {
       const pulseCol = Math.floor(S.t * 4) % 2 ? '#ffe066' : '#ff9a47';
       botChips.push({ label: `DRAFT (${hero.pendingDrafts.length})`, border: pulseCol, col: pulseCol, w: 52 });
     }
-    if (isAnyHubMode()) {
+    if (isAnyHubMode() && (S.t - dummyLastHitAt) < 25) {
       botChips.push({
         label: showDummyOverlay ? 'DUMMY ON' : 'DUMMY OFF',
         border: showDummyOverlay ? hudPal.barAccent : hudPal.panelEdgeLo,
@@ -34220,24 +34849,25 @@ export function mountGearAndGrave(elements: {
 
     // ===== TOP-RIGHT MODE HEADERS (DRY HARBOR / SANCTUM) + UNIVERSAL PoE2-INSPIRED BOTTOM HUD EVERYWHERE =====
     if (S.mode === 'hub') {
-      const wpW = 42;
-      const wpGap = 3;
+      const wpW = 38;
+      const wpGap = 2;
       const totalWpW = HUB_WAYPOINTS.length * wpW + (HUB_WAYPOINTS.length - 1) * wpGap;
-      const wpStartX = W - totalWpW - 8;
-      drawHudPlate(g, W - 188, 4, 184, 27, hudPal, { cut: 3 });
-      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 10, 14, hudPal.barAccent, 'right');
-      text(`Best depth ${save.best}`, W - 10, 25, hudPal.textPrimary, 'right');
+      const wpStartX = W - totalWpW - 6;
+      const resLine = `G ${hero.gold || 0} · Sh ${hero.shards || 0} · Sp ${save.spite || 0} · Best ${save.best}`;
+      const resW = Math.min(200, Math.max(118, Math.ceil(g.measureText(resLine).width) + 10));
+      drawHudPlate(g, W - resW - 6, 4, resW, 13, hudPal, { cut: 2, motif: false });
+      text(resLine, W - 10, 13, hudPal.barAccent, 'right');
 
-      drawHudPlate(g, wpStartX - 32, 33, totalWpW + 36, 17, hudPal, { cut: 2, motif: false });
-      text('WARP:', wpStartX - 28, 45, hudPal.textMuted, 'left');
+      drawHudPlate(g, wpStartX - 24, 19, totalWpW + 26, 13, hudPal, { cut: 2, motif: false });
+      text('TP:', wpStartX - 20, 28, hudPal.textMuted, 'left');
       HUB_WAYPOINTS.forEach((wp, i) => {
         const bx = wpStartX + i * (wpW + wpGap);
         const near = Math.abs(P.x - wp.x) < 120;
-        box(bx, 35, wpW, 13, near ? hudPal.slotFilled : hudPal.slotEmpty);
+        box(bx, 20, wpW, 11, near ? hudPal.slotFilled : hudPal.slotEmpty);
         g.strokeStyle = near ? wp.col : hudPal.panelEdgeHi;
         g.lineWidth = 1;
-        g.strokeRect(bx + 0.5, 35.5, wpW - 1, 12);
-        text(wp.label, bx + wpW / 2, 45, near ? wp.col : hudPal.textPrimary, 'center');
+        g.strokeRect(bx + 0.5, 20.5, wpW - 1, 10);
+        text(wp.label, bx + wpW / 2, 28, near ? wp.col : hudPal.textPrimary, 'center');
       });
       if (mpClient.inRoom) {
         text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 8, infoY + 8, hudPal.barES);
@@ -34246,9 +34876,10 @@ export function mountGearAndGrave(elements: {
       if (mpClient.inRoom) {
         text(`PARTY ${mpClient.roomId} (${mpClient.playerCount}P)`, 8, infoY + 8, '#c084fc');
       }
-      drawHudPlate(g, W - 196, 4, 192, 27, hudPal, { cut: 3 });
-      text(`Gold ${hero.gold || 0}  Shards ${hero.shards || 0}  Spite ${save.spite || 0}`, W - 10, 14, hudPal.barAccent, 'right');
-      text('ASTROLABE SANCTUM · ENDGAME HUB', W - 10, 25, '#c084fc', 'right');
+      const resLine = `G ${hero.gold || 0} · Sh ${hero.shards || 0} · Sp ${save.spite || 0} · SANCTUM`;
+      const resW = Math.min(208, Math.max(126, Math.ceil(g.measureText(resLine).width) + 10));
+      drawHudPlate(g, W - resW - 6, 4, resW, 13, hudPal, { cut: 2, motif: false });
+      text(resLine, W - 10, 13, '#c084fc', 'right');
     }
 
     if (S.mode === 'run' || S.mode === 'hub' || S.mode === 'endgame_hub') {
@@ -34367,22 +34998,66 @@ export function mountGearAndGrave(elements: {
           g.closePath();
           g.fill();
           // Bright liquid meniscus highlight
-          g.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+          g.strokeStyle = 'rgba(255, 255, 255, 0.46)';
           g.lineWidth = 1;
           g.beginPath();
           g.moveTo(cx - r, liqTop + wave);
           g.quadraticCurveTo(cx, liqTop - wave * 1.4, cx + r, liqTop + wave);
           g.stroke();
+          // Subsurface inner scatter glow + rising micro-bubbles inside liquid
+          const sssGrad = g.createRadialGradient(cx, liqTop + r * 0.36, 1, cx, liqTop + r * 0.42, r * 0.95);
+          sssGrad.addColorStop(0, P.spectral ? 'rgba(186,230,253,0.34)' : domStatus ? 'rgba(255,255,255,0.22)' : 'rgba(255,148,148,0.32)');
+          sssGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = sssGrad;
+          g.fillRect(cx - r, Math.max(cy - r, liqTop - 2), r * 2, r * 2);
+          const gt = S.t || 0;
+          g.fillStyle = 'rgba(255, 240, 240, 0.36)';
+          for (let bi = 0; bi < 4; bi++) {
+            const bPhase = (gt * (0.42 + bi * 0.11) + bi * 0.27) % 1;
+            const by = cy + r - 3 - bPhase * Math.max(2, cy + r - 2 - liqTop);
+            const bx = cx + Math.sin(gt * 2.1 + bi * 2.2) * (r * 0.48);
+            const br = bi % 2 === 0 ? 1.15 : 0.8;
+            if (by > liqTop + 1.5) {
+              g.beginPath();
+              g.arc(bx, by, br, 0, Math.PI * 2);
+              g.fill();
+            }
+          }
         }
 
-        // Upper-left sculpted glass specular reflection
+        // Recessed interior edge AO shadow + dual-arc glass Fresnel reflection
+        const aoGrad = g.createRadialGradient(cx, cy, r * 0.56, cx, cy, r);
+        aoGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        aoGrad.addColorStop(1, 'rgba(0, 0, 0, 0.52)');
+        g.fillStyle = aoGrad;
+        g.fillRect(cx - r, cy - r, r * 2, r * 2);
+
         const glassGrad = g.createRadialGradient(cx - r * 0.36, cy - r * 0.42, 1, cx - r * 0.28, cy - r * 0.3, r * 0.72);
-        glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-        glassGrad.addColorStop(0.6, 'rgba(255, 255, 255, 0.05)');
+        glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+        glassGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.08)');
         glassGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
         g.fillStyle = glassGrad;
         g.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        // Crisp upper-left glass specular crescent + subtle lower-right bounce rim
+        g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        g.lineWidth = 1.25;
+        g.beginPath();
+        g.arc(cx, cy, r - 2.6, Math.PI * 1.08, Math.PI * 1.48);
+        g.stroke();
+        g.strokeStyle = P.spectral ? 'rgba(186,230,253,0.42)' : 'rgba(255,180,180,0.28)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.arc(cx, cy, r - 2.2, Math.PI * 0.14, Math.PI * 0.42);
+        g.stroke();
         g.restore();
+
+        // Subtle outer Fresnel emissive rim halo
+        g.strokeStyle = P.spectral ? 'rgba(125,211,252,0.28)' : 'rgba(255,93,108,0.22)';
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.arc(cx, cy, r + 0.8, 0, Math.PI * 2);
+        g.stroke();
 
         // Outer forged brass/iron globe bezel
         g.strokeStyle = domStatus ? domStatus.col : hudPal.panelEdgeHi;
@@ -34446,15 +35121,26 @@ export function mountGearAndGrave(elements: {
         const drawBevelSlot = (sx: number, sy: number, sw: number, sh: number, bg: string, border: string, glow?: string) => {
           if (glow) {
             g.fillStyle = glow;
-            g.fillRect(sx - 1, sy - 1, sw + 2, sh + 2);
+            g.fillRect(sx - 1.5, sy - 1.5, sw + 3, sh + 3);
           }
           box(sx, sy, sw, sh, bg);
+          // Subtle inner vertical roughness & AO recess gradient
+          const sg = g.createLinearGradient(sx, sy, sx, sy + sh);
+          sg.addColorStop(0, 'rgba(0, 0, 0, 0.38)');
+          sg.addColorStop(0.32, 'rgba(255, 255, 255, 0.04)');
+          sg.addColorStop(0.75, 'rgba(0, 0, 0, 0.08)');
+          sg.addColorStop(1, 'rgba(255, 255, 255, 0.09)');
+          g.fillStyle = sg;
+          g.fillRect(sx + 1, sy + 1, Math.max(0, sw - 2), Math.max(0, sh - 2));
           // Recessed inner top-left dark crease & bottom-right catchlight
-          g.fillStyle = 'rgba(0, 0, 0, 0.52)';
+          g.fillStyle = 'rgba(0, 0, 0, 0.56)';
           g.fillRect(sx + 1, sy + 1, sw - 2, 1.5);
           g.fillRect(sx + 1, sy + 1, 1.5, sh - 2);
-          g.fillStyle = 'rgba(255, 255, 255, 0.12)';
+          g.fillStyle = 'rgba(255, 255, 255, 0.16)';
           g.fillRect(sx + 1, sy + sh - 1.5, sw - 2, 1);
+          // Glossy upper Fresnel glass edge
+          g.fillStyle = 'rgba(224, 242, 254, 0.18)';
+          g.fillRect(sx + 2, sy, Math.max(0, sw - 4), 1);
           g.strokeStyle = border;
           g.lineWidth = 1.1;
           g.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
@@ -34657,28 +35343,28 @@ export function mountGearAndGrave(elements: {
           }
           aboveY -= 12;
         }
-        const activeCastOns = CAST_ON_GEMS.filter((cg) => isCastOnUnlocked(cg.id) && hero.castOn && hero.castOn[cg.id]?.active);
+        const activeCastOns = CAST_ON_GEMS.filter((cg) => isCastOnUnlocked(cg.id) && hero.castOn && hero.castOn[cg.id]?.active).slice(0, 3);
         if (activeCastOns.length > 0) {
-          const bw = 56;
-          const bh = 10;
-          const totalCW = activeCastOns.length * bw + (activeCastOns.length - 1) * 4;
+          const bw = 48;
+          const bh = 9;
+          const totalCW = activeCastOns.length * bw + (activeCastOns.length - 1) * 3;
           let mx = Math.round(runHud.barCenterX - totalCW / 2);
           activeCastOns.forEach((cg) => {
             const cfg = hero.castOn[cg.id];
             const pct = clamp(Math.round((P.metaMeters && P.metaMeters[cg.id]) || 0), 0, 100);
             const flashing = (P.metaFlash && P.metaFlash[cg.id] > 0) || false;
-            box(mx, aboveY, bw, bh, '#0b0e18');
+            box(mx, aboveY + 1, bw, bh, '#0b0e18');
             const fillW = Math.round(((bw - 2) * (flashing ? 100 : pct)) / 100);
             if (fillW > 0) {
-              box(mx + 1, aboveY + 1, fillW, bh - 2, flashing ? '#ffffff' : cg.color);
-              box(mx + 1, aboveY + 1, fillW, 2, 'rgba(255,255,255,0.38)');
+              box(mx + 1, aboveY + 2, fillW, bh - 2, flashing ? '#ffffff' : cg.color);
+              box(mx + 1, aboveY + 2, fillW, 1, 'rgba(255,255,255,0.38)');
             }
             g.strokeStyle = flashing ? '#ffffff' : cg.color;
             g.lineWidth = 1;
-            g.strokeRect(mx + 0.5, aboveY + 0.5, bw - 1, bh - 1);
-            const lbl = cfg?.skillId ? `${cg.icon}${cg.shortName} ${pct}%` : `${cg.icon}${cg.shortName} !`;
+            g.strokeRect(mx + 0.5, aboveY + 1.5, bw - 1, bh - 1);
+            const lbl = cfg?.skillId ? `${cg.shortName} ${pct}%` : `${cg.shortName} !`;
             text(lbl, mx + Math.floor(bw / 2), aboveY + 8, flashing || pct >= 55 ? '#0b0e18' : '#f4f7ff', 'center');
-            mx += bw + 4;
+            mx += bw + 3;
           });
         }
       }
@@ -34745,19 +35431,57 @@ export function mountGearAndGrave(elements: {
           g.lineTo(cx + r + 2, cy + r + 2);
           g.closePath();
           g.fill();
-          g.strokeStyle = 'rgba(224, 242, 254, 0.42)';
+          g.strokeStyle = 'rgba(224, 242, 254, 0.52)';
           g.lineWidth = 1;
           g.beginPath();
           g.moveTo(cx - r, liqTop + wave);
           g.quadraticCurveTo(cx, liqTop - wave * 1.35, cx + r, liqTop + wave);
           g.stroke();
+          // Subsurface sapphire inner scatter + rising mana bubbles
+          const mSss = g.createRadialGradient(cx, liqTop + r * 0.34, 1, cx, liqTop + r * 0.42, r * 0.95);
+          mSss.addColorStop(0, 'rgba(125, 211, 252, 0.34)');
+          mSss.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          g.fillStyle = mSss;
+          g.fillRect(cx - r, Math.max(cy - r, liqTop - 2), r * 2, r * 2);
+          const mt = S.t || 0;
+          g.fillStyle = 'rgba(224, 242, 254, 0.4)';
+          for (let bi = 0; bi < 4; bi++) {
+            const bPhase = (mt * (0.48 + bi * 0.09) + bi * 0.31) % 1;
+            const by = cy + r - 3 - bPhase * Math.max(2, cy + r - 2 - liqTop);
+            const bx = cx + Math.cos(mt * 2.0 + bi * 2.3) * (r * 0.48);
+            const br = bi % 2 === 0 ? 1.1 : 0.75;
+            if (by > liqTop + 1.5) {
+              g.beginPath();
+              g.arc(bx, by, br, 0, Math.PI * 2);
+              g.fill();
+            }
+          }
         }
 
+        // Recessed interior edge AO shadow + dual-arc glass Fresnel reflection
+        const mAo = g.createRadialGradient(cx, cy, r * 0.56, cx, cy, r);
+        mAo.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        mAo.addColorStop(1, 'rgba(0, 0, 0, 0.52)');
+        g.fillStyle = mAo;
+        g.fillRect(cx - r, cy - r, r * 2, r * 2);
+
         const gloss = g.createRadialGradient(cx - r * 0.34, cy - r * 0.4, 1, cx - r * 0.25, cy - r * 0.28, r * 0.7);
-        gloss.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+        gloss.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+        gloss.addColorStop(0.55, 'rgba(186, 230, 253, 0.08)');
         gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
         g.fillStyle = gloss;
         g.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        g.strokeStyle = 'rgba(255, 255, 255, 0.56)';
+        g.lineWidth = 1.25;
+        g.beginPath();
+        g.arc(cx, cy, r - 2.6, Math.PI * 1.08, Math.PI * 1.48);
+        g.stroke();
+        g.strokeStyle = 'rgba(125, 211, 252, 0.38)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.arc(cx, cy, r - 2.2, Math.PI * 0.14, Math.PI * 0.42);
+        g.stroke();
         g.restore();
 
         // Outer Essence halo arc when player uses Essence skills
@@ -34768,6 +35492,13 @@ export function mountGearAndGrave(elements: {
           g.arc(cx, cy, r + 2.6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * essFrac);
           g.stroke();
         }
+
+        // Subtle outer sapphire Fresnel rim halo
+        g.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.arc(cx, cy, r + 0.8, 0, Math.PI * 2);
+        g.stroke();
 
         g.strokeStyle = manaFrac < 0.2 ? '#60a5fa' : '#38bdf8';
         g.lineWidth = 1.6;
@@ -34787,28 +35518,38 @@ export function mountGearAndGrave(elements: {
       }
 
       if (S.mode === 'run') {
-      // 6. Quiet Top-Right Zone Label & Minimap (zero clutter!)
+      // 6. Quiet Top-Right Zone Label & Minimap (clamped so it never collides with boss/raid columns or crowds enemies!)
       const regName = reg ? reg.name : '';
+      const shortReg = regName.length > 14 ? `${regName.slice(0, 13)}…` : regName;
       const al = areaLevel(S.depth);
-      const topRightLabel = S.cisternRaid
+      const isBusyEncounter = Boolean(S.boss || S.trial || S.cisternRaid || S.reliquaryArena || S.pinnacleBoss || S.secretBoss);
+      const rawTopRightLabel = S.cisternRaid
         ? `CISTERN ${getCisternStageLayout(S.cisternRaid.stage).code}/VI · W${S.cisternRaid.wipes || 0}`
         : S.reliquaryBossDef
           ? `RELIQUARY #${S.reliquaryBossDef.order}`
           : S.pinnacleBoss
-            ? `PINNACLE · ${PINNACLE_BOSS_BY_ID[S.pinnacleBoss]?.name || ''}`
+            ? `PINNACLE · ${(PINNACLE_BOSS_BY_ID[S.pinnacleBoss]?.name || '').slice(0, 14)}`
             : S.endlessFloor > 0
-              ? `SPIRE F${S.endlessFloor} · ${regName}${S.boss ? ' (Warden)' : ` (${Math.min(S.kills, S.need)}/${S.need})`}`
+              ? `SPIRE F${S.endlessFloor}${S.boss ? ' · Boss' : ` (${Math.min(S.kills, S.need)}/${S.need})`}`
               : S.trial
                 ? `Trial ${S.trial} · Guardian`
                 : S.secretBoss
-                  ? `Secret Boss · ${SECRET_BOSS_BY_ID[S.secretBoss]?.name || ''}`
-                  : `${regName} · Lv${al} D${S.depth}${S.boss ? ' Boss' : ` R${S.room}/${roomsInCurrentRun()}${S.roomCleared ? ' · Clear' : ` (${Math.min(S.kills, S.need)}/${S.need})`}`}` +
-                    (S.mapMods && S.mapMods.length ? ` [+${S.mapMods.length}]` : '');
+                  ? `Secret · ${(SECRET_BOSS_BY_ID[S.secretBoss]?.name || '').slice(0, 14)}`
+                  : `${shortReg} Lv${al} · R${S.room}/${roomsInCurrentRun()}${S.boss ? ' Boss' : S.roomCleared ? ' ✓' : ` ${Math.min(S.kills, S.need)}/${S.need}`}` +
+                    (S.mapMods && S.mapMods.length ? ` +${S.mapMods.length}` : '');
+      const maxTopW = isBusyEncounter ? 132 : 164;
+      let topRightLabel = rawTopRightLabel;
+      if (g.measureText(topRightLabel).width + 12 > maxTopW) {
+        while (topRightLabel.length > 8 && g.measureText(`${topRightLabel}…`).width + 12 > maxTopW) {
+          topRightLabel = topRightLabel.slice(0, -1);
+        }
+        topRightLabel = `${topRightLabel.trimEnd()}…`;
+      }
       if (topRightLabel !== hudTopRightStr) {
         hudTopRightStr = topRightLabel;
-        hudTopRightW = Math.min(206, Math.max(84, Math.ceil(g.measureText(topRightLabel).width) + 12));
+        hudTopRightW = Math.min(maxTopW, Math.max(72, Math.ceil(g.measureText(topRightLabel).width) + 12));
       }
-      const topRightW = hudTopRightW;
+      const topRightW = Math.min(maxTopW, hudTopRightW);
       drawHudPlate(g, W - topRightW - 6, 4, topRightW, 13, hudPal, { cut: 2, motif: false });
       text(
         topRightLabel,
@@ -34818,7 +35559,9 @@ export function mountGearAndGrave(elements: {
         'right'
       );
 
-      if (!S.boss && !S.trial) {
+      const isNarrowPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth < 600;
+      const bannerActive = Boolean(S.chamberBanner && S.chamberBanner.t > 0.25);
+      if (!isBusyEncounter && !bannerActive && !isNarrowPortrait) {
         _minimapAllies.length = 0;
         if (mpClient.inRoom) {
           const curZ = currentZoneId();
@@ -34874,67 +35617,66 @@ export function mountGearAndGrave(elements: {
       box(mx, my, 1, 1, '#ffffff');
     }
 
-    // Hollow Knight / Vow-inspired atmospheric Chamber & Region Title Banner (pushed cleanly below Raid/Boss HUD!)
+    // Slim atmospheric Chamber & Region Title Banner (positioned clear of boss/raid bars & fades fast)
     if (S.mode === 'run' && S.chamberBanner && S.chamberBanner.t > 0 && menu.hidden) {
       const cb = S.chamberBanner;
       const elapsed = cb.max - cb.t;
-      const fadeIn = clamp(elapsed / 0.45, 0, 1);
-      const fadeOut = clamp(cb.t / 0.65, 0, 1);
-      const a = Math.min(fadeIn, fadeOut);
-      if (a > 0.02) {
+      const fadeIn = clamp(elapsed / 0.32, 0, 1);
+      const fadeOut = clamp(cb.t / 0.55, 0, 1);
+      const a = Math.min(fadeIn, fadeOut) * (elapsed > 2.4 ? clamp(1 - (elapsed - 2.4) / 0.8, 0, 1) : 1);
+      if (a > 0.03) {
         const isCisternBanner = Boolean(S.cisternRaid || S.reliquaryArena);
         const hasPwrLine = Boolean(cb.powerLine);
-        const cbY = isCisternBanner ? 78 : 48;
-        const cbH = hasPwrLine ? 54 : 44;
+        const cbY = isCisternBanner ? 58 : 26;
+        const cbH = hasPwrLine ? 42 : 34;
         g.save();
         g.globalAlpha = a;
         if (isCisternBanner) {
-          const scG = g.createLinearGradient(W / 2 - 170, cbY, W / 2 + 170, cbY);
+          const scG = g.createLinearGradient(W / 2 - 148, cbY, W / 2 + 148, cbY);
           scG.addColorStop(0, 'rgba(6, 10, 18, 0)');
-          scG.addColorStop(0.2, 'rgba(6, 10, 18, 0.84)');
-          scG.addColorStop(0.8, 'rgba(6, 10, 18, 0.84)');
+          scG.addColorStop(0.22, 'rgba(6, 10, 18, 0.72)');
+          scG.addColorStop(0.78, 'rgba(6, 10, 18, 0.72)');
           scG.addColorStop(1, 'rgba(6, 10, 18, 0)');
           g.fillStyle = scG;
-          g.fillRect(W / 2 - 170, cbY, 340, cbH);
-          // Vow diamond astrolabe flourish
+          g.fillRect(W / 2 - 148, cbY, 296, cbH);
           g.fillStyle = '#f2c14e';
-          g.fillRect(W / 2 - 120, cbY + 21, 240, 1);
+          g.fillRect(W / 2 - 96, cbY + 17, 192, 1);
           g.beginPath();
-          g.moveTo(W / 2, cbY + 17);
-          g.lineTo(W / 2 + 5, cbY + 21.5);
-          g.lineTo(W / 2, cbY + 26);
-          g.lineTo(W / 2 - 5, cbY + 21.5);
+          g.moveTo(W / 2, cbY + 14);
+          g.lineTo(W / 2 + 4, cbY + 17.5);
+          g.lineTo(W / 2, cbY + 21);
+          g.lineTo(W / 2 - 4, cbY + 17.5);
           g.closePath();
           g.fill();
-          g.font = 'bold 13px Georgia, "Times New Roman", serif';
+          g.font = 'bold 11px Georgia, "Times New Roman", serif';
           g.textAlign = 'center';
           g.fillStyle = '#04060d';
-          g.fillText(cb.region.toUpperCase(), W / 2 + 1, cbY + 16);
+          g.fillText(cb.region.toUpperCase(), W / 2 + 1, cbY + 13);
           g.fillStyle = '#f8fafc';
-          g.fillText(cb.region.toUpperCase(), W / 2, cbY + 15);
-          g.font = 'italic 9.5px Georgia, "Times New Roman", serif';
+          g.fillText(cb.region.toUpperCase(), W / 2, cbY + 12);
+          g.font = 'italic 8.5px Georgia, "Times New Roman", serif';
           g.fillStyle = '#d4e2f7';
-          g.fillText(cb.act ? `${cb.chamber}  ·  ${cb.act}` : cb.chamber, W / 2, cbY + 35);
+          g.fillText(cb.act ? `${cb.chamber}  ·  ${cb.act}` : cb.chamber, W / 2, cbY + 29);
         } else {
-          g.fillStyle = 'rgba(10,12,20,0.72)';
-          g.fillRect(W / 2 - 146, cbY, 292, cbH);
+          g.fillStyle = 'rgba(10,12,20,0.58)';
+          g.fillRect(W / 2 - 122, cbY, 244, cbH);
           g.fillStyle = '#f2c14e';
-          g.fillRect(W / 2 - 110, cbY + 20, 220, 1);
-          g.fillRect(W / 2 - 3, cbY + 18, 6, 5);
-          g.font = 'bold 12px Menlo,Consolas,monospace';
+          g.fillRect(W / 2 - 86, cbY + 16, 172, 1);
+          g.fillRect(W / 2 - 2, cbY + 14, 4, 4);
+          g.font = 'bold 10.5px Menlo,Consolas,monospace';
           g.textAlign = 'center';
           g.fillStyle = '#090b12';
-          g.fillText(cb.region.toUpperCase(), W / 2 + 1, cbY + 15);
+          g.fillText(cb.region.toUpperCase(), W / 2 + 1, cbY + 12);
           g.fillStyle = '#eef4ff';
-          g.fillText(cb.region.toUpperCase(), W / 2, cbY + 14);
-          g.font = '9px Menlo,Consolas,monospace';
+          g.fillText(cb.region.toUpperCase(), W / 2, cbY + 11);
+          g.font = '8px Menlo,Consolas,monospace';
           g.fillStyle = '#c5cfe8';
-          g.fillText(cb.act ? `${cb.chamber}  ·  ${cb.act}` : cb.chamber, W / 2, cbY + 33);
+          g.fillText(cb.act ? `${cb.chamber}  ·  ${cb.act}` : cb.chamber, W / 2, cbY + 27);
         }
         if (hasPwrLine) {
-          g.font = isCisternBanner ? 'bold 9px Georgia, "Times New Roman", serif' : 'bold 9px Menlo,Consolas,monospace';
+          g.font = isCisternBanner ? 'bold 8.5px Georgia, "Times New Roman", serif' : 'bold 8px Menlo,Consolas,monospace';
           g.fillStyle = cb.powerColor || '#ffd166';
-          g.fillText(cb.powerLine, W / 2, cbY + 48);
+          g.fillText(cb.powerLine, W / 2, cbY + 38);
         }
         g.restore();
       }
@@ -35069,14 +35811,22 @@ export function mountGearAndGrave(elements: {
       }
     }
 
-    // GPU WebGL FXAA + Contrast-Adaptive Sharpening post-process pass
+    // Sync optional interactive tutorial progress & menu-docked layout
+    if (interactiveTutorial.isActive) {
+      if (S.mode === 'hub' && menu.hidden && P) {
+        interactiveTutorial.tickMovement(P.x, P.y);
+      }
+      interactiveTutorial.syncUI();
+    }
+
+    // GPU WebGL FXAA + CAS + Linear-Space PBR / Bloom / ACES Filmic post-process pass
     g.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     g.shadowBlur = 0;
     g.filter = 'none';
     if (aaPass.isActive) {
-      aaPass.present(cv);
+      aaPass.present(cv, S.t || 0);
     }
   }
   function drawHub() {
@@ -35086,15 +35836,28 @@ export function mountGearAndGrave(elements: {
     const activeVow = save.vow && VOWS[save.vow as VowId] ? VOWS[save.vow as VowId] : null;
     const trimCol = activeVow ? activeVow.color : tier >= 3 ? '#7fe0ff' : tier === 2 ? '#f2c14e' : '#c48f5a';
 
-    // 1. Harbor Dock Pier Pilings & Rippling Water Under Deck
+    // 1. Harbor Dock Pier Pilings & Rippled Planar Water Reflection Under Deck
     g.save();
-    g.fillStyle = '#0d1929';
-    g.fillRect(0, curFloor + 14, HUB.w, H - curFloor);
+    const waterH = Math.max(24, H - curFloor);
+    const waterGrad = g.createLinearGradient(0, curFloor + 6, 0, curFloor + waterH);
+    waterGrad.addColorStop(0, '#13283d');
+    waterGrad.addColorStop(0.35, '#0c1c2e');
+    waterGrad.addColorStop(1, '#060d18');
+    g.fillStyle = waterGrad;
+    g.fillRect(0, curFloor + 6, HUB.w, waterH);
+    // Inverted sky & warm harbor lantern planar reflections broken by horizontal wave ripples
     for (let wx = 12; wx < HUB.w; wx += 48) {
       const shim = Math.sin(S.t * 2.2 + wx * 0.08) * 5;
-      g.fillStyle = 'rgba(127,205,255,0.14)';
-      g.fillRect(Math.round(wx + shim), curFloor + 20, 22, 2);
-      g.fillRect(Math.round(wx - shim * 0.7), curFloor + 30, 14, 1.5);
+      const isLanternBand = ((wx / 48) | 0) % 3 === 1;
+      for (let rs = 0; rs < 4; rs++) {
+        const waveX = Math.sin(S.t * 2.7 + wx * 0.06 + rs * 1.4) * (2 + rs * 1.2);
+        const ry = curFloor + 14 + rs * 7;
+        const rw = (isLanternBand ? 18 : 22) - rs * 2.5;
+        g.fillStyle = isLanternBand ? 'rgba(255, 198, 112, 0.14)' : 'rgba(127, 205, 255, 0.13)';
+        g.fillRect(Math.round(wx + shim * 0.4 + waveX), ry, Math.max(6, Math.round(rw)), 2);
+      }
+      g.fillStyle = 'rgba(218, 244, 255, 0.14)';
+      g.fillRect(Math.round(wx - shim * 0.7), curFloor + 9, 14, 1);
     }
     // Timber pier decking trim along top edge of floor (Terraria-grade ink-outlined planks)
     box(0, curFloor - 1, HUB.w, 1, '#090b14');
@@ -36345,11 +37108,72 @@ export function mountGearAndGrave(elements: {
   }
   let lastDropSfxT = 0;
   let activeMapCanvasCleanup: WorldMapController | null = null;
+  let activeAstChartHandle: AstrolabeChartHandle | null = null;
+  let astChartSummaryEl: HTMLElement | null = null;
+  let astSubView: 'chart' | 'satchel' = 'chart';
+  let astSelectedNodeId: string | null = null;
+  function isFollowingHostChart(): boolean {
+    return Boolean(mpClient.inRoom && !mpClient.isPartyLeader());
+  }
+  function getEffectiveAstrolabeChart(): AstrolabeChartState {
+    if (isFollowingHostChart() && mpClient.hostAstrolabeChart) {
+      return mpClient.hostAstrolabeChart;
+    }
+    if (hero) {
+      hero.astrolabeChart = ensureAstrolabeChart(hero.astrolabeChart);
+      return hero.astrolabeChart;
+    }
+    return ensureAstrolabeChart(null);
+  }
+  function getEffectiveChartBuffs(): AstrolabeChartBuffs {
+    const raw = computeAstrolabeChartBuffs(getEffectiveAstrolabeChart());
+    if (S && S.astrolabe) return raw;
+    const half = (v: number) => Math.round(v * 0.5 * 100) / 100;
+    return {
+      ...raw,
+      quantPct: half(raw.quantPct),
+      rarityPct: half(raw.rarityPct),
+      goldPct: half(raw.goldPct),
+      xpPct: half(raw.xpPct),
+      shardPct: half(raw.shardPct),
+      craftPct: half(raw.craftPct),
+      packSizePct: half(raw.packSizePct),
+      rareEnemyPct: half(raw.rareEnemyPct),
+      enemyHpPct: half(raw.enemyHpPct),
+      enemyDmgPct: half(raw.enemyDmgPct),
+      enemySpdPct: half(raw.enemySpdPct),
+      bossDropChancePct: half(raw.bossDropChancePct),
+      astrolabeDropPct: half(raw.astrolabeDropPct),
+      uniqueChancePct: half(raw.uniqueChancePct),
+      playerDmgPct: half(raw.playerDmgPct)
+    };
+  }
+  function refreshAstChartSummaryDOM() {
+    if (!astChartSummaryEl) return;
+    const b = computeAstrolabeChartBuffs(getEffectiveAstrolabeChart());
+    const fmt = (v: number) => `+${v.toFixed(v >= 10 ? 1 : 2)}%`;
+    astChartSummaryEl.innerHTML =
+      `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:6px;font-size:11px;font-variant-numeric:tabular-nums">` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">STARS CHARTED</div><b style="color:#fde68a">${b.totalNodes}</b> <small class="dim">(${b.completedNodes}★)</small></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">LOOT QTY / RAR</div><b style="color:#54d17a">${fmt(b.quantPct)}</b> / <b style="color:#7fa8ff">${fmt(b.rarityPct)}</b></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">XP / GOLD</div><b style="color:#38bdf8">${fmt(b.xpPct)}</b> / <b style="color:#facc15">${fmt(b.goldPct)}</b></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">SHARDS / ORBS</div><b style="color:#c084fc">${fmt(b.shardPct)}</b> / <b style="color:#e879f9">${fmt(b.craftPct)}</b></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">PACK / RARE FOES</div><b style="color:#fb923c">${fmt(b.packSizePct)}</b> / <b style="color:#f87171">${fmt(b.rareEnemyPct)}</b></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">MOB HP / DMG</div><b style="color:#fca5a5">${fmt(b.enemyHpPct)}</b> / <b style="color:#f87171">${fmt(b.enemyDmgPct)}</b></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">BOSS / MAP / UQ</div><b style="color:#fbbf24">${fmt(b.bossDropChancePct)}</b> / <b style="color:#2dd4bf">${fmt(b.astrolabeDropPct)}</b> / <b style="color:#ff9a47">${fmt(b.uniqueChancePct)}</b></div>` +
+      `<div style="background:rgba(15,23,42,0.72);border:1px solid rgba(212,175,105,0.28);border-radius:6px;padding:5px 7px"><div class="dim" style="font-size:9px">RESONANCE DMG</div><b style="color:#fde047">${fmt(b.playerDmgPct)}</b> <small class="dim">(${b.constellationsActive}/7 const.)</small></div>` +
+      `</div>`;
+  }
   function disposeWorldMapCanvas() {
     if (activeMapCanvasCleanup) {
       activeMapCanvasCleanup.dispose();
       activeMapCanvasCleanup = null;
     }
+    if (activeAstChartHandle) {
+      activeAstChartHandle.destroy();
+      activeAstChartHandle = null;
+    }
+    astChartSummaryEl = null;
   }
   function btn(lbl: string, fn: () => void) {
     const b = document.createElement('button');
@@ -36381,6 +37205,7 @@ export function mountGearAndGrave(elements: {
     keys = {};
     held = {};
     noticeMsg = '';
+    interactiveTutorial.syncUI();
   }
 
   interface UniversalPickerCategory {
@@ -40669,6 +41494,47 @@ export function mountGearAndGrave(elements: {
       aaRow.appendChild(b);
     });
     disp.appendChild(aaRow);
+    const activePbrCfg = resolvePbrShaderConfig(settings.pbrShading, curPreset);
+    const pbrHeader = el(
+      'div',
+      'dim',
+      `<b>PBR Lighting &amp; Shaders:</b> ${activePbrCfg.label} <small>(Noise, Normal, Roughness, AO, SSS, Fresnel, Bloom, ACES)</small>`
+    );
+    pbrHeader.style.marginTop = '8px';
+    pbrHeader.style.fontSize = '11px';
+    disp.appendChild(pbrHeader);
+    const pbrRow = el('div', 'cust-row');
+    PBR_SHADING_OPTIONS.forEach((pMode: PbrShadingMode) => {
+      const lbl =
+        pMode === 'auto'
+          ? 'Auto'
+          : pMode === 'high'
+            ? 'Full (High)'
+            : pMode === 'balanced'
+              ? 'Balanced'
+              : 'Off (Classic)';
+      const pb = btn(lbl, () => updateSetting({ pbrShading: pMode }));
+      if ((settings.pbrShading || 'auto') === pMode) pb.className = 'active-opt';
+      pbrRow.appendChild(pb);
+    });
+    disp.appendChild(pbrRow);
+    // Compact Quest Tracker Mode Control
+    const curQtMode: QuestTrackerMode = settings.questTrackerMode || 'compact';
+    const qtHdr = el('div', 'dim', `<b>Quest Tracker:</b> <small>(Compact top-left pill below Hero Crest)</small>`);
+    qtHdr.style.marginTop = '10px';
+    qtHdr.style.fontSize = '11px';
+    disp.appendChild(qtHdr);
+    const qtRow = el('div', 'cust-row');
+    QUEST_TRACKER_OPTIONS.forEach((qm) => {
+      const qlbl = qm === 'compact' ? 'Compact' : qm === 'mini' ? 'Mini Icon' : 'Hidden';
+      const qb = btn(qlbl, () => {
+        questMiniCollapsed = false;
+        updateSetting({ questTrackerMode: qm });
+      });
+      if (curQtMode === qm) qb.className = 'active-opt';
+      qtRow.appendChild(qb);
+    });
+    disp.appendChild(qtRow);
     // Camera Zoom Out Control (helps see more battlefield & enemies clearly)
     const curZoom = clamp(typeof settings.cameraZoom === 'number' ? settings.cameraZoom : 1, 0.62, 1.15);
     const zoomHdr = el(
@@ -41140,6 +42006,16 @@ export function mountGearAndGrave(elements: {
       saveActRow.appendChild(btn('Export Active Hero (.json)', () => exportCharacterJson(hero)));
     }
     saveActRow.appendChild(btn('Import Hero (.json)', () => openImportCharacterModal(() => settingsMenu(onBack))));
+    saveActRow.appendChild(
+      btn('▶ Interactive Walkthrough Tour', () => {
+        closeMenu();
+        if (hero && isPlayMode()) {
+          interactiveTutorial.start(0);
+        } else {
+          openTutorialModal('basic', 0, () => settingsMenu(onBack));
+        }
+      })
+    );
     saveActRow.appendChild(btn('Tutorial Guide (Basic / Advanced)', () => openTutorialModal('basic', 0, () => settingsMenu(onBack))));
     saveActRow.appendChild(btn('Support / Donate ($BraedenPobursky)', () => openDonateModal(() => settingsMenu(onBack))));
 
@@ -41754,6 +42630,17 @@ export function mountGearAndGrave(elements: {
     else aTab.classList.add('active');
     modeRow.appendChild(bTab);
     modeRow.appendChild(aTab);
+    if (hero && isPlayMode()) {
+      const startTourBtn = btn('▶ Start Interactive Tour', () => {
+        save.seenBasicTutorial = true;
+        persist();
+        closeMenu();
+        interactiveTutorial.start(0);
+      });
+      startTourBtn.style.borderColor = '#fde047';
+      startTourBtn.style.color = '#fef08a';
+      modeRow.appendChild(startTourBtn);
+    }
     menu.appendChild(modeRow);
 
     // Chapter jump bar for Advanced (or Basic)
@@ -42905,6 +43792,7 @@ export function mountGearAndGrave(elements: {
 
   function openQuestBoardModal(onBack?: () => void) {
     S.closable = true;
+    interactiveTutorial.recordEvent('quest_board');
     const sf = ensureStoryFlags(save);
     const backFn = onBack || (() => openForecastModal());
     const activeCount = sf.activeQuests.filter((id) => !sf.doneQuests.includes(id)).length;
@@ -43057,6 +43945,7 @@ export function mountGearAndGrave(elements: {
 
   function openForecastModal(onBack?: () => void) {
     S.closable = true;
+    interactiveTutorial.recordEvent('forecast');
     ensureCharShape(hero);
     const backFn = onBack || closeMenu;
     const tier = save.awningTier || 1;
@@ -43277,6 +44166,7 @@ export function mountGearAndGrave(elements: {
 
   function worldMapMenu(onBack?: () => void, initialTab?: 'atlas' | 'pinnacle' | 'astrolabes' | RegionId) {
     S.closable = true;
+    interactiveTutorial.recordEvent('map');
     ensureCharShape(hero);
     const backFn = onBack || closeMenu;
     if (isInActiveBossFight()) {
@@ -43393,26 +44283,47 @@ export function mountGearAndGrave(elements: {
       menu.appendChild(stBanner);
     }
 
-    // ===== POST-CAMPAIGN ASTROLABES TAB (TIERS 1–10) =====
+    // ===== POST-CAMPAIGN ASTROLABES & PROCEDURAL STAR-CHART TAB (TIERS 1–10) =====
     if (mapTab === 'astrolabes') {
       const cr = hero.craft || {};
       const bestTierOverall = hero.maxMapTierCleared || 0;
+      const followingHost = isFollowingHostChart();
+      const effChart = getEffectiveAstrolabeChart();
+      const chartBuffs = computeAstrolabeChartBuffs(effChart);
       const tierSummary = REGION_ORDER.map((rid, rIdx) => {
         const bt = (hero.bestMapTier && hero.bestMapTier[rid]) || 0;
         const roman = ACT_ROMAN[rIdx] || String(rIdx + 1);
         const ts = mapTierScaling(Math.max(1, bt));
         return `<span title="${REGIONS[rid].name}" style="margin-right:8px;color:${bt > 0 ? ts.color : '#64748b'}">Act ${roman}: <b>${bt > 0 ? `T${bt}` : '—'}</b></span>`;
       }).join('');
+      const syncBannerHtml = followingHost
+        ? `<div style="margin-top:5px;padding:4px 8px;border-radius:6px;background:rgba(14,116,144,0.28);border:1px solid rgba(103,232,249,0.45);color:#bae6fd;font-size:11px">✦ Co-op Sync Active: Viewing & scaling off Host <b>${mpClient.hostAstrolabeChartHostName || 'Host'}</b>'s Star-Chart. Your personal chart stays safely saved.</div>`
+        : mpClient.inRoom
+          ? `<div style="margin-top:5px;padding:4px 8px;border-radius:6px;background:rgba(120,90,25,0.28);border:1px solid rgba(251,191,36,0.45);color:#fde68a;font-size:11px">✦ Party Host: Your Star-Chart (${chartBuffs.totalNodes} stars) is live-synced to all co-op allies.</div>`
+          : '';
       const astHdr = el(
         'div',
         'endgame-banner',
-        `<div><b style="color:#60a5fa">Charted Astrolabes · Map Tiers 1–10</b> · Owned: <b>${astCount}/48</b> · Highest Cleared: <b style="color:${mapTierScaling(Math.max(1, bestTierOverall)).color}">Tier ${bestTierOverall}/${MAX_MAP_TIER}</b></div>` +
-          `<div class="dim" style="font-size:11px;margin-top:3px">Defeat a Map Boss to earn a <b>Higher-Tier Astrolabe</b> (T1 → T10). <b>Tier 1</b> has toned-down starter loot; climbing to <b>Tier 10</b> pushes monster HP/Damage to the limit for peak classic-map rewards!</div>` +
-          `<div style="font-size:11px;margin-top:5px">${tierSummary}</div>`
+        `<div><b style="color:#fde68a">✦ Celestial Astrolabe Star-Chart</b> · Satchel: <b>${astCount}/48</b> · Highest Cleared: <b style="color:${mapTierScaling(Math.max(1, bestTierOverall)).color}">Tier ${bestTierOverall}/${MAX_MAP_TIER}</b> · Stars: <b style="color:#7dd3fc">${chartBuffs.totalNodes}</b> (${chartBuffs.constellationsActive}/7 Constellations)</div>` +
+          `<div class="dim" style="font-size:11px;margin-top:3px">Every Astrolabe you open plots a star on your procedural celestial chart, granting small stacking fractional buffs to loot, XP, gold, shards, monsters & bosses. Inside Astrolabes you gain <b>100%</b> resonance (50% ambient outside).</div>` +
+          `<div style="font-size:11px;margin-top:5px">${tierSummary}</div>` +
+          syncBannerHtml
       );
       const aTopRow = el('div', 'cust-row');
+      const chartTabBtn = btn(`✦ Celestial Star-Chart (${chartBuffs.totalNodes})`, () => {
+        astSubView = 'chart';
+        worldMapMenu(backFn, 'astrolabes');
+      });
+      if (astSubView === 'chart') chartTabBtn.className = 'primary-btn';
+      const satchelTabBtn = btn(`Astrolabe Satchel (${astCount})`, () => {
+        astSubView = 'satchel';
+        worldMapMenu(backFn, 'astrolabes');
+      });
+      if (astSubView === 'satchel') satchelTabBtn.className = 'primary-btn';
+      aTopRow.appendChild(chartTabBtn);
+      aTopRow.appendChild(satchelTabBtn);
       aTopRow.appendChild(
-        btn(`Forge Tier 1 Blank Astrolabe (40 Shards · Own ${hero.shards || 0})`, () => {
+        btn(`Forge T1 Blank (40 Shards · Own ${hero.shards || 0})`, () => {
           if (!egUnlocked && !sandboxActive) {
             noticeMsg = 'Clear the Campaign (Depth 20) or reach Lv 100 to unlock Astrolabes.';
             worldMapMenu(backFn, 'astrolabes');
@@ -43433,6 +44344,162 @@ export function mountGearAndGrave(elements: {
       );
       astHdr.appendChild(aTopRow);
       menu.appendChild(astHdr);
+
+      if (astSubView === 'chart') {
+        const sumBox = el('div', '');
+        sumBox.style.marginBottom = '8px';
+        astChartSummaryEl = sumBox;
+        refreshAstChartSummaryDOM();
+        menu.appendChild(sumBox);
+
+        // Region constellation focus bar (host/solo can focus a constellation for +50% cluster bonus!)
+        const focusRow = el('div', 'cust-row');
+        focusRow.style.marginBottom = '8px';
+        const allFBtn = btn('All Constellations', () => {
+          if (!followingHost && hero.astrolabeChart) {
+            hero.astrolabeChart.focusedRegion = null;
+            hero.astrolabeChart.rev += 1;
+            if (mpClient.inRoom && mpClient.isPartyLeader()) mpClient.syncAstrolabeChart(hero.astrolabeChart);
+            persist();
+            statsDirty = true;
+            worldMapMenu(backFn, 'astrolabes');
+          }
+        });
+        if (!effChart.focusedRegion) allFBtn.className = 'primary-btn';
+        if (followingHost) allFBtn.disabled = true;
+        focusRow.appendChild(allFBtn);
+        CHART_REGIONS.forEach((meta) => {
+          const cnt = chartBuffs.regionCounts[meta.id] || 0;
+          const ms = chartBuffs.regionMilestones[meta.id] || 0;
+          const fb = btn(`${meta.roman}·${meta.rain}${cnt > 0 ? ` (${cnt})` : ''}${ms > 0 ? '★'.repeat(Math.min(4, ms)) : ''}`, () => {
+            if (followingHost || !hero.astrolabeChart) return;
+            hero.astrolabeChart.focusedRegion = hero.astrolabeChart.focusedRegion === meta.id ? null : meta.id;
+            hero.astrolabeChart.rev += 1;
+            if (mpClient.inRoom && mpClient.isPartyLeader()) mpClient.syncAstrolabeChart(hero.astrolabeChart);
+            persist();
+            statsDirty = true;
+            worldMapMenu(backFn, 'astrolabes');
+          });
+          if (effChart.focusedRegion === meta.id) fb.className = 'primary-btn';
+          fb.style.borderColor = effChart.focusedRegion === meta.id ? '#fde047' : `${meta.color}55`;
+          fb.style.color = meta.color;
+          fb.style.fontSize = '10px';
+          fb.style.padding = '4px 7px';
+          if (followingHost) fb.disabled = true;
+          fb.title = `${meta.label} (${cnt} stars) — Milestones at 3/6/12/20 nodes grant constellation synergy; focusing boosts that cluster by +50%!`;
+          focusRow.appendChild(fb);
+        });
+        menu.appendChild(focusRow);
+
+        // Bespoke interactive canvas container + zoom/center controls
+        const chartWrap = el('div', '');
+        chartWrap.style.cssText = 'position:relative;border:1px solid rgba(212,175,105,0.45);border-radius:10px;overflow:hidden;background:#080c1a;box-shadow:inset 0 0 28px rgba(0,0,0,0.65);';
+        const canvasHost = el('div', '');
+        chartWrap.appendChild(canvasHost);
+
+        const ctrlBar = el('div', '');
+        ctrlBar.style.cssText = 'position:absolute;right:10px;bottom:10px;display:flex;gap:5px;z-index:5;';
+        const zIn = btn('+', () => activeAstChartHandle?.zoomBy(1.2));
+        const zOut = btn('−', () => activeAstChartHandle?.zoomBy(0.82));
+        const zCtr = btn('Center', () => activeAstChartHandle?.center());
+        [zIn, zOut, zCtr].forEach((b) => {
+          b.style.padding = '4px 8px';
+          b.style.fontSize = '11px';
+          b.style.background = 'rgba(15,23,42,0.86)';
+          b.style.borderColor = 'rgba(212,175,105,0.5)';
+        });
+        ctrlBar.appendChild(zOut);
+        ctrlBar.appendChild(zIn);
+        ctrlBar.appendChild(zCtr);
+        chartWrap.appendChild(ctrlBar);
+        menu.appendChild(chartWrap);
+
+        const inspectorBox = el('div', '');
+        inspectorBox.style.marginTop = '8px';
+        menu.appendChild(inspectorBox);
+
+        const renderNodeInspector = (node: AstrolabeChartNode | null) => {
+          inspectorBox.innerHTML = '';
+          if (!node) {
+            inspectorBox.appendChild(
+              el('div', 'dim', '<small>Drag to pan · Scroll or pinch to zoom · Click or tap any star to inspect its exact fractional buffs or conjure a Tier-matched Echo.</small>')
+            );
+            return;
+          }
+          const meta = CHART_REGION_BY_ID[node.region] || CHART_REGIONS[0];
+          const contrib = computeSingleNodeContribution(node);
+          const rarCol = ['#cbd5e1', '#54d17a', '#7fa8ff', '#ffe066', '#ff9a47'][node.rar] || '#cbd5e1';
+          const echoCost = 22 + node.tier * 6 + (node.rar === 4 ? 18 : 0);
+          const card = el('div', 'item b' + node.rar);
+          card.style.borderColor = 'rgba(212,175,105,0.52)';
+          card.innerHTML =
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">` +
+            `<div><b style="color:${rarCol}">${node.name}</b>${node.corrupted ? ' <span style="color:#f87171;font-weight:700">[CORRUPTED]</span>' : ''} · <span style="color:${meta.color}">Act ${meta.roman} ${meta.rain} (${meta.label})</span> · <b>T${node.tier}</b>${node.quality > 0 ? ` · +${node.quality}%Q` : ''}</div>` +
+            `<div style="font-size:11px;color:${node.completed ? '#4ade80' : '#94a3b8'}">${node.completed ? '★ Boss Cleared' : 'Charted'} · ${node.runs}× Run</div>` +
+            `</div>` +
+            `<div style="font-size:11px;margin-top:4px;color:#a7f3d0;font-variant-numeric:tabular-nums">Star Contribution: +${contrib.quantPct}% Qty · +${contrib.rarityPct}% Rar · +${contrib.goldPct}% Gold · +${contrib.xpPct}% XP · +${contrib.shardPct}% Shards · +${contrib.bossDropPct}% Boss Odds · Foes +${contrib.mobScalePct}%</div>`;
+          const act = el('div', 'cust-row');
+          const echoBtn = btn(`Conjure T${node.tier} Echo Astrolabe (${echoCost} Shards)`, () => {
+            if ((hero.shards || 0) < echoCost) {
+              noticeMsg = `Need ${echoCost} Soul Shards to conjure a T${node.tier} Echo of ${node.name}.`;
+              sfx('deny');
+              worldMapMenu(backFn, 'astrolabes');
+              return;
+            }
+            hero.shards -= echoCost;
+            const echoAst = makeAstrolabe(Math.max(hero.lvl || 80, 78 + node.tier * 2), hero.prestige || 0, {
+              region: node.region as RegionId,
+              tier: node.tier,
+              forceRarity: node.rar === 4 ? 3 : node.rar
+            });
+            echoAst.name = `Echo of ${node.name}`;
+            if (node.rar === 4 && node.uniqueId) {
+              echoAst.rar = 4;
+              echoAst.uniqueId = node.uniqueId;
+              echoAst.affixes = [];
+            }
+            hero.astrolabes = hero.astrolabes || [];
+            hero.astrolabes.push(echoAst);
+            sfx('loot');
+            persist();
+            noticeMsg = `Conjured ${echoAst.name} into your Astrolabe Satchel!`;
+            worldMapMenu(backFn, 'astrolabes');
+          });
+          echoBtn.className = 'primary-btn';
+          if ((hero.shards || 0) < echoCost) echoBtn.disabled = true;
+          act.appendChild(echoBtn);
+          if (!followingHost) {
+            act.appendChild(
+              btn(`Focus ${meta.rain} Constellation`, () => {
+                if (!hero.astrolabeChart) return;
+                hero.astrolabeChart.focusedRegion = hero.astrolabeChart.focusedRegion === meta.id ? null : meta.id;
+                hero.astrolabeChart.rev += 1;
+                if (mpClient.inRoom && mpClient.isPartyLeader()) mpClient.syncAstrolabeChart(hero.astrolabeChart);
+                persist();
+                statsDirty = true;
+                worldMapMenu(backFn, 'astrolabes');
+              })
+            );
+          }
+          card.appendChild(act);
+          inspectorBox.appendChild(card);
+        };
+
+        const chartH = window.innerWidth <= 700 ? 270 : 350;
+        activeAstChartHandle = mountAstrolabeChartCanvas(canvasHost, {
+          chart: effChart,
+          selectedNodeId: astSelectedNodeId,
+          hostLabel: followingHost ? `Synced to Host: ${mpClient.hostAstrolabeChartHostName || 'Host'}` : mpClient.inRoom ? 'Your Chart (Party Host)' : null,
+          height: chartH,
+          onSelectNode: (n) => {
+            astSelectedNodeId = n ? n.id : null;
+            renderNodeInspector(n);
+          }
+        });
+        const initialSel = astSelectedNodeId ? effChart.nodes.find((n) => n.id === astSelectedNodeId) || null : null;
+        renderNodeInspector(initialSel);
+        return;
+      }
 
       const list: AstrolabeItem[] = (hero.astrolabes || [])
         .slice()
@@ -43500,6 +44567,27 @@ export function mountGearAndGrave(elements: {
           }
 
           if (!ast.corrupted && ast.rar !== 4) {
+            if (st.tier < MAX_MAP_TIER) {
+              const ascCost = 18 + st.tier * 4;
+              const ascBtn = btn(`Ascend T${st.tier + 1} (${ascCost} Shards)`, () => {
+                if ((hero.shards || 0) < ascCost) {
+                  noticeMsg = `Need ${ascCost} Soul Shards to ascend this Astrolabe to Tier ${st.tier + 1}.`;
+                  sfx('deny');
+                  worldMapMenu(backFn, 'astrolabes');
+                  return;
+                }
+                const r = craftAstrolabe(ast, 'ascend');
+                if (r.ok) {
+                  hero.shards -= ascCost;
+                  noticeMsg = r.msg;
+                  sfx('loot');
+                  persist();
+                } else noticeMsg = r.msg;
+                worldMapMenu(backFn, 'astrolabes');
+              });
+              if ((hero.shards || 0) < ascCost) ascBtn.disabled = true;
+              actR.appendChild(ascBtn);
+            }
             if (qualVal < 20) {
               const chBtn = btn(`Chisel +5% (15 Shards)`, () => {
                 if ((hero.shards || 0) < 15) {
@@ -44700,6 +45788,7 @@ export function mountGearAndGrave(elements: {
   let multiDropSet = new Set<any>();
   function bagMenu() {
     S.closable = true;
+    interactiveTutorial.recordEvent(bagTab === 'tree' ? 'web' : 'bag');
     hero.runes = hero.runes || {};
     ensureCharShape(hero);
     const top = menu.scrollTop,
@@ -50644,6 +51733,7 @@ export function mountGearAndGrave(elements: {
   let activeQuestTab: 'active' | 'story' | 'lore' | 'saga' | 'ready' | 'weekly' | 'done' | 'guide' = 'active';
   function openQuestJournalModal(tabOverride?: string, onBack?: () => void) {
     if (!hero) return;
+    interactiveTutorial.recordEvent('quest');
     ensureCharShape(hero);
     const qs = ensureQuestState(hero);
     if (tabOverride === 'active' || tabOverride === 'story' || tabOverride === 'lore' || tabOverride === 'saga' || tabOverride === 'ready' || tabOverride === 'weekly' || tabOverride === 'done' || tabOverride === 'guide') {
@@ -51787,6 +52877,7 @@ export function mountGearAndGrave(elements: {
 
   function openEssenceModal(onBack?: () => void) {
     if (!hero) return;
+    interactiveTutorial.recordEvent('essence');
     ensureCharShape(hero);
     ST = stats();
     S.closable = true;
@@ -52388,6 +53479,7 @@ export function mountGearAndGrave(elements: {
 
   function openBlacksmithModal(activeCat: string = 'weapons') {
     if (!hero) return;
+    interactiveTutorial.recordEvent('craft');
     ensureCharShape(hero);
     S.closable = true;
     const npc = CAMPAIGN_NPCS.blacksmith;
@@ -53278,7 +54370,8 @@ export function mountGearAndGrave(elements: {
           curZone,
           Math.max(1, hero.lvl || 1),
           buildLocalPlayerPresence(),
-          { ...localZoneSeeds }
+          { ...localZoneSeeds },
+          ensureAstrolabeChart(hero.astrolabeChart)
         );
       };
 
@@ -54721,6 +55814,19 @@ export function mountGearAndGrave(elements: {
           return true;
         }
       }
+      // Click compact top-left Quest Tracker pill or its [–] collapse toggle
+      if (questToggleRect.w > 0 && cx >= questToggleRect.x && cx <= questToggleRect.x + questToggleRect.w && cy >= questToggleRect.y && cy <= questToggleRect.y + questToggleRect.h) {
+        questMiniCollapsed = true;
+        return true;
+      }
+      if (questPillRect.w > 0 && cx >= questPillRect.x && cx <= questPillRect.x + questPillRect.w && cy >= questPillRect.y && cy <= questPillRect.y + questPillRect.h) {
+        if ((settings.questTrackerMode || 'compact') !== 'mini' && questMiniCollapsed) {
+          questMiniCollapsed = false;
+        } else {
+          openQuestJournalModal();
+        }
+        return true;
+      }
       const chipTopY = runHud.chipY - 2;
       const chipBotY = runHud.chipY + 13;
       if (!P.downed && cy >= chipTopY && cy <= chipBotY) {
@@ -54728,7 +55834,7 @@ export function mountGearAndGrave(elements: {
         if (sandboxActive) chips.push({ w: 38, run: () => sandboxMenu() });
         if (hero.soulUnlocked || sandboxActive) chips.push({ w: 44, run: () => toggleSpectralForm() });
         if (hero.pendingDrafts && hero.pendingDrafts.length > 0) chips.push({ w: 52, run: () => claimNextPendingDraft() });
-        if (isAnyHubMode()) chips.push({ w: 50, run: () => toggleDummyOverlay() });
+        if (isAnyHubMode() && (S.t - dummyLastHitAt) < 25) chips.push({ w: 50, run: () => toggleDummyOverlay() });
         if (S.mode === 'run') chips.push({ w: 48, run: () => startOrToggleRecall() });
         if (chips.length > 0) {
           const totalBW = chips.reduce((sum, c) => sum + c.w, 0) + (chips.length - 1) * 3;
@@ -54743,14 +55849,14 @@ export function mountGearAndGrave(elements: {
           }
         }
       }
-      if (S.mode === 'hub' && cy >= 34 && cy <= 51) {
-        const wpW = 42,
-          wpGap = 3;
+      if (S.mode === 'hub' && cy >= 19 && cy <= 33) {
+        const wpW = 38,
+          wpGap = 2;
         const totalWpW = HUB_WAYPOINTS.length * wpW + (HUB_WAYPOINTS.length - 1) * wpGap;
-        const wpStartX = W - totalWpW - 8;
+        const wpStartX = W - totalWpW - 6;
         for (let i = 0; i < HUB_WAYPOINTS.length; i++) {
           const bx = wpStartX + i * (wpW + wpGap);
-          if (cx >= bx - 2 && cx <= bx + wpW + 2) {
+          if (cx >= bx - 1 && cx <= bx + wpW + 1) {
             jumpHubWaypoint(HUB_WAYPOINTS[i]);
             return true;
           }
@@ -55074,6 +56180,7 @@ export function mountGearAndGrave(elements: {
       touchEditBanner.remove();
       touchEditBanner = null;
     }
+    interactiveTutorial.destroy();
     padCursor.destroy();
     musicEngine.destroy();
     aaPass.destroy();

@@ -34,6 +34,8 @@ import {
   drawIsoRisingFlood,
   type IsoDrawable
 } from './isoRenderer';
+import type { PlanarReflectionAnchor } from './pbrSurfaceEngine';
+const _reflectionAnchors: PlanarReflectionAnchor[] = [];
 import { ENEMY_RARITY_META, type EnemyRarity } from './enemyDefs';
 import { ENEMY_MODIFIERS } from './draftSystem';
 import { PINNACLE_BOSSES } from './endgameSystem';
@@ -153,60 +155,691 @@ function drawIsoPortalGate(
 ): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
-  drawIsoShadow(g, rx, ry + 2, radius + 3, 0, 0.45);
+  const archW = Math.round(radius * 1.48);
+  const archH = Math.round(radius * 1.72);
+  drawIsoShadow(g, rx, ry + 2, radius + 5, 2.5, 0.56);
   g.save();
-  // Ground pedestal ring
-  g.fillStyle = '#192132';
+
+  // Floor bounce light pool when unlocked
+  if (!locked && activeRenderPerf.tryUseGlowLight()) {
+    const fl = g.createRadialGradient(rx, ry, 2, rx, ry, radius * 1.85);
+    fl.addColorStop(0, col);
+    fl.addColorStop(0.55, 'rgba(15, 23, 42, 0.14)');
+    fl.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = 0.24 + Math.sin(t * 3.4 + rx * 0.04) * 0.06;
+    g.fillStyle = fl;
+    g.beginPath();
+    g.ellipse(rx, ry, radius * 1.85, radius * 1.85 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+
+  // Stepped carved stone & brass pedestal dais
+  const baseG = g.createLinearGradient(rx - radius, ry - 4, rx + radius, ry + 8);
+  baseG.addColorStop(0, '#475569');
+  baseG.addColorStop(0.45, '#1e293b');
+  baseG.addColorStop(1, '#090d16');
+  g.fillStyle = baseG;
   g.beginPath();
-  g.ellipse(rx, ry, radius + 4, (radius + 4) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+  g.ellipse(rx, ry + 1, radius + 5.5, (radius + 5.5) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
   g.fill();
-  g.strokeStyle = locked ? '#64748b' : col;
-  g.lineWidth = 1.6;
+  g.strokeStyle = '#090d16';
+  g.lineWidth = 1.4;
   g.stroke();
 
-  // Vertical isometric stone arch + swirling vortex
-  const archW = Math.round(radius * 1.45);
-  const archH = Math.round(radius * 1.65);
-  g.fillStyle = '#334155';
-  g.fillRect(rx - archW / 2 - 4, ry - archH, 5, archH);
-  g.fillRect(rx + archW / 2 - 1, ry - archH, 5, archH);
-  g.fillStyle = '#475569';
-  g.fillRect(rx - archW / 2 - 5, ry - archH - 4, archW + 10, 6);
+  const innerG = g.createLinearGradient(rx - radius, ry - 5, rx + radius, ry + 4);
+  innerG.addColorStop(0, '#334155');
+  innerG.addColorStop(1, '#0b1220');
+  g.fillStyle = innerG;
+  g.beginPath();
+  g.ellipse(rx, ry - 0.5, radius + 1.5, (radius + 1.5) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = locked ? '#475569' : col;
+  g.lineWidth = 1.2;
+  g.stroke();
 
+  // Vortex core behind stone arch pillars
   if (!locked) {
-    const pulse = 0.65 + Math.sin(t * 4.5 + rx * 0.05) * 0.25;
+    const pulse = 0.72 + Math.sin(t * 4.2 + rx * 0.05) * 0.22;
+    const vx = rx;
+    const vy = ry - archH * 0.48;
     if (activeRenderPerf.tryUseGlowLight()) {
-      const vg = g.createRadialGradient(rx, ry - archH * 0.48, 2, rx, ry - archH * 0.48, archH * 0.56);
+      const vg = g.createRadialGradient(vx, vy, 1.5, vx, vy, archH * 0.58);
       vg.addColorStop(0, '#ffffff');
-      vg.addColorStop(0.32, col);
-      vg.addColorStop(1, 'rgba(8, 12, 24, 0.08)');
+      vg.addColorStop(0.28, col);
+      vg.addColorStop(0.75, 'rgba(12, 18, 34, 0.55)');
+      vg.addColorStop(1, 'rgba(8, 12, 24, 0.12)');
       g.globalAlpha = pulse;
       g.fillStyle = vg;
     } else {
-      g.globalAlpha = pulse * 0.62;
+      g.globalAlpha = pulse * 0.68;
       g.fillStyle = col;
     }
     g.beginPath();
+    g.ellipse(vx, vy, archW * 0.46, archH * 0.48, 0, 0, Math.PI * 2);
+    g.fill();
+
+    // Multi-ring swirling depth vortex + Fresnel shimmer arcs
+    g.globalAlpha = 0.88;
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 1.05;
+    g.beginPath();
+    g.ellipse(vx, vy, archW * 0.22, archH * 0.23, t * 2.2, 0, Math.PI * 1.45);
+    g.stroke();
+    g.strokeStyle = col;
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.ellipse(vx, vy, archW * 0.36, archH * 0.37, -t * 1.65, 0, Math.PI * 1.55);
+    g.stroke();
+    g.globalAlpha = 1;
+  } else {
+    g.fillStyle = 'rgba(10, 15, 28, 0.88)';
+    g.beginPath();
     g.ellipse(rx, ry - archH * 0.48, archW * 0.46, archH * 0.46, 0, 0, Math.PI * 2);
     g.fill();
-    g.globalAlpha = 0.85;
-    g.strokeStyle = col;
-    g.lineWidth = 1.2;
+    g.strokeStyle = '#334155';
+    g.lineWidth = 1.1;
     g.beginPath();
-    g.arc(rx, ry - archH * 0.48, archW * 0.34, t * 2.4, t * 2.4 + Math.PI * 1.45);
+    g.moveTo(rx - 5, ry - archH * 0.6); g.lineTo(rx + 5, ry - archH * 0.36);
+    g.moveTo(rx + 5, ry - archH * 0.6); g.lineTo(rx - 5, ry - archH * 0.36);
     g.stroke();
-  } else {
-    g.fillStyle = 'rgba(15,23,42,0.75)';
-    g.fillRect(rx - archW / 2 + 1, ry - archH + 2, archW - 2, archH - 2);
   }
+
+  // Faceted normal-lit stone archway pillars + brass rune channels + carved lintel
+  const leftP = rx - archW / 2 - 4.5;
+  const rightP = rx + archW / 2 - 1.5;
+  [leftP, rightP].forEach((px, sideIdx) => {
+    const pG = g.createLinearGradient(px, ry - archH, px + 6, ry - archH);
+    if (sideIdx === 0) {
+      pG.addColorStop(0, '#94a3b8');
+      pG.addColorStop(0.55, '#475569');
+      pG.addColorStop(1, '#1e293b');
+    } else {
+      pG.addColorStop(0, '#64748b');
+      pG.addColorStop(0.55, '#334155');
+      pG.addColorStop(1, '#0f172a');
+    }
+    g.fillStyle = '#090d16';
+    g.fillRect(px - 1, ry - archH - 1, 8, archH + 2);
+    g.fillStyle = pG;
+    g.fillRect(px, ry - archH, 6, archH);
+    // Inlaid brass capital & base plinth collars
+    g.fillStyle = '#c89b4b';
+    g.fillRect(px - 1, ry - 4, 8, 2.5);
+    g.fillRect(px - 1, ry - archH + 2, 8, 2.5);
+    // Incised glowing rune conduit
+    g.fillStyle = locked ? '#334155' : col;
+    g.globalAlpha = locked ? 0.45 : 0.72 + Math.sin(t * 4 + sideIdx) * 0.2;
+    g.fillRect(px + 2.3, ry - archH + 7, 1.4, archH - 14);
+    g.globalAlpha = 1;
+  });
+
+  // Carved arch crown lintel with keystone gem
+  const lintelY = ry - archH - 5.5;
+  const lG = g.createLinearGradient(leftP - 2, lintelY, leftP - 2, lintelY + 7);
+  lG.addColorStop(0, '#94a3b8');
+  lG.addColorStop(0.45, '#475569');
+  lG.addColorStop(1, '#1e293b');
+  g.fillStyle = '#090d16';
+  g.fillRect(leftP - 3, lintelY - 1, archW + 14, 9);
+  g.fillStyle = lG;
+  g.fillRect(leftP - 2, lintelY, archW + 12, 7);
+  // Brass trim rail
+  g.fillStyle = '#d4a84f';
+  g.fillRect(leftP - 1, lintelY + 5, archW + 10, 1.5);
+  // Keystone diamond jewel
+  g.fillStyle = '#090d16';
+  g.beginPath();
+  g.moveTo(rx, lintelY - 2.5);
+  g.lineTo(rx + 4.5, lintelY + 2.5);
+  g.lineTo(rx, lintelY + 7.5);
+  g.lineTo(rx - 4.5, lintelY + 2.5);
+  g.closePath();
+  g.fill();
+  g.fillStyle = locked ? '#64748b' : col;
+  g.beginPath();
+  g.moveTo(rx, lintelY - 1.2);
+  g.lineTo(rx + 3.0, lintelY + 2.5);
+  g.lineTo(rx, lintelY + 6.2);
+  g.lineTo(rx - 3.0, lintelY + 2.5);
+  g.closePath();
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.8)';
+  g.fillRect(rx - 0.8, lintelY + 0.5, 1.4, 1.6);
+
+  // NW Fresnel specular lip along crown
+  g.fillStyle = 'rgba(255,255,255,0.32)';
+  g.fillRect(leftP - 1, lintelY, (archW + 10) * 0.55, 1.0);
   g.restore();
 
   if (textFn) {
-    textFn(labelStr, rx, ry - archH - 10, locked ? '#94a3b8' : col, 'center');
+    textFn(labelStr, rx, ry - archH - 12, locked ? '#94a3b8' : col, 'center');
     if (subStr) {
-      textFn(subStr, rx, ry + Math.round(radius * ISO_ELLIPSE_Y) + 11, '#dbe4ff', 'center');
+      textFn(subStr, rx, ry + Math.round(radius * ISO_ELLIPSE_Y) + 12, '#dbe4ff', 'center');
     }
   }
+}
+
+/**
+ * Renders bespoke, multi-material 3/4 isometric architectural models for every
+ * Dry Harbor & Astrolabe Sanctum fixture (zero flat placeholder rectangles!).
+ */
+function drawIsoHarborFixture(
+  g: CanvasRenderingContext2D,
+  key: string,
+  x: number,
+  y: number,
+  color: string,
+  tNow: number,
+  hushHub: boolean
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  g.save();
+
+  if (key === 'pipe') {
+    // Bespoke Wright Cistern Rainwater Aqueduct Pipe + Brass Flanges + Pressure Dial + Rippled Catch-Basin
+    // Ground stone catch-basin with reflective rainwater
+    const bG = g.createLinearGradient(rx - 14, ry - 2, rx + 14, ry + 6);
+    bG.addColorStop(0, '#64748b');
+    bG.addColorStop(0.5, '#334155');
+    bG.addColorStop(1, '#0f172a');
+    g.fillStyle = '#080c14';
+    g.beginPath();
+    g.ellipse(rx, ry + 1, 14.5, 14.5 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = bG;
+    g.beginPath();
+    g.ellipse(rx, ry - 0.5, 13, 13 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.fill();
+    // Rippled reflective water inside basin
+    const wG = g.createRadialGradient(rx - 2, ry - 1.5, 1, rx, ry - 0.4, 9.8);
+    wG.addColorStop(0, hushHub ? '#64748b' : '#bae6fd');
+    wG.addColorStop(0.45, hushHub ? '#1e293b' : '#0284c7');
+    wG.addColorStop(1, '#082032');
+    g.fillStyle = wG;
+    g.beginPath();
+    g.ellipse(rx, ry - 0.4, 9.8, 9.8 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.fill();
+    // Concentric water ripple inside catch-basin
+    const dripRp = (tNow * 1.15) % 1;
+    g.strokeStyle = hushHub ? 'rgba(148,163,184,0.22)' : `rgba(224,242,254,${((1 - dripRp) * 0.72).toFixed(2)})`;
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.ellipse(rx, ry - 0.4, 1.5 + dripRp * 7.5, (1.5 + dripRp * 7.5) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.stroke();
+
+    // Vertical cast-iron & verdigris cylindrical pipe column (3-stop normal-lit metallic shading!)
+    const pG = g.createLinearGradient(rx - 7.5, ry - 40, rx + 7.5, ry - 40);
+    pG.addColorStop(0, '#7c93aa');
+    pG.addColorStop(0.28, '#415568');
+    pG.addColorStop(0.68, '#233040');
+    pG.addColorStop(1, '#0d1520');
+    g.fillStyle = '#070b12';
+    g.fillRect(rx - 8.5, ry - 41, 17, 40);
+    g.fillStyle = pG;
+    g.fillRect(rx - 7.2, ry - 40, 14.4, 38.5);
+    // Vertical specular highlight streak (metallic roughness sheen)
+    g.fillStyle = 'rgba(226, 240, 255, 0.26)';
+    g.fillRect(rx - 4.4, ry - 39, 1.8, 36.5);
+    // Subtle verdigris patina drip streaks near seams
+    g.fillStyle = 'rgba(94, 234, 212, 0.22)';
+    g.fillRect(rx + 1.8, ry - 26, 1.4, 9);
+    g.fillRect(rx - 2.6, ry - 14, 1.2, 7);
+
+    // Flared crown cap + curved elbow listening horn
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.ellipse(rx, ry - 40, 9.8, 4.2, 0, 0, Math.PI * 2);
+    g.fill();
+    const capG = g.createLinearGradient(rx - 9, ry - 42, rx + 9, ry - 38);
+    capG.addColorStop(0, '#fde68a');
+    capG.addColorStop(0.42, '#b48a46');
+    capG.addColorStop(1, '#4c3515');
+    g.fillStyle = capG;
+    g.beginPath();
+    g.ellipse(rx, ry - 40, 8.6, 3.6, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#0c1824';
+    g.beginPath();
+    g.ellipse(rx, ry - 40, 5.2, 2.0, 0, 0, Math.PI * 2);
+    g.fill();
+
+    // Three riveted Wright brass collar flanges
+    [ry - 32, ry - 19, ry - 7].forEach((fy) => {
+      const fG = g.createLinearGradient(rx - 10, fy, rx + 10, fy);
+      fG.addColorStop(0, '#fef08a');
+      fG.addColorStop(0.35, '#c89b4b');
+      fG.addColorStop(0.75, '#7a5824');
+      fG.addColorStop(1, '#3b280e');
+      g.fillStyle = '#080c14';
+      g.fillRect(rx - 10.2, fy - 1, 20.4, 5.4);
+      g.fillStyle = fG;
+      g.fillRect(rx - 9.2, fy, 18.4, 3.6);
+      // Corner rivets with catchlight
+      [-7.2, -2.5, 2.5, 7.2].forEach((rvx) => {
+        g.fillStyle = '#fef3c7';
+        g.fillRect(rx + rvx - 0.6, fy + 0.8, 1.2, 1.4);
+      });
+    });
+
+    // Brass pressure gauge dial mounted on mid-pipe + side listening spout
+    g.fillStyle = '#090d16';
+    g.fillRect(rx + 6.5, ry - 27.5, 6.2, 4.5);
+    g.fillStyle = '#b48a46';
+    g.fillRect(rx + 7, ry - 27, 5, 3.2);
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.arc(rx - 0.4, ry - 25.5, 4.6, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#d4a84f';
+    g.beginPath();
+    g.arc(rx - 0.4, ry - 25.5, 3.7, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = hushHub ? '#1e293b' : '#e0f2fe';
+    g.beginPath();
+    g.arc(rx - 0.4, ry - 25.5, 2.5, 0, Math.PI * 2);
+    g.fill();
+    // Animated pressure needle
+    const nAng = hushHub ? Math.PI * 0.8 : -0.6 + Math.sin(tNow * 3.1) * 0.55;
+    g.strokeStyle = '#ef4444';
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.moveTo(rx - 0.4, ry - 25.5);
+    g.lineTo(rx - 0.4 + Math.cos(nAng) * 2.1, ry - 25.5 + Math.sin(nAng) * 2.1);
+    g.stroke();
+
+    // Falling water droplet from spout into basin (when not Hush)
+    if (!hushHub) {
+      const dropY = ry - 22 + ((tNow * 1.15) % 1) * 21;
+      g.fillStyle = '#7fe0ff';
+      g.beginPath();
+      g.ellipse(rx + 10.5, dropY, 1.1, 2.1, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.fillRect(rx + 10.1, dropY - 1.0, 0.7, 0.9);
+    }
+
+    // Acoustic Keeper whisper rings echoing outward
+    const rp = (tNow * 0.85) % 1;
+    g.strokeStyle = hushHub ? 'rgba(157,180,217,0.22)' : `rgba(127,224,255,${((1 - rp) * 0.58).toFixed(2)})`;
+    g.lineWidth = 1.25;
+    g.beginPath();
+    g.ellipse(rx, ry - 22, 9 + rp * 20, (9 + rp * 20) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.stroke();
+  } else if (key === 'stash') {
+    // Iron-Banded Walnut Vault Chest on Carved Stone Plinth
+    const plG = g.createLinearGradient(rx - 14, ry - 2, rx + 14, ry + 5);
+    plG.addColorStop(0, '#475569');
+    plG.addColorStop(1, '#0f172a');
+    g.fillStyle = plG;
+    g.beginPath();
+    g.ellipse(rx, ry + 1, 14.5, 6.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#090d16';
+    g.fillRect(rx - 12.5, ry - 15.5, 25, 16);
+    const wG = g.createLinearGradient(rx - 11, ry - 14, rx + 11, ry - 1);
+    wG.addColorStop(0, '#8a5226');
+    wG.addColorStop(0.5, '#5c3114');
+    wG.addColorStop(1, '#2b1608');
+    g.fillStyle = wG;
+    g.fillRect(rx - 11, ry - 10, 22, 9.5);
+    // Vaulted arched lid
+    const lidG = g.createLinearGradient(rx - 11, ry - 19, rx + 11, ry - 10);
+    lidG.addColorStop(0, '#a86934');
+    lidG.addColorStop(0.55, '#6e3d19');
+    lidG.addColorStop(1, '#331a09');
+    g.fillStyle = lidG;
+    g.beginPath();
+    g.moveTo(rx - 12, ry - 10);
+    g.quadraticCurveTo(rx, ry - 21, rx + 12, ry - 10);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = '#090d16';
+    g.lineWidth = 1.2;
+    g.stroke();
+    // Brass binding straps & glowing golden seam
+    g.fillStyle = '#d4a84f';
+    g.fillRect(rx - 8.5, ry - 15, 2.6, 14.5);
+    g.fillRect(rx + 5.9, ry - 15, 2.6, 14.5);
+    g.fillStyle = '#fde047';
+    g.fillRect(rx - 11.5, ry - 11, 23, 1.8);
+    // Ornate lock clasp with amber glow
+    g.fillStyle = '#090d16';
+    g.fillRect(rx - 3.2, ry - 11.5, 6.4, 6.2);
+    g.fillStyle = '#ffe066';
+    g.fillRect(rx - 2.2, ry - 10.5, 4.4, 4.2);
+    g.fillStyle = '#090d16';
+    g.fillRect(rx - 0.7, ry - 9, 1.4, 2);
+    g.fillStyle = 'rgba(255,255,255,0.42)';
+    g.fillRect(rx - 9.5, ry - 14.5, 6, 1);
+  } else if (key === 'spite') {
+    // Obsidian Blood-Altar with Crimson Iron Spikes & Flickering Sacrificial Basin
+    const dG = g.createLinearGradient(rx - 14, ry - 4, rx + 14, ry + 6);
+    dG.addColorStop(0, '#3f1d2e');
+    dG.addColorStop(0.5, '#1b0f18');
+    dG.addColorStop(1, '#09060b');
+    g.fillStyle = '#070408';
+    g.beginPath();
+    g.ellipse(rx, ry + 1, 14.5, 6.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = dG;
+    g.beginPath();
+    g.ellipse(rx, ry - 0.8, 12.6, 5.2, 0, 0, Math.PI * 2);
+    g.fill();
+    // Side iron spikes
+    [-1, 1].forEach((s) => {
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.moveTo(rx + s * 8, ry - 2);
+      g.lineTo(rx + s * 13.5, ry - 17);
+      g.lineTo(rx + s * 5.2, ry - 9);
+      g.closePath();
+      g.fill();
+      g.fillStyle = s < 0 ? '#64748b' : '#334155';
+      g.beginPath();
+      g.moveTo(rx + s * 8.2, ry - 3);
+      g.lineTo(rx + s * 12.2, ry - 15);
+      g.lineTo(rx + s * 6, ry - 8.5);
+      g.closePath();
+      g.fill();
+    });
+    // Tapered obsidian pedestal
+    const obG = g.createLinearGradient(rx - 7, ry - 18, rx + 7, ry - 2);
+    obG.addColorStop(0, '#523446');
+    obG.addColorStop(0.45, '#251520');
+    obG.addColorStop(1, '#0d070c');
+    g.fillStyle = obG;
+    g.fillRect(rx - 7.5, ry - 16, 15, 14);
+    g.strokeStyle = '#ff5d6c';
+    g.lineWidth = 0.9;
+    g.strokeRect(rx - 4, ry - 12, 8, 6);
+    // Glowing crimson sacrificial ember bowl + floating flame
+    const fl = Math.sin(tNow * 7.5) * 1.6;
+    g.fillStyle = '#ff5d6c';
+    g.beginPath();
+    g.ellipse(rx, ry - 16.5, 8.2, 3.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ff3b5c';
+    g.beginPath();
+    g.moveTo(rx - 4.5, ry - 16.5);
+    g.lineTo(rx, ry - 27 + fl);
+    g.lineTo(rx + 4.5, ry - 16.5);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#ffe4e6';
+    g.beginPath();
+    g.moveTo(rx - 1.8, ry - 16.5);
+    g.lineTo(rx, ry - 22.5 + fl * 0.6);
+    g.lineTo(rx + 1.8, ry - 16.5);
+    g.closePath();
+    g.fill();
+  } else if (key === 'mirror') {
+    // Ornate Gilded Standing Cheval Mirror with Reflective Sky-Glass & Diagonal Specular Glint
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.ellipse(rx, ry + 1, 13, 5.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#4c1d3d';
+    g.beginPath();
+    g.ellipse(rx, ry, 11.2, 4.4, 0, 0, Math.PI * 2);
+    g.fill();
+    // Curved gilded brass easel legs
+    g.strokeStyle = '#b48a46';
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.moveTo(rx - 9.5, ry - 2); g.lineTo(rx - 8, ry - 22);
+    g.moveTo(rx + 9.5, ry - 2); g.lineTo(rx + 8, ry - 22);
+    g.stroke();
+    // Sculpted oval mirror frame
+    const frG = g.createLinearGradient(rx - 8.5, ry - 30, rx + 8.5, ry - 6);
+    frG.addColorStop(0, '#fef08a');
+    frG.addColorStop(0.5, '#c89b4b');
+    frG.addColorStop(1, '#5a3e16');
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.ellipse(rx, ry - 17, 9.2, 13.5, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = frG;
+    g.beginPath();
+    g.ellipse(rx, ry - 17, 8.0, 12.2, 0, 0, Math.PI * 2);
+    g.fill();
+    // Reflective glass face with animated Fresnel sheen
+    const glG = g.createLinearGradient(rx - 5, ry - 27, rx + 5, ry - 7);
+    glG.addColorStop(0, '#e0f2fe');
+    glG.addColorStop(0.45, '#38bdf8');
+    glG.addColorStop(0.85, '#0c4a6e');
+    glG.addColorStop(1, '#1e3a5f');
+    g.fillStyle = glG;
+    g.beginPath();
+    g.ellipse(rx, ry - 17, 5.9, 9.8, 0, 0, Math.PI * 2);
+    g.fill();
+    // Animated diagonal glint streak
+    const sh = Math.sin(tNow * 1.9) * 2.5;
+    g.fillStyle = 'rgba(255,255,255,0.52)';
+    g.beginPath();
+    g.moveTo(rx - 4, ry - 21 + sh);
+    g.lineTo(rx - 1, ry - 24 + sh);
+    g.lineTo(rx + 4, ry - 14 + sh);
+    g.lineTo(rx + 1.5, ry - 12 + sh);
+    g.closePath();
+    g.fill();
+    // Crown gem finial
+    g.fillStyle = '#7fe0ff';
+    g.beginPath();
+    g.arc(rx, ry - 30.2, 2.0, 0, Math.PI * 2);
+    g.fill();
+  } else if (key === 'forecast') {
+    // Roofed Timber Forecast Chalkboard & Pinned Quest Board Easel
+    g.fillStyle = '#090d16';
+    g.fillRect(rx - 14.5, ry - 28.5, 29, 21);
+    // Support posts
+    g.fillStyle = '#4a2e18';
+    g.fillRect(rx - 11.5, ry - 9, 3, 10);
+    g.fillRect(rx + 8.5, ry - 9, 3, 10);
+    // Dark slate chalkboard surface
+    const slG = g.createLinearGradient(rx - 12, ry - 26, rx + 12, ry - 9);
+    slG.addColorStop(0, '#27384c');
+    slG.addColorStop(1, '#111a26');
+    g.fillStyle = slG;
+    g.fillRect(rx - 12.5, ry - 26.5, 25, 17);
+    // Timber frame molding
+    g.strokeStyle = '#9c6639';
+    g.lineWidth = 1.6;
+    g.strokeRect(rx - 12.5, ry - 26.5, 25, 17);
+    // Chalk rain-lines + pinned parchment quest slips with red wax seals
+    g.strokeStyle = 'rgba(167, 243, 208, 0.72)';
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.moveTo(rx - 9.5, ry - 22.5); g.lineTo(rx - 1.5, ry - 22.5);
+    g.moveTo(rx - 9.5, ry - 18.8); g.lineTo(rx - 3.0, ry - 18.8);
+    g.moveTo(rx - 9.5, ry - 15.2); g.lineTo(rx - 4.5, ry - 15.2);
+    g.stroke();
+    // Pinned quests on right side
+    g.fillStyle = '#f2e6c9';
+    g.fillRect(rx + 1.5, ry - 24, 7.5, 6.2);
+    g.fillRect(rx + 2.5, ry - 16.5, 6.8, 5.8);
+    g.fillStyle = '#ef4444';
+    g.fillRect(rx + 4.4, ry - 23.6, 1.8, 1.8);
+    g.fillStyle = '#38bdf8';
+    g.fillRect(rx + 5.2, ry - 16.1, 1.8, 1.8);
+    // Pitched copper-trimmed rain eave roof
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.moveTo(rx - 16.5, ry - 26.5);
+    g.lineTo(rx, ry - 34);
+    g.lineTo(rx + 16.5, ry - 26.5);
+    g.closePath();
+    g.fill();
+    const rfG = g.createLinearGradient(rx - 15, ry - 33, rx + 15, ry - 26);
+    rfG.addColorStop(0, '#7c5330');
+    rfG.addColorStop(0.5, '#4c321d');
+    rfG.addColorStop(1, '#26180d');
+    g.fillStyle = rfG;
+    g.beginPath();
+    g.moveTo(rx - 15, ry - 27);
+    g.lineTo(rx, ry - 32.8);
+    g.lineTo(rx + 15, ry - 27);
+    g.closePath();
+    g.fill();
+    // Warm hanging brass lantern on corner
+    g.fillStyle = '#fde047';
+    g.beginPath();
+    g.arc(rx - 13.8, ry - 23.5, 2.0, 0, Math.PI * 2);
+    g.fill();
+  } else if (key === 'party') {
+    // Co-op Campfire: Faceted Stone Ring, Crossed Logs, Glowing Coals, Multi-Layer Flame & Tripod Kettle
+    const stCol = ['#64748b', '#475569', '#334155', '#526073', '#3b4a5e', '#4f5d70', '#2b3648', '#5c6b80'];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const sx = rx + Math.cos(a) * 10.5;
+      const sy = ry + Math.sin(a) * 4.8;
+      g.fillStyle = '#090d16';
+      g.beginPath();
+      g.arc(sx, sy, 3.6, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = stCol[i];
+      g.beginPath();
+      g.arc(sx - 0.3, sy - 0.4, 2.7, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Glowing ember bed + crossed charred timber logs
+    g.fillStyle = '#9a3412';
+    g.beginPath();
+    g.ellipse(rx, ry - 0.5, 7.2, 3.4, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#3b2416';
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(rx - 6.5, ry + 1.5); g.lineTo(rx + 6.5, ry - 2.5);
+    g.moveTo(rx + 6.5, ry + 1.5); g.lineTo(rx - 6.5, ry - 2.5);
+    g.stroke();
+    // Brass tripod legs & suspended kettle
+    g.strokeStyle = '#475569';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(rx - 10, ry + 1); g.lineTo(rx, ry - 22);
+    g.moveTo(rx + 10, ry + 1); g.lineTo(rx, ry - 22);
+    g.stroke();
+    g.fillStyle = '#1e293b';
+    g.beginPath();
+    g.arc(rx, ry - 12, 3.4, 0, Math.PI * 2);
+    g.fill();
+    // Animated multi-tone flame tongues
+    const fl = Math.sin(tNow * 9.2) * 2.1;
+    g.fillStyle = '#f97316';
+    g.beginPath();
+    g.moveTo(rx - 5.2, ry - 1);
+    g.lineTo(rx - 1, ry - 13 + fl);
+    g.lineTo(rx + 5.2, ry - 1);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#fde047';
+    g.beginPath();
+    g.moveTo(rx - 2.8, ry - 1);
+    g.lineTo(rx + 0.5, ry - 9.5 + fl * 0.7);
+    g.lineTo(rx + 2.8, ry - 1);
+    g.closePath();
+    g.fill();
+    // Rising cozy embers
+    const ep = (tNow * 1.4) % 1;
+    g.fillStyle = '#fef08a';
+    g.globalAlpha = 1 - ep;
+    g.fillRect(rx + Math.sin(tNow * 5) * 4, ry - 10 - ep * 16, 1.4, 1.4);
+    g.globalAlpha = 1;
+  } else if (key === 'leave') {
+    // Carved Harbor Waystone Signpost with Directional Planks, Rope Coil & Warm Lantern
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.ellipse(rx, ry + 1, 9.5, 4.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#475569';
+    g.beginPath();
+    g.ellipse(rx, ry - 0.3, 7.6, 3.2, 0, 0, Math.PI * 2);
+    g.fill();
+    const postG = g.createLinearGradient(rx - 3, ry - 26, rx + 3, ry - 26);
+    postG.addColorStop(0, '#9c6b3d');
+    postG.addColorStop(1, '#3b2412');
+    g.fillStyle = '#090d16';
+    g.fillRect(rx - 3.2, ry - 29, 6.4, 29);
+    g.fillStyle = postG;
+    g.fillRect(rx - 2.2, ry - 28, 4.4, 27);
+    // Directional arrow signpost boards
+    g.fillStyle = '#090d16';
+    g.beginPath();
+    g.moveTo(rx - 2, ry - 24); g.lineTo(rx + 12, ry - 24); g.lineTo(rx + 15.5, ry - 21); g.lineTo(rx + 12, ry - 18); g.lineTo(rx - 2, ry - 18);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#cbd5e1';
+    g.beginPath();
+    g.moveTo(rx - 1, ry - 23); g.lineTo(rx + 11.4, ry - 23); g.lineTo(rx + 14.2, ry - 21); g.lineTo(rx + 11.4, ry - 19); g.lineTo(rx - 1, ry - 19);
+    g.closePath();
+    g.fill();
+    // Hanging brass lantern on left arm
+    g.strokeStyle = '#64748b';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(rx - 2, ry - 25); g.lineTo(rx - 9, ry - 25); g.lineTo(rx - 9, ry - 21);
+    g.stroke();
+    g.fillStyle = '#fde68a';
+    g.beginPath();
+    g.arc(rx - 9, ry - 19.5, 2.3, 0, Math.PI * 2);
+    g.fill();
+    // Coiled mooring rope at base
+    g.strokeStyle = '#c4a47c';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.ellipse(rx + 5, ry + 0.5, 3.6, 1.8, 0, 0, Math.PI * 2);
+    g.stroke();
+  } else if (key === 'sandbox') {
+    // Wright Arcane Console Terminal with Holographic Matrix Display & Floating Prism
+    const bG = g.createLinearGradient(rx - 12, ry - 16, rx + 12, ry);
+    bG.addColorStop(0, '#64748b');
+    bG.addColorStop(0.45, '#252f44');
+    bG.addColorStop(1, '#0c111e');
+    g.fillStyle = '#090d16';
+    g.fillRect(rx - 11.5, ry - 18.5, 23, 19);
+    g.fillStyle = bG;
+    g.fillRect(rx - 10, ry - 17, 20, 16.5);
+    g.fillStyle = '#d4a84f';
+    g.fillRect(rx - 10.5, ry - 17.5, 21, 2);
+    // Glowing holographic angled screen
+    const scrG = g.createLinearGradient(rx - 8, ry - 14, rx + 8, ry - 5);
+    scrG.addColorStop(0, '#f472b6');
+    scrG.addColorStop(0.55, '#a855f7');
+    scrG.addColorStop(1, '#38bdf8');
+    g.fillStyle = scrG;
+    g.fillRect(rx - 7.5, ry - 13.5, 15, 8);
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    g.fillRect(rx - 6, ry - 12, 8, 1);
+    g.fillRect(rx - 6, ry - 9.8, 11, 1);
+    // Floating rotating hologram diamond
+    const hb = Math.sin(tNow * 3.8) * 1.6;
+    g.fillStyle = '#f5d0fe';
+    g.beginPath();
+    g.moveTo(rx, ry - 30 + hb);
+    g.lineTo(rx + 4.5, ry - 25 + hb);
+    g.lineTo(rx, ry - 20 + hb);
+    g.lineTo(rx - 4.5, ry - 25 + hb);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = '#38bdf8';
+    g.lineWidth = 1.0;
+    g.stroke();
+  } else {
+    // Graceful carved brass-and-stone fallback pedestal for any future fixture
+    const fG = g.createLinearGradient(rx - 10, ry - 16, rx + 10, ry);
+    fG.addColorStop(0, '#475569');
+    fG.addColorStop(1, '#111827');
+    g.fillStyle = fG;
+    g.fillRect(rx - 10, ry - 14, 20, 14);
+    g.fillStyle = color;
+    g.fillRect(rx - 8.5, ry - 16.5, 17, 3.2);
+    g.fillStyle = 'rgba(255,255,255,0.3)';
+    g.fillRect(rx - 8, ry - 16.5, 8, 1);
+  }
+
+  g.restore();
 }
 
 function drawIsoChest(
@@ -1175,7 +1808,75 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   if (Math.abs(camZoom - 1) > 0.001) g.scale(camZoom, camZoom);
   g.translate(-cam, -camY);
 
-  // 3. Textured 3/4 Isometric Arena Floor & Decals (2:1 dimetric vertex-lit slabs, elevations, stairs, outdoor skies)
+  // Collect nearby planar reflection anchors (player, co-op allies, lanterns/braziers, bosses/elites)
+  _reflectionAnchors.length = 0;
+  if (P) {
+    _reflectionAnchors.push({
+      x: P.x,
+      y: P.y,
+      r: 8,
+      h: 28,
+      color: '#cbd5e1',
+      alpha: 0.42
+    });
+  }
+  if (mpClient && mpClient.remotePlayers) {
+    const remotes = mpClient.remotePlayers;
+    for (const rk in remotes) {
+      const rp: any = remotes[rk];
+      if (!rp || rp.dead) continue;
+      if (rp.x < cam - 40 || rp.x > cam + viewW + 40 || rp.y < camY - 60 || rp.y > camY + viewH + 60) continue;
+      _reflectionAnchors.push({
+        x: rp.x,
+        y: rp.y,
+        r: 8,
+        h: 26,
+        color: '#93c5fd',
+        alpha: 0.34
+      });
+    }
+  }
+  let lightCount = 0;
+  for (let i = 0; i < ISO_PROPS.length && lightCount < 8; i++) {
+    const pr = ISO_PROPS[i];
+    if (!pr) continue;
+    const isLight =
+      pr.kind === 'brazier' ||
+      pr.kind === 'lantern' ||
+      pr.kind === 'crystal';
+    if (!isLight) continue;
+    if (pr.x < cam - 40 || pr.x > cam + viewW + 40 || pr.y < camY - 60 || pr.y > camY + viewH + 60) continue;
+    _reflectionAnchors.push({
+      x: pr.x,
+      y: pr.y,
+      r: pr.kind === 'brazier' ? 10 : 7,
+      h: 26,
+      color: pr.color || (pr.kind === 'crystal' ? '#7fe0ff' : '#ffb85c'),
+      alpha: 0.48,
+      glow: true
+    });
+    lightCount++;
+  }
+  let foeRefCount = 0;
+  for (let i = 0; i < foes.length && foeRefCount < 6; i++) {
+    const e = foes[i];
+    if (!e || e.dead || e.born > 0) continue;
+    if (e.x < cam - 30 || e.x > cam + viewW + 30 || e.y < camY - 50 || e.y > camY + viewH + 50) continue;
+    const isBossOrElite = e.type === 'boss' || (e.rarity || 0) >= 2;
+    if (!isBossOrElite && Math.hypot(e.x - (P ? P.x : cam + viewW * 0.5), e.y - (P ? P.y : camY + viewH * 0.5)) > 160) continue;
+    _reflectionAnchors.push({
+      x: e.x,
+      y: e.y,
+      r: e.type === 'boss' ? 14 : 9,
+      h: e.type === 'boss' ? 40 : 26,
+      color: e.type === 'boss' ? '#f59e0b' : '#f87171',
+      alpha: e.type === 'boss' ? 0.36 : 0.24,
+      glow: e.type === 'boss'
+    });
+    foeRefCount++;
+  }
+
+  // 3. Textured 3/4 Isometric Arena Floor & Decals (2:1 dimetric vertex-lit slabs, elevations, stairs, outdoor skies, planar reflections)
   drawIsoArenaFloor(
     g,
     WW,
@@ -1192,7 +1893,8 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       corridors: S.mode === 'run' && Array.isArray(S.zoneRooms) && S.zoneRooms.length > 0 ? S.zoneCorridors : undefined,
       actThemeId: S.mode === 'run' ? S.actThemeId || S.region : undefined,
       elevations: elevZones,
-      stairs: stairZones
+      stairs: stairZones,
+      reflectionAnchors: _reflectionAnchors
     }
   );
 
@@ -1645,30 +2347,48 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (hasHearth && n.vessa) {
       const hx = n.vessa.x + 38, hy = n.vessa.y + 8;
       if (hx >= viewL && hx <= viewR && hy >= viewT && hy <= viewB) {
-        pushIsoLight(hx, hy - 12, 82, '#ff9a47', 0.26 + Math.sin(tNow * 5) * 0.04);
+        pushIsoLight(hx, hy - 12, 88, '#ff9a47', 0.28 + Math.sin(tNow * 5) * 0.04);
         drawables.push({
           sortY: hy,
           draw: (ctx2d) => {
-            drawIsoShadow(ctx2d, hx, hy, 12, 0, 0.45);
-            ctx2d.fillStyle = '#2d2320';
-            ctx2d.fillRect(Math.round(hx - 10), Math.round(hy - 10), 20, 10);
-            ctx2d.fillStyle = '#473732';
-            ctx2d.fillRect(Math.round(hx - 11), Math.round(hy - 12), 22, 3);
-            const fl = Math.sin(tNow * 9) * 2;
+            drawIsoShadow(ctx2d, hx, hy, 14, 1.5, 0.52);
+            const stG = ctx2d.createLinearGradient(hx - 12, hy - 13, hx + 12, hy);
+            stG.addColorStop(0, '#6b534a');
+            stG.addColorStop(0.5, '#3b2d28');
+            stG.addColorStop(1, '#18110f');
+            ctx2d.fillStyle = '#090706';
+            ctx2d.fillRect(Math.round(hx - 12), Math.round(hy - 13), 24, 13);
+            ctx2d.fillStyle = stG;
+            ctx2d.fillRect(Math.round(hx - 11), Math.round(hy - 12), 22, 11);
+            // Iron hearth grate bars + glowing ember bed
+            ctx2d.fillStyle = '#9a3412';
+            ctx2d.fillRect(Math.round(hx - 8), Math.round(hy - 10), 16, 4);
+            ctx2d.fillStyle = '#1e293b';
+            [-5, -1, 3, 7].forEach((bx) => ctx2d.fillRect(Math.round(hx + bx - 1), Math.round(hy - 12), 1.5, 6));
+            // Beveled mantle lip
+            ctx2d.fillStyle = '#8b7266';
+            ctx2d.fillRect(Math.round(hx - 12.5), Math.round(hy - 13.5), 25, 2.5);
+            const fl = Math.sin(tNow * 9.1) * 2.2;
             ctx2d.fillStyle = '#ff7a3d';
             ctx2d.beginPath();
-            ctx2d.moveTo(hx - 5, hy - 11);
-            ctx2d.lineTo(hx, hy - 22 + fl);
-            ctx2d.lineTo(hx + 5, hy - 11);
+            ctx2d.moveTo(hx - 6, hy - 12);
+            ctx2d.lineTo(hx - 1, hy - 25 + fl);
+            ctx2d.lineTo(hx + 6, hy - 12);
             ctx2d.closePath();
             ctx2d.fill();
             ctx2d.fillStyle = '#ffe066';
             ctx2d.beginPath();
-            ctx2d.moveTo(hx - 2.5, hy - 11);
-            ctx2d.lineTo(hx, hy - 17 + fl * 0.6);
-            ctx2d.lineTo(hx + 2.5, hy - 11);
+            ctx2d.moveTo(hx - 3, hy - 12);
+            ctx2d.lineTo(hx, hy - 19 + fl * 0.65);
+            ctx2d.lineTo(hx + 3, hy - 12);
             ctx2d.closePath();
             ctx2d.fill();
+            // Rising spark mote
+            const sp = (tNow * 1.3) % 1;
+            ctx2d.fillStyle = '#fef08a';
+            ctx2d.globalAlpha = 1 - sp;
+            ctx2d.fillRect(hx + Math.sin(tNow * 6) * 4, hy - 18 - sp * 14, 1.4, 1.4);
+            ctx2d.globalAlpha = 1;
           }
         });
       }
@@ -1677,22 +2397,42 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     if (storyActNum >= 2 && n.blacksmith) {
       const gx = n.blacksmith.x + 34, gy = n.blacksmith.y - 4;
       if (gx >= viewL && gx <= viewR && gy >= viewT && gy <= viewB) {
-        pushIsoLight(gx, gy - 14, 52, '#7fe0ff', 0.2);
+        pushIsoLight(gx, gy - 14, 58, '#7fe0ff', 0.24);
         drawables.push({
           sortY: gy,
           draw: (ctx2d) => {
-            drawIsoShadow(ctx2d, gx, gy, 8, 0, 0.4);
-            ctx2d.fillStyle = '#242c3c';
-            ctx2d.fillRect(Math.round(gx - 5), Math.round(gy - 10), 10, 10);
-            const bob = Math.sin(tNow * 2.5) * 1.6;
-            ctx2d.fillStyle = 'rgba(189,239,255,0.8)';
+            drawIsoShadow(ctx2d, gx, gy, 10, 1.2, 0.46);
+            // Brass cradle pedestal
+            const pdG = ctx2d.createLinearGradient(gx - 7, gy - 11, gx + 7, gy);
+            pdG.addColorStop(0, '#c89b4b');
+            pdG.addColorStop(0.5, '#6b4f26');
+            pdG.addColorStop(1, '#261a0b');
+            ctx2d.fillStyle = '#090d16';
+            ctx2d.fillRect(Math.round(gx - 6.5), Math.round(gy - 11), 13, 11);
+            ctx2d.fillStyle = pdG;
+            ctx2d.fillRect(Math.round(gx - 5.5), Math.round(gy - 10), 11, 9.5);
+            // Floating multi-faceted glass prism with rainbow Fresnel edge
+            const bob = Math.sin(tNow * 2.5) * 1.8;
+            ctx2d.save();
+            ctx2d.fillStyle = 'rgba(127, 224, 255, 0.85)';
             ctx2d.beginPath();
-            ctx2d.moveTo(gx, gy - 25 + bob);
-            ctx2d.lineTo(gx + 6, gy - 14 + bob);
-            ctx2d.lineTo(gx, gy - 10 + bob);
-            ctx2d.lineTo(gx - 6, gy - 14 + bob);
+            ctx2d.moveTo(gx, gy - 28 + bob);
+            ctx2d.lineTo(gx + 6.5, gy - 16 + bob);
+            ctx2d.lineTo(gx, gy - 11 + bob);
+            ctx2d.lineTo(gx - 6.5, gy - 16 + bob);
             ctx2d.closePath();
             ctx2d.fill();
+            ctx2d.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx2d.beginPath();
+            ctx2d.moveTo(gx, gy - 28 + bob);
+            ctx2d.lineTo(gx - 6.5, gy - 16 + bob);
+            ctx2d.lineTo(gx, gy - 16 + bob);
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.strokeStyle = '#e0f2fe';
+            ctx2d.lineWidth = 0.9;
+            ctx2d.stroke();
+            ctx2d.restore();
           }
         });
       }
@@ -1704,18 +2444,39 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         drawables.push({
           sortY: ly,
           draw: (ctx2d) => {
-            drawIsoShadow(ctx2d, lx, ly, 9, 0, 0.4);
-            ctx2d.fillStyle = '#473429';
-            ctx2d.fillRect(Math.round(lx - 8), Math.round(ly - 8), 16, 8);
-            ctx2d.fillStyle = '#e2d7c3';
-            ctx2d.fillRect(Math.round(lx - 6), Math.round(ly - 11), 12, 4);
+            drawIsoShadow(ctx2d, lx, ly, 11, 1, 0.44);
+            const wdG = ctx2d.createLinearGradient(lx - 9, ly - 10, lx + 9, ly);
+            wdG.addColorStop(0, '#7c5330');
+            wdG.addColorStop(1, '#2b180b');
+            ctx2d.fillStyle = '#090d16';
+            ctx2d.fillRect(Math.round(lx - 9.5), Math.round(ly - 10), 19, 10);
+            ctx2d.fillStyle = wdG;
+            ctx2d.fillRect(Math.round(lx - 8.5), Math.round(ly - 9), 17, 8.5);
+            // Open illuminated ledger folio + ink quill
+            ctx2d.fillStyle = '#f2e6c9';
+            ctx2d.beginPath();
+            ctx2d.moveTo(lx - 7.5, ly - 11.5);
+            ctx2d.lineTo(lx, ly - 10);
+            ctx2d.lineTo(lx + 7.5, ly - 11.5);
+            ctx2d.lineTo(lx + 6.5, ly - 7.5);
+            ctx2d.lineTo(lx, ly - 6.5);
+            ctx2d.lineTo(lx - 6.5, ly - 7.5);
+            ctx2d.closePath();
+            ctx2d.fill();
             ctx2d.fillStyle = '#a389f4';
-            ctx2d.fillRect(Math.round(lx - 4), Math.round(ly - 10), 8, 1);
+            ctx2d.fillRect(Math.round(lx - 5.2), Math.round(ly - 10), 3.6, 1.2);
+            ctx2d.fillRect(Math.round(lx + 1.8), Math.round(ly - 10), 3.6, 1.2);
+            ctx2d.strokeStyle = '#ffffff';
+            ctx2d.lineWidth = 0.9;
+            ctx2d.beginPath();
+            ctx2d.moveTo(lx + 5, ly - 10);
+            ctx2d.lineTo(lx + 9, ly - 17);
+            ctx2d.stroke();
           }
         });
       }
     }
-    // Vow visual motif markers around plaza floor (Seal rivets / Fall blooms / Return prisms)
+    // Vow visual motif markers around plaza floor (Seal bolted plates / Fall blooms / Return prism sigil)
     if (activeVowId && n.forecast) {
       const mx = n.forecast.x, my = n.forecast.y + 34;
       if (mx >= viewL && mx <= viewR && my >= viewT && my <= viewB) {
@@ -1723,36 +2484,55 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
           sortY: my - 40,
           draw: (ctx2d) => {
             ctx2d.save();
-            ctx2d.globalAlpha = 0.72;
+            ctx2d.globalAlpha = 0.88;
             if (activeVowId === 'seal') {
-              // Brass clamp plate bolted to harbor boards
-              ctx2d.fillStyle = '#6b4f26';
-              ctx2d.fillRect(Math.round(mx - 16), Math.round(my - 4), 32, 8);
-              ctx2d.fillStyle = '#f2c14e';
-              ctx2d.fillRect(Math.round(mx - 13), Math.round(my - 1), 3, 3);
-              ctx2d.fillRect(Math.round(mx + 10), Math.round(my - 1), 3, 3);
+              const pG = ctx2d.createLinearGradient(mx - 17, my - 5, mx + 17, my + 5);
+              pG.addColorStop(0, '#c89b4b');
+              pG.addColorStop(0.5, '#6b4f26');
+              pG.addColorStop(1, '#36260f');
+              ctx2d.fillStyle = '#090d16';
+              ctx2d.fillRect(Math.round(mx - 18), Math.round(my - 5), 36, 10);
+              ctx2d.fillStyle = pG;
+              ctx2d.fillRect(Math.round(mx - 16.5), Math.round(my - 4), 33, 8);
+              [-13, -4, 4, 13].forEach((rx0) => {
+                ctx2d.fillStyle = '#fef08a';
+                ctx2d.fillRect(Math.round(mx + rx0 - 1.2), Math.round(my - 1.2), 2.4, 2.4);
+              });
             } else if (activeVowId === 'fall') {
-              // Luminous moss & Rain-bloom petals creeping over decking
+              ctx2d.fillStyle = '#0f3b35';
+              ctx2d.beginPath();
+              ctx2d.ellipse(mx, my, 19, 9.5, 0, 0, Math.PI * 2);
+              ctx2d.fill();
               ctx2d.fillStyle = '#1f5e54';
               ctx2d.beginPath();
-              ctx2d.ellipse(mx, my, 18, 9, 0, 0, Math.PI * 2);
+              ctx2d.ellipse(mx - 1, my - 1, 15, 7, 0, 0, Math.PI * 2);
               ctx2d.fill();
-              ctx2d.fillStyle = '#63e2c6';
               for (let i = -2; i <= 2; i++) {
+                const bx0 = mx + i * 6.5;
+                const by0 = my + Math.sin(i * 1.9 + tNow * 2) * 2.4;
+                ctx2d.fillStyle = '#63e2c6';
                 ctx2d.beginPath();
-                ctx2d.arc(mx + i * 7, my + Math.sin(i * 1.9 + tNow * 2) * 2.5, 2.2, 0, Math.PI * 2);
+                ctx2d.arc(bx0, by0, 2.4, 0, Math.PI * 2);
                 ctx2d.fill();
+                ctx2d.fillStyle = '#ffffff';
+                ctx2d.fillRect(bx0 - 0.6, by0 - 0.6, 1.2, 1.2);
               }
             } else {
-              // Inverted blue sluice prism sigil chalked on plaza stone
-              ctx2d.strokeStyle = '#7fe0ff';
-              ctx2d.lineWidth = 1.4;
+              ctx2d.strokeStyle = 'rgba(127, 224, 255, 0.36)';
+              ctx2d.lineWidth = 3.2;
               ctx2d.beginPath();
-              ctx2d.moveTo(mx - 14, my - 5);
-              ctx2d.lineTo(mx + 14, my - 5);
-              ctx2d.lineTo(mx, my + 10);
+              ctx2d.moveTo(mx - 15, my - 5);
+              ctx2d.lineTo(mx + 15, my - 5);
+              ctx2d.lineTo(mx, my + 11);
               ctx2d.closePath();
               ctx2d.stroke();
+              ctx2d.strokeStyle = '#7fe0ff';
+              ctx2d.lineWidth = 1.3;
+              ctx2d.stroke();
+              ctx2d.fillStyle = '#e0f2fe';
+              ctx2d.beginPath();
+              ctx2d.arc(mx, my + 1, 2.2, 0, Math.PI * 2);
+              ctx2d.fill();
             }
             ctx2d.restore();
           }
@@ -1760,7 +2540,7 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       }
     }
 
-    // Interactive Harbor Fixtures (quiet stall/fixture silhouettes when far; crisp label on approach!)
+    // Interactive Harbor Fixtures (every fixture has its own bespoke PBR 3/4 model!)
     const fixtures: { key: string; label: string; color: string }[] = [
       { key: 'stash', label: 'SHARED STASH', color: '#ffe066' },
       { key: 'spite', label: 'SPITE ALTAR', color: '#ff5d6c' },
@@ -1779,44 +2559,26 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
       const near = dP < 48;
       const showName = dP < 130;
       const fxElev = elevAt(pos.x, pos.y);
-      if (fx.key === 'party' || fx.key === 'spite' || fx.key === 'mirror' || fx.key === 'pipe') {
-        pushIsoLight(pos.x, pos.y - 8 - fxElev, fx.key === 'pipe' ? 54 : 64, fx.color, fx.key === 'pipe' ? 0.16 : 0.22);
+      if (fx.key === 'party' || fx.key === 'spite' || fx.key === 'mirror' || fx.key === 'pipe' || fx.key === 'sandbox') {
+        pushIsoLight(pos.x, pos.y - 10 - fxElev, fx.key === 'pipe' ? 62 : 70, fx.key === 'party' ? '#ff9a47' : fx.color, fx.key === 'pipe' ? 0.2 : 0.25);
       }
       drawables.push({
         sortY: pos.y,
         elevY: fxElev,
         draw: (ctx2d) => {
-          drawIsoShadow(ctx2d, pos.x, pos.y, 11, 0, 0.45);
-          ctx2d.save();
-          if (fx.key === 'pipe') {
-            // Bespoke brass rainwater drainage pipe with acoustic echo rings
-            ctx2d.fillStyle = '#314154';
-            ctx2d.fillRect(Math.round(pos.x - 6), Math.round(pos.y - 34), 12, 34);
-            ctx2d.fillStyle = '#b48a59';
-            ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 26), 16, 4);
-            ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 12), 16, 4);
-            const rp = (tNow * 0.9) % 1;
-            ctx2d.strokeStyle = hushHub ? 'rgba(157,180,217,0.3)' : `rgba(127,224,255,${(1 - rp) * 0.55})`;
-            ctx2d.lineWidth = 1.2;
-            ctx2d.beginPath();
-            ctx2d.ellipse(pos.x, pos.y - 20, 8 + rp * 18, (8 + rp * 18) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-            ctx2d.stroke();
-          } else {
-            ctx2d.fillStyle = '#253147';
-            ctx2d.fillRect(Math.round(pos.x - 10), Math.round(pos.y - 14), 20, 14);
-            ctx2d.fillStyle = fx.color;
-            ctx2d.fillRect(Math.round(pos.x - 8), Math.round(pos.y - 16), 16, 4);
-          }
+          drawIsoShadow(ctx2d, pos.x, pos.y + 1, fx.key === 'pipe' ? 15 : 13, 1.8, 0.52);
+          drawIsoHarborFixture(ctx2d, fx.key, pos.x, pos.y, fx.color, tNow, hushHub);
           if (near) {
+            ctx2d.save();
             ctx2d.strokeStyle = fx.color;
             ctx2d.lineWidth = 1.4;
             ctx2d.beginPath();
-            ctx2d.ellipse(pos.x, pos.y, 18, 18 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+            ctx2d.ellipse(pos.x, pos.y + 1, 18.5, 18.5 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
             ctx2d.stroke();
+            ctx2d.restore();
           }
-          ctx2d.restore();
-          if (showName) text(fx.label, pos.x, pos.y - (fx.key === 'pipe' ? 40 : 22), fx.color, 'center');
-          if (near) text(`[${useKey}]`, pos.x, pos.y + 12, '#ffffff', 'center');
+          if (showName) text(fx.label, pos.x, pos.y - (fx.key === 'pipe' ? 48 : fx.key === 'forecast' ? 38 : fx.key === 'mirror' ? 35 : fx.key === 'leave' ? 33 : fx.key === 'sandbox' ? 35 : 27), fx.color, 'center');
+          if (near) text(`[${useKey}]`, pos.x, pos.y + 13, '#ffffff', 'center');
         }
       });
     });
@@ -1872,39 +2634,78 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   if (S.mode === 'endgame_hub' && ENDGAME_HUB_ISO?.nodes) {
     const en = ENDGAME_HUB_ISO.nodes;
 
-    // Central Spinning Astrolabe Map Device
+    // Central Spinning Astrolabe Map Device (Stepped marble/brass dais + triple shaded armillary rings + Fresnel core!)
     if (en.mapDevice) {
       const mp = en.mapDevice;
       const near = P && Math.hypot(P.x - mp.x, P.y - mp.y) < 62;
       const mpElev = elevAt(mp.x, mp.y);
-      pushIsoLight(mp.x, mp.y - 16 - mpElev, 128, '#c084fc', 0.34);
+      pushIsoLight(mp.x, mp.y - 18 - mpElev, 144, '#c084fc', 0.38);
       drawables.push({
         sortY: mp.y,
         elevY: mpElev,
         draw: (ctx2d) => {
-          drawIsoShadow(ctx2d, mp.x, mp.y, 34, 0, 0.5);
+          drawIsoShadow(ctx2d, mp.x, mp.y + 1, 36, 2.5, 0.56);
           ctx2d.save();
-          ctx2d.strokeStyle = '#c084fc';
-          ctx2d.lineWidth = 2;
+          // Stepped octagonal marble & brass base dais
+          const dG = ctx2d.createLinearGradient(mp.x - 34, mp.y - 10, mp.x + 34, mp.y + 12);
+          dG.addColorStop(0, '#475569');
+          dG.addColorStop(0.5, '#1e293b');
+          dG.addColorStop(1, '#0b1120');
+          ctx2d.fillStyle = dG;
           ctx2d.beginPath();
-          ctx2d.ellipse(mp.x, mp.y, 32, 32 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-          ctx2d.stroke();
-          // Rotating brass astrolabe armillary rings
-          ctx2d.strokeStyle = '#ffe066';
+          ctx2d.ellipse(mp.x, mp.y, 34, 34 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.strokeStyle = '#c89b4b';
           ctx2d.lineWidth = 1.6;
+          ctx2d.stroke();
+          // Inner astral dial inlay
+          const dialG = ctx2d.createRadialGradient(mp.x, mp.y - 1, 2, mp.x, mp.y, 26);
+          dialG.addColorStop(0, '#312e81');
+          dialG.addColorStop(0.6, '#1e1b4b');
+          dialG.addColorStop(1, '#090d16');
+          ctx2d.fillStyle = dialG;
           ctx2d.beginPath();
-          ctx2d.ellipse(mp.x, mp.y - 16, 18, 12, tNow * 0.9, 0, Math.PI * 2);
+          ctx2d.ellipse(mp.x, mp.y - 1, 26, 26 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.strokeStyle = '#c084fc';
+          ctx2d.lineWidth = 1.1;
+          ctx2d.stroke();
+          // Volumetric vertical light pillar
+          if (activeRenderPerf.tryUseGlowLight()) {
+            const bm = ctx2d.createLinearGradient(mp.x, mp.y - 18, mp.x, mp.y - 52);
+            bm.addColorStop(0, 'rgba(192,132,252,0.42)');
+            bm.addColorStop(1, 'rgba(192,132,252,0)');
+            ctx2d.fillStyle = bm;
+            ctx2d.fillRect(mp.x - 10, mp.y - 52, 20, 34);
+          }
+          // Triple counter-rotating shaded brass/silver/cyan armillary rings
+          const cx0 = mp.x, cy0 = mp.y - 18;
+          ctx2d.strokeStyle = '#fde68a';
+          ctx2d.lineWidth = 1.9;
+          ctx2d.beginPath();
+          ctx2d.ellipse(cx0, cy0, 20, 12.5, tNow * 0.85, 0, Math.PI * 2);
           ctx2d.stroke();
           ctx2d.strokeStyle = '#7fe0ff';
+          ctx2d.lineWidth = 1.5;
           ctx2d.beginPath();
-          ctx2d.ellipse(mp.x, mp.y - 16, 12, 18, -tNow * 1.2, 0, Math.PI * 2);
+          ctx2d.ellipse(cx0, cy0, 13, 19.5, -tNow * 1.18, 0, Math.PI * 2);
           ctx2d.stroke();
-          ctx2d.fillStyle = '#f5d0fe';
+          ctx2d.strokeStyle = '#c084fc';
+          ctx2d.lineWidth = 1.2;
           ctx2d.beginPath();
-          ctx2d.arc(mp.x, mp.y - 16, 4.5, 0, Math.PI * 2);
+          ctx2d.ellipse(cx0, cy0, 15, 7, tNow * 1.6, 0, Math.PI * 2);
+          ctx2d.stroke();
+          // Shaded luminous star-orb core
+          const orbG = ctx2d.createRadialGradient(cx0 - 1.5, cy0 - 1.5, 0.8, cx0, cy0, 6.2);
+          orbG.addColorStop(0, '#ffffff');
+          orbG.addColorStop(0.45, '#f0abfc');
+          orbG.addColorStop(1, '#581c87');
+          ctx2d.fillStyle = orbG;
+          ctx2d.beginPath();
+          ctx2d.arc(cx0, cy0, 5.8, 0, Math.PI * 2);
           ctx2d.fill();
           ctx2d.restore();
-          text('ASTROLABE MAP DEVICE', mp.x, mp.y - 42, '#ffe066', 'center');
+          text('ASTROLABE MAP DEVICE', mp.x, mp.y - 46, '#ffe066', 'center');
           if (near) text(`[${useKey}] CHART ASTROLABE`, mp.x, mp.y + 24, '#ffffff', 'center');
         }
       });
@@ -2039,10 +2840,9 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         sortY: sp.y,
         elevY: elevAt(sp.x, sp.y),
         draw: (ctx2d) => {
-          drawIsoShadow(ctx2d, sp.x, sp.y, 11, 0, 0.45);
-          box(sp.x - 10, sp.y - 14, 20, 14, '#3b2f1e');
-          box(sp.x - 9, sp.y - 16, 18, 4, '#ffe066');
-          text('SHARED STASH', sp.x, sp.y - 22, '#ffe066', 'center');
+          drawIsoShadow(ctx2d, sp.x, sp.y + 1, 13, 1.5, 0.5);
+          drawIsoHarborFixture(ctx2d, 'stash', sp.x, sp.y, '#ffe066', tNow, false);
+          text('SHARED STASH', sp.x, sp.y - 26, '#ffe066', 'center');
           if (near) text(`[${useKey}]`, sp.x, sp.y + 12, '#ffffff', 'center');
         }
       });
@@ -2055,10 +2855,36 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         sortY: tp.y,
         elevY: elevAt(tp.x, tp.y),
         draw: (ctx2d) => {
-          drawIsoShadow(ctx2d, tp.x, tp.y, 10, 0, 0.45);
-          box(tp.x - 7, tp.y - 16, 14, 16, '#312e81');
-          box(tp.x - 9, tp.y - 19, 18, 4, '#ffe066');
-          text('TRIUMPHS RECORD', tp.x, tp.y - 26, '#ffe066', 'center');
+          drawIsoShadow(ctx2d, tp.x, tp.y + 1, 12, 1.5, 0.5);
+          ctx2d.save();
+          // Fluted marble & brass pedestal with crimson velvet runner and open gilded chronicle
+          const pdG = ctx2d.createLinearGradient(tp.x - 8, tp.y - 18, tp.x + 8, tp.y);
+          pdG.addColorStop(0, '#6366f1');
+          pdG.addColorStop(0.45, '#312e81');
+          pdG.addColorStop(1, '#1e1b4b');
+          ctx2d.fillStyle = '#090d16';
+          ctx2d.fillRect(Math.round(tp.x - 8.5), Math.round(tp.y - 18), 17, 18);
+          ctx2d.fillStyle = pdG;
+          ctx2d.fillRect(Math.round(tp.x - 7), Math.round(tp.y - 17), 14, 16);
+          // Velvet crimson strip + brass trims
+          ctx2d.fillStyle = '#991b1b';
+          ctx2d.fillRect(Math.round(tp.x - 3), Math.round(tp.y - 16), 6, 13);
+          ctx2d.fillStyle = '#fde68a';
+          ctx2d.fillRect(Math.round(tp.x - 10), Math.round(tp.y - 20.5), 20, 3.2);
+          // Open golden chronicle book pages
+          ctx2d.fillStyle = '#f8fafc';
+          ctx2d.beginPath();
+          ctx2d.moveTo(tp.x - 8, tp.y - 22.5);
+          ctx2d.lineTo(tp.x, tp.y - 20.5);
+          ctx2d.lineTo(tp.x + 8, tp.y - 22.5);
+          ctx2d.lineTo(tp.x + 7, tp.y - 18.5);
+          ctx2d.lineTo(tp.x - 7, tp.y - 18.5);
+          ctx2d.closePath();
+          ctx2d.fill();
+          ctx2d.fillStyle = '#fde047';
+          ctx2d.fillRect(Math.round(tp.x - 0.8), Math.round(tp.y - 27 + Math.sin(tNow * 3) * 1.2), 1.6, 3.2);
+          ctx2d.restore();
+          text('TRIUMPHS RECORD', tp.x, tp.y - 31, '#ffe066', 'center');
           if (near) text(`[${useKey}]`, tp.x, tp.y + 12, '#ffffff', 'center');
         }
       });

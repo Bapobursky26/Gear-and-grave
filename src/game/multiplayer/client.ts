@@ -22,6 +22,7 @@ import {
   type TradeSessionState
 } from './protocol';
 import { checkSemVerCompat } from '../version';
+import { sanitizeAstrolabeChart, type AstrolabeChartState } from '../astrolabeChart';
 
 interface MotionSample {
   at: number; // local performance.now() timestamp
@@ -89,6 +90,16 @@ function normalizeServerHttpBase(raw: string): string {
   try {
     const u = new URL(candidate);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(u.hostname);
+    // Prevent plaintext http/ws downgrade when app is running over HTTPS
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.protocol === 'https:' &&
+      u.protocol === 'http:' &&
+      !isLocalHost
+    ) {
+      return '';
+    }
     return u.origin;
   } catch {
     return '';
@@ -166,6 +177,9 @@ export class MultiplayerClient {
   public remotePlayers: Record<string, PlayerPresence> = {};
   public sharedDrops: Record<string, SharedGroundDrop> = {};
   public hubPortals: Record<string, SharedAstrolabePortal> = {};
+  public hostAstrolabeChart: AstrolabeChartState | null = null;
+  public hostAstrolabeChartHostId = '';
+  public hostAstrolabeChartHostName = '';
   public publicRooms: RoomSummary[] = [];
   public chatLog: { name: string; text: string; at: number }[] = [];
   public activeTrade: TradeSessionState | null = null;
@@ -369,7 +383,12 @@ export class MultiplayerClient {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 25000);
-      const r = await fetch(`${httpBase}/api/health`, { signal: ctrl.signal });
+      const r = await fetch(`${httpBase}/api/health`, {
+        signal: ctrl.signal,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store'
+      });
       clearTimeout(timer);
       if (!r.ok) {
         return { ok: false, error: `Server returned HTTP ${r.status}.` };
@@ -501,7 +520,11 @@ export class MultiplayerClient {
     const httpBase = this.getResolvedHttpBase();
     if (httpBase) {
       try {
-        const r = await fetch(`${httpBase}/api/mp/rooms`);
+        const r = await fetch(`${httpBase}/api/mp/rooms`, {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          cache: 'no-store'
+        });
         if (r.ok) {
           const data = await r.json();
           if (Array.isArray(data?.rooms)) {
@@ -523,7 +546,8 @@ export class MultiplayerClient {
     zoneId: string,
     areaLvl: number,
     localPlayer: Omit<PlayerPresence, 'role' | 'updatedAt'>,
-    zoneSeeds?: Record<string, number>
+    zoneSeeds?: Record<string, number>,
+    astrolabeChart?: AstrolabeChartState | null
   ): void {
     this.manualDisconnect = false;
     this.clearReconnectTimer();
@@ -540,6 +564,7 @@ export class MultiplayerClient {
         zoneId,
         areaLvl,
         zoneSeeds,
+        astrolabeChart: sanitizeAstrolabeChart(astrolabeChart),
         protocolVersion: COOP_PROTOCOL_VERSION,
         appVersion: APP_VERSION,
         player: localPlayer
@@ -629,6 +654,9 @@ export class MultiplayerClient {
     this.resetDeltaCaches();
     this.sharedDrops = {};
     this.hubPortals = {};
+    this.hostAstrolabeChart = null;
+    this.hostAstrolabeChartHostId = '';
+    this.hostAstrolabeChartHostName = '';
     this.activeTrade = null;
     this.playerCount = 1;
     this.minPlayerLvl = 1;
@@ -1576,6 +1604,19 @@ export class MultiplayerClient {
     });
   }
 
+  public syncAstrolabeChart(chart: AstrolabeChartState | null | undefined): void {
+    if (!this.connected || !this.inRoom || !this.isPartyLeader()) return;
+    const clean = sanitizeAstrolabeChart(chart);
+    if (!clean) return;
+    this.hostAstrolabeChart = clean;
+    this.hostAstrolabeChartHostId = this.localPlayerId;
+    this.send({
+      type: 'astrolabe_chart:sync',
+      eventId: this.nextEventId('acs'),
+      chart: clean
+    });
+  }
+
   public emitSpiteBatch(deltaSpite: number, totalSpite: number): void {
     if (!this.connected || !this.inRoom || deltaSpite <= 0) return;
     this.send({
@@ -1984,6 +2025,10 @@ export class MultiplayerClient {
       this.combinedRarity = msg.snapshot.combinedRarity || 0;
       this.sharedDrops = { ...(msg.snapshot.groundDrops || {}) };
       this.hubPortals = { ...(msg.snapshot.astrolabePortals || {}) };
+      this.hostAstrolabeChart = sanitizeAstrolabeChart(msg.snapshot.astrolabeChart);
+      this.hostAstrolabeChartHostId = msg.snapshot.astrolabeChartHostId || msg.snapshot.leaderId || '';
+      const leaderObj = msg.snapshot.players[this.hostAstrolabeChartHostId];
+      this.hostAstrolabeChartHostName = leaderObj?.name || 'Host';
       const allP = Object.values(msg.snapshot.players);
       if (msg.localPlayerId) {
         this.localPlayerId = msg.localPlayerId;
@@ -2195,6 +2240,14 @@ export class MultiplayerClient {
       this.hubPortals[msg.portal.portalId] = msg.portal;
     } else if (msg.type === 'hub:astrolabe_closed') {
       delete this.hubPortals[msg.portalId];
+    } else if (msg.type === 'astrolabe_chart:updated') {
+      if (msg.hostId === this.localPlayerId && !msg.chart && this.isPartyLeader()) {
+        // Keep our own chart; we are already syncing it as the newly promoted host
+      } else {
+        this.hostAstrolabeChart = sanitizeAstrolabeChart(msg.chart);
+        this.hostAstrolabeChartHostId = msg.hostId || '';
+        this.hostAstrolabeChartHostName = msg.hostName || 'Host';
+      }
     } else if (msg.type === 'title:updated') {
       const rp = this.remotePlayers[msg.playerId];
       if (rp) rp.equippedTitle = msg.titleId;

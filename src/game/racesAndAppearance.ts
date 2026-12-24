@@ -848,6 +848,10 @@ export const HUD_THEME_ORDER: Exclude<HudThemeId, 'custom'>[] = [
 
 export type AntiAliasMode = 'auto' | 'off' | '4x' | '8x' | '16x' | '32x';
 export const ANTI_ALIAS_OPTIONS: AntiAliasMode[] = ['auto', 'off', '4x', '8x', '16x', '32x'];
+export type PbrShadingMode = 'auto' | 'high' | 'balanced' | 'off';
+export const PBR_SHADING_OPTIONS: PbrShadingMode[] = ['auto', 'high', 'balanced', 'off'];
+export type QuestTrackerMode = 'compact' | 'mini' | 'hidden';
+export const QUEST_TRACKER_OPTIONS: QuestTrackerMode[] = ['compact', 'mini', 'hidden'];
 export const FPS_CAP_OPTIONS: FpsCapOption[] = [0, 30, 60, 90, 120, 144];
 export type PadPromptSetting = 'auto' | 'playstation' | 'xbox' | 'nintendo';
 export const PAD_PROMPT_SETTINGS: PadPromptSetting[] = ['auto', 'playstation', 'xbox', 'nintendo'];
@@ -945,6 +949,8 @@ export interface GameSettings {
   touchLayout: Record<string, TouchControlOffset>;
   pixelSharp: boolean;
   antiAlias: AntiAliasMode;
+  pbrShading: PbrShadingMode;
+  questTrackerMode: QuestTrackerMode;
   graphicsPreset: GraphicsPreset;
   fpsCap: FpsCapOption;
   hudTheme: HudThemeId;
@@ -979,6 +985,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touchLayout: {},
   pixelSharp: false,
   antiAlias: 'auto',
+  pbrShading: 'auto',
+  questTrackerMode: 'compact',
   graphicsPreset: detectDefaultGraphicsPreset(),
   fpsCap: 0,
   hudTheme: 'harbor_brass',
@@ -1043,6 +1051,12 @@ export function loadSettings(): GameSettings {
     const validAA: AntiAliasMode = ANTI_ALIAS_OPTIONS.includes(p.antiAlias as AntiAliasMode)
       ? (p.antiAlias as AntiAliasMode)
       : 'auto';
+    const validPbr: PbrShadingMode = PBR_SHADING_OPTIONS.includes(p.pbrShading as PbrShadingMode)
+      ? (p.pbrShading as PbrShadingMode)
+      : 'auto';
+    const validQuestTracker: QuestTrackerMode = QUEST_TRACKER_OPTIONS.includes(p.questTrackerMode as QuestTrackerMode)
+      ? (p.questTrackerMode as QuestTrackerMode)
+      : 'compact';
     const validPadPrompts: PadPromptSetting = PAD_PROMPT_SETTINGS.includes(p.padPrompts as PadPromptSetting)
       ? (p.padPrompts as PadPromptSetting)
       : 'auto';
@@ -1100,6 +1114,8 @@ export function loadSettings(): GameSettings {
       touchLayout,
       pixelSharp: validAA === 'off',
       antiAlias: validAA,
+      pbrShading: validPbr,
+      questTrackerMode: validQuestTracker,
       graphicsPreset: p.graphicsPreset === 'low' || p.graphicsPreset === 'high' ? p.graphicsPreset : detectDefaultGraphicsPreset(),
       fpsCap: validFps,
       hudTheme: validTheme,

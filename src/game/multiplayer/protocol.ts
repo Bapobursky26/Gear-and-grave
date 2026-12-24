@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { AstrolabeChartState } from '../astrolabeChart';
 /**
  * Gear & Grave — Live WebSocket Multiplayer Protocol
  *
@@ -351,6 +352,8 @@ export interface RoomStateSnapshot {
   players: Record<string, PlayerPresence>;
   groundDrops: Record<string, SharedGroundDrop>;
   astrolabePortals?: Record<string, SharedAstrolabePortal>;
+  astrolabeChart?: AstrolabeChartState | null;
+  astrolabeChartHostId?: string;
   activeRaid?: RoomRaidSnapshot | null;
   playerCount: number;
   minPlayerLvl: number;
@@ -368,6 +371,7 @@ export type ClientNetMessage =
       zoneId: string;
       areaLvl: number;
       zoneSeeds?: Record<string, number>;
+      astrolabeChart?: AstrolabeChartState | null;
       protocolVersion?: string;
       appVersion?: string;
       player: Omit<PlayerPresence, 'role' | 'updatedAt'>;
@@ -481,6 +485,7 @@ export type ClientNetMessage =
       y: number;
     }
   | { type: 'hub:close_astrolabe'; eventId: string; portalId: string }
+  | { type: 'astrolabe_chart:sync'; eventId: string; chart: AstrolabeChartState }
   | { type: 'spite:batch'; eventId: string; deltaSpite: number; totalSpite: number }
   // === LEAN EVENT-DRIVEN CISTERN RAID SYNC ===
   | {
@@ -684,6 +689,7 @@ export type ServerNetMessage =
   | { type: 'trade:cancelled'; tradeId: string; reason: string }
   | { type: 'hub:astrolabe_portal'; eventId: string; portal: SharedAstrolabePortal }
   | { type: 'hub:astrolabe_closed'; eventId: string; portalId: string }
+  | { type: 'astrolabe_chart:updated'; eventId: string; hostId: string; hostName: string; chart: AstrolabeChartState | null }
   | { type: 'spite:ack'; eventId: string; playerId: string; totalSpite: number }
   // === LEAN EVENT-DRIVEN CISTERN RAID BROADCASTS ===
   | {

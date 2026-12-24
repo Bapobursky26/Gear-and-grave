@@ -353,23 +353,40 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
   const canvas = document.createElement('canvas');
   canvas.className = 'world-map-canvas';
   canvas.style.width = '100%';
-  canvas.style.height = 'auto';
+  canvas.style.height = '100%';
   canvas.style.display = 'block';
-  canvas.style.aspectRatio = `${logicalW} / ${logicalH}`;
   canvas.style.cursor = 'grab';
+  canvas.style.touchAction = 'none';
   container.appendChild(canvas);
 
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(logicalW * dpr);
-  canvas.height = Math.round(logicalH * dpr);
+  const getViewSize = () => {
+    const r = container.getBoundingClientRect();
+    const vw = Math.max(240, Math.round(r.width || logicalW));
+    const vh = Math.max(220, Math.round(r.height || Math.min(420, Math.round((vw * logicalH) / logicalW))));
+    return { vw, vh };
+  };
+
+  let { vw: viewW, vh: viewH } = getViewSize();
+  canvas.width = Math.round(viewW * dpr);
+  canvas.height = Math.round(viewH * dpr);
 
   const ctx = canvas.getContext('2d');
   const staticCanvas = document.createElement('canvas');
-  staticCanvas.width = canvas.width;
-  staticCanvas.height = canvas.height;
+  staticCanvas.width = Math.round(logicalW * dpr);
+  staticCanvas.height = Math.round(logicalH * dpr);
   const sctx = staticCanvas.getContext('2d');
 
-  let scale = 1;
+  const computeDefaultScale = (vw: number, vh: number) => {
+    const contain = Math.min(vw / logicalW, vh / logicalH);
+    const cover = Math.max(vw / logicalW, vh / logicalH);
+    // On narrow portrait/mobile frames, gently zoom in so regions & nodes stay legible instead of a tiny strip
+    if (vw < 620) return Math.min(cover * 0.96, Math.max(contain * 1.55, cover * 0.78));
+    return contain;
+  };
+
+  let minScale = Math.min(viewW / logicalW, viewH / logicalH) * 0.9;
+  let scale = computeDefaultScale(viewW, viewH);
   let panX = 0;
   let panY = 0;
   let dragging = false;
@@ -383,6 +400,10 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
   let hoverScreenY = 0;
   let rafId = 0;
   let disposed = false;
+
+  // Multi-touch pinch state
+  const activePointers = new Map<number, { x: number; y: number }>();
+  let prevPinchDist: number | null = null;
 
   const hitBoxes: HitBox[] = [];
   const motes: Mote[] = [];
@@ -398,12 +419,29 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
   }
 
   const clampCamera = () => {
-    scale = Math.max(0.9, Math.min(2.35, scale));
-    const maxPanX = Math.max(0, (logicalW * scale - logicalW) * 0.5 + 80);
-    const maxPanY = Math.max(0, (logicalH * scale - logicalH) * 0.5 + 60);
+    minScale = Math.max(0.28, Math.min(viewW / logicalW, viewH / logicalH) * 0.88);
+    scale = Math.max(minScale, Math.min(2.8, scale));
+    const drawnW = logicalW * scale;
+    const drawnH = logicalH * scale;
+    const maxPanX = Math.max(40, (drawnW - viewW) * 0.5 + 80);
+    const maxPanY = Math.max(30, (drawnH - viewH) * 0.5 + 60);
     panX = Math.max(-maxPanX, Math.min(maxPanX, panX));
     panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
   };
+
+  const syncViewportSize = () => {
+    const next = getViewSize();
+    if (next.vw !== viewW || next.vh !== viewH) {
+      viewW = next.vw;
+      viewH = next.vh;
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      clampCamera();
+    }
+  };
+  const onResize = () => syncViewportSize();
+  window.addEventListener('resize', onResize);
+  clampCamera();
 
   const buildStaticBackdrop = () => {
     if (!sctx) return;
@@ -1040,11 +1078,13 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
     lastTs = now;
     const nowSec = now * 0.001;
 
+    syncViewportSize();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, logicalW, logicalH);
+    ctx.fillStyle = '#060a13';
+    ctx.fillRect(0, 0, viewW, viewH);
 
     ctx.save();
-    ctx.translate(logicalW * 0.5 + panX, logicalH * 0.5 + panY);
+    ctx.translate(viewW * 0.5 + panX, viewH * 0.5 + panY);
     ctx.scale(scale, scale);
     ctx.translate(-logicalW * 0.5, -logicalH * 0.5);
 
@@ -1079,16 +1119,16 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
 
     ctx.restore();
 
-    // Floating hover tooltip (screen-space, crisp)
+    // Floating hover tooltip (screen-space, clamped cleanly inside viewport)
     if (hoveredBox) {
       ctx.font = 'bold 11px monospace';
       const w1 = ctx.measureText(hoveredBox.title).width;
       ctx.font = '10px monospace';
       const w2 = ctx.measureText(hoveredBox.subtitle).width;
-      const boxW = Math.min(310, Math.max(w1, w2) + 20);
+      const boxW = Math.min(viewW - 16, Math.min(310, Math.max(w1, w2) + 20));
       const boxH = 40;
-      const bx = Math.max(8, Math.min(logicalW - boxW - 8, hoverScreenX + 14));
-      const by = Math.max(8, Math.min(logicalH - boxH - 8, hoverScreenY - 46));
+      const bx = Math.max(8, Math.min(viewW - boxW - 8, hoverScreenX + 14));
+      const by = Math.max(8, Math.min(viewH - boxH - 8, hoverScreenY - 46));
       ctx.fillStyle = 'rgba(8, 11, 20, 0.94)';
       ctx.strokeStyle = hoveredBox.accent;
       ctx.lineWidth = 1.5;
@@ -1108,10 +1148,10 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
 
   const toLogicalCoords = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * logicalW;
-    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * logicalH;
-    const lx = (sx - logicalW * 0.5 - panX) / scale + logicalW * 0.5;
-    const ly = (sy - logicalH * 0.5 - panY) / scale + logicalH * 0.5;
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const lx = (sx - viewW * 0.5 - panX) / scale + logicalW * 0.5;
+    const ly = (sy - viewH * 0.5 - panY) / scale + logicalH * 0.5;
     return { sx, sy, lx, ly };
   };
 
@@ -1120,7 +1160,7 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
       const b = hitBoxes[i];
       if (b.w && b.h) {
         if (Math.abs(lx - b.x) <= b.w * 0.5 && Math.abs(ly - b.y) <= b.h * 0.5) return b;
-      } else if (Math.hypot(lx - b.x, ly - b.y) <= b.r) {
+      } else if (Math.hypot(lx - b.x, ly - b.y) <= b.r * (viewW < 620 ? 1.25 : 1)) {
         return b;
       }
     }
@@ -1128,16 +1168,42 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
   };
 
   const onPointerDown = (ev: PointerEvent) => {
-    dragging = true;
-    dragDist = 0;
-    dragStartX = ev.clientX;
-    dragStartY = ev.clientY;
-    dragPanX = panX;
-    dragPanY = panY;
-    canvas.style.cursor = 'grabbing';
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (activePointers.size === 1) {
+      dragging = true;
+      dragDist = 0;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      dragPanX = panX;
+      dragPanY = panY;
+      canvas.style.cursor = 'grabbing';
+    } else if (activePointers.size === 2) {
+      dragging = false;
+      const pts = Array.from(activePointers.values());
+      prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    }
+    try {
+      canvas.setPointerCapture(ev.pointerId);
+    } catch {
+      /* ignore */
+    }
   };
 
   const onPointerMove = (ev: PointerEvent) => {
+    if (activePointers.has(ev.pointerId)) {
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    }
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (prevPinchDist && prevPinchDist > 8) {
+        scale = scale * (dist / prevPinchDist);
+        clampCamera();
+      }
+      prevPinchDist = dist;
+      hoveredBox = null;
+      return;
+    }
     const { sx, sy, lx, ly } = toLogicalCoords(ev.clientX, ev.clientY);
     hoverScreenX = sx;
     hoverScreenY = sy;
@@ -1145,28 +1211,33 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
       const dx = ev.clientX - dragStartX;
       const dy = ev.clientY - dragStartY;
       dragDist = Math.hypot(dx, dy);
-      const rect = canvas.getBoundingClientRect();
-      const ratio = logicalW / Math.max(1, rect.width);
-      panX = dragPanX + dx * ratio;
-      panY = dragPanY + dy * ratio;
+      panX = dragPanX + dx;
+      panY = dragPanY + dy;
       clampCamera();
       return;
     }
-    hoveredBox = hitTest(lx, ly);
-    canvas.style.cursor = hoveredBox ? 'pointer' : 'grab';
+    if (ev.pointerType !== 'touch') {
+      hoveredBox = hitTest(lx, ly);
+      canvas.style.cursor = hoveredBox ? 'pointer' : 'grab';
+    }
   };
 
   const onPointerUp = (ev: PointerEvent) => {
-    if (!dragging) return;
-    dragging = false;
-    const { lx, ly } = toLogicalCoords(ev.clientX, ev.clientY);
-    hoveredBox = hitTest(lx, ly);
-    canvas.style.cursor = hoveredBox ? 'pointer' : 'grab';
-    if (dragDist < 6 && hoveredBox) {
-      if (hoveredBox.kind === 'harbor' && opts.onSelectHarbor) opts.onSelectHarbor();
-      else if (hoveredBox.kind === 'region' && opts.onSelectRegion) opts.onSelectRegion(hoveredBox.id as RegionId);
-      else if (hoveredBox.kind === 'zone' && opts.onSelectZone) opts.onSelectZone(hoveredBox.id);
-      else if (hoveredBox.kind === 'trial' && hoveredBox.tier && opts.onSelectTrial) opts.onSelectTrial(hoveredBox.tier);
+    activePointers.delete(ev.pointerId);
+    if (activePointers.size < 2) prevPinchDist = null;
+    if (!dragging && activePointers.size === 0) return;
+    if (activePointers.size === 0) {
+      dragging = false;
+      const { lx, ly } = toLogicalCoords(ev.clientX, ev.clientY);
+      const tapped = hitTest(lx, ly);
+      hoveredBox = ev.pointerType === 'touch' ? null : tapped;
+      canvas.style.cursor = tapped ? 'pointer' : 'grab';
+      if (dragDist < 8 && tapped) {
+        if (tapped.kind === 'harbor' && opts.onSelectHarbor) opts.onSelectHarbor();
+        else if (tapped.kind === 'region' && opts.onSelectRegion) opts.onSelectRegion(tapped.id as RegionId);
+        else if (tapped.kind === 'zone' && opts.onSelectZone) opts.onSelectZone(tapped.id);
+        else if (tapped.kind === 'trial' && tapped.tier && opts.onSelectTrial) opts.onSelectTrial(tapped.tier);
+      }
     }
   };
 
@@ -1178,13 +1249,16 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
   };
 
   const onPointerLeave = () => {
-    dragging = false;
-    hoveredBox = null;
+    if (activePointers.size === 0) {
+      dragging = false;
+      hoveredBox = null;
+    }
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
-  window.addEventListener('pointermove', onPointerMove);
-  window.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('pointerleave', onPointerLeave);
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
@@ -1194,16 +1268,19 @@ export function mountWorldMapCanvas(container: HTMLElement, opts: WorldMapCanvas
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
       canvas.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
     },
     resetView: () => {
-      scale = 1;
+      scale = computeDefaultScale(viewW, viewH);
       panX = 0;
       panY = 0;
+      clampCamera();
     },
     zoomIn: () => {
       scale *= 1.18;

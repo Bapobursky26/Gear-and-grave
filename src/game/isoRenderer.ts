@@ -40,6 +40,13 @@ import {
   type IsoElevationZone,
   type IsoStairZone
 } from './isoProjectionAndLighting';
+import {
+  applyPbrFloorOverlays,
+  drawPlanarPuddleReflection,
+  getSoftShadowSprite,
+  type PbrSurfaceStyle,
+  type PlanarReflectionAnchor
+} from './pbrSurfaceEngine';
 
 import {
   drawIsoNpcDetailed,
@@ -152,7 +159,7 @@ function ensureOffscreenCanvas(
   return holder.ctx;
 }
 
-/** Draws a 2-stage grounded shadow: tight Contact AO core + uniform Orthographic directional cast shadow. */
+/** Draws a 3-stage soft directional shadow: wide soft penumbra + directional cast shadow + tight Contact AO core. */
 export function drawIsoShadow(
   g: CanvasRenderingContext2D,
   x: number,
@@ -166,25 +173,39 @@ export function drawIsoShadow(
   const rY = Math.max(2, rX * ISO_ELLIPSE_Y);
   const prevAlpha = g.globalAlpha;
 
-  if (activeRenderPerf.budget.shadowMode === 'full') {
-    // Stage 1: Elongated orthographic parallel cast shadow (top-left key light -> bottom-right)
-    const castOffX = 2.6 + Math.min(12, z * ORTHO_SHADOW_DX * 1.1);
-    const castOffY = 1.6 + Math.min(8, z * ORTHO_SHADOW_DY * 1.1);
-    g.globalAlpha = prevAlpha * alpha * 0.56 * scale;
-    g.fillStyle = '#040812';
-    g.beginPath();
-    g.ellipse(Math.round(x + castOffX), Math.round(y + castOffY), rX * 1.08, rY * 0.94, 0.14, 0, Math.PI * 2);
-    g.fill();
+  const softCast = getSoftShadowSprite('dark');
+  const softContact = getSoftShadowSprite('contact');
 
-    // Stage 2: Tight high-contrast Ambient Occlusion contact core beneath feet/bases when near floor
-    if (z < 16) {
-      const aoFade = 1 - z / 16;
-      g.globalAlpha = prevAlpha * Math.min(0.76, alpha * 1.25) * aoFade;
-      g.fillStyle = '#02040a';
-      g.beginPath();
-      g.ellipse(Math.round(x), Math.round(y + 0.5), rX * 0.64, rY * 0.58, 0, 0, Math.PI * 2);
-      g.fill();
+  if (activeRenderPerf.budget.shadowMode === 'full' && softCast && softContact) {
+    // Unified top-left key light -> bottom-right soft directional penumbra
+    const castOffX = 3.2 + Math.min(14, z * ORTHO_SHADOW_DX * 1.25);
+    const castOffY = 1.9 + Math.min(9, z * ORTHO_SHADOW_DY * 1.25);
+
+    // Stage 1: Wide diffused sky penumbra halo (eliminates razor-hard ellipse cutoffs)
+    const penW = rX * 2.95;
+    const penH = rY * 2.65;
+    g.globalAlpha = prevAlpha * alpha * 0.42 * scale;
+    g.drawImage(softCast, x + castOffX * 1.15 - penW * 0.5, y + castOffY * 1.15 - penH * 0.5, penW, penH);
+
+    // Stage 2: Elongated orthographic directional cast shadow body
+    const dirW = rX * 2.25;
+    const dirH = rY * 1.95;
+    g.globalAlpha = prevAlpha * alpha * 0.62 * scale;
+    g.drawImage(softCast, x + castOffX * 0.72 - dirW * 0.5, y + castOffY * 0.72 - dirH * 0.5, dirW, dirH);
+
+    // Stage 3: Tight grounded Ambient Occlusion contact core directly beneath feet/bases
+    if (z < 18) {
+      const aoFade = 1 - z / 18;
+      const aoW = rX * 1.48;
+      const aoH = rY * 1.32;
+      g.globalAlpha = prevAlpha * Math.min(0.8, alpha * 1.15) * aoFade;
+      g.drawImage(softContact, x - aoW * 0.5, y + 0.5 - aoH * 0.5, aoW, aoH);
     }
+  } else if (softCast) {
+    const sw = rX * 2.4;
+    const sh = rY * 2.2;
+    g.globalAlpha = prevAlpha * alpha * 0.85 * scale;
+    g.drawImage(softCast, x + 2.5 - sw * 0.5, y + 1.5 - sh * 0.5, sw, sh);
   } else {
     g.globalAlpha = prevAlpha * alpha * scale;
     g.fillStyle = '#040810';
@@ -216,6 +237,7 @@ export function drawIsoArenaFloor(
     actThemeId?: string;
     elevations?: IsoElevationZone[];
     stairs?: IsoStairZone[];
+    reflectionAnchors?: PlanarReflectionAnchor[];
   }
 ): void {
   // Deep void backdrop outside arena bounds
@@ -262,7 +284,7 @@ export function drawIsoArenaFloor(
         if (sw > 0 && sh > 0) {
           g.drawImage(_floorCache.canvas, sx, sy, sw, sh, sx, sy, sw, sh);
         }
-        drawAnimatedDecalsOnly(g, pal, decals, t, camX, camY, viewW, viewH);
+        drawAnimatedDecalsOnly(g, pal, decals, t, camX, camY, viewW, viewH, zoneOpts?.reflectionAnchors);
         return;
       }
     }
@@ -428,7 +450,7 @@ export function drawIsoArenaFloor(
       }
       if (_floorCache.canvas && _floorCache.key === staticFloorKey && _floorCache.isMultiRoom) {
         g.drawImage(_floorCache.canvas, _floorCache.originX, _floorCache.originY);
-        drawAnimatedDecalsOnly(g, pal, decals, t, camX, camY, viewW, viewH);
+        drawAnimatedDecalsOnly(g, pal, decals, t, camX, camY, viewW, viewH, zoneOpts?.reflectionAnchors);
         return;
       }
     }
@@ -946,7 +968,7 @@ export function drawIsoArenaFloor(
   }
 }
 
-/** Renders only animated floor decals (sigil pulse, puddle shimmer) on top of the cached static floor. */
+/** Renders only animated floor decals (sigil pulse, rippled planar puddle reflections) on top of the cached static floor. */
 function drawAnimatedDecalsOnly(
   g: CanvasRenderingContext2D,
   pal: IsoBiomePalette,
@@ -955,14 +977,16 @@ function drawAnimatedDecalsOnly(
   camX: number,
   camY: number,
   viewW: number,
-  viewH: number
+  viewH: number,
+  reflectionAnchors?: PlanarReflectionAnchor[]
 ): void {
+  const skyMirror = pal.accentGlow || 'rgba(180, 224, 255, 0.34)';
   for (let i = 0; i < decals.length; i++) {
     const d = decals[i];
     if (d.kind !== 'sigil' && d.kind !== 'puddle') continue;
     if (d.x + d.w < camX - 40 || d.x > camX + viewW + 40 || d.y + d.h < camY - 40 || d.y > camY + viewH + 40) continue;
-    g.save();
     if (d.kind === 'sigil') {
+      g.save();
       const mx = d.x + d.w / 2;
       const my = d.y + d.h / 2;
       const col = d.color || pal.accent;
@@ -979,22 +1003,23 @@ function drawAnimatedDecalsOnly(
       g.lineTo(mx - d.w * 0.44, my);
       g.closePath();
       g.stroke();
+      g.restore();
     } else if (d.kind === 'puddle') {
       const mx = d.x + d.w / 2;
       const my = d.y + d.h / 2;
-      g.fillStyle = pal.puddle;
-      g.globalAlpha = 0.55;
-      g.beginPath();
-      g.ellipse(mx, my, d.w * 0.5, d.h * 0.5, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = pal.accentGlow;
-      g.globalAlpha = 0.22 + Math.sin(t * 2.6 + (d.seed || 0)) * 0.1;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.ellipse(mx - 2, my - 1, d.w * 0.34, d.h * 0.28, 0, 0, Math.PI * 2);
-      g.stroke();
+      drawPlanarPuddleReflection(
+        g,
+        mx,
+        my,
+        d.w,
+        d.h,
+        t,
+        d.seed || i * 1.73,
+        pal.puddle || 'rgba(18, 52, 74, 0.55)',
+        skyMirror,
+        reflectionAnchors
+      );
     }
-    g.restore();
   }
 }
 
@@ -1188,6 +1213,17 @@ function bakeSingleChamberStaticFloor(
 
   drawStaticDecalsIntoBuffer(g, pal, decals, 0, 0, ww, wh);
   drawElevationZonesStatic(g, elevations, stairs, pal);
+
+  // Baked procedural PBR floor overlays (FBM noise, Sobel normal relief, roughness specular, crevice AO)
+  const singlePbrStyle: PbrSurfaceStyle =
+    pal.id === 'cistern_reliquary'
+      ? 'cistern'
+      : pal.id === 'whisperwood' || pal.id === 'blight_marsh'
+        ? 'wet_stone'
+        : pal.id === 'shatterfields' || pal.id === 'glass_spire'
+          ? 'prism'
+          : 'stone';
+  applyPbrFloorOverlays(g, 0, 0, ww, wh, singlePbrStyle, pal.id, activeRenderPerf.preset === 'low' ? 0.72 : 1.0);
 
   // Perimeter wall crevice Ambient Occlusion framing around chamber borders
   g.save();
@@ -1452,6 +1488,21 @@ function drawMultiRoomStaticSlabsAndDecals(
       g.lineWidth = 2;
       g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
     }
+
+    // Baked procedural PBR material overlays per room/corridor slab
+    const slabPbrStyle: PbrSurfaceStyle =
+      theme.id === 'cistern_reliquary'
+        ? 'cistern'
+        : fs === 'iron_grate'
+          ? 'iron_grate'
+          : fs === 'marble_quiet'
+            ? 'marble'
+            : fs === 'prism_tile'
+              ? 'prism'
+              : fs === 'dirt_path' || fs === 'bog_boardwalk'
+                ? 'dirt'
+                : 'wet_stone';
+    applyPbrFloorOverlays(g, rx, ry, rw, rh, slabPbrStyle, theme.id || pal.id, activeRenderPerf.preset === 'low' ? 0.72 : 1.0);
 
     g.globalAlpha = 1;
     g.fillStyle = theme.lightTint;
@@ -4360,11 +4411,58 @@ export function drawIsoPlayer(
     }
   }
 
-  // Crown specular highlight (top-left key light)
-  g.fillStyle = 'rgba(255,255,255,0.34)';
+  // Crown specular highlight (top-left key light) + subtle warm SSS bounce & Fresnel rim on hero/gear!
+  const fresnelCol = spectral
+    ? '#9bf2ea'
+    : opts?.isYamato
+      ? '#7dd3fc'
+      : wepRar >= 5
+        ? '#ff5cd6'
+        : wepRar >= 4
+          ? '#fbbf24'
+          : wepRar >= 3
+            ? '#fde047'
+            : chestPal.setCrest || trimCol;
+
+  // Emissive ambient aura halo when wielding rare+/exotic gear or Spellblade/Spectral state
+  if (!rolling && (spectral || wepRar >= 3 || opts?.isYamato || (eqArmor?.rar || 0) >= 3)) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = spectral ? 0.24 : wepRar >= 5 || opts?.isYamato ? 0.18 : 0.11;
+    const auraG = g.createRadialGradient(bx, torsoCy, 2, bx, torsoCy, 17 * stW);
+    auraG.addColorStop(0, fresnelCol);
+    auraG.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = auraG;
+    g.beginPath();
+    g.arc(bx, torsoCy, 17 * stW, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+
+  // Cool glancing Fresnel rim light along shadow-side head/shoulder silhouette
+  g.save();
+  g.strokeStyle = fresnelCol;
+  g.globalAlpha = spectral ? 0.56 : 0.36;
+  g.lineWidth = 1.15;
   g.beginPath();
-  g.arc(bx - 1.6, headY - 1.9, 1.6, 0, Math.PI * 2);
+  g.arc(bx, headY, 5.2, -0.35, Math.PI * 0.42);
+  g.stroke();
+  g.beginPath();
+  g.arc(bx, torsoCy + 0.5, 7.6 * stW, -0.25, Math.PI * 0.32);
+  g.stroke();
+
+  // Warm SSS (subsurface scattering) skin edge sheen + crisp key-light crown glint
+  if (!spectral) {
+    g.fillStyle = 'rgba(255, 168, 128, 0.16)';
+    g.beginPath();
+    g.arc(bx - 1.2, headY + 1.0, 3.0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.42)';
+  g.beginPath();
+  g.arc(bx - 1.7, headY - 2.0, 1.65, 0, Math.PI * 2);
   g.fill();
+  g.restore();
 
   if (!facingNorth) {
     drawOffhand();
@@ -4375,9 +4473,9 @@ export function drawIsoPlayer(
   if (!opts?.isRemote) {
     const cx = x + ax * 14;
     const cy = y + ay * 10;
-    g.fillStyle = opts?.isYamato ? '#38bdf8' : 'rgba(255,224,102,0.78)';
+    g.fillStyle = opts?.isYamato ? '#38bdf8' : 'rgba(255,224,102,0.82)';
     g.beginPath();
-    g.arc(cx, cy, 2.1, 0, Math.PI * 2);
+    g.arc(cx, cy, 2.2, 0, Math.PI * 2);
     g.fill();
   }
 

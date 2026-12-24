@@ -15,6 +15,7 @@ import type {
   TradeSessionState
 } from './protocol';
 import { APP_VERSION, COOP_PROTOCOL_VERSION, checkSemVerCompat } from '../version';
+import { CHART_REGION_BY_ID, sanitizeAstrolabeChart } from '../astrolabeChart';
 
 export interface PeerSocketLike {
   id: string;
@@ -28,17 +29,24 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PARTY_COLORS = ['#f2c14e', '#38bdf8', '#54d17a', '#f472b6'];
 const BASE_ID_REGEX = /^[a-zA-Z0-9_-]{1,40}$/;
 const MOD_KEY_REGEX = /^[a-zA-Z0-9_-]{1,32}$/;
+const SAFE_KEY_REGEX = /^[a-zA-Z0-9_:\-]{1,64}$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']);
+
+function isSafeKey(k: unknown): k is string {
+  return typeof k === 'string' && SAFE_KEY_REGEX.test(k) && !FORBIDDEN_KEYS.has(k);
+}
 
 export const MAX_ACTIVE_ROOMS = 100;
 export const MAX_ROOMS_PER_IP = 4;
 export const MAX_TRADE_GOLD = 5_000_000;
+export const MAX_TRADES_PER_ROOM = 4;
 export const SERVER_BATCH_INTERVAL_MS = 60;
 
 function sanitizeText(s: unknown, maxLen: number): string {
   if (typeof s !== 'string') return '';
   return s
     .replace(/[<>]/g, '')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
     .trim()
     .slice(0, maxLen);
 }
@@ -74,10 +82,10 @@ function sanitizeGearVisuals(raw: any): PlayerPresence['gearVisuals'] | undefine
 
 function sanitizeAppearance(raw: any): Record<string, any> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const out: Record<string, any> = {};
+  const out: Record<string, any> = Object.create(null);
   const keys = Object.keys(raw).slice(0, 20);
   for (const k of keys) {
-    if (!/^[a-zA-Z0-9_]{1,28}$/.test(k)) continue;
+    if (!/^[a-zA-Z0-9_]{1,28}$/.test(k) || FORBIDDEN_KEYS.has(k)) continue;
     const v = raw[k];
     if (typeof v === 'string') out[k] = sanitizeText(v, 32);
     else if (typeof v === 'number' && Number.isFinite(v)) out[k] = clampNum(v, -100, 1000, 0);
@@ -91,7 +99,7 @@ function sanitizeModEntry(raw: any): any | null {
   // Support Gear & Grave native tuple mods: [key, val, isSuf?, tier?, locked?, ilvl?]
   if (Array.isArray(raw)) {
     const keyRaw = typeof raw[0] === 'string' ? raw[0] : '';
-    if (!MOD_KEY_REGEX.test(keyRaw)) return null;
+    if (!MOD_KEY_REGEX.test(keyRaw) || FORBIDDEN_KEYS.has(keyRaw)) return null;
     const valRaw = typeof raw[1] === 'number' ? raw[1] : NaN;
     if (!Number.isFinite(valRaw) || valRaw < -100_000 || valRaw > 1_000_000) return null;
     const cleanVal = Math.round(clampNum(valRaw, -100_000, 1_000_000, 0) * 1000) / 1000;
@@ -108,7 +116,7 @@ function sanitizeModEntry(raw: any): any | null {
   }
   if (typeof raw !== 'object') return null;
   const keyRaw = typeof raw.k === 'string' ? raw.k : typeof raw.key === 'string' ? raw.key : '';
-  if (!MOD_KEY_REGEX.test(keyRaw)) return null;
+  if (!MOD_KEY_REGEX.test(keyRaw) || FORBIDDEN_KEYS.has(keyRaw)) return null;
   const valRaw = typeof raw.v === 'number' ? raw.v : typeof raw.val === 'number' ? raw.val : NaN;
   if (!Number.isFinite(valRaw) || valRaw < -100_000 || valRaw > 1_000_000) return null;
   const cleanVal = Math.round(clampNum(valRaw, -100_000, 1_000_000, 0) * 1000) / 1000;
@@ -146,7 +154,7 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (!base && isFlask && typeof it.flaskKind === 'string') base = it.flaskKind.trim();
   if (!base && isGem && typeof it.gemId === 'string') base = it.gemId.trim();
   if (!base && typeof it.setId === 'string') base = it.setId.trim();
-  if (!base || !BASE_ID_REGEX.test(base)) return null;
+  if (!base || !BASE_ID_REGEX.test(base) || FORBIDDEN_KEYS.has(base)) return null;
 
   if (it.rar !== undefined && (typeof it.rar !== 'number' || !Number.isFinite(it.rar) || it.rar < 0 || it.rar > 4)) {
     return null;
@@ -215,11 +223,11 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (typeof it.flavor === 'string') out.flavor = sanitizeText(it.flavor, 180);
   if (it.corruptImplicit && typeof it.corruptImplicit === 'object' && !Array.isArray(it.corruptImplicit)) {
     if (it.corruptImplicit.effects && typeof it.corruptImplicit.effects === 'object') {
-      const cleanEff: Record<string, number> = {};
+      const cleanEff: Record<string, number> = Object.create(null);
       Object.keys(it.corruptImplicit.effects)
         .slice(0, 8)
         .forEach((ek) => {
-          if (!MOD_KEY_REGEX.test(ek)) return;
+          if (!MOD_KEY_REGEX.test(ek) || FORBIDDEN_KEYS.has(ek)) return;
           const ev = Number(it.corruptImplicit.effects[ek]);
           if (Number.isFinite(ev)) cleanEff[ek] = Math.round(clampNum(ev, -10_000, 100_000, 0) * 1000) / 1000;
         });
@@ -234,11 +242,11 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
     }
   }
   if (it.stats && typeof it.stats === 'object' && !Array.isArray(it.stats)) {
-    const cleanStats: Record<string, number> = {};
+    const cleanStats: Record<string, number> = Object.create(null);
     const statKeys = Object.keys(it.stats).slice(0, 16);
     for (let si = 0; si < statKeys.length; si++) {
       const sk = statKeys[si];
-      if (!MOD_KEY_REGEX.test(sk)) continue;
+      if (!MOD_KEY_REGEX.test(sk) || FORBIDDEN_KEYS.has(sk)) continue;
       const sv = Number(it.stats[sk]);
       if (Number.isFinite(sv)) cleanStats[sk] = Math.round(clampNum(sv, -10_000, 100_000, 0) * 1000) / 1000;
     }
@@ -249,7 +257,7 @@ export function validateNetItem(raw: unknown): Record<string, any> | null {
   if (Array.isArray(it.runes)) {
     out.runes = it.runes
       .slice(0, 6)
-      .map((r: any) => (typeof r === 'string' && BASE_ID_REGEX.test(r) ? r : null))
+      .map((r: any) => (typeof r === 'string' && BASE_ID_REGEX.test(r) && !FORBIDDEN_KEYS.has(r) ? r : null))
       .filter((r: any) => r !== null);
   }
   if (it.implicit) {
@@ -691,14 +699,14 @@ export class AuthoritativePartyHub {
       const code = this.generateRoomCode();
       const safeName = sanitizeText(msg.roomName, 36) || `${sanitizeText(msg.player?.name, 20) || 'Gleaner'}'s Party`;
       const hostName = sanitizeText(msg.player?.name, 24) || 'Gleaner';
-      const cleanZoneSeeds: Record<string, number> = {};
-      if (msg.zoneSeeds && typeof msg.zoneSeeds === 'object') {
+      const cleanZoneSeeds: Record<string, number> = Object.create(null);
+      if (msg.zoneSeeds && typeof msg.zoneSeeds === 'object' && !Array.isArray(msg.zoneSeeds)) {
         Object.keys(msg.zoneSeeds)
           .slice(0, 128)
           .forEach((zk) => {
             const cz = sanitizeText(zk, 64);
             const zv = Number(msg.zoneSeeds?.[zk]);
-            if (cz && Number.isFinite(zv) && zv > 0) cleanZoneSeeds[cz] = Math.floor(zv);
+            if (isSafeKey(cz) && Number.isFinite(zv) && zv > 0) cleanZoneSeeds[cz] = Math.floor(clampNum(zv, 1, 2_000_000_000, 1));
           });
       }
       const room: InternalRoomState = {
@@ -714,6 +722,8 @@ export class AuthoritativePartyHub {
         players: {},
         groundDrops: {},
         astrolabePortals: {},
+        astrolabeChart: sanitizeAstrolabeChart(msg.astrolabeChart),
+        astrolabeChartHostId: peer.id,
         playerCount: 0,
         minPlayerLvl: 1,
         combinedRarity: 0,
@@ -761,19 +771,20 @@ export class AuthoritativePartyHub {
     if (msg.type === 'zone:seed_set') {
       const cz = sanitizeText(msg.zoneId, 64);
       const zv = Math.floor(clampNum(msg.seed, 1, 2_000_000_000, 1));
-      if (!cz) return;
-      room.zoneSeeds = room.zoneSeeds || {};
-      const alreadySet = typeof room.zoneSeeds[cz] === 'number' && room.zoneSeeds[cz] > 0;
+      if (!isSafeKey(cz)) return;
+      const zoneSeeds: Record<string, number> = room.zoneSeeds ?? Object.create(null);
+      room.zoneSeeds = zoneSeeds;
+      const alreadySet = typeof zoneSeeds[cz] === 'number' && zoneSeeds[cz] > 0;
       if (alreadySet && sender.playerId !== room.leaderId) {
         // Send canonical seed back to sender so everyone shares identical map layout
-        this.sendTo(peer, { type: 'zone:seed_sync', zoneSeeds: { [cz]: room.zoneSeeds[cz] } });
+        this.sendTo(peer, { type: 'zone:seed_sync', zoneSeeds: { [cz]: zoneSeeds[cz] } });
         return;
       }
-      if (Object.keys(room.zoneSeeds).length > 160) {
-        const firstK = Object.keys(room.zoneSeeds)[0];
-        if (firstK) delete room.zoneSeeds[firstK];
+      if (Object.keys(zoneSeeds).length > 160) {
+        const firstK = Object.keys(zoneSeeds)[0];
+        if (firstK) delete zoneSeeds[firstK];
       }
-      room.zoneSeeds[cz] = zv;
+      zoneSeeds[cz] = zv;
       this.broadcast(roomId, { type: 'zone:seed_sync', zoneSeeds: { [cz]: zv } }, sender.playerId);
       return;
     }
@@ -1666,8 +1677,12 @@ export class AuthoritativePartyHub {
         itemMap.delete(oldest);
       }
 
-      const dropId = sanitizeText(msg.dropId, 40) || `dr_${crypto.randomBytes(4).toString('hex')}`;
-      const targetZone = sanitizeText(msg.zoneId, 64) || sender.zoneId;
+      const rawDropId = sanitizeText(msg.dropId, 40);
+      const dropId = isSafeKey(rawDropId) ? rawDropId : `dr_${crypto.randomBytes(6).toString('hex')}`;
+      const requestedZone = sanitizeText(msg.zoneId, 64);
+      // Enforce same-zone drop spawning so guests cannot flood other zones with phantom drops
+      const targetZone = sender.zoneId;
+      if (requestedZone && requestedZone !== sender.zoneId) return;
       const compactDrop = {
         dropId,
         ownerName: sender.name,
@@ -1693,14 +1708,17 @@ export class AuthoritativePartyHub {
 
     if (msg.type === 'drop:claim') {
       const dropId = sanitizeText(msg.dropId, 40);
+      if (!isSafeKey(dropId)) return;
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('dc', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const compactDrop = room.groundDrops[dropId];
       if (!compactDrop) return; // Server-authoritative anti-dupe!
+      if (compactDrop.zoneId !== sender.zoneId) return; // Prevent cross-zone drop sniping!
       const itemMap = this.dropItemsByRoom.get(roomId);
       const fullItem = itemMap?.get(dropId);
       delete room.groundDrops[dropId];
       itemMap?.delete(dropId);
 
-      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('dc', sender.playerId);
       // Deliver full validated item ONLY to the winning claimer; peers receive compact removal!
       this.sendTo(peer, {
         type: 'drop:claimed',
@@ -1726,12 +1744,14 @@ export class AuthoritativePartyHub {
     if (msg.type === 'chat:send') {
       const now = Date.now();
       if (peer.lastChatAt && now - peer.lastChatAt < 450) return;
+      const evId = sanitizeText(msg.eventId, 48) || `chat_${now}_${crypto.randomBytes(3).toString('hex')}`;
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
       peer.lastChatAt = now;
       const clean = sanitizeText(msg.text, 160);
       if (!clean) return;
       this.broadcast(roomId, {
         type: 'chat:broadcast',
-        eventId: sanitizeText(msg.eventId, 48) || `chat_${now}`,
+        eventId: evId,
         playerId: sender.playerId,
         name: sender.name,
         text: clean,
@@ -1742,13 +1762,34 @@ export class AuthoritativePartyHub {
 
     // === SERVER-AUTHORITATIVE PLAYER-TO-PLAYER TRADING ===
     if (msg.type === 'trade:request') {
+      const evId = sanitizeText(msg.eventId, 48) || this.nextServerEventId('tr', sender.playerId);
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
       const targetId = sanitizeText(msg.targetPlayerId, 48);
-      if (!targetId || targetId === sender.playerId) return;
+      if (!targetId || !isSafeKey(targetId) || targetId === sender.playerId) return;
       const targetPlayer = room.players[targetId];
       const peers = this.socketsByRoom.get(roomId);
       const targetPeer = peers?.get(targetId);
       if (!targetPlayer || !targetPeer) {
         this.sendTo(peer, { type: 'error', code: 'TRADE_TARGET_MISSING', message: 'Player is no longer in the party.' });
+        return;
+      }
+      // Enforce bounded active trade sessions (max 1 per player, max MAX_TRADES_PER_ROOM per room)
+      let roomTrades = 0;
+      for (const existing of this.trades.values()) {
+        if (existing.roomId !== roomId) continue;
+        roomTrades++;
+        if (
+          existing.aId === sender.playerId ||
+          existing.bId === sender.playerId ||
+          existing.aId === targetPlayer.playerId ||
+          existing.bId === targetPlayer.playerId
+        ) {
+          this.sendTo(peer, { type: 'error', code: 'TRADE_BUSY', message: 'One of you already has an active trade.' });
+          return;
+        }
+      }
+      if (roomTrades >= MAX_TRADES_PER_ROOM) {
+        this.sendTo(peer, { type: 'error', code: 'TRADE_LIMIT', message: 'Too many active trades in this party right now.' });
         return;
       }
       const tradeId = `tr_${crypto.randomBytes(6).toString('hex')}`;
@@ -1865,36 +1906,42 @@ export class AuthoritativePartyHub {
     if (msg.type === 'hub:open_astrolabe' && msg.astrolabe && typeof msg.astrolabe === 'object') {
       const evId = sanitizeText(msg.eventId, 48) || `hap_${Date.now()}`;
       if (this.isDuplicateRoomEvent(roomId, evId)) return;
-      if (!room.astrolabePortals) room.astrolabePortals = {};
-      const portalId = sanitizeText(msg.portalId, 48) || `ap_${crypto.randomBytes(4).toString('hex')}`;
+      const portals: Record<string, SharedAstrolabePortal> = room.astrolabePortals ?? Object.create(null);
+      room.astrolabePortals = portals;
+      const rawPortalId = sanitizeText(msg.portalId, 48);
+      const portalId = isSafeKey(rawPortalId) ? rawPortalId : `ap_${crypto.randomBytes(6).toString('hex')}`;
       // Keep max 4 active portals in the Endgame Hub (replace previous portal owned by same player)
-      Object.keys(room.astrolabePortals).forEach((pid) => {
-        if (room.astrolabePortals![pid]?.ownerId === sender.playerId) {
-          delete room.astrolabePortals![pid];
+      Object.keys(portals).forEach((pid) => {
+        if (portals[pid]?.ownerId === sender.playerId) {
+          delete portals[pid];
         }
       });
-      const keys = Object.keys(room.astrolabePortals);
-      if (keys.length >= 4) delete room.astrolabePortals[keys[0]];
+      const keys = Object.keys(portals);
+      if (keys.length >= 4) delete portals[keys[0]];
       const ast = msg.astrolabe;
+      const validRarRaw = Math.floor(clampNum(ast.rar ?? ast.rarity, 0, 4, 0));
+      const cleanRar: 0 | 2 | 3 | 4 = validRarRaw === 4 ? 4 : validRarRaw === 3 ? 3 : validRarRaw === 2 ? 2 : 0;
+      const cleanTier = Math.floor(clampNum(ast.tier, 1, 10, 1));
+      const rawRegion = sanitizeText(ast.region, 32);
+      const cleanRegion = CHART_REGION_BY_ID[rawRegion] ? rawRegion : 'whisperwood';
       const cleanAst = {
-        id: sanitizeText(ast.id, 48) || portalId,
-        name: sanitizeText(ast.name, 56) || 'Charted Astrolabe',
-        region: sanitizeText(ast.region, 32) || 'whisperwood',
-        tier: Math.floor(clampNum(ast.tier, 1, 20, 1)),
-        ilvl: Math.floor(clampNum(ast.ilvl, 1, 150, 35)),
-        rarity: Math.floor(clampNum(ast.rarity, 0, 4, 1)),
-        quantBonus: Math.round(clampNum(ast.quantBonus, 0, 500, 0)),
-        rarityBonus: Math.round(clampNum(ast.rarityBonus, 0, 500, 0)),
-        packBonus: Math.round(clampNum(ast.packBonus, 0, 300, 0)),
-        corrupted: Boolean(ast.corrupted),
-        mods: Array.isArray(ast.mods)
-          ? ast.mods.slice(0, 8).map((m: any) => ({
-              id: sanitizeText(m?.id, 32),
-              label: sanitizeText(m?.label, 64),
-              key: sanitizeText(m?.key, 32),
-              val: clampNum(m?.val, -500, 500, 0)
-            }))
-          : []
+        id: sanitizeText(ast.id, 64) || portalId,
+        name: sanitizeText(ast.name, 64) || 'Charted Astrolabe',
+        region: cleanRegion,
+        tier: cleanTier,
+        areaLvl: Math.floor(clampNum(ast.areaLvl ?? ast.ilvl, 1, 120, Math.min(100, 78 + cleanTier * 2))),
+        prestigeLvl: Math.floor(clampNum(ast.prestigeLvl, 0, 9999, 0)),
+        rar: cleanRar,
+        affixes: Array.isArray(ast.affixes)
+          ? ast.affixes
+              .filter((aid: any) => typeof aid === 'string' && aid.trim().length > 0)
+              .slice(0, 10)
+              .map((aid: string) => sanitizeText(aid, 48))
+          : [],
+        uniqueId: typeof ast.uniqueId === 'string' && ast.uniqueId.trim() ? sanitizeText(ast.uniqueId, 48) : undefined,
+        lockedAffix: typeof ast.lockedAffix === 'string' && ast.lockedAffix.trim() ? sanitizeText(ast.lockedAffix, 48) : undefined,
+        quality: Math.floor(clampNum(ast.quality, 0, 20, 0)),
+        corrupted: Boolean(ast.corrupted)
       };
       const portal: SharedAstrolabePortal = {
         portalId,
@@ -1906,19 +1953,45 @@ export class AuthoritativePartyHub {
         y: Math.round(clampNum(msg.y, 80, 900, 320)),
         createdAt: Date.now()
       };
-      room.astrolabePortals[portalId] = portal;
+      portals[portalId] = portal;
       this.broadcast(roomId, { type: 'hub:astrolabe_portal', eventId: evId, portal });
       return;
     }
 
     if (msg.type === 'hub:close_astrolabe') {
       const portalId = sanitizeText(msg.portalId, 48);
-      if (!portalId || !room.astrolabePortals || !room.astrolabePortals[portalId]) return;
+      if (!isSafeKey(portalId) || !room.astrolabePortals || !room.astrolabePortals[portalId]) return;
+      const portal = room.astrolabePortals[portalId];
+      // Only the portal owner or party leader can close an active Astrolabe portal
+      if (portal.ownerId !== sender.playerId && room.leaderId !== sender.playerId) return;
       delete room.astrolabePortals[portalId];
       this.broadcast(roomId, {
         type: 'hub:astrolabe_closed',
         eventId: sanitizeText(msg.eventId, 48) || `hcp_${portalId}`,
         portalId
+      });
+      return;
+    }
+
+    // === HOST-AUTHORITATIVE ASTROLABE STAR-CHART SYNC ===
+    if (msg.type === 'astrolabe_chart:sync') {
+      if (room.leaderId !== sender.playerId) return;
+      const evId = sanitizeText(msg.eventId, 48) || `acs_${Date.now()}`;
+      if (this.isDuplicateRoomEvent(roomId, evId)) return;
+      const cleanChart = sanitizeAstrolabeChart(msg.chart);
+      if (!cleanChart) return;
+      const prevRev = room.astrolabeChart?.rev || 0;
+      const sameHost = room.astrolabeChartHostId === sender.playerId;
+      // Enforce monotonic revision for the same host to reject stale/reordered packets
+      if (sameHost && cleanChart.rev < prevRev) return;
+      room.astrolabeChart = cleanChart;
+      room.astrolabeChartHostId = sender.playerId;
+      this.broadcast(roomId, {
+        type: 'astrolabe_chart:updated',
+        eventId: evId,
+        hostId: sender.playerId,
+        hostName: sender.name,
+        chart: cleanChart
       });
       return;
     }
@@ -2540,17 +2613,31 @@ export class AuthoritativePartyHub {
     this.playerDeltaSeq.delete(playerId);
 
     // Promote a new party leader seamlessly if the current leader left
+    let leaderMigrated = false;
     if (room.leaderId === playerId) {
+      leaderMigrated = true;
       const nextIds = Object.keys(room.players);
       room.leaderId = nextIds[0] || '';
       if (room.leaderId && room.players[room.leaderId]) {
         room.players[room.leaderId].role = 'leader';
         room.hostName = room.players[room.leaderId].name;
       }
+      // Clear stale chart from departed host; newly promoted host will immediately push theirs
+      room.astrolabeChart = null;
+      room.astrolabeChartHostId = room.leaderId || '';
     }
 
     const meta = this.recomputeMeta(room);
     this.broadcast(roomId, { type: 'user:left', eventId, playerId, ...meta, leaderId: room.leaderId });
+    if (leaderMigrated && room.leaderId) {
+      this.broadcast(roomId, {
+        type: 'astrolabe_chart:updated',
+        eventId: this.nextServerEventId('acm', room.leaderId),
+        hostId: room.leaderId,
+        hostName: room.hostName || 'Host',
+        chart: null
+      });
+    }
 
     // Disconnect / Leaver Protection for Live Duo-Minimum Cistern Raid:
     // If party drops below 2 during a Live Cistern Raid, safely halt/wipe with 0 lives lost so nobody soft-locks!

@@ -468,27 +468,78 @@ export class PixelCanvas {
     const h = this.h;
     const opaqueAt = (x: number, y: number) =>
       x >= 0 && y >= 0 && x < w && y < h && snap[(y * w + x) * 4 + 3] > 28;
+    const lumAt = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+      const k = (y * w + x) * 4;
+      return snap[k + 3] <= 28 ? 0 : (snap[k] + snap[k + 1] + snap[k + 2]) / 3;
+    };
+    const microHash = (x: number, y: number) => {
+      let n = (x * 374761393 + y * 668265263 + w * 1442695041) | 0;
+      n = ((n ^ (n >>> 13)) * 1274126177) | 0;
+      return (((n ^ (n >>> 16)) >>> 0) / 4294967295) - 0.5;
+    };
+
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const idx = (y * w + x) * 4;
         if (snap[idx + 3] <= 28) continue;
+        let r = snap[idx];
+        let gr = snap[idx + 1];
+        let b = snap[idx + 2];
+        const baseSum = r + gr + b;
+        // Preserve deepest dark-ink outlines intact
+        if (baseSum < 64) continue;
+
         const topOpen = !opaqueAt(x, y - 1);
         const leftOpen = !opaqueAt(x - 1, y);
         const botOpen = !opaqueAt(x, y + 1);
         const rightOpen = !opaqueAt(x + 1, y);
-        if (topOpen && !botOpen) {
-          this.data[idx] = Math.min(255, Math.round(snap[idx] + (255 - snap[idx]) * strength));
-          this.data[idx + 1] = Math.min(255, Math.round(snap[idx + 1] + (255 - snap[idx + 1]) * strength));
-          this.data[idx + 2] = Math.min(255, Math.round(snap[idx + 2] + (255 - snap[idx + 2]) * strength));
-        } else if (botOpen && !topOpen) {
-          this.data[idx] = Math.max(0, Math.round(snap[idx] * (1 - strength * 0.85)));
-          this.data[idx + 1] = Math.max(0, Math.round(snap[idx + 1] * (1 - strength * 0.85)));
-          this.data[idx + 2] = Math.max(0, Math.round(snap[idx + 2] * (1 - strength * 0.72)));
-        } else if (leftOpen && !rightOpen) {
-          this.data[idx] = Math.min(255, Math.round(snap[idx] + (255 - snap[idx]) * strength * 0.55));
-          this.data[idx + 1] = Math.min(255, Math.round(snap[idx + 1] + (255 - snap[idx + 1]) * strength * 0.55));
-          this.data[idx + 2] = Math.min(255, Math.round(snap[idx + 2] + (255 - snap[idx + 2]) * strength * 0.55));
+
+        // 1. Deterministic procedural micro-noise grain (breaks up flat solid pixels)
+        const noiseAmt = microHash(x, y) * 16 * Math.min(1.2, Math.max(0.55, strength * 3.5));
+        r = Math.max(0, Math.min(255, r + noiseAmt));
+        gr = Math.max(0, Math.min(255, gr + noiseAmt));
+        b = Math.max(0, Math.min(255, b + noiseAmt * 0.92));
+
+        // 2. Concave Crevice Ambient Occlusion (subtle AO where dark recessed steps meet bright neighbors)
+        if (!topOpen && !leftOpen && !botOpen && !rightOpen) {
+          const avgNbr = (lumAt(x - 1, y) + lumAt(x + 1, y) + lumAt(x, y - 1) + lumAt(x, y + 1)) * 0.25;
+          const myLum = baseSum / 3;
+          if (avgNbr > myLum + 22) {
+            const ao = 1 - Math.min(0.16, ((avgNbr - myLum) / 255) * 0.36);
+            r *= ao;
+            gr *= ao;
+            b *= ao;
+          }
         }
+
+        // 3. Directional top-left key bevel + roughness specular glint + cool SE Fresnel rim
+        if (topOpen && !botOpen) {
+          const boost = strength * (leftOpen ? 1.28 : 0.98);
+          r = r + (255 - r) * boost;
+          gr = gr + (252 - gr) * boost;
+          b = b + (242 - b) * (boost * 0.92);
+        } else if (leftOpen && !rightOpen) {
+          const boost = strength * 0.62;
+          r = r + (255 - r) * boost;
+          gr = gr + (250 - gr) * boost;
+          b = b + (244 - b) * boost;
+        } else if (botOpen && !topOpen) {
+          const shade = 1 - strength * 0.78;
+          r = r * shade;
+          gr = gr * shade;
+          b = b * (shade + strength * 0.14);
+        } else if (rightOpen && !leftOpen) {
+          // Subtle cool Fresnel rim light along shadow-side silhouette
+          const rim = strength * 0.34;
+          r = r * (1 - rim * 0.35) + 140 * rim * 0.35;
+          gr = gr * (1 - rim * 0.35) + 204 * rim * 0.35;
+          b = b * (1 - rim * 0.45) + 255 * rim * 0.45;
+        }
+
+        this.data[idx] = Math.max(0, Math.min(255, Math.round(r)));
+        this.data[idx + 1] = Math.max(0, Math.min(255, Math.round(gr)));
+        this.data[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
       }
     }
   }

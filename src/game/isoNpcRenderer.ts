@@ -11,6 +11,7 @@
 
 import { ISO_ELLIPSE_Y } from './isoWorld';
 import { ORTHO_SHADOW_DX, ORTHO_SHADOW_DY } from './isoProjectionAndLighting';
+import { getSoftShadowSprite } from './pbrSurfaceEngine';
 
 function drawGroundShadow(
   g: CanvasRenderingContext2D,
@@ -24,15 +25,27 @@ function drawGroundShadow(
   const ry = Math.max(2.4, rx * ISO_ELLIPSE_Y);
   const ox = x + ORTHO_SHADOW_DX * Math.max(0.8, lift * 0.16);
   const oy = y + 1.5 + ORTHO_SHADOW_DY * Math.max(0.6, lift * 0.12);
+  const softSpr = getSoftShadowSprite('dark');
+  const contactSpr = getSoftShadowSprite('contact');
   g.save();
-  g.fillStyle = `rgba(4, 7, 15, ${(alpha * Math.max(0.42, 1 - lift * 0.025)).toFixed(3)})`;
-  g.beginPath();
-  g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = `rgba(2, 4, 10, ${(alpha * 0.55).toFixed(3)})`;
-  g.beginPath();
-  g.ellipse(x, y + 1.2, rx * 0.68, ry * 0.68, 0, 0, Math.PI * 2);
-  g.fill();
+  if (softSpr) {
+    g.globalAlpha = alpha * Math.max(0.45, 1 - lift * 0.025);
+    g.drawImage(softSpr, ox - rx * 1.32, oy - ry * 1.24, rx * 2.64, ry * 2.48);
+  } else {
+    g.fillStyle = `rgba(4, 7, 15, ${(alpha * Math.max(0.42, 1 - lift * 0.025)).toFixed(3)})`;
+    g.beginPath();
+    g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  if (contactSpr) {
+    g.globalAlpha = alpha * 0.65;
+    g.drawImage(contactSpr, x - rx * 0.85, y + 1.2 - ry * 0.78, rx * 1.7, ry * 1.56);
+  } else {
+    g.fillStyle = `rgba(2, 4, 10, ${(alpha * 0.55).toFixed(3)})`;
+    g.beginPath();
+    g.ellipse(x, y + 1.2, rx * 0.68, ry * 0.68, 0, 0, Math.PI * 2);
+    g.fill();
+  }
   g.restore();
 }
 
@@ -1587,67 +1600,230 @@ export function drawIsoVowShrine(
 ): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
-  drawGroundShadow(g, rx, ry, 16.5, 0, 0.54);
+  const pulse = unlocked ? 0.72 + Math.sin(t * 2.8) * 0.24 : 0.34;
+  drawGroundShadow(g, rx, ry + 1, 21.5, 2.5, 0.58);
   g.save();
 
-  // Octagonal stone basin plinth
-  g.fillStyle = '#090d16';
-  g.beginPath();
-  g.ellipse(rx, ry - 1, 15.5, 15.5 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#334155';
-  g.beginPath();
-  g.ellipse(rx, ry - 2.2, 14.0, 14.0 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = unlocked ? '#164e63' : '#1e293b';
-  g.beginPath();
-  g.ellipse(rx, ry - 2.6, 10.8, 10.8 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
-  g.fill();
-
-  // Tall Carved Obelisk Stele
-  g.fillStyle = '#090d16';
-  g.beginPath();
-  g.moveTo(rx, ry - 36);
-  g.lineTo(rx + 8.2, ry - 26);
-  g.lineTo(rx + 6.8, ry - 3);
-  g.lineTo(rx - 6.8, ry - 3);
-  g.lineTo(rx - 8.2, ry - 26);
-  g.closePath();
-  g.fill();
-  g.fillStyle = '#475569';
-  g.beginPath();
-  g.moveTo(rx, ry - 34.2);
-  g.lineTo(rx + 6.8, ry - 25.5);
-  g.lineTo(rx + 5.6, ry - 4.0);
-  g.lineTo(rx - 5.6, ry - 4.0);
-  g.lineTo(rx - 6.8, ry - 25.5);
-  g.closePath();
-  g.fill();
-  // NW lit face
-  g.fillStyle = '#64748b';
-  g.beginPath();
-  g.moveTo(rx, ry - 34.2);
-  g.lineTo(rx - 6.8, ry - 25.5);
-  g.lineTo(rx - 5.6, ry - 4.0);
-  g.lineTo(rx, ry - 4.0);
-  g.closePath();
-  g.fill();
-
-  // Carved Cistern Glyph & Illuminated Crown (lit once Overflow unlocks!)
-  const pulse = unlocked ? 0.72 + Math.sin(t * 3.0) * 0.25 : 0.25;
-  g.fillStyle = unlocked ? accentColor : '#64748b';
-  g.globalAlpha = pulse;
-  g.fillRect(rx - 1.2, ry - 26, 2.4, 16);
-  g.beginPath();
-  g.arc(rx, ry - 26, 3.4, 0, Math.PI * 2);
-  g.fill();
+  // 1. Floor ambient light pool & engraved concentric compass ring
   if (unlocked) {
-    // Floating rotating water-light halo above stele
-    g.strokeStyle = accentColor;
-    g.lineWidth = 1.4;
+    const fg = g.createRadialGradient(rx, ry, 3, rx, ry, 34);
+    fg.addColorStop(0, accentColor);
+    fg.addColorStop(0.5, 'rgba(15, 23, 42, 0.14)');
+    fg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = 0.24 + Math.sin(t * 2.5) * 0.08;
+    g.fillStyle = fg;
     g.beginPath();
-    g.ellipse(rx, ry - 36 + Math.sin(t * 2.8) * 1.6, 8.5, 4.2, 0, 0, Math.PI * 2);
+    g.ellipse(rx, ry, 34, 34 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+
+  // 2. Stepped carved basalt & riveted Wright-brass dais plinth
+  const baseGrad = g.createLinearGradient(rx - 19, ry - 4, rx + 19, ry + 7);
+  baseGrad.addColorStop(0, '#475569');
+  baseGrad.addColorStop(0.45, '#1e293b');
+  baseGrad.addColorStop(1, '#090d16');
+  g.fillStyle = baseGrad;
+  g.beginPath();
+  g.ellipse(rx, ry, 19.5, 19.5 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#090d16';
+  g.lineWidth = 1.4;
+  g.stroke();
+
+  // Brass plinth collar with NW specular arc
+  const daisGrad = g.createLinearGradient(rx - 16, ry - 8, rx + 16, ry + 2);
+  daisGrad.addColorStop(0, '#64748b');
+  daisGrad.addColorStop(0.38, '#334155');
+  daisGrad.addColorStop(1, '#0f172a');
+  g.fillStyle = daisGrad;
+  g.beginPath();
+  g.ellipse(rx, ry - 3.6, 16, 16 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = unlocked ? '#d4a84f' : '#64748b';
+  g.lineWidth = 1.1;
+  g.stroke();
+
+  // Recessed rainwater mirror basin with animated concentric ripple & specular sheen
+  const poolGrad = g.createRadialGradient(rx - 3, ry - 5, 1, rx, ry - 3.8, 12.8);
+  if (unlocked) {
+    poolGrad.addColorStop(0, '#e0f2fe');
+    poolGrad.addColorStop(0.45, accentColor);
+    poolGrad.addColorStop(1, '#0c1f30');
+  } else {
+    poolGrad.addColorStop(0, '#334155');
+    poolGrad.addColorStop(0.6, '#1e293b');
+    poolGrad.addColorStop(1, '#0b1120');
+  }
+  g.fillStyle = poolGrad;
+  g.beginPath();
+  g.ellipse(rx, ry - 3.8, 12.6, 12.6 * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+  g.fill();
+  // Animated rain-ripple ellipse
+  const rip = (t * 0.65) % 1;
+  g.strokeStyle = unlocked ? 'rgba(255,255,255,0.62)' : 'rgba(148,163,184,0.28)';
+  g.globalAlpha = (1 - rip) * 0.6;
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.ellipse(rx, ry - 3.8, 2 + rip * 10, (2 + rip * 10) * ISO_ELLIPSE_Y, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.globalAlpha = 1;
+
+  // Basin rim corner brass buttress claws
+  for (let i = -1; i <= 1; i += 2) {
+    g.fillStyle = '#090d16';
+    g.fillRect(rx + i * 11.5 - 2, ry - 8, 4, 6);
+    g.fillStyle = '#c89b4b';
+    g.fillRect(rx + i * 11.5 - 1.2, ry - 7.5, 2.4, 4.5);
+    g.fillStyle = '#fef3c7';
+    g.fillRect(rx + i * 11.5 - 1.0, ry - 7.2, 1.0, 2.0);
+  }
+
+  // 3. Sculpted Wright Obelisk Stele (3 faceted normal-lit planes + crevice AO + brass collar bands)
+  // Dark outer ink silhouette
+  g.fillStyle = '#080c14';
+  g.beginPath();
+  g.moveTo(rx, ry - 41);
+  g.lineTo(rx + 9.4, ry - 29);
+  g.lineTo(rx + 8.0, ry - 5);
+  g.lineTo(rx - 8.0, ry - 5);
+  g.lineTo(rx - 9.4, ry - 29);
+  g.closePath();
+  g.fill();
+
+  // NW key-lit stone plane
+  const nwG = g.createLinearGradient(rx - 8, ry - 39, rx, ry - 6);
+  nwG.addColorStop(0, '#94a3b8');
+  nwG.addColorStop(0.5, '#64748b');
+  nwG.addColorStop(1, '#334155');
+  g.fillStyle = nwG;
+  g.beginPath();
+  g.moveTo(rx, ry - 39);
+  g.lineTo(rx - 7.8, ry - 28.5);
+  g.lineTo(rx - 6.5, ry - 6);
+  g.lineTo(rx, ry - 6);
+  g.closePath();
+  g.fill();
+
+  // SE shadowed stone plane with subtle cool Fresnel rim edge
+  const seG = g.createLinearGradient(rx, ry - 39, rx + 8, ry - 6);
+  seG.addColorStop(0, '#475569');
+  seG.addColorStop(0.65, '#1e293b');
+  seG.addColorStop(1, '#0f172a');
+  g.fillStyle = seG;
+  g.beginPath();
+  g.moveTo(rx, ry - 39);
+  g.lineTo(rx + 7.8, ry - 28.5);
+  g.lineTo(rx + 6.5, ry - 6);
+  g.lineTo(rx, ry - 6);
+  g.closePath();
+  g.fill();
+
+  // Procedural stone fracture & wear micro-lines (crevice AO)
+  g.strokeStyle = 'rgba(2, 6, 14, 0.45)';
+  g.lineWidth = 0.8;
+  g.beginPath();
+  g.moveTo(rx - 6.5, ry - 15); g.lineTo(rx - 2, ry - 14.2);
+  g.moveTo(rx + 1.5, ry - 21); g.lineTo(rx + 6.8, ry - 20.4);
+  g.moveTo(rx - 5.5, ry - 24); g.lineTo(rx - 2.4, ry - 23.2);
+  g.stroke();
+
+  // Beveled inlaid brass collar bands with specular catchlights
+  [ry - 10, ry - 29.5].forEach((by) => {
+    const bw = by < ry - 20 ? 15.6 : 13.8;
+    const bg = g.createLinearGradient(rx - bw / 2, by, rx + bw / 2, by);
+    bg.addColorStop(0, '#fde68a');
+    bg.addColorStop(0.42, '#c89b4b');
+    bg.addColorStop(1, '#5a3e16');
+    g.fillStyle = bg;
+    g.fillRect(rx - bw / 2, by, bw, 2.4);
+    g.fillStyle = 'rgba(255,255,255,0.45)';
+    g.fillRect(rx - bw / 2 + 1, by, bw * 0.35, 0.9);
+  });
+
+  // 4. Recessed Incised Cistern Conduit & Illuminated Crown Sigil
+  g.fillStyle = '#070b12';
+  g.fillRect(rx - 2.2, ry - 28.5, 4.4, 18.5);
+  g.save();
+  g.globalAlpha = pulse;
+  g.fillStyle = unlocked ? accentColor : '#475569';
+  g.fillRect(rx - 1.1, ry - 27.5, 2.2, 16.5);
+  if (unlocked) {
+    g.fillStyle = '#ffffff';
+    g.fillRect(rx - 0.5, ry - 27, 1.0, 15.5);
+  }
+  g.restore();
+
+  // Crown medallion housing + faceted vow crystal core
+  const cY = ry - 27.5;
+  g.fillStyle = '#090d16';
+  g.beginPath();
+  g.arc(rx, cY, 5.2, 0, Math.PI * 2);
+  g.fill();
+  const cRim = g.createLinearGradient(rx - 4.5, cY - 4.5, rx + 4.5, cY + 4.5);
+  cRim.addColorStop(0, '#fef08a');
+  cRim.addColorStop(0.55, '#b48a46');
+  cRim.addColorStop(1, '#4d3514');
+  g.strokeStyle = cRim;
+  g.lineWidth = 1.3;
+  g.stroke();
+
+  if (unlocked) {
+    const cg = g.createRadialGradient(rx - 1, cY - 1, 0.5, rx, cY, 16);
+    cg.addColorStop(0, '#ffffff');
+    cg.addColorStop(0.28, accentColor);
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = 0.55 + Math.sin(t * 3.8) * 0.16;
+    g.fillStyle = cg;
+    g.beginPath();
+    g.arc(rx, cY, 16, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = unlocked ? accentColor : '#64748b';
+  g.beginPath();
+  g.moveTo(rx, cY - 3.6);
+  g.lineTo(rx + 3.0, cY);
+  g.lineTo(rx, cY + 3.6);
+  g.lineTo(rx - 3.0, cY);
+  g.closePath();
+  g.fill();
+  g.fillStyle = unlocked ? '#ffffff' : '#94a3b8';
+  g.beginPath();
+  g.arc(rx - 0.8, cY - 1.1, 1.1, 0, Math.PI * 2);
+  g.fill();
+
+  // NW Fresnel key highlight ridge along apex edge
+  g.strokeStyle = unlocked ? 'rgba(255,255,255,0.6)' : 'rgba(203,213,225,0.34)';
+  g.lineWidth = 1.0;
+  g.beginPath();
+  g.moveTo(rx - 7.4, ry - 28.5);
+  g.lineTo(rx, ry - 38.6);
+  g.stroke();
+
+  // Floating dual counter-rotating brass & light armillary halo when unlocked
+  if (unlocked) {
+    const haloY = ry - 41 + Math.sin(t * 2.6) * 1.6;
+    g.strokeStyle = '#fde68a';
+    g.lineWidth = 1.25;
+    g.beginPath();
+    g.ellipse(rx, haloY, 9.6, 3.6, Math.sin(t * 1.1) * 0.16, 0, Math.PI * 2);
     g.stroke();
+    g.strokeStyle = accentColor;
+    g.lineWidth = 1.05;
+    g.beginPath();
+    g.ellipse(rx, haloY, 6.8, 2.5, -Math.sin(t * 1.4) * 0.22, 0, Math.PI * 2);
+    g.stroke();
+    // Rising light motes
+    for (let mi = 0; mi < 3; mi++) {
+      const mp = (t * 0.55 + mi * 0.34) % 1;
+      const mx = rx + Math.sin(t * 2.3 + mi * 2.2) * (6.5 + mp * 3);
+      const my = ry - 12 - mp * 34;
+      g.globalAlpha = (1 - mp) * 0.72;
+      g.fillStyle = mi === 0 ? '#ffffff' : accentColor;
+      g.fillRect(mx - 0.8, my - 0.8, 1.6, 1.6);
+    }
+    g.globalAlpha = 1;
   }
   g.restore();
 }
