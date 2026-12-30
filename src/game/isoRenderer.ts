@@ -47,6 +47,10 @@ import {
   type PbrSurfaceStyle,
   type PlanarReflectionAnchor
 } from './pbrSurfaceEngine';
+import {
+  applyTextureSplatting,
+  drawWfcArchitecturalOverlay
+} from './advancedGraphicsEngine';
 
 import {
   drawIsoNpcDetailed,
@@ -1214,6 +1218,45 @@ function bakeSingleChamberStaticFloor(
   drawStaticDecalsIntoBuffer(g, pal, decals, 0, 0, ww, wh);
   drawElevationZonesStatic(g, elevations, stairs, pal);
 
+  // Erosion-driven 4-channel texture splatting (base stone, alluvial silt, residue/moss, wet cistern film)
+  const mossTint =
+    pal.id === 'whisperwood' || pal.id === 'blight_marsh'
+      ? '#2d5a42'
+      : pal.id === 'shatterfields' || pal.id === 'glass_spire'
+        ? '#3f6f8e'
+        : pal.id === 'dry_harbor'
+          ? '#4a5c46'
+          : pal.floorTrim;
+  applyTextureSplatting(
+    g,
+    24,
+    38,
+    Math.max(0, ww - 48),
+    Math.max(0, wh - 62),
+    {
+      id: pal.id,
+      baseHex: pal.floorA,
+      siltHex: pal.floorB,
+      mossHex: mossTint,
+      wetHex: pal.puddle || pal.waterShallow
+    },
+    activeRenderPerf.preset === 'low' ? 0.34 : 0.48
+  );
+
+  // Wave Function Collapse (WFC) directional socket-constrained drainage channels, brass inlays & ruins
+  drawWfcArchitecturalOverlay(
+    g,
+    `arena_${pal.id}`,
+    36,
+    46,
+    Math.max(0, ww - 72),
+    Math.max(0, wh - 76),
+    56,
+    pal.accent,
+    pal.waterShallow || pal.puddle,
+    mossTint
+  );
+
   // Baked procedural PBR floor overlays (FBM noise, Sobel normal relief, roughness specular, crevice AO)
   const singlePbrStyle: PbrSurfaceStyle =
     pal.id === 'cistern_reliquary'
@@ -1487,6 +1530,39 @@ function drawMultiRoomStaticSlabsAndDecals(
       g.globalAlpha = role === 'combat' || role === 'entrance' ? 0.18 : 0.34;
       g.lineWidth = 2;
       g.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+    }
+
+    // Erosion-driven texture splatting per room slab
+    applyTextureSplatting(
+      g,
+      rx,
+      ry,
+      rw,
+      rh,
+      {
+        id: `${theme.id || pal.id}_${fs || 'slab'}`,
+        baseHex: pal.floorA,
+        siltHex: pal.floorB,
+        mossHex: roleCol || pal.floorTrim,
+        wetHex: pal.puddle || pal.waterShallow
+      },
+      activeRenderPerf.preset === 'low' ? 0.28 : 0.42
+    );
+
+    // WFC architectural inlay & drainage channels inside larger chambers
+    if (rw >= 140 && rh >= 120) {
+      drawWfcArchitecturalOverlay(
+        g,
+        `room_${theme.id || pal.id}_${Math.round(rx / 16)}_${Math.round(ry / 16)}`,
+        rx + 12,
+        ry + 12,
+        rw - 24,
+        rh - 24,
+        52,
+        pal.accent,
+        pal.waterShallow || pal.puddle,
+        pal.floorTrim
+      );
     }
 
     // Baked procedural PBR material overlays per room/corridor slab

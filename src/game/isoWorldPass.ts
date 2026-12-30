@@ -65,6 +65,16 @@ import {
   type IsoElevationZone,
   type IsoStairZone
 } from './isoProjectionAndLighting';
+import {
+  resolveRayleighAtmosphere,
+  drawRayleighSkyDome,
+  drawGeometryClipmapsBackdrop,
+  drawCrepuscularRays2D
+} from './advancedGraphicsEngine';
+import {
+  isOccludedByOpaqueSolid,
+  selectEnemyLod
+} from './engineOptimizations';
 
 // Reusable per-frame scratch containers (zero per-frame array allocations)
 const _occludePoints: WorldPos[] = [];
@@ -1637,6 +1647,26 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   g.fillStyle = voidBgColor;
   g.fillRect(0, 0, W, H);
 
+  // Rayleigh Scattering sky dome & Mie aperture glow + nested Geometry Clipmaps horizon rings
+  const rayleighAtmo = resolveRayleighAtmosphere(
+    biomeKey,
+    meta?.vow,
+    meta?.hushForecast,
+    S.mode === 'hub',
+    S.mode === 'endgame_hub',
+    rainDef?.id
+  );
+  drawRayleighSkyDome(g, W, H, rayleighAtmo, S.t || 0);
+  drawGeometryClipmapsBackdrop(
+    g,
+    W,
+    H,
+    P ? P.x : WW * 0.5,
+    P ? P.y : WH * 0.5,
+    isoPal.id,
+    rayleighAtmo
+  );
+
   // Subtle Vow horizon wash along upper sky inside Dry Harbor
   if (S.mode === 'hub' && (meta?.vow || meta?.hushForecast)) {
     const skyGrad = g.createLinearGradient(0, 0, 0, H * 0.45);
@@ -2231,13 +2261,17 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
     });
   }
 
-  // 6b. Environmental 3/4 Props
+  // 6b. Environmental 3/4 Props (frustum culled + conservative opaque wall occlusion culling)
   for (let i = 0; i < ISO_PROPS.length; i++) {
     const pr = ISO_PROPS[i];
     if (pr.x < cam - 70 || pr.x > cam + viewW + 70 || pr.y < camY - 90 || pr.y > camY + viewH + 70) continue;
+    const isLightProp = pr.kind === 'brazier' || pr.kind === 'lantern' || pr.kind === 'crystal' || pr.kind === 'fountain';
+    if (!isLightProp && isOccludedByOpaqueSolid(pr.x, pr.y, 18, 22, SOLIDS as any, occludePoints)) {
+      continue;
+    }
     const pElev = elevAt(pr.x, pr.y);
     const lod = computeIsoLod(camZoom, pr.x, pr.y, camCx, camCy, viewW, viewH, perfPreset);
-    if (pr.kind === 'brazier' || pr.kind === 'lantern' || pr.kind === 'crystal' || pr.kind === 'fountain') {
+    if (isLightProp) {
       const lCol =
         pr.color ||
         (pr.kind === 'crystal' ? '#c084fc' : pr.kind === 'fountain' ? '#38bdf8' : '#fb923c');
@@ -3821,9 +3855,40 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
         const rar: EnemyRarity = (e.rarity || 0) as EnemyRarity;
         const rCol = ENEMY_RARITY_META[rar]?.color || '#d4d8e8';
         const hasCursed = (e.mods || []).some((m: string) => ENEMY_MODIFIERS[m]?.corrupted);
+        const enemyLod = selectEnemyLod(
+          e.x,
+          e.y,
+          camCx,
+          camCy,
+          viewW,
+          viewH,
+          camZoom,
+          perfPreset,
+          e.type === 'boss' || e.type === 'dummy' || rar >= 2 || hasCursed || Boolean(e.wind > 0)
+        );
 
-        // Rare/Cursed elliptical floor aura ring
-        if (rar > 0 && e.type !== 'boss' && e.type !== 'dummy') {
+        // LOD 2: Distant normal trash mob -> fast grounded silhouette capsule + crisp shadow (zero heavy sprite work)
+        if (enemyLod === 2) {
+          const ew = Math.max(10, (e.w || 16) * 0.65);
+          const eh = Math.max(12, (e.h || 20) * 0.72);
+          ctx2d.save();
+          ctx2d.fillStyle = 'rgba(2, 5, 12, 0.42)';
+          ctx2d.beginPath();
+          ctx2d.ellipse(e.x, e.y, ew * 0.62, ew * 0.28, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.fillStyle = rar > 0 ? rCol : e.color || '#64748b';
+          ctx2d.beginPath();
+          ctx2d.ellipse(e.x, e.y - eh * 0.5, ew * 0.48, eh * 0.48, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.strokeStyle = 'rgba(8, 10, 18, 0.85)';
+          ctx2d.lineWidth = 1;
+          ctx2d.stroke();
+          ctx2d.restore();
+          return;
+        }
+
+        // Rare/Cursed elliptical floor aura ring (skip on LOD 1 distant normal mobs)
+        if (rar > 0 && e.type !== 'boss' && e.type !== 'dummy' && (enemyLod === 0 || rar >= 2 || hasCursed)) {
           ctx2d.save();
           ctx2d.strokeStyle = hasCursed ? '#ff4d79' : rCol;
           ctx2d.lineWidth = rar === 3 || hasCursed ? 2 : 1.2;
@@ -4746,6 +4811,19 @@ export function renderIsoWorldPass(ctx: IsoWorldPassContext): IsoWorldPassResult
   if (S.mode === 'run' && S.cisternRaid) {
     drawCisternForegroundAtmosphere(g, S.cisternRaid, tNow, cam, camY, viewW, viewH);
   }
+
+  // Volumetric Crepuscular Rays (god-rays) aligned to active camera viewport
+  g.save();
+  g.translate(cam, camY);
+  drawCrepuscularRays2D(
+    g,
+    viewW,
+    viewH,
+    rayleighAtmo,
+    tNow,
+    S.mode === 'hub' ? 0.85 : S.mode === 'endgame_hub' ? 0.98 : perfPreset === 'low' ? 0.45 : 0.7
+  );
+  g.restore();
 
   return { cam, camY, camZoom, big };
 }

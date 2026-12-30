@@ -1,4 +1,9 @@
 import type { AstrolabeItem } from './astrolabeAndPrestige';
+import {
+  getErodedTerrainData,
+  resolveRayleighAtmosphere,
+  drawWfcArchitecturalOverlay
+} from './advancedGraphicsEngine';
 
 /**
  * Procedural Celestial Astrolabe Star-Chart
@@ -775,6 +780,36 @@ export function mountAstrolabeChartCanvas(
       g.fillStyle = pat;
       g.fillRect(0, 0, w, h);
     }
+
+    // Rayleigh atmospheric twilight wash over celestial chart
+    const chartAtmo = resolveRayleighAtmosphere('astrolabe_sanctum', undefined, undefined, false, true);
+    const rGrad = g.createRadialGradient(w * 0.5, h * 0.14, 10, w * 0.5, h * 0.48, Math.max(w, h) * 0.78);
+    rGrad.addColorStop(0, chartAtmo.mieCss);
+    rGrad.addColorStop(0.55, chartAtmo.horizonCss.replace('0.360', '0.12'));
+    rGrad.addColorStop(1, 'rgba(8, 12, 26, 0)');
+    g.fillStyle = rGrad;
+    g.fillRect(0, 0, w, h);
+
+    // Hydraulic erosion topographic contour parchment + WFC astrolabe lattice inlay
+    const chartEroded = getErodedTerrainData(`astrolabe_chart_${opts.chart.seed || 7}`, 96, 900);
+    if (chartEroded) {
+      g.save();
+      g.globalAlpha = 0.42;
+      g.drawImage(chartEroded.contourCanvas, 0, 0, w, h);
+      g.restore();
+    }
+    drawWfcArchitecturalOverlay(
+      g,
+      `astrolabe_wfc_${opts.chart.seed || 7}`,
+      0,
+      0,
+      w,
+      h,
+      72,
+      'rgba(242,193,78,0.45)',
+      'rgba(103,232,249,0.22)',
+      'rgba(148,163,184,0.12)'
+    );
 
     // Transform to pan/zoom world space
     g.save();

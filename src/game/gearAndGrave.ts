@@ -403,6 +403,19 @@ import {
   resolvePbrShaderConfig
 } from './antiAliasPass';
 import { getPbrFloorMaps } from './pbrSurfaceEngine';
+import {
+  resolveRayleighAtmosphere,
+  resolveIblProbe
+} from './advancedGraphicsEngine';
+import {
+  sweepSegmentCircle,
+  findEarliestSolidCcdHit,
+  AudioVoiceManager,
+  getSoundPriorityTier,
+  SharedFlowField,
+  querySpatialSegment,
+  SanitizedPool
+} from './engineOptimizations';
 import { SoundtrackEngine, type MusicTrackId } from './musicEngine';
 import { ControllerMenuCursor } from './padCursor';
 import {
@@ -757,6 +770,12 @@ export function mountGearAndGrave(elements: {
     return getPerfBudget(settings.graphicsPreset || 'high', fpsThrottleLevel);
   }
   const foeGrid = new SpatialHashGrid<any>(96);
+  const sharedFlowField = new SharedFlowField(32);
+  const voiceMgr = new AudioVoiceManager(18);
+  const shotPool = new SanitizedPool<any>(96, 220);
+  const _shotQueryScratch: any[] = [];
+  const _orderedCcdHits: { e: any; t: number }[] = [];
+  const _flowGoalsScratch: { x: number; y: number }[] = [];
   let updateTickSeq = 0;
   let foeGridBuiltTick = -1;
   const fxParticlePool = new ObjectPool<any>(
@@ -1136,10 +1155,10 @@ export function mountGearAndGrave(elements: {
               : 48
             : 22;
     const cdMs = prio === 3 ? baseCdMs : Math.round(baseCdMs * lowExtra);
-    if (nowMs - (sfxLastAt[type] || 0) < cdMs) return;
-    // Enforce global concurrent voice cap & priority (UI/player/boss > secondary/trash)
-    const voiceLimit = prio >= 3 ? b.maxSfxVoices + 4 : prio === 2 ? b.maxSfxVoices : Math.max(4, Math.floor(b.maxSfxVoices * 0.72));
-    if (activeAudioVoices >= voiceLimit) return;
+    const soundTier = getSoundPriorityTier(type);
+    voiceMgr.setMaxVoices(b.maxSfxVoices);
+    const slot = voiceMgr.requestSlot(type, soundTier, nowMs, cdMs);
+    if (!slot.allowed) return;
     if (!isUiSound) {
       const maxSfxPerFrame = prio >= 3 ? b.maxSfxPerFrame + 1 : b.maxSfxPerFrame;
       if (frameSfxCount >= maxSfxPerFrame) return;
@@ -1181,8 +1200,12 @@ export function mountGearAndGrave(elements: {
           gn.gain.exponentialRampToValueAtTime(0.0008, t + delay + dur);
           o.connect(gn);
           gn.connect(ctx.destination);
+          const vId = voiceMgr.registerVoice(type, soundTier, performance.now(), (delay + dur + 0.02) * 1000, () => {
+            try { o.stop(); } catch { /* ended */ }
+          });
           o.onended = () => {
             activeAudioVoices = Math.max(0, activeAudioVoices - 1);
+            voiceMgr.releaseVoice(vId);
           };
           o.start(t + delay);
           o.stop(t + delay + dur + 0.01);
@@ -1204,8 +1227,12 @@ export function mountGearAndGrave(elements: {
           src.connect(flt);
           flt.connect(gn);
           gn.connect(ctx.destination);
+          const vId = voiceMgr.registerVoice(type, soundTier, performance.now(), (delay + dur + 0.02) * 1000, () => {
+            try { src.stop(); } catch { /* ended */ }
+          });
           src.onended = () => {
             activeAudioVoices = Math.max(0, activeAudioVoices - 1);
+            voiceMgr.releaseVoice(vId);
           };
           src.start(t + delay);
           src.stop(t + delay + dur + 0.01);
@@ -31357,6 +31384,16 @@ export function mountGearAndGrave(elements: {
 
     const zoneTargets = getZoneCombatTargets();
     updateTickSeq++;
+    // Build one shared co-op-aware multi-goal flow field for ALL ground enemies in the zone (O(1) steering lookup)
+    _flowGoalsScratch.length = 0;
+    for (let zi = 0; zi < zoneTargets.length; zi++) {
+      const zt = zoneTargets[zi];
+      if (zt && !zt.spectral) _flowGoalsScratch.push({ x: zt.x, y: zt.y });
+    }
+    if (_flowGoalsScratch.length === 0 && P) _flowGoalsScratch.push({ x: P.x, y: P.y });
+    if (foes.length > 0 && _flowGoalsScratch.length > 0) {
+      sharedFlowField.update(WW, WH, SOLIDS as any, _flowGoalsScratch, performance.now(), 180, 6);
+    }
     const fullAiCap = activeBudget().maxFullAiEnemies;
     let fullAiProcessed = 0;
 
@@ -32038,7 +32075,8 @@ export function mountGearAndGrave(elements: {
           }
         } else if (e.dash > 0) e.dash -= dt;
         else {
-          const st = steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 10, SOLIDS as IsoSolid[], 28);
+          const flowDir = sharedFlowField.sample(e.x, e.y);
+          const st = flowDir && dist > 38 ? flowDir : steerIsoDirection(e.x, e.y, tgt.x, tgt.y, e.r || 10, SOLIDS as IsoSolid[], 28);
           const mSpd = (moveBase + Math.min(40, S.depth * 3)) * slow;
           e.vx = st.ux * mSpd;
           e.vy = st.uy * mSpd;
@@ -32340,6 +32378,8 @@ export function mountGearAndGrave(elements: {
           s.ang = newA;
         }
       }
+      const prevX = s.x;
+      const prevY = s.y;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       if (s.x < 4 || s.x > WW - 4 || s.y > WH - 4 || s.y < 4) {
@@ -32357,18 +32397,16 @@ export function mountGearAndGrave(elements: {
         }
         s.t = 0;
       }
+      // Swept Continuous Collision Detection (CCD) against solid walls:
+      // Find earliest wall impact FIRST, but clamp enemy sweep to it instead of killing the shot before checking enemies in front of the wall!
+      let wallHit: ReturnType<typeof findEarliestSolidCcdHit> = null;
+      let sweepEndX = s.x;
+      let sweepEndY = s.y;
       if (s.t > 0 && !s.wave && SOLIDS.length) {
-        for (let bi = 0; bi < SOLIDS.length; bi++) {
-          const b = SOLIDS[bi];
-          if (b.blocksShots === false || b.kind === 'water' || b.kind === 'chasm' || b.kind === 'basin' || b.kind === 'fence') continue;
-          if (s.x >= b.x && s.x <= b.x + b.w && s.y >= b.y && s.y <= b.y + b.h) {
-            if (s.mine && s.boom) {
-              blast(s.x, s.y, s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
-            }
-            s.t = 0;
-            fx.push({ ring: [s.x, s.y, 7], c: s.col || '#cfd6eb', t: 0.1 });
-            break;
-          }
+        wallHit = findEarliestSolidCcdHit(prevX, prevY, s.x, s.y, SOLIDS as any, 2);
+        if (wallHit && wallHit.hit) {
+          sweepEndX = wallHit.x;
+          sweepEndY = wallHit.y;
         }
       }
       if (s.t <= 0) continue;
@@ -32417,11 +32455,26 @@ export function mountGearAndGrave(elements: {
           }
           continue;
         }
-        const hitCands = foeGridBuiltTick === updateTickSeq && foes.length > 24 ? foeGrid.queryRadius(s.x, s.y, 84) : foes;
+        // Non-clobbering segment spatial broadphase + exact swept segment-vs-circle CCD (clamped to wallHit so enemies behind walls are never hit!)
+        const hitCands = foeGridBuiltTick === updateTickSeq
+          ? querySpatialSegment(foeGrid, prevX, prevY, sweepEndX, sweepEndY, 38, _shotQueryScratch)
+          : foes;
+        // Order candidates by parametric sweep distance t so closer enemies in front of the wall are always struck first
+        _orderedCcdHits.length = 0;
         for (let i = 0; i < hitCands.length; i++) {
           const e = hitCands[i];
+          if (!e || e.dead || e.born > 0 || (s.hits && s.hits.indexOf(e) >= 0)) continue;
           const hitR = Number(e.r || (e.w ? e.w * 0.55 : 11)) + 8;
-          if (!e.dead && e.born <= 0 && s.hits.indexOf(e) < 0 && Math.hypot(s.x - e.x, s.y - e.y) < hitR) {
+          const sw = sweepSegmentCircle(prevX, prevY, sweepEndX, sweepEndY, e.x, e.y, hitR);
+          if (sw.hit) _orderedCcdHits.push({ e, t: sw.t });
+        }
+        if (_orderedCcdHits.length > 1) {
+          _orderedCcdHits.sort((a, b) => a.t - b.t);
+        }
+        for (let i = 0; i < _orderedCcdHits.length; i++) {
+          const e = _orderedCcdHits[i].e;
+          if (!e.dead && e.born <= 0 && (!s.hits || s.hits.indexOf(e) < 0)) {
+            if (!s.hits) s.hits = [];
             let hitMult = s.mult;
             if (s.distantBonus) {
               const dd = Math.hypot(e.x - P.x, e.y - P.y);
@@ -32610,7 +32663,7 @@ export function mountGearAndGrave(elements: {
             }
           }
         }
-      } else if (Math.abs(s.x - P.x) < 12 && s.y > P.y - P.h - 4 && s.y < P.y + 4 && (P.parryT || 0) > 0) {
+      } else if (sweepSegmentCircle(prevX, prevY, sweepEndX, sweepEndY, P.x, P.y - P.h * 0.45, 13).hit && (P.parryT || 0) > 0) {
         // Buckler Perfect Parry reflects enemy projectiles (Mirror Targe boosts to 220%!)
         const reflBase = hasU('mirror_targe') ? 2.2 : 1.8;
         s.mine = true;
@@ -32623,31 +32676,45 @@ export function mountGearAndGrave(elements: {
         s.hits = [];
         s.pierce = hasU('mirror_targe') ? 3 : 1;
         triggerPerfectParryReward(s.src, true);
-      } else if (Math.abs(s.x - P.x) < 7 && s.y > P.y - P.h && s.y < P.y && P.inv <= 0) {
+      } else if (sweepSegmentCircle(prevX, prevY, sweepEndX, sweepEndY, P.x, P.y - P.h * 0.45, 9).hit && P.inv <= 0) {
         damagePlayer(s.dmg, s.src, s.chill, s.elem || 'phys', s.elemRatio ?? 0);
         s.t = 0;
       }
+      // Resolve solid wall impact if the shot survived past all closer entities along the segment
+      if (s.t > 0 && wallHit && wallHit.hit) {
+        s.x = wallHit.x;
+        s.y = wallHit.y;
+        if (s.mine && s.boom) {
+          blast(s.x, s.y, s.boom, s.mult || 0.7, s.col || '#ff7a3d', undefined, s.sup);
+        }
+        s.t = 0;
+        fx.push({ ring: [s.x, s.y, 7], c: s.col || '#cfd6eb', t: 0.1 });
+      }
     }
-    compactInPlace(shots, (s) => s && s.t > 0);
+    compactInPlace(shots, (s) => {
+      if (s && s.t > 0) return true;
+      if (s) shotPool.release(s);
+      return false;
+    });
     compactInPlace(foes, (e) => e && !e.dead);
   }
 
   function bolt(e: any, y: number, a: number, speed: number, mult = 1, elemOv?: ElementType, colOv?: string) {
     const el: ElementType = elemOv || e.elem || 'phys';
     const col = colOv || (elemOv && elemOv !== 'phys' ? ELEM_META[elemOv].color : e.projColor || (el !== 'phys' ? ELEM_META[el].color : '#ff6b6b'));
-    shots.push({
-      x: e.x,
-      y,
-      vx: Math.cos(a) * speed,
-      vy: Math.sin(a) * speed,
-      dmg: e.dmg * mult,
-      t: 5,
-      col,
-      chill: el === 'cold',
-      elem: el,
-      elemRatio: el === 'phys' ? 0 : Math.max(0.75, e.elemRatio || 0.8),
-      src: e
-    });
+    const pooledShot = shotPool.acquire();
+    pooledShot.x = e.x;
+    pooledShot.y = y;
+    pooledShot.vx = Math.cos(a) * speed;
+    pooledShot.vy = Math.sin(a) * speed;
+    pooledShot.dmg = e.dmg * mult;
+    pooledShot.t = 5;
+    pooledShot.col = col;
+    pooledShot.chill = el === 'cold';
+    pooledShot.elem = el;
+    pooledShot.elemRatio = el === 'phys' ? 0 : Math.max(0.75, e.elemRatio || 0.8);
+    pooledShot.src = e;
+    shots.push(pooledShot);
     if (isNetEnemyHost() && mpClient.hasRemotePeerInZone(currentZoneId())) {
       mpClient.emitEnemyAttack({
         zoneId: currentZoneId(),
@@ -35826,7 +35893,33 @@ export function mountGearAndGrave(elements: {
     g.shadowBlur = 0;
     g.filter = 'none';
     if (aaPass.isActive) {
-      aaPass.present(cv, S.t || 0);
+      const activeBiomeKey =
+        S.mode === 'hub'
+          ? 'dry_harbor'
+          : S.mode === 'endgame_hub'
+            ? 'astrolabe_sanctum'
+            : S.cisternRaid || S.reliquaryArena
+              ? 'cistern_raid'
+              : S.region || 'dry_harbor';
+      const atmo = resolveRayleighAtmosphere(
+        activeBiomeKey,
+        save?.vow,
+        Boolean((S as any).hushForecast),
+        S.mode === 'hub',
+        S.mode === 'endgame_hub',
+        (S as any).rainId
+      );
+      const ibl = resolveIblProbe(atmo, settings.graphicsPreset === 'low' ? 'low' : 'high');
+      aaPass.present(cv, S.t || 0, {
+        sky: [ibl.sky.x, ibl.sky.y, ibl.sky.z],
+        horizon: [ibl.horizon.x, ibl.horizon.y, ibl.horizon.z],
+        ground: [ibl.ground.x, ibl.ground.y, ibl.ground.z],
+        sunCol: [ibl.sunCol.x, ibl.sunCol.y, ibl.sunCol.z],
+        sunPos: [atmo.sunScreenX, atmo.sunScreenY],
+        iblStrength: ibl.strength,
+        rayStrength: settings.graphicsPreset === 'low' ? atmo.rayStrength * 0.55 : atmo.rayStrength,
+        fogDensity: atmo.fogDensity
+      });
     }
   }
   function drawHub() {

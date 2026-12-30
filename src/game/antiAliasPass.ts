@@ -20,6 +20,17 @@ export interface PbrShaderConfig {
   label: string;
 }
 
+export interface PbrAtmosphereUniforms {
+  sky: [number, number, number];
+  horizon: [number, number, number];
+  ground: [number, number, number];
+  sunCol: [number, number, number];
+  sunPos: [number, number];
+  iblStrength: number;
+  rayStrength: number;
+  fogDensity: number;
+}
+
 export function resolvePbrShaderConfig(
   mode: PbrShadingMode | undefined,
   graphicsPreset: 'high' | 'low'
@@ -292,6 +303,14 @@ uniform float uFresnelStrength;
 uniform float uBloomStrength;
 uniform float uExposure;
 uniform float uToneMapStrength;
+uniform vec3 uIblSky;
+uniform vec3 uIblHorizon;
+uniform vec3 uIblGround;
+uniform vec3 uSunCol;
+uniform vec2 uSunPos;
+uniform float uIblStrength;
+uniform float uRayStrength;
+uniform float uFogDensity;
 varying vec2 vUv;
 
 float luma(vec3 c) {
@@ -564,6 +583,52 @@ void main() {
     linBase += bloomSum * (0.45 + 0.55 * uiTextGuard);
   }
 
+  // 7b. Image-Based Lighting (IBL) — spherical hemisphere irradiance & prefiltered env specular
+  vec3 reflDir = normalize(reflect(-V, N));
+  float upMix = clamp(reflDir.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 envUpper = mix(uIblHorizon, uIblSky, pow(max(upMix, 0.0001), 0.72));
+  vec3 envLower = mix(uIblGround, uIblHorizon, clamp(upMix * 2.0, 0.0, 1.0));
+  vec3 iblEnv = mix(envLower, envUpper, smoothstep(0.32, 0.68, upMix));
+  float nUp = clamp(N.y * -0.5 + 0.5, 0.0, 1.0);
+  vec3 iblDiffuse = mix(uIblGround, mix(uIblHorizon, uIblSky, nUp), nUp);
+  float iblMask = uIblStrength * inkProtect * uiTextGuard;
+  linBase += iblDiffuse * linBase * (iblMask * 0.34);
+  linBase += iblEnv * (fresnel * smoothness * iblMask * 0.44);
+
+  // 7c. GPU Crepuscular Rays (radial volumetric light-shaft march toward sky aperture)
+  if (uRayStrength > 0.005) {
+    vec2 toSun = uSunPos - vUv;
+    float sunDist = length(toSun);
+    vec2 rayStep = toSun * (1.0 / (uPbrQuality > 1.5 ? 10.0 : 6.0));
+    vec2 sampleUv = vUv;
+    float shaftAccum = 0.0;
+    float decay = 1.0;
+    int taps = uPbrQuality > 1.5 ? 10 : 6;
+    for (int i = 0; i < 10; i++) {
+      if (i >= taps) break;
+      sampleUv += rayStep * 0.42;
+      vec3 sCol = texture2D(uTex, clamp(sampleUv, vec2(0.001), vec2(0.999))).rgb;
+      float sLum = smoothstep(0.32, 0.92, luma(sCol));
+      // Blend open sky aperture weighting with real scene bright-pass occlusion
+      shaftAccum += (sLum * 0.78 + 0.22) * decay;
+      decay *= 0.84;
+    }
+    shaftAccum /= float(taps);
+    float radialAtten = exp(-sunDist * 1.45);
+    float upperBias = smoothstep(1.05, 0.05, vUv.y);
+    float rayAmt = shaftAccum * radialAtten * (0.35 + 0.65 * upperBias) * uRayStrength * (0.55 + 0.45 * uiTextGuard);
+    linBase += uSunCol * rayAmt * 0.26;
+  }
+
+  // 7d. Rayleigh Scattering Aerial Perspective (subtle horizon optical-depth haze)
+  if (uFogDensity > 0.005) {
+    float edgeDist = clamp(length((vUv - vec2(0.5, 0.54)) * vec2(1.18, 1.32)), 0.0, 1.0);
+    float skyWeight = smoothstep(0.75, 0.0, vUv.y) * 0.45;
+    float haze = clamp((pow(edgeDist, 2.15) * 0.65 + skyWeight * 0.45) * uFogDensity * uiTextGuard, 0.0, 0.34);
+    vec3 scatterCol = mix(uIblHorizon, uIblSky, smoothstep(0.6, 0.0, vUv.y));
+    linBase = mix(linBase, max(linBase * 0.82, scatterCol * 0.52), haze * 0.52);
+  }
+
   // 8. ACES Filmic Tone Mapping + calibrated white-point & sRGB encoding
   vec3 exposed = max(linBase * uExposure, vec3(0.0));
   vec3 mapped = clamp(acesFilm(exposed) * 1.12, 0.0, 1.0);
@@ -598,6 +663,14 @@ export class WebGLAntiAliasPass {
   private uBloomStrengthLoc: WebGLUniformLocation | null = null;
   private uExposureLoc: WebGLUniformLocation | null = null;
   private uToneMapStrengthLoc: WebGLUniformLocation | null = null;
+  private uIblSkyLoc: WebGLUniformLocation | null = null;
+  private uIblHorizonLoc: WebGLUniformLocation | null = null;
+  private uIblGroundLoc: WebGLUniformLocation | null = null;
+  private uSunColLoc: WebGLUniformLocation | null = null;
+  private uSunPosLoc: WebGLUniformLocation | null = null;
+  private uIblStrengthLoc: WebGLUniformLocation | null = null;
+  private uRayStrengthLoc: WebGLUniformLocation | null = null;
+  private uFogDensityLoc: WebGLUniformLocation | null = null;
   private activeSpec: AntiAliasSpec = ANTI_ALIAS_SPECS.off;
   private activePbr: PbrShaderConfig = resolvePbrShaderConfig('auto', 'high');
   private ready = false;
@@ -695,7 +768,16 @@ export class WebGLAntiAliasPass {
       this.uBloomStrengthLoc = gl.getUniformLocation(prog, 'uBloomStrength');
       this.uExposureLoc = gl.getUniformLocation(prog, 'uExposure');
       this.uToneMapStrengthLoc = gl.getUniformLocation(prog, 'uToneMapStrength');
+      this.uIblSkyLoc = gl.getUniformLocation(prog, 'uIblSky');
+      this.uIblHorizonLoc = gl.getUniformLocation(prog, 'uIblHorizon');
+      this.uIblGroundLoc = gl.getUniformLocation(prog, 'uIblGround');
+      this.uSunColLoc = gl.getUniformLocation(prog, 'uSunCol');
+      this.uSunPosLoc = gl.getUniformLocation(prog, 'uSunPos');
+      this.uIblStrengthLoc = gl.getUniformLocation(prog, 'uIblStrength');
+      this.uRayStrengthLoc = gl.getUniformLocation(prog, 'uRayStrength');
+      this.uFogDensityLoc = gl.getUniformLocation(prog, 'uFogDensity');
       this.ready = true;
+      this.precompile();
 
       if (!this.glCanvas.dataset.ctxHooksAttached) {
         this.glCanvas.dataset.ctxHooksAttached = '1';
@@ -735,6 +817,53 @@ export class WebGLAntiAliasPass {
     return sh;
   }
 
+  /** Warm up the WebGL shader pipeline during load with a 2x2 dummy draw to prevent first-frame stutter. */
+  precompile(): void {
+    if (!this.ready || !this.gl || !this.program || !this.tex) return;
+    const gl = this.gl;
+    try {
+      const dummy = new Uint8Array([
+        64, 72, 92, 255, 110, 122, 148, 255,
+        88, 96, 120, 255, 140, 152, 178, 255,
+      ]);
+      gl.viewport(0, 0, 2, 2);
+      gl.useProgram(this.program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, dummy);
+      gl.uniform1i(this.uTexLoc, 0);
+      gl.uniform2f(this.uTexelLoc, 0.5, 0.5);
+      gl.uniform1f(this.uStrengthLoc, 0.8);
+      gl.uniform1f(this.uSubpixelLoc, 0.6);
+      gl.uniform1f(this.uSharpenLoc, 0.16);
+      gl.uniform1f(this.uQualityLoc, 2.0);
+      gl.uniform1f(this.uPbrEnabledLoc, 1.0);
+      gl.uniform1f(this.uPbrQualityLoc, 2.0);
+      gl.uniform1f(this.uTimeLoc, 0.0);
+      gl.uniform1f(this.uNoiseStrengthLoc, 0.02);
+      gl.uniform1f(this.uNormalStrengthLoc, 0.5);
+      gl.uniform1f(this.uRoughnessStrengthLoc, 0.5);
+      gl.uniform1f(this.uAoStrengthLoc, 0.2);
+      gl.uniform1f(this.uSssStrengthLoc, 0.2);
+      gl.uniform1f(this.uFresnelStrengthLoc, 0.2);
+      gl.uniform1f(this.uBloomStrengthLoc, 0.25);
+      gl.uniform1f(this.uExposureLoc, 1.05);
+      gl.uniform1f(this.uToneMapStrengthLoc, 0.85);
+      gl.uniform3f(this.uIblSkyLoc, 0.11, 0.22, 0.46);
+      gl.uniform3f(this.uIblHorizonLoc, 0.42, 0.56, 0.76);
+      gl.uniform3f(this.uIblGroundLoc, 0.24, 0.20, 0.17);
+      gl.uniform3f(this.uSunColLoc, 1.0, 0.88, 0.68);
+      gl.uniform2f(this.uSunPosLoc, 0.22, 0.14);
+      gl.uniform1f(this.uIblStrengthLoc, 0.2);
+      gl.uniform1f(this.uRayStrengthLoc, 0.22);
+      gl.uniform1f(this.uFogDensityLoc, 0.18);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.flush();
+    } catch {
+      // safe no-op if context busy during init
+    }
+  }
+
   get isActive(): boolean {
     return this.ready && this.enabled;
   }
@@ -762,7 +891,7 @@ export class WebGLAntiAliasPass {
     return true;
   }
 
-  present(sourceCanvas: HTMLCanvasElement, timeSec = 0): void {
+  present(sourceCanvas: HTMLCanvasElement, timeSec = 0, atmo?: PbrAtmosphereUniforms): void {
     if (!this.enabled || !this.ready || !this.gl || !this.program || !this.tex) return;
     const gl = this.gl;
     if (gl.isContextLost()) {
@@ -825,6 +954,20 @@ export class WebGLAntiAliasPass {
       gl.uniform1f(this.uBloomStrengthLoc, pbr.bloomStrength);
       gl.uniform1f(this.uExposureLoc, pbr.exposure);
       gl.uniform1f(this.uToneMapStrengthLoc, pbr.toneMapStrength);
+
+      const sky = atmo?.sky || [0.11, 0.22, 0.46];
+      const horizon = atmo?.horizon || [0.42, 0.56, 0.76];
+      const ground = atmo?.ground || [0.24, 0.20, 0.17];
+      const sunCol = atmo?.sunCol || [1.0, 0.88, 0.68];
+      const sunPos = atmo?.sunPos || [0.22, 0.14];
+      gl.uniform3f(this.uIblSkyLoc, sky[0], sky[1], sky[2]);
+      gl.uniform3f(this.uIblHorizonLoc, horizon[0], horizon[1], horizon[2]);
+      gl.uniform3f(this.uIblGroundLoc, ground[0], ground[1], ground[2]);
+      gl.uniform3f(this.uSunColLoc, sunCol[0], sunCol[1], sunCol[2]);
+      gl.uniform2f(this.uSunPosLoc, sunPos[0], sunPos[1]);
+      gl.uniform1f(this.uIblStrengthLoc, atmo?.iblStrength ?? 0.2);
+      gl.uniform1f(this.uRayStrengthLoc, atmo?.rayStrength ?? 0.22);
+      gl.uniform1f(this.uFogDensityLoc, atmo?.fogDensity ?? 0.18);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     } catch {
